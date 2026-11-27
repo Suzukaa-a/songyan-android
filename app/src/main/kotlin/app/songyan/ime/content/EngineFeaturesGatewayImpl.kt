@@ -90,6 +90,9 @@ internal class EngineFeaturesGatewayImpl(
                         null -> GrammarSelection.SchemeDefault
                         else -> choice.model?.let { GrammarSelection.Model(it) } ?: GrammarSelection.Off
                     },
+                neuralModels = settings.neuralModels.map(::info),
+                neuralModel = settings.neural[schemaId]?.model,
+                neuralPrediction = settings.neural[schemaId]?.prediction ?: true,
             )
         }
 
@@ -151,6 +154,46 @@ internal class EngineFeaturesGatewayImpl(
         progress: (TransferProgress) -> Unit,
     ): FeatureChangeResult = storeGrammar(downloaded(url, storage.grammarModelsDir, ::grammarName, GRAMMAR, progress))
 
+    override suspend fun setNeuralModel(
+        schemaId: String,
+        name: String?,
+    ) = change { settings ->
+        val map = settings.neural.toMutableMap()
+        if (name == null) {
+            map.remove(schemaId)
+        } else {
+            val prev = map[schemaId]
+            map[schemaId] = EngineFeatureSettings.NeuralChoice(model = name, prediction = prev?.prediction ?: true)
+        }
+        settings.copy(neural = map)
+    }
+
+    override suspend fun setNeuralPrediction(
+        schemaId: String,
+        enabled: Boolean,
+    ) = change { settings ->
+        val prev = settings.neural[schemaId] ?: return@change settings
+        val map = settings.neural.toMutableMap()
+        map[schemaId] = prev.copy(prediction = enabled)
+        settings.copy(neural = map)
+    }
+
+    override suspend fun importNeuralModel(
+        schemaId: String,
+        uri: Uri,
+    ): FeatureChangeResult =
+        storeNeural(
+            schemaId,
+            importFile(uriSource(uri), displayName(uri), storage.neuralModelsDir, ::neuralName, NEURAL),
+        )
+
+    override suspend fun importNeuralModelFromUrl(
+        schemaId: String,
+        url: String,
+        progress: (TransferProgress) -> Unit,
+    ): FeatureChangeResult =
+        storeNeural(schemaId, downloaded(url, storage.neuralModelsDir, ::neuralName, NEURAL, progress))
+
     override fun cancelRunning() = client.cancelCurrent()
 
     private suspend fun storePrediction(imported: Imported): FeatureChangeResult =
@@ -170,6 +213,29 @@ internal class EngineFeaturesGatewayImpl(
                     )
                 }.also { result ->
                     if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+                }
+        }
+
+    private suspend fun storeNeural(
+        schemaId: String,
+        imported: Imported,
+    ): FeatureChangeResult =
+        when (imported) {
+            is Imported.Refused -> imported.result
+            is Imported.Stored ->
+                change { settings ->
+                    val map = settings.neural.toMutableMap()
+                    val prev = map[schemaId]
+                    map[schemaId] =
+                        EngineFeatureSettings.NeuralChoice(
+                            model = imported.file.name,
+                            prediction = prev?.prediction ?: true,
+                        )
+                    settings.copy(
+                        neuralModels =
+                            settings.neuralModels.filter { it.name != imported.file.name } + imported.file,
+                        neural = map,
+                    )
                 }
         }
 
@@ -350,6 +416,8 @@ internal class EngineFeaturesGatewayImpl(
 
     private fun grammarName(sha: String) = "songyan-model-" + sha.take(NAME_DIGEST) + ".gram"
 
+    private fun neuralName(sha: String) = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
+
     private fun displayName(uri: Uri): String? =
         runCatching {
             appContext.contentResolver
@@ -370,6 +438,28 @@ internal class EngineFeaturesGatewayImpl(
                     0L
                 ) {
                     throw IOException("empty grammar model")
+                }
+            }
+
+        private val NEURAL =
+            FileKind(R.string.features_error_neural_file) { file ->
+                if (file.length() < 128L) throw IOException("neural model too small")
+                val header = ByteArray(8)
+                FileInputStream(file).use { stream ->
+                    if (stream.read(header) != 8) throw IOException("unreadable header")
+                }
+                val validMagic =
+                    header[0] == 'S'.code.toByte() &&
+                        header[1] == 'Y'.code.toByte() &&
+                        header[2] == 'L'.code.toByte() &&
+                        header[3] == 'M'.code.toByte()
+                val version =
+                    (header[4].toInt() and 0xFF) or
+                        ((header[5].toInt() and 0xFF) shl 8) or
+                        ((header[6].toInt() and 0xFF) shl 16) or
+                        ((header[7].toInt() and 0xFF) shl 24)
+                if (!validMagic || (version != 1 && version != 2)) {
+                    throw IOException("invalid SYLM header")
                 }
             }
     }

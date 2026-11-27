@@ -193,6 +193,30 @@ internal class EngineFeatures(
                 }
             }
         }
+        val neuralChoice = settings.neural[id]
+        val neuralModelName =
+            neuralChoice?.model?.takeIf { name -> settings.neuralModels.any { it.name == name } }
+        if (neuralModelName != null) {
+            val entries =
+                buildList {
+                    if (neuralChoice.prediction) {
+                        add("        engine/processors/@before 0: songyan_lm_predictor")
+                        add("        engine/translators/@before 0: songyan_lm_predict_translator")
+                    }
+                    add("        engine/filters/@after last: songyan_lm_filter")
+                }
+            val yaml =
+                (
+                    listOf(
+                        "recipe:",
+                        "  Rx: neural_lm",
+                        "patch_files:",
+                        "  $id.custom.yaml:",
+                        "    - patch/+:",
+                    ) + entries
+                ).joinToString("\n") + "\n"
+            recipes += DeclarativeRecipe.parse("neural_lm.recipe.yaml", yaml.toByteArray(Charsets.UTF_8))
+        }
         return Plan(id, typo, typoTarget, fuzzy, fuzzyRules, prediction, lua, grammar, recipes)
     }
 

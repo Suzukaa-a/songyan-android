@@ -81,8 +81,12 @@ class RimeEngineBackend(
             throw EngineBackendError.UnsupportedSchema(schemaID)
         }
         refreshSchemas()
-        mutableSnapshot.value = readEngineSnapshot()
+        val snap = readEngineSnapshot()
+        onSchemaSelected?.invoke(snap.schemaID ?: schemaID)
     }
+
+    /** Optional hook invoked after a schema switch so host runtime can swap per-schema resources. */
+    var onSchemaSelected: (suspend (String) -> Unit)? = null
 
     override var encodingAdapters: List<KeyboardResourceSet.EncodingAdapter> = emptyList()
         private set
@@ -514,6 +518,8 @@ class RimeEngineBackend(
         get() = engine.learningSuppressionIntact
 
     override suspend fun setLearningSuppressed(suppressed: Boolean): Boolean {
+        neuralSuppressed = suppressed
+        catchingNonCancellation { engine.setNeuralEnabled(!suppressed) }
         if (!suppressed) {
             engine.setLearningSuppressed(false)
             if (predictionWasOn) {
@@ -646,6 +652,38 @@ class RimeEngineBackend(
     }
 
     private suspend fun readEngineSnapshot(): EngineSnapshot = publish(engine.readSnapshot())
+
+    private var neuralModelLoaded = false
+    private var loadedNeuralModelPath: String? = null
+    private var neuralSuppressed = false
+
+    suspend fun loadNeuralModel(path: java.io.File): Boolean {
+        val targetPath = path.absolutePath
+        if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return true
+        val ok = catchingNonCancellation { engine.loadNeuralModel(path) }.getOrDefault(false)
+        neuralModelLoaded = ok
+        loadedNeuralModelPath = if (ok) targetPath else null
+        if (ok) {
+            catchingNonCancellation { engine.setNeuralEnabled(!neuralSuppressed) }
+        }
+        return ok
+    }
+
+    suspend fun unloadNeuralModel() {
+        if (!neuralModelLoaded) return
+        catchingNonCancellation { engine.unloadNeuralModel() }
+        neuralModelLoaded = false
+        loadedNeuralModelPath = null
+    }
+
+    suspend fun setNeuralContext(textBeforeCursor: String) {
+        if (!neuralModelLoaded || neuralSuppressed) return
+        catchingNonCancellation { engine.setNeuralContext(textBeforeCursor.takeLast(MAX_NEURAL_CONTEXT_CHARS)) }
+    }
+
+    suspend fun trimNeuralMemory() {
+        catchingNonCancellation { engine.trimNeuralMemory() }
+    }
 
     private suspend fun publish(snapshot: RimeSnapshot): EngineSnapshot {
         val mapped = snapshot.toEngineSnapshot(engine)
@@ -881,6 +919,7 @@ class RimeEngineBackend(
 
 /** The `librime-predict` switch; off while learning is suppressed. */
 private const val PREDICTION_OPTION = "prediction"
+private const val MAX_NEURAL_CONTEXT_CHARS = 96
 
 /** [runCatching] that lets coroutine cancellation through. */
 private inline fun <T> catchingNonCancellation(block: () -> T): Result<T> =

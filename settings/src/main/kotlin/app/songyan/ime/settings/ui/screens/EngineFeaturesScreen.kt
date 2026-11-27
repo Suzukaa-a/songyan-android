@@ -78,9 +78,14 @@ fun EngineFeaturesScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(viewModel::importGrammarModel)
         }
+    val neuralPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let(viewModel::importNeuralModel)
+        }
     var linkTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var fuzzyDialog by rememberSaveable { mutableStateOf(false) }
     var grammarDialog by rememberSaveable { mutableStateOf(false) }
+    var neuralDialog by rememberSaveable { mutableStateOf(false) }
 
     SettingsScaffold(
         title = stringResource(R.string.features_title),
@@ -155,6 +160,10 @@ fun EngineFeaturesScreen(
                         onOpenGrammar = { grammarDialog = true },
                         onImportModel = { modelPicker.launch(arrayOf("*/*")) },
                         onImportModelFromLink = { linkTarget = LINK_GRAMMAR },
+                        onOpenNeural = { neuralDialog = true },
+                        onNeuralPrediction = viewModel::setNeuralPrediction,
+                        onImportNeural = { neuralPicker.launch(arrayOf("*/*")) },
+                        onImportNeuralFromLink = { linkTarget = LINK_NEURAL },
                         onLuaComponent = viewModel::setLuaComponent,
                     )
             }
@@ -166,10 +175,10 @@ fun EngineFeaturesScreen(
             onDismiss = { linkTarget = null },
             onConfirm = { url ->
                 linkTarget = null
-                if (target == LINK_PREDICTION) {
-                    viewModel.importPredictionDatabaseFromUrl(url)
-                } else {
-                    viewModel.importGrammarModelFromUrl(url)
+                when (target) {
+                    LINK_PREDICTION -> viewModel.importPredictionDatabaseFromUrl(url)
+                    LINK_NEURAL -> viewModel.importNeuralModelFromUrl(url)
+                    else -> viewModel.importGrammarModelFromUrl(url)
                 }
             },
         )
@@ -196,6 +205,16 @@ fun EngineFeaturesScreen(
             },
         )
     }
+    if (neuralDialog && snapshot != null) {
+        NeuralModelDialog(
+            snapshot = snapshot,
+            onDismiss = { neuralDialog = false },
+            onSelect = { name ->
+                neuralDialog = false
+                viewModel.setNeuralModel(name)
+            },
+        )
+    }
 }
 
 @Composable
@@ -210,6 +229,10 @@ private fun FeatureRows(
     onOpenGrammar: () -> Unit,
     onImportModel: () -> Unit,
     onImportModelFromLink: () -> Unit,
+    onOpenNeural: () -> Unit,
+    onNeuralPrediction: (Boolean) -> Unit,
+    onImportNeural: () -> Unit,
+    onImportNeuralFromLink: () -> Unit,
     onLuaComponent: (String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -321,6 +344,30 @@ private fun FeatureRows(
             )
         }
     }
+
+    SectionHeader(stringResource(R.string.features_neural_section))
+    SettingsRow(
+        title = stringResource(R.string.features_neural_title),
+        subtitle = neuralLabel(snapshot),
+        onClick = { if (enabled) onOpenNeural() },
+    )
+    SwitchRow(
+        title = stringResource(R.string.features_neural_prediction_title),
+        subtitle = stringResource(R.string.features_neural_prediction_body),
+        checked = snapshot.neuralPrediction,
+        onCheckedChange = onNeuralPrediction,
+        enabled = enabled && snapshot.neuralModel != null,
+    )
+    SettingsRow(
+        title = stringResource(R.string.features_neural_import),
+        subtitle = stringResource(R.string.features_neural_body),
+        onClick = { if (enabled) onImportNeural() },
+    )
+    SettingsRow(
+        title = stringResource(R.string.features_link_import),
+        subtitle = null,
+        onClick = { if (enabled) onImportNeuralFromLink() },
+    )
 
     if (snapshot.luaComponents.isNotEmpty()) {
         SectionHeader(stringResource(R.string.features_lua_section))
@@ -449,8 +496,53 @@ private fun GrammarDialog(
     )
 }
 
+@Composable
+private fun neuralLabel(snapshot: EngineFeaturesSnapshot): String {
+    val active = snapshot.neuralModel ?: return stringResource(R.string.features_neural_off)
+    return snapshot.neuralModels.firstOrNull { it.name == active }?.displayName
+        ?: stringResource(R.string.features_neural_off)
+}
+
+@Composable
+private fun NeuralModelDialog(
+    snapshot: EngineFeaturesSnapshot,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
+) {
+    val options: List<Pair<String?, String>> =
+        listOf(null to stringResource(R.string.features_neural_off)) +
+            snapshot.neuralModels.map { it.name to it.displayName }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.features_neural_dialog_title)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                for ((selection, label) in options) {
+                    val selected = selection == snapshot.neuralModel
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .selectable(selected = selected, role = Role.RadioButton) {
+                                    if (selected) onDismiss() else onSelect(selection)
+                                }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.features_cancel)) } },
+    )
+}
+
 private const val LINK_PREDICTION = "prediction"
 private const val LINK_GRAMMAR = "grammar"
+private const val LINK_NEURAL = "neural"
 
 /** Asks for an https link; the keyboard and settings only go online after this dialog's "Import". */
 @Composable

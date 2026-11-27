@@ -159,6 +159,16 @@ class ImeEngineRuntime(
         if (!shown && swapDeferred) reloadLater()
     }
 
+    fun setNeuralContext(textBeforeCursor: String) {
+        val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
+        scope.launch(ioDispatcher) { runCatching { rimeBackend.setNeuralContext(textBeforeCursor) } }
+    }
+
+    fun trimNeuralMemory() {
+        val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
+        scope.launch(ioDispatcher) { runCatching { rimeBackend.trimNeuralMemory() } }
+    }
+
     /**
      * Main thread only. The user asked for another package from the keyboard menu: the next swap
      * proceeds while the input view is shown, however long the package takes to get ready: the
@@ -310,25 +320,53 @@ class ImeEngineRuntime(
         migrateLearningData(active)
         beforeEngine(active)
         val generationDir = storage.generationDir(active.generation)
-        return try {
-            factory.create(
-                sharedDataDir = File(generationDir, "resources"),
-                userDataDir = LearningData.directory(storage, active.sourceId),
-                compiledDir = File(generationDir, "build"),
-                appName = appName,
-                appVersion = appVersion,
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!stale) throw e
-            // Tables built by an older librime may not load; the rebuild already requested
-            // replaces them, so this is preparation, not a failure.
-            Log.w(TAG, "stale generation did not load; waiting for the rebuild", e)
-            withContext(ioDispatcher) { startGuard?.finished() }
-            withContext(mainDispatcher) { callbacks.onState(EngineRuntimeState.PREPARING) }
-            null
+        val createdHandle =
+            try {
+                factory.create(
+                    sharedDataDir = File(generationDir, "resources"),
+                    userDataDir = LearningData.directory(storage, active.sourceId),
+                    compiledDir = File(generationDir, "build"),
+                    appName = appName,
+                    appVersion = appVersion,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!stale) throw e
+                // Tables built by an older librime may not load; the rebuild already requested
+                // replaces them, so this is preparation, not a failure.
+                Log.w(TAG, "stale generation did not load; waiting for the rebuild", e)
+                withContext(ioDispatcher) { startGuard?.finished() }
+                withContext(mainDispatcher) { callbacks.onState(EngineRuntimeState.PREPARING) }
+                null
+            }
+        if (createdHandle != null) {
+            val rimeBackend = createdHandle.backend as? app.songyan.ime.rime.RimeEngineBackend
+            if (rimeBackend != null) {
+                val syncNeuralForSchema: suspend (String?) -> Unit = { schemaId ->
+                    val modelFile =
+                        withContext(ioDispatcher) {
+                            val store =
+                                app.songyan.ime.storage
+                                    .EngineFeatureStore(storage)
+                            val settings = store.read()
+                            val chosen = schemaId?.let { settings.neural[it]?.model }
+                            chosen?.let { store.neuralModel(settings, it) }
+                                ?: storage.activeNeuralModelFile.takeIf {
+                                    settings.neuralModels.isEmpty() && settings.neural.isEmpty() && it.isFile
+                                }
+                        }
+                    if (modelFile != null) {
+                        runCatching { rimeBackend.loadNeuralModel(modelFile) }
+                    } else {
+                        runCatching { rimeBackend.unloadNeuralModel() }
+                    }
+                }
+                rimeBackend.onSchemaSelected = { schemaId -> syncNeuralForSchema(schemaId) }
+                syncNeuralForSchema(rimeBackend.currentSnapshot().schemaID)
+            }
         }
+        return createdHandle
     }
 
     /**

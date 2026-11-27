@@ -913,6 +913,54 @@ class RimeEngine private constructor(
         }
     }
 
+    // ---- SongyanLM (.sylm) neural rerank & post-commit prediction ----------
+
+    suspend fun loadNeuralModel(path: File): Boolean =
+        dispatcher.onEngine {
+            RimeNative.nativeLmLoadModel(path.absolutePath)
+        }
+
+    suspend fun unloadNeuralModel() {
+        dispatcher.onEngine {
+            RimeNative.nativeLmUnloadModel()
+        }
+    }
+
+    suspend fun isNeuralModelLoaded(): Boolean =
+        dispatcher.onEngine {
+            RimeNative.nativeLmIsLoaded()
+        }
+
+    suspend fun setNeuralEnabled(enabled: Boolean) {
+        dispatcher.onEngine {
+            RimeNative.nativeLmSetEnabled(enabled)
+        }
+    }
+
+    suspend fun setNeuralContext(textBeforeCursor: String) {
+        dispatcher.onEngine {
+            RimeNative.nativeLmSetContext(textBeforeCursor)
+        }
+    }
+
+    suspend fun trimNeuralMemory() {
+        dispatcher.onEngine {
+            RimeNative.nativeLmTrimMemory()
+        }
+    }
+
+    suspend fun predictNeuralNext(
+        beamWidth: Int = 4,
+        maxSteps: Int = 2,
+        topK: Int = 6,
+    ): List<String> =
+        dispatcher.onEngine {
+            RimeNative
+                .nativeLmPredictNext(beamWidth, maxSteps, topK)
+                ?.mapNotNull { it?.takeIf(String::isNotEmpty) }
+                .orEmpty()
+        }
+
     companion object {
         /** librime app_name; the "rime." prefix makes librime recycle old log files. */
         const val DEFAULT_APP_NAME = "rime.songyan"

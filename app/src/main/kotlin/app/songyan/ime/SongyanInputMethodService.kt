@@ -1077,7 +1077,13 @@ class SongyanInputMethodService : InputMethodService() {
         // The clipboard is only read while the keyboard is on screen in a field that may be observed;
         // a clip copied while it was hidden is taken now.
         clipboardRecorder.setCaptureAllowed(!policy.privateInput)
-        if (!policy.privateInput) clipboardRecorder.catchUp()
+        if (!policy.privateInput) {
+            clipboardRecorder.catchUp()
+            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+            runtime?.setNeuralContext(beforeCursor)
+        } else {
+            runtime?.trimNeuralMemory()
+        }
         controller?.onWindowShown()
         updateAutomaticCaps()
         root?.requestApplyInsets()
@@ -1120,6 +1126,10 @@ class SongyanInputMethodService : InputMethodService() {
         if (movedAway) controller?.discardComposition()
         if (editor.selectionMovedExternally) controller?.onSelectionMovedExternally()
         controller?.onEditorSelectionChanged(newSelStart, newSelEnd)
+        if (!policy.privateInput && candidatesStart == -1 && candidatesEnd == -1) {
+            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+            runtime?.setNeuralContext(beforeCursor)
+        }
         updateAutomaticCaps()
     }
 
@@ -1223,7 +1233,10 @@ class SongyanInputMethodService : InputMethodService() {
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_UI_HIDDEN) controller?.trimMemory()
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            controller?.trimMemory()
+            runtime?.trimNeuralMemory()
+        }
     }
 
     override fun onKeyDown(

@@ -100,6 +100,7 @@
     <string name="scheme_import_error_keyboard_companion">This input scheme cannot be set up for the 14-, 18- and 9-key layouts, so it was not imported. Check its configuration files.</string>
     <string name="features_error_prediction_file">The selected file is not a valid prediction database (predict.db).</string>
     <string name="features_error_grammar_file">The selected file is not a usable grammar model (.gram).</string>
+    <string name="features_error_neural_file">The selected file is not a usable language model (.sylm).</string>
     <string name="features_error_too_large">The file is too large. The limit is 512 MB.</string>
     <string name="features_error_read">The selected file could not be opened. Choose it again.</string>
     <string name="features_error_save">Could not save. Try again.</string>

@@ -23,6 +23,9 @@ data class EngineFeaturesSnapshot(
     val grammar: Availability = Availability.UNSUPPORTED,
     val grammarModels: List<StoredFeatureFile> = emptyList(),
     val grammarChoice: GrammarSelection = GrammarSelection.SchemeDefault,
+    val neuralModels: List<StoredFeatureFile> = emptyList(),
+    val neuralModel: String? = null,
+    val neuralPrediction: Boolean = true,
 )
 
 data class StoredFeatureFile(
@@ -110,6 +113,27 @@ interface EngineFeaturesGateway {
         schemaId: String,
         selection: GrammarSelection,
     ): FeatureChangeResult
+
+    suspend fun setNeuralModel(
+        schemaId: String,
+        name: String?,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    suspend fun setNeuralPrediction(
+        schemaId: String,
+        enabled: Boolean,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    suspend fun importNeuralModel(
+        schemaId: String,
+        uri: Uri,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    suspend fun importNeuralModelFromUrl(
+        schemaId: String,
+        url: String,
+        progress: (TransferProgress) -> Unit = {},
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
 }
 
 class UnavailableEngineFeaturesGateway : EngineFeaturesGateway {

@@ -12,6 +12,9 @@
 #include "rime_api.h"
 #include "rime_bridge.h"
 #include "RimeLeversSupport.h"
+#ifdef RB_WITH_SONGYAN_LM
+#include "songyan_lm_rime.h"
+#endif
 
 // Link shims: a statically linked plugin module is dropped unless something
 // references its registration entry point. All four are C-linkage functions
@@ -312,6 +315,9 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
 #ifdef RB_WITH_T9
     rb_require_t9();
 #endif
+#ifdef RB_WITH_SONGYAN_LM
+    sylm_rime_register_module();
+#endif
   } catch (...) {
     return JNI_ERR;
   }
@@ -334,8 +340,12 @@ ENTRY jlong JNI_FN(nativeEngineCreate)(JNIEnv* env, jclass, jstring shared, jstr
   ScopedString user_data(env, user);
   ScopedString app_name(env, app);
   ScopedString app_version(env, version);
-  return reinterpret_cast<jlong>(rb_engine_create(shared_data.c_str(), user_data.c_str(),
-                                                  app_name.c_str(), app_version.c_str()));
+  rb_engine* created = rb_engine_create(shared_data.c_str(), user_data.c_str(),
+                                        app_name.c_str(), app_version.c_str());
+#ifdef RB_WITH_SONGYAN_LM
+  if (created != nullptr) sylm_rime_register_module();
+#endif
+  return reinterpret_cast<jlong>(created);
   SONGYAN_JNI_CATCH(static_cast<jlong>(0))
 }
 
@@ -348,9 +358,13 @@ ENTRY jlong JNI_FN(nativeEngineCreatePrebuilt)(JNIEnv* env, jclass, jstring shar
   ScopedString app_name(env, app);
   ScopedString app_version(env, version);
   ScopedString prebuilt_dir(env, prebuilt);
-  return reinterpret_cast<jlong>(rb_engine_create_prebuilt(
+  rb_engine* created = rb_engine_create_prebuilt(
       shared_data.c_str(), user_data.c_str(), app_name.c_str(), app_version.c_str(),
-      prebuilt_dir.c_str()));
+      prebuilt_dir.c_str());
+#ifdef RB_WITH_SONGYAN_LM
+  if (created != nullptr) sylm_rime_register_module();
+#endif
+  return reinterpret_cast<jlong>(created);
   SONGYAN_JNI_CATCH(static_cast<jlong>(0))
 }
 
@@ -868,4 +882,105 @@ ENTRY jboolean JNI_FN(nativeDeploySchema)(JNIEnv* env, jclass, jstring file) {
   ScopedString path(env, file);
   return api->deploy_schema(path.c_str()) ? JNI_TRUE : JNI_FALSE;
   SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+// ---- SongyanLM (.sylm) neural rerank & post-commit prediction --------------
+
+ENTRY jboolean JNI_FN(nativeLmLoadModel)(JNIEnv* env, jclass, jstring path) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  ScopedString p(env, path);
+  if (p.c_str() == nullptr) return JNI_FALSE;
+  return sylm_rime_load_model(p.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)env;
+  (void)path;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY void JNI_FN(nativeLmUnloadModel)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_unload_model();
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jboolean JNI_FN(nativeLmIsLoaded)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  return sylm_rime_is_loaded() != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY void JNI_FN(nativeLmSetEnabled)(JNIEnv*, jclass, jboolean enabled) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_set_enabled(enabled == JNI_TRUE ? 1 : 0);
+#else
+  (void)enabled;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY void JNI_FN(nativeLmSetPendingKeys)(JNIEnv*, jclass, jint pending) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_set_pending_keys(static_cast<int>(pending));
+#else
+  (void)pending;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY void JNI_FN(nativeLmSetContext)(JNIEnv* env, jclass, jstring text) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  ScopedString ctx(env, text);
+  if (ctx.c_str() != nullptr) {
+    sylm_rime_set_context(ctx.c_str(), std::strlen(ctx.c_str()));
+  }
+#else
+  (void)env;
+  (void)text;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY void JNI_FN(nativeLmTrimMemory)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_trim_memory();
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jobjectArray JNI_FN(nativeLmPredictNext)(
+    JNIEnv* env, jclass, jint beam_width, jint max_steps, jint top_k) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  int k = std::clamp(static_cast<int>(top_k), 1, 16);
+  std::vector<sylm_prediction_t> preds(static_cast<size_t>(k));
+  int n = sylm_rime_predict_next(
+      static_cast<int>(beam_width), static_cast<int>(max_steps), k, preds.data());
+  if (n <= 0) return nullptr;
+  std::vector<std::string> out;
+  out.reserve(static_cast<size_t>(n));
+  for (int i = 0; i < n; ++i) {
+    out.emplace_back(preds[static_cast<size_t>(i)].text);
+  }
+  return ToJavaStringArray(env, out);
+#else
+  (void)env;
+  (void)beam_width;
+  (void)max_steps;
+  (void)top_k;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
 }

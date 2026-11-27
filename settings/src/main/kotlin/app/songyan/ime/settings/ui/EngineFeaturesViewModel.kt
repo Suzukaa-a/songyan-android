@@ -104,6 +104,17 @@ class EngineFeaturesViewModel(
 
     fun setGrammar(selection: GrammarSelection) = withSchema { gateway.setGrammar(it, selection) }
 
+    fun setNeuralModel(name: String?) = withSchema { gateway.setNeuralModel(it, name) }
+
+    fun setNeuralPrediction(enabled: Boolean) = withSchema { gateway.setNeuralPrediction(it, enabled) }
+
+    fun importNeuralModel(uri: Uri) = withSchema { gateway.importNeuralModel(it, uri) }
+
+    fun importNeuralModelFromUrl(url: String) {
+        val id = schemaId ?: return
+        launchDownload(url) { link, progress -> gateway.importNeuralModelFromUrl(id, link, progress) }
+    }
+
     fun consumeFailure() {
         mutable.update { it.copy(failure = null, failed = false, retryable = false) }
     }

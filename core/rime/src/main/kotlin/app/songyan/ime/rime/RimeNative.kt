@@ -360,4 +360,26 @@ internal object RimeNative {
             highlightedSyllables = strings.getOrNull(6)?.let { RimeHighlightedSyllables.fromJson(it) },
         )
     }
+
+    // ---- SongyanLM (.sylm) neural rerank & prediction ----------------------
+
+    external fun nativeLmLoadModel(path: String): Boolean
+
+    external fun nativeLmUnloadModel()
+
+    external fun nativeLmIsLoaded(): Boolean
+
+    external fun nativeLmSetEnabled(enabled: Boolean)
+
+    external fun nativeLmSetPendingKeys(pending: Int)
+
+    external fun nativeLmSetContext(text: String)
+
+    external fun nativeLmTrimMemory()
+
+    external fun nativeLmPredictNext(
+        beamWidth: Int,
+        maxSteps: Int,
+        topK: Int,
+    ): Array<String?>?
 }

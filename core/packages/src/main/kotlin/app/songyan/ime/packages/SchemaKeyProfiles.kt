@@ -257,7 +257,7 @@ object SchemaKeyProfiles {
     }
 
     /** Group references (`$1`, `${1}`) and escapes in a replacement are syntax, not written text. */
-    private val REPLACEMENT_SYNTAX = Regex("""\$\{?\d+}?|\\(.)""")
+    private val REPLACEMENT_SYNTAX = Regex("""\$\{?\d+\}?|\\(.)""")
 
     /** The text [rule] writes into a spelling; the pattern and regex syntax only match. */
     private fun written(rule: AlgebraRule): String =

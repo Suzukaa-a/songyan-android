@@ -576,9 +576,10 @@ class CandidateBarView(
         invalidate()
     }
 
-    /** The highlight in the numbering of [Entry.absoluteIndex]. */
+    /** The highlight in the numbering of [Entry.absoluteIndex]; predictions are tap-only, not Space-confirmed. */
     private fun highlightOf(value: EngineSnapshot): Int =
         when {
+            value.isPrediction -> -1
             value.highlightedIndex < 0 -> -1
             value.pageSize > 0 -> value.pageIndex * value.pageSize + value.highlightedIndex
             else -> value.highlightedIndex

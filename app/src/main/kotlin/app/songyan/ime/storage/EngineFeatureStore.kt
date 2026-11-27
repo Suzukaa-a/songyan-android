@@ -69,6 +69,15 @@ class EngineFeatureStore(
         return storage.grammarModelFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
     }
 
+    /** The stored neural language model named [name] in [settings], or null. */
+    fun neuralModel(
+        settings: EngineFeatureSettings,
+        name: String,
+    ): File? {
+        val stored = settings.neuralModels.firstOrNull { it.name == name } ?: return null
+        return storage.neuralModelFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
+    }
+
     /** Deletes stored feature files [settings] does not name (and abandoned temporary files). Call inside [lock]. */
     fun deleteUnnamed(settings: EngineFeatureSettings) {
         val database = settings.predictionDatabase?.name
@@ -79,6 +88,10 @@ class EngineFeatureStore(
         val models = settings.grammarModels.map { it.name }.toSet()
         for (file in storage.grammarModelsDir.listFiles().orEmpty()) {
             if (file.isFile && file.name !in models) file.delete()
+        }
+        val neural = settings.neuralModels.map { it.name }.toSet()
+        for (file in storage.neuralModelsDir.listFiles().orEmpty()) {
+            if (file.isFile && file.name !in neural && file != storage.activeNeuralModelFile) file.delete()
         }
     }
 

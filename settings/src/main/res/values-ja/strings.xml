@@ -230,6 +230,14 @@
     <string name="features_grammar_import">文法モデルをインポート（.gram）</string>
     <string name="features_grammar_unsupported">この入力方式は文法モデルに対応していません。</string>
     <string name="features_grammar_dialog_title">文法モデルを選択</string>
+    <string name="features_neural_section">言語モデル</string>
+    <string name="features_neural_title">言語モデル</string>
+    <string name="features_neural_body">文脈に応じて候補を並べ替え、次の語句を予測します。</string>
+    <string name="features_neural_off">オフ</string>
+    <string name="features_neural_import">言語モデル（.sylm）を読み込む</string>
+    <string name="features_neural_dialog_title">言語モデルを選択</string>
+    <string name="features_neural_prediction_title">次の語句を予測</string>
+    <string name="features_neural_prediction_body">オフにすると確定後の予測を出さず、入力中の候補並べ替えのみ行います。</string>
     <string name="features_lua_section">Lua 機能</string>
     <string name="features_lua_processors">キー処理</string>
     <string name="features_lua_segmentors">分割</string>

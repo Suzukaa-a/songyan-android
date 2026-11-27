@@ -32,6 +32,10 @@ class AppStorage(
     val featuresDir: File = File(rimeRoot, "features")
     val featureSettingsFile: File = File(featuresDir, "settings.json")
     val grammarModelsDir: File = File(featuresDir, "grammar")
+    val neuralModelsDir: File = File(featuresDir, "neural")
+    val activeNeuralModelFile: File = File(neuralModelsDir, "songyan_lm.sylm")
+
+    fun neuralModelFile(name: String): File = File(neuralModelsDir, name)
 
     /**
      * Imported sources that may still be being written. Lives next to (never inside)

@@ -231,6 +231,14 @@
     <string name="features_grammar_import">匯入語法模型（.gram）</string>
     <string name="features_grammar_unsupported">這個輸入方式不支援語法模型。</string>
     <string name="features_grammar_dialog_title">選擇語法模型</string>
+    <string name="features_neural_section">語言模型</string>
+    <string name="features_neural_title">語言模型</string>
+    <string name="features_neural_body">開啟後，依上下文排序候選並預測後續用詞。</string>
+    <string name="features_neural_off">關閉</string>
+    <string name="features_neural_import">匯入語言模型（.sylm）</string>
+    <string name="features_neural_dialog_title">選擇語言模型</string>
+    <string name="features_neural_prediction_title">上屏聯想預測</string>
+    <string name="features_neural_prediction_body">關閉後仍保留打字時的候選重排，不再於詞句上屏後彈出聯想。</string>
     <string name="features_lua_section">Lua 功能</string>
     <string name="features_lua_processors">按鍵處理</string>
     <string name="features_lua_segmentors">分詞</string>

@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 「纠错与联想」新增「语言模型（.sylm）」：可按输入方式分别选择已导入的端侧语言模型进行候选重排与上屏后联想，支持从本地文件或链接导入，并可单独关闭「上屏联想预测」仅保留打字重排。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「点按时」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
 ### 修复
@@ -14,6 +15,7 @@
 
 ### New
 
+- Added Language model (`.sylm`) under Corrections and suggestions: pick an imported on-device language model per input method for candidate reranking and post-commit prediction, import from a local file or link, and toggle Next-word prediction independently while keeping live typing reranking.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
 
 ### Fixed

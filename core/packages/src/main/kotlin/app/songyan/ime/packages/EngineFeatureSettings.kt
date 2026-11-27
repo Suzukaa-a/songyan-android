@@ -30,6 +30,10 @@ data class EngineFeatureSettings(
     @SerialName("grammarModels") val grammarModels: List<StoredFile> = emptyList(),
     /** Input method id to its grammar choice; absent keeps what the scheme itself configures. */
     @SerialName("grammar") val grammar: Map<String, GrammarChoice> = emptyMap(),
+    /** Imported neural language models (.sylm). */
+    @SerialName("neuralModels") val neuralModels: List<StoredFile> = emptyList(),
+    /** Input method id to its neural language model choice; absent means off. */
+    @SerialName("neural") val neural: Map<String, NeuralChoice> = emptyMap(),
 ) {
     /** A file the app stored for the engine, with its identity for the published revision. */
     @Serializable
@@ -48,6 +52,13 @@ data class EngineFeatureSettings(
     ) {
         val isOff: Boolean get() = model == null
     }
+
+    /** Per-schema neural language model choice and post-commit prediction toggle. */
+    @Serializable
+    data class NeuralChoice(
+        @SerialName("model") val model: String? = null,
+        @SerialName("prediction") val prediction: Boolean = true,
+    )
 
     /** The fuzzy pairs of [schemaId] that this build knows, in [FuzzyPinyin.allPairs] order. */
     fun fuzzyPairs(schemaId: String): Set<String> =

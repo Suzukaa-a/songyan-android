@@ -103,6 +103,7 @@
     <string name="scheme_import_error_keyboard_companion">这个输入方案无法用于 14 键、18 键和 9 键，没有导入。请检查方案里的配置文件。</string>
     <string name="features_error_prediction_file">所选文件不是有效的联想词库（predict.db）。</string>
     <string name="features_error_grammar_file">所选文件不是可用的语法模型（.gram）。</string>
+    <string name="features_error_neural_file">所选文件不是可用的语言模型（.sylm）。</string>
     <string name="features_error_too_large">文件太大，最大支持 512 MB。</string>
     <string name="features_error_read">无法打开所选文件，请重新选择。</string>
     <string name="features_error_save">未能保存，请重试。</string>

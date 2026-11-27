@@ -62,7 +62,7 @@ class SchemaKeyProfileTest {
           initials: "abcdefghijklmnopqrstuvwxyz"
           delimiter: " '"
           algebra:
-        ${algebra.joinToString("\n") { "    - \"$it\"" }}
+        ${algebra.joinToString("\n        ") { "    - \"$it\"" }}
         translator:
           dictionary: d
         """.trimIndent()
@@ -81,9 +81,31 @@ class SchemaKeyProfileTest {
     fun aSymbolTheSpellingRulesUseStaysRequired() {
         val microsoft =
             SchemaKeyProfiles.compute(
-                spellerSchema("abcdefghijklmnopqrstuvwxyz;", listOf("xform/^o;\$/ong/")),
+                spellerSchema("abcdefghijklmnopqrstuvwxyz;", listOf("xform/^([a-z]*)ing\$/\$1;/")),
             )
         assertEquals(listOf("'"), microsoft.optionalCodes)
+    }
+
+    @Test
+    fun regexSyntaxAndDroppableTonesDoNotMakeASymbolRequired() {
+        // Wanxiang's speller: tones written as 7890 that a derive rule drops again, and rules full of
+        // `$1`, `\d` and `/` that no spelling contains. The plain 26-key board types it.
+        val wanxiang =
+            SchemaKeyProfiles.compute(
+                spellerSchema(
+                    "abcdefghijklmnopqrstuvwxyz1234567890`;/\\\\",
+                    listOf(
+                        "xform/^([a-z]+)\$/\$1④/",
+                        "xlit/①②③④/7890",
+                        "xform/^ng(\\\\d)/eng\$1/",
+                        "derive/(.+)(\\\\d)/\$1/",
+                    ),
+                ),
+            )
+        assertEquals(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "`", ";", "/", "\\", "'"),
+            wanxiang.optionalCodes,
+        )
     }
 
     @Test

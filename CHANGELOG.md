@@ -9,6 +9,7 @@
 ### 修复
 
 - 「我的键盘」里没在使用的输入方案也会列出 14 键、18 键和 9 键，还没准备好的显示「正在准备…」，不再只显示 26 键。
+- 万象拼音等输入方案在「添加键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
 
 ### New
 
@@ -17,6 +18,7 @@
 ### Fixed
 
 - My Keyboards now lists 14-, 18- and 9-key keyboards for input schemes not in use, showing "Preparing…" until they are ready, instead of only 26 keys.
+- Add a keyboard again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
 
 ## 0.2.0 (2026-11-20)
 

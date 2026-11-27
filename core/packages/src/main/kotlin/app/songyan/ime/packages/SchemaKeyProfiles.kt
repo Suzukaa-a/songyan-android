@@ -16,7 +16,7 @@ object SchemaKeyProfiles {
     private const val MAX_STROKES = 5
 
     /** Bumped whenever the rule that sorts codes into required and optional changes. */
-    private const val OPTIONAL_REVISION = 2
+    private const val OPTIONAL_REVISION = 3
 
     /** Never throws: a schema that cannot be read has an unknown profile. */
     fun compute(compiledSchema: String): SchemaKeyProfile {
@@ -36,11 +36,12 @@ object SchemaKeyProfiles {
         }
         add(alphabet)
         add(speller["initials"] as? String)
-        // A symbol the spelling rules never mention is no part of the spelling (rime-ice's backtick only
-        // opens the auxiliary filter), so a board may go without it. With no rules to read, none is known.
-        val algebra = speller["algebra"].asStringList().orEmpty().joinToString("\n")
+        // A symbol no spelling rule writes is no part of the spelling (rime-ice's backtick only opens the
+        // auxiliary filter), and one a derive rule drops again (wanxiang's tone digits) can be left out,
+        // so a board may go without either. With no rules to read, none is known.
+        val rules = speller["algebra"].asStringList().orEmpty().mapNotNull(::parseRule)
         val required =
-            if (algebra.isEmpty()) codes.toSet() else codes.filter { it[0].isLetter() || it in algebra }.toSet()
+            if (rules.isEmpty()) codes.toSet() else codes.filter { it[0].isLetter() || spells(it, rules) }.toSet()
         add((speller["delimiter"] as? String) ?: DEFAULT_DELIMITER)
 
         val namespaces = namespacesOf(translators)
@@ -239,6 +240,52 @@ object SchemaKeyProfiles {
             return source.zip(target) { code, label -> SchemaKeyProfile.Stroke(code, label) }
         }
         return emptyList()
+    }
+
+    /** One spelling-algebra rule: `op` + separator + pattern + separator + replacement. */
+    private class AlgebraRule(
+        val op: String,
+        val pattern: String,
+        val replacement: String,
+    )
+
+    private fun parseRule(text: String): AlgebraRule? {
+        val opEnd = text.indexOfFirst { !it.isLetter() }
+        if (opEnd <= 0) return null
+        val parts = text.substring(opEnd + 1).split(text[opEnd])
+        return AlgebraRule(text.substring(0, opEnd), parts.getOrElse(0) { "" }, parts.getOrElse(1) { "" })
+    }
+
+    /** Group references (`$1`, `${1}`) and escapes in a replacement are syntax, not written text. */
+    private val REPLACEMENT_SYNTAX = Regex("""\$\{?\d+}?|\\(.)""")
+
+    /** The text [rule] writes into a spelling; the pattern and regex syntax only match. */
+    private fun written(rule: AlgebraRule): String =
+        when (rule.op) {
+            "xlit" -> rule.replacement
+            "xform", "derive", "abbrev", "fuzz" -> REPLACEMENT_SYNTAX.replace(rule.replacement) { it.groupValues[1] }
+            else -> ""
+        }
+
+    /**
+     * Whether [code] must be typed for some spelling: a rule writes it and no derive rule drops it
+     * again. Drops are tested on a code that ends or starts a syllable, where tones and markers sit.
+     */
+    private fun spells(
+        code: String,
+        rules: List<AlgebraRule>,
+    ): Boolean {
+        if (rules.none { code in written(it) }) return false
+        val samples = listOf("a$code", "${code}a")
+        return rules.none { rule ->
+            rule.op == "derive" &&
+                samples.any { sample ->
+                    runCatching {
+                        val regex = Regex(rule.pattern)
+                        regex.containsMatchIn(sample) && code !in regex.replace(sample, rule.replacement)
+                    }.getOrDefault(false)
+                }
+        }
     }
 
     private fun String.codePointsList(): List<String> = codePoints().toArray().map { String(Character.toChars(it)) }

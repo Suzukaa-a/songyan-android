@@ -281,7 +281,8 @@ object ApplicableLayouts {
      * The keyboards [scheme] could have, each naming its layout, in the order they are offered: per
      * shape its engine data can run (folded shapes only for syllabic schemes), on the identity shape
      * the layouts the key profile asks for first (the stroke pad; the 26-key board with the missing
-     * codes when plain 26 lacks them, which a syllabic scheme only gets as an extra choice), then the
+     * codes when plain 26 lacks them, which a syllabic scheme only gets as an extra choice unless plain
+     * 26 lacks a code its spelling needs), then the
      * physical boards of its family and the user's layouts that fit the input method and shape.
      */
     fun entries(
@@ -300,10 +301,9 @@ object ApplicableLayouts {
                 val shape = PublishedKeyboard(scheme.id, kind)
                 val candidates = registry.mainLayoutCandidates(shape.compositionKey(), families).map { it.id }
                 val ordered = boards.filter { it in candidates } + candidates.filter { it !in boards }
-                val entries =
-                    ordered
-                        .map { id -> entry(shape.copy(board = id), registry, profile, kind) }
-                        .filter { !lacksRequiredCodes(it, registry, profile) }
+                // Every layout stays listed: which codes a scheme needs is read from its rules and can be
+                // wrong, so a layout that seems short of keys carries a warning instead of disappearing.
+                val entries = ordered.map { id -> entry(shape.copy(board = id), registry, profile, kind) }
                 // A family with physical boards of its own keeps them; nothing is generated beside them.
                 if (kind == KeyboardLayoutKind.QWERTY26 && profile != null && boards.isEmpty()) {
                     withGenerated(scheme.id, shape, entries, profile)
@@ -311,25 +311,6 @@ object ApplicableLayouts {
                     entries
                 }
             }
-    }
-
-    /**
-     * A 26-key layout that has no key for a code the speller needs cannot type the scheme: it is not
-     * offered. Missing only a delimiter or a reverse-lookup prefix or suffix is fine.
-     */
-    private fun lacksRequiredCodes(
-        entry: Entry,
-        registry: LayoutRegistry,
-        profile: SchemaKeyProfile?,
-    ): Boolean {
-        if (profile == null ||
-            entry.generated != null ||
-            entry.keyboard.layout != KeyboardLayoutKind.QWERTY26
-        ) {
-            return false
-        }
-        val layout = entry.keyboard.board?.let(registry::resolvedLayout) ?: return false
-        return LayoutCodeCoverage.missingRequired(layout, profile).isNotEmpty()
     }
 
     private fun entry(
@@ -367,6 +348,9 @@ object ApplicableLayouts {
         val plainMissing = LayoutCodeCoverage.missing(plain, profile)
         val strokes = profile.kind == SchemaKeyProfile.Kind.STROKES && profile.strokes.isNotEmpty()
         val keys26 = plainMissing.isNotEmpty()
+        // The board with every code comes first, so it is the one ticked by default, when the plain one
+        // lacks a code the spelling needs.
+        val plainShort = LayoutCodeCoverage.missingRequired(plain, profile).isNotEmpty()
 
         fun generated(
             id: String,
@@ -380,7 +364,7 @@ object ApplicableLayouts {
         val rest = entries.filter { it.keyboard.board !in own }
         return when {
             strokesEntry != null -> listOfNotNull(strokesEntry) + rest + listOfNotNull(keys26Entry)
-            profile.kind == SchemaKeyProfile.Kind.SHAPE_CODE -> listOfNotNull(keys26Entry) + rest
+            profile.kind == SchemaKeyProfile.Kind.SHAPE_CODE || plainShort -> listOfNotNull(keys26Entry) + rest
             else -> rest + listOfNotNull(keys26Entry)
         }
     }

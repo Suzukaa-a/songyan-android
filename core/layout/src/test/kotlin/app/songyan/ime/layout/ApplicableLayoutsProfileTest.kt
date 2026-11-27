@@ -80,7 +80,7 @@ class ApplicableLayoutsProfileTest {
     }
 
     @Test
-    fun aLayoutWithoutKeysForTheSpellerAlphabetIsNotOffered() {
+    fun aLayoutWithoutKeysForTheSpellerAlphabetIsListedWithAWarning() {
         val alphabet = "1qaz2wsxedcrfv5tgbyhnujm8ik,9ol.0p;/-".map { it.toString() }
         val zhuyin = SchemaKeyProfile(Kind.SYLLABIC, alphabet + "'", optionalCodes = listOf("'"))
         val family = LayoutFamilyContext.of("bopomofo" to InputSchemeFamily.ZHUYIN)
@@ -90,9 +90,11 @@ class ApplicableLayoutsProfileTest {
                 registry,
                 family,
             )
-        assertEquals(listOf("zhuyin41"), offered.map { it.keyboard.board })
+        assertEquals(listOf("zhuyin41", "qwerty26"), offered.map { it.keyboard.board })
+        assertEquals(emptyList<String>(), offered[0].missingCodes)
+        assertEquals(listOf("1", "2", "5", "8", ",", "9", ".", "0", ";", "/", "-"), offered[1].missingCodes)
 
-        // Only the delimiter missing: still offered, and nothing to warn about.
+        // Only the delimiter missing: nothing to warn about.
         val pinyin = SchemaKeyProfile(Kind.SYLLABIC, letters + "'", optionalCodes = listOf("'"))
         val plain = entries("pinyin", pinyin).first { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 }
         assertEquals(emptyList<String>(), plain.missingCodes)
@@ -107,10 +109,11 @@ class ApplicableLayoutsProfileTest {
     }
 
     @Test
-    fun aSymbolTheSpellingUsesHidesPlainTwentySix() {
+    fun aSymbolTheSpellingUsesPutsTheCodeBoardFirstAndWarnsOnPlainTwentySix() {
         val microsoft = SchemaKeyProfile(Kind.SYLLABIC, letters + listOf(";", "'"), optionalCodes = listOf("'"))
         val list = entries("microsoft", microsoft).filter { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 }
-        assertEquals(listOf("qwerty26#auto.microsoft.keys26"), boards(list))
+        assertEquals(listOf("qwerty26#auto.microsoft.keys26", "qwerty26#qwerty26"), boards(list))
+        assertEquals(listOf(";"), list[1].missingCodes)
     }
 
     @Test

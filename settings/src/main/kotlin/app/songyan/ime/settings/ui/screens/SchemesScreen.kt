@@ -59,9 +59,9 @@ import app.songyan.ime.settings.ui.RimeConfigUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.StoredSourceUiState
 import app.songyan.ime.settings.ui.components.GrammarModelActions
-import app.songyan.ime.settings.ui.components.GrammarModelCard
 import app.songyan.ime.settings.ui.components.ImportKind
 import app.songyan.ime.settings.ui.components.ImportStatusCard
+import app.songyan.ime.settings.ui.components.ImportedModelsCard
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
@@ -145,13 +145,6 @@ fun SchemesScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) onImportDictionaryFile(uris, importTarget)
         }
-    val grammarPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) grammarModel?.onImportFile?.invoke(uri)
-        }
-    var grammarCardDismissed by rememberSaveable { mutableStateOf(false) }
-    // A new import brings its own card, even when the one before was closed.
-    LaunchedEffect(schemeRunning) { if (schemeRunning) grammarCardDismissed = false }
     var showUrlDialog by rememberSaveable { mutableStateOf(false) }
     var urlText by rememberSaveable { mutableStateOf("") }
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
@@ -291,23 +284,12 @@ fun SchemesScreen(
                     )
                 }
             }
-            val required = (schemeImport as? SchemeImportUiState.Succeeded)?.info?.requiredModels.orEmpty()
-            if (grammarModel != null && required.isNotEmpty() && !grammarCardDismissed) {
-                item(key = "grammar_model_card") {
-                    GrammarModelCard(
-                        paths = required,
-                        state = grammarModel.state,
-                        actions =
-                            grammarModel.actions.copy(
-                                onPickFile = { grammarPicker.launch(arrayOf("*/*")) },
-                                onDismiss = {
-                                    grammarCardDismissed = true
-                                    grammarModel.actions.onDismiss()
-                                },
-                            ),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
+            item(key = "grammar_model_card") {
+                ImportedModelsCard(
+                    schemeImport,
+                    grammarModel,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
             item { SectionHeader(stringResource(R.string.schemes_dictionary_section)) }
             if (importedDictionary != null) {

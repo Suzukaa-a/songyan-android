@@ -16,10 +16,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.LocaleManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import app.songyan.ime.settings.state.ImeStatus
+import app.songyan.ime.settings.state.ImportedSchemeInfo
 import app.songyan.ime.settings.state.RecommendedSchemes
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.onboardingProgress
+import app.songyan.ime.settings.ui.EngineFeaturesUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
+import app.songyan.ime.settings.ui.components.GrammarModelActions
+import app.songyan.ime.settings.ui.screens.GrammarModelCardInput
 import app.songyan.ime.settings.ui.screens.OnboardingScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Assert.assertEquals
@@ -180,5 +184,49 @@ class OnboardingScreenTest {
         show(ImeStatus(enabled = true, selected = true), typed = true)
         compose.onNodeWithText(str(R.string.tryout_hint)).assertExists()
         compose.onNodeWithText(str(R.string.onboarding_done)).assertExists()
+    }
+
+    private val modelDownloads = mutableListOf<String>()
+
+    private fun grammarInput() =
+        GrammarModelCardInput(
+            state = EngineFeaturesUiState(),
+            actions =
+                GrammarModelActions(
+                    onDownload = { modelDownloads += it },
+                    onPickFile = {},
+                    onCancel = {},
+                    onRetry = {},
+                    onDismissFailure = {},
+                    onOpenFeatures = {},
+                    onDismiss = {},
+                ),
+            onImportFile = {},
+        )
+
+    private fun needingModel() =
+        SchemeImportUiState.Succeeded(
+            ImportedSchemeInfo("万象拼音", listOf("wanxiang"), true, requiredModels = listOf("wanxiang-lts-zh-hans.gram")),
+        )
+
+    @Test
+    fun aDownloadThatNeedsAGrammarModelOffersItInTheGuide() {
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                OnboardingScreen(
+                    progress = onboardingProgress(ImeStatus(enabled = false, selected = false), false, true),
+                    onOpenInputMethodSettings = {},
+                    onShowPicker = {},
+                    onRetry = {},
+                    onTyped = {},
+                    onBack = {},
+                    schemeImport = needingModel(),
+                    grammarModel = grammarInput(),
+                )
+            }
+        }
+        compose.onNodeWithText(str(R.string.schemes_grammar_needed)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.schemes_grammar_download, 420)).performScrollTo().performClick()
+        assertEquals(1, modelDownloads.size)
     }
 }

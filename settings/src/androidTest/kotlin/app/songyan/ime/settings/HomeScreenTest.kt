@@ -10,16 +10,20 @@ import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.settings.state.CurrentMainLayout
 import app.songyan.ime.settings.state.EngineStatus
 import app.songyan.ime.settings.state.ImeStatus
+import app.songyan.ime.settings.state.ImportedSchemeInfo
 import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.LayoutDisplayName
 import app.songyan.ime.settings.state.onboardingProgress
 import app.songyan.ime.settings.ui.DictionaryImportAction
 import app.songyan.ime.settings.ui.DictionaryImportFailure
 import app.songyan.ime.settings.ui.DictionaryImportUiState
+import app.songyan.ime.settings.ui.EngineFeaturesUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.SettingsRoutes
 import app.songyan.ime.settings.ui.SettingsUiState
+import app.songyan.ime.settings.ui.components.GrammarModelActions
 import app.songyan.ime.settings.ui.components.ImportKind
+import app.songyan.ime.settings.ui.screens.GrammarModelCardInput
 import app.songyan.ime.settings.ui.screens.HomeScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Assert.assertEquals
@@ -238,5 +242,49 @@ class HomeScreenTest {
         assertEquals(0, count(str(R.string.home_engine_unknown)))
         assertEquals(0, count(str(R.string.home_summary_schemes_none)))
         assertEquals(0, count(str(R.string.layout_name_26)))
+    }
+
+    private val modelDownloads = mutableListOf<String>()
+
+    private fun grammarInput() =
+        GrammarModelCardInput(
+            state = EngineFeaturesUiState(),
+            actions =
+                GrammarModelActions(
+                    onDownload = { modelDownloads += it },
+                    onPickFile = {},
+                    onCancel = {},
+                    onRetry = {},
+                    onDismissFailure = {},
+                    onOpenFeatures = {},
+                    onDismiss = {},
+                ),
+            onImportFile = {},
+        )
+
+    private fun needingModel() =
+        SchemeImportUiState.Succeeded(
+            ImportedSchemeInfo("万象拼音", listOf("wanxiang"), true, requiredModels = listOf("wanxiang-lts-zh-hans.gram")),
+        )
+
+    @Test
+    fun anImportThatNeedsAGrammarModelOffersItOnTheHomePage() {
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                HomeScreen(
+                    state = SettingsUiState(sourcesLoaded = true, schemeImport = needingModel()),
+                    onOpen = {},
+                    onRetryImeStatus = {},
+                    onCancelImport = {},
+                    onRetryImport = {},
+                    onDismissDictionaryImport = {},
+                    onDismissSchemeImport = {},
+                    grammarModel = grammarInput(),
+                )
+            }
+        }
+        compose.onNodeWithText(str(R.string.schemes_grammar_needed)).assertExists()
+        compose.onNodeWithText(str(R.string.schemes_grammar_download, 420)).performClick()
+        assertEquals(1, modelDownloads.size)
     }
 }

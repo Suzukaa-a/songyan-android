@@ -55,6 +55,7 @@ import app.songyan.ime.settings.ui.SettingsSearch
 import app.songyan.ime.settings.ui.SettingsUiState
 import app.songyan.ime.settings.ui.components.ImportKind
 import app.songyan.ime.settings.ui.components.ImportStatusCard
+import app.songyan.ime.settings.ui.components.ImportedModelsCard
 import app.songyan.ime.settings.ui.components.PreparingIndicator
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
@@ -80,6 +81,8 @@ fun HomeScreen(
     onDismissDictionaryImport: () -> Unit,
     onDismissSchemeImport: () -> Unit,
     onAnswerSchemeLearning: (Boolean) -> Unit = {},
+    /** Offers the grammar models a finished scheme import still needs; null shows none. */
+    grammarModel: GrammarModelCardInput? = null,
     /** The section shown beside the list in the two-pane layout; null on a narrow window. */
     selectedRoute: String? = null,
     /**
@@ -155,6 +158,13 @@ fun HomeScreen(
                         onAnswerOffer = onAnswerSchemeLearning,
                     )
                 }
+            }
+            item(key = "grammar_model_card") {
+                ImportedModelsCard(
+                    state.schemeImport,
+                    grammarModel,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
             item {
                 HomeStatus(

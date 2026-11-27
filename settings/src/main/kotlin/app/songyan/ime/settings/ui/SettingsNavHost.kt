@@ -289,6 +289,7 @@ private fun NavGraphBuilder.settingsGraph(
                 onAnswerSchemeLearning = { accept ->
                     if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                 },
+                grammarModel = grammarModelInput(navController),
                 queryState = homeQuery,
             )
         }
@@ -322,6 +323,7 @@ private fun NavGraphBuilder.settingsGraph(
             onAnswerSchemeLearning = { accept ->
                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
             },
+            grammarModel = grammarModelInput(navController),
         )
     }
 
@@ -1042,6 +1044,7 @@ private fun SettingsPanes(
                                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                             },
                             selectedRoute = selected,
+                            grammarModel = grammarModelInput(navController),
                             queryState = homeQuery,
                         )
                     }

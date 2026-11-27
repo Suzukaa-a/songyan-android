@@ -49,6 +49,7 @@ import app.songyan.ime.settings.ui.RecommendedSchemeSummary
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.components.ImportStatusCard
 import app.songyan.ime.settings.ui.components.ImportStatusContent
+import app.songyan.ime.settings.ui.components.ImportedModelsCard
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.TryOutField
 import app.songyan.ime.settings.ui.components.importCardOf
@@ -77,6 +78,8 @@ fun OnboardingScreen(
     onRetryDownload: () -> Unit = {},
     onDismissDownload: () -> Unit = {},
     onAnswerSchemeLearning: (Boolean) -> Unit = {},
+    /** Offers the grammar models a finished scheme import still needs; null shows none. */
+    grammarModel: GrammarModelCardInput? = null,
     /** False until the installed schemes are read; the steps would otherwise show the download as not done. */
     loaded: Boolean = true,
 ) {
@@ -135,6 +138,7 @@ fun OnboardingScreen(
                     onAnswerOffer = onAnswerSchemeLearning,
                 )
             }
+            ImportedModelsCard(schemeImport, grammarModel)
             OnboardingStep(
                 number = 1,
                 title = stringResource(R.string.onboarding_step_download_title),

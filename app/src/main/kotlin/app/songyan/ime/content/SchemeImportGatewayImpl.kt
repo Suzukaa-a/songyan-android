@@ -16,7 +16,6 @@ import app.songyan.ime.learning.LearningBackupService
 import app.songyan.ime.learning.PackageLearning
 import app.songyan.ime.learning.PackageLearningMerge
 import app.songyan.ime.learning.PackageLearningOutcome
-import app.songyan.ime.packages.SchemeGrammarRequirements
 import app.songyan.ime.packages.SchemePackageLimits
 import app.songyan.ime.settings.state.ImportedSchemeInfo
 import app.songyan.ime.settings.state.PackageLearningResult
@@ -25,6 +24,7 @@ import app.songyan.ime.settings.state.RecommendedSchemes
 import app.songyan.ime.settings.state.SchemeImportGateway
 import app.songyan.ime.settings.state.SchemeImportResult
 import app.songyan.ime.settings.state.TransferProgress
+import app.songyan.ime.state.missingGrammarModels
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.GenerationPublisher
 import app.songyan.ime.storage.SourceCatalog
@@ -183,7 +183,7 @@ internal class SchemeImportGatewayImpl(
                             manifest
                                 ?.let {
                                     withContext(Dispatchers.IO) {
-                                        SchemeGrammarRequirements.missingModels(storage.sourceDir(it.sourceId))
+                                        missingGrammarModels(storage, storage.sourceDir(it.sourceId))
                                     }
                                 }.orEmpty()
                         val info =

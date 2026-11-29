@@ -443,6 +443,7 @@ abstract class RealEngineEditorTestBase {
                 it.readingPlacement.value = readingPlacement
             }
         private var imeOptions = 0
+        private var reportedInputType: Int? = null
 
         fun string(id: Int): String = context.getString(id)
 
@@ -452,9 +453,11 @@ abstract class RealEngineEditorTestBase {
             width: Int = context.resources.displayMetrics.widthPixels,
             inputType: Int = InputType.TYPE_CLASS_TEXT,
             await: Boolean = true,
+            reportedInputType: Int? = null,
         ) {
             main {
                 this.imeOptions = imeOptions
+                this.reportedInputType = reportedInputType
                 field = EditText(context)
                 field.inputType = inputType
                 field.setText(initial)
@@ -530,6 +533,9 @@ abstract class RealEngineEditorTestBase {
             val target =
                 field.onCreateInputConnection(info)
                     ?: BaseInputConnection(field, false).also { info.inputType = InputType.TYPE_NULL }
+            // A custom editor (a live-stream comment box) may declare another type than the text
+            // connection it really offers.
+            reportedInputType?.let { info.inputType = it }
             connection = Recording(target, keyEvents)
         }
 

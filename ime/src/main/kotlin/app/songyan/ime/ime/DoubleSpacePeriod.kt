@@ -18,7 +18,11 @@ internal object DoubleSpacePeriod {
      * spaces the user typed (a period there would corrupt the value).
      */
     fun allowedIn(policy: EditorPolicy): Boolean =
-        policy.fieldKind == FieldKind.TEXT && !policy.numeric && !policy.privateInput && !policy.ascii
+        policy.fieldKind == FieldKind.TEXT &&
+            !policy.numeric &&
+            !policy.privateInput &&
+            !policy.ascii &&
+            !policy.keyEvents
 
     fun withinWindow(
         armedAt: Long,

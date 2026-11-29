@@ -21,9 +21,10 @@ class EditorPolicyTest {
         val name = policy(InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         assertFalse(name.ascii)
         assertEquals(NumericEditorKind.NONE, name.numericKind)
-        // A real TYPE_NULL editor (a terminal) still takes key events in English.
-        assertTrue(policy(InputType.TYPE_NULL).ascii)
-        assertTrue(policy(InputType.TYPE_NULL or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).ascii)
+        assertFalse(name.keyEvents)
+        // A real TYPE_NULL editor (a terminal) still starts in English with key events.
+        assertTrue(policy(InputType.TYPE_NULL).keyEvents)
+        assertTrue(policy(InputType.TYPE_NULL or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS).keyEvents)
     }
 
     @Test
@@ -357,8 +358,13 @@ class EditorPolicyTest {
     fun keyEventEditorKeepsTheNormalPagesButTypesDirectly() {
         val unknown = policy(InputType.TYPE_NULL)
         assertEquals(NumericEditorKind.NONE, unknown.numericKind)
-        // A terminal cannot show a composition: Chinese composing would type blind.
-        assertTrue(unknown.ascii)
+        // A terminal may not show a composition, so it starts in English; a custom chat box declares
+        // TYPE_NULL too and must still reach Chinese, so the language switch stays.
+        assertTrue(unknown.keyEvents)
+        assertFalse(unknown.ascii)
+        assertTrue(unknown.startsEnglish)
+        assertEquals(InputMode.ENGLISH, unknown.modeFor(directInput = false))
+        assertFalse(unknown.asciiMarks)
         assertFalse(unknown.privateInput)
         assertFalse(unknown.noSuggestions)
         assertFalse(unknown.multiline)

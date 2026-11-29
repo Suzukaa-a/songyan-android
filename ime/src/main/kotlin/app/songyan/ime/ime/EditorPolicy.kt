@@ -86,16 +86,26 @@ data class EditorPolicy(
     /** The field's purpose; [FieldKind.URL] starts in English but keeps the 中/英 key. */
     val fieldKind: FieldKind = FieldKind.TEXT,
     /**
+     * The editor declared no input class ([InputType.TYPE_NULL]). The platform reads that as an
+     * editor that may not show a composition (a terminal), but custom chat boxes (live-stream
+     * comments) declare it too and take committed text: such an editor starts in English and may
+     * still switch to Chinese, while its editing keys and hardware keys stay key events.
+     */
+    val keyEvents: Boolean = false,
+    /**
      * The emoji metadata version the editor's renderer understands (EmojiCompat's
      * `EDITOR_INFO_METAVERSION_KEY`); 0 when it does not say, and every emoji the device draws is offered.
      */
     val emojiMetaVersion: Int = 0,
 ) {
-    /** A URL field starts in English yet may switch to Chinese; every other `ascii` field may not. */
-    val startsEnglish: Boolean get() = fieldKind == FieldKind.URL
+    /**
+     * A URL field and a key-event editor start in English yet may switch to Chinese; every other
+     * `ascii` field may not.
+     */
+    val startsEnglish: Boolean get() = fieldKind == FieldKind.URL || keyEvents
 
     /** Marks typed by the symbol pages are half-width unless the user switched them. */
-    val asciiMarks: Boolean get() = ascii || startsEnglish
+    val asciiMarks: Boolean get() = ascii || fieldKind == FieldKind.URL
 
     /**
      * A [EditorInfo.IME_ACTION_NONE] Return must land as a line break in the text, not as a raw
@@ -212,11 +222,8 @@ data class EditorPolicy(
                 } else {
                     DateTimeFlags()
                 }
-            // A TYPE_NULL editor (a terminal) only understands key events and cannot show a
-            // composition, so it takes what the keys say.
             val ascii =
                 password ||
-                    inputClass == InputType.TYPE_NULL ||
                     numericKind != NumericEditorKind.NONE ||
                     (
                         inputClass == InputType.TYPE_CLASS_TEXT &&
@@ -266,6 +273,7 @@ data class EditorPolicy(
                 dateTimeFlags = dateTimeFlags,
                 noSuggestions = noSuggestions,
                 customActionLabel = if (customAction) customLabel else null,
+                keyEvents = inputClass == InputType.TYPE_NULL,
                 fieldKind =
                     when {
                         password -> FieldKind.PASSWORD

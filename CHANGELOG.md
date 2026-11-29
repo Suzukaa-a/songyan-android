@@ -12,6 +12,7 @@
 - 「我的键盘」里没在使用的输入方案也会列出 14 键、18 键和 9 键，还没准备好的显示「正在准备…」，不再只显示 26 键。
 - 万象拼音等输入方案在「添加键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
 - 在「启用松烟」或首页下载的输入方案需要语法模型时，下载完成后也会提示并可一键下载模型，不再只在「输入方案」页提示；已经导入过的模型不再重复提示。
+- 抖音直播间评论框等自绘输入框不再锁在英文，可以用语言切换键切到中文输入。
 
 ### New
 
@@ -23,6 +24,7 @@
 - My Keyboards now lists 14-, 18- and 9-key keyboards for input schemes not in use, showing "Preparing…" until they are ready, instead of only 26 keys.
 - Add a keyboard again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
 - Input schemes downloaded from Enable Songyan or the home page now also say when they need a grammar model and offer to download it, not only on the Input schemes page; models already imported are no longer asked for again.
+- Custom text boxes such as Douyin live-room comments are no longer stuck in English; the language switch key now switches them to Chinese.
 
 ## 0.2.0 (2026-11-20)
 

@@ -843,8 +843,9 @@ class KeyboardController(
     internal var hardwareTyping = false
 
     /**
-     * Keys the engine must not see: no engine, a notice, a switch in flight, a forced-ASCII, numeric
-     * or private-direct editor, or no session at all. The app gets those keys from the platform.
+     * Keys the engine must not see: no engine, a notice, a switch in flight, a forced-ASCII, numeric,
+     * key-event (a terminal's control keys) or private-direct editor, or no session at all. The app
+     * gets those keys from the platform.
      */
     internal val hardwareBypass: Boolean
         get() =
@@ -853,6 +854,7 @@ class KeyboardController(
                 announceWhenReady ||
                 policy.ascii ||
                 policy.numeric ||
+                policy.keyEvents ||
                 privateDirectInput ||
                 (session == null && pendingBackend == null)
 

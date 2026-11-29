@@ -530,6 +530,24 @@ class RealEngineKeysAndPagesTest : RealEngineEditorTestBase() {
             host.awaitField("n")
         }
 
+    /**
+     * Douyin's live-room comment box declares TYPE_NULL yet takes committed text. It was locked to
+     * English with no language switch key; it must start in English and still type Chinese.
+     */
+    @Test
+    fun anEditorWithNoInputClassSwitchesToChinese() =
+        withHost { host ->
+            host.start(reportedInputType = InputType.TYPE_NULL)
+            assertEquals(1, host.keyCount { it.action.type == LayoutActionKind.LANGUAGE_SWITCH })
+            host.tap("n")
+            host.awaitField("n")
+            host.tapLanguageKey()
+            host.typeKeys("nihao")
+            host.awaitComposing()
+            host.tap("你好", bar = true)
+            host.awaitField("n你好")
+        }
+
     @Test
     fun deleteIsAKeyEventWhereTheKeyboardCannotSeeText() =
         withHost { host ->

@@ -369,6 +369,10 @@ internal object RimeNative {
 
     external fun nativeLmIsLoaded(): Boolean
 
+    external fun nativeLmLoadGrammar(path: String): Boolean
+
+    external fun nativeLmUnloadGrammar()
+
     external fun nativeLmSetEnabled(enabled: Boolean)
 
     external fun nativeLmSetPendingKeys(pending: Int)

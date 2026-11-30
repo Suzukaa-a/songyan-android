@@ -245,6 +245,120 @@ class SongyanLmDeviceTest {
             }
         }
 
+    @Test
+    fun flypyTypoCorrectionAndPredictionChaining() =
+        runBlocking {
+            val model = File(MODEL_DEVICE_PATH)
+            assumeTrue("neural model not provisioned at $MODEL_DEVICE_PATH", model.isFile)
+
+            val caseDir = File(root, "flypy-e2e").also { it.deleteRecursively() }
+            val shared = File(caseDir, "shared")
+            AssetTrees.copy(instrumentation.context.assets, "rime/builtin", shared)
+            // Mirror songyan_starter weights for `地/的/算/酸/蒜` so typo correction (`sr` -> `de`)
+            // exercises the exact production ranking path.
+            File(shared, "songyan_basic.dict.yaml").appendText(
+                "\n地\tde\t82264\n地\tdi\t55362\n算\tsuan\t30805\n酸\tsuan\t3604\n蒜\tsuan\t1000\n",
+            )
+            File(shared, "songyan_flypy.custom.yaml").writeText(
+                """
+                patch:
+                  translator/enable_correction: true
+                  engine/processors/@before 0: songyan_lm_predictor
+                  engine/translators/@before 0: songyan_lm_predict_translator
+                  engine/filters/@after last: songyan_lm_filter
+                  songyan_lm/prediction: true
+                """.trimIndent() + "\n",
+            )
+            val user = File(caseDir, "user").also { it.mkdirs() }
+            val deployment = RimeDeployment.deploy(shared, user, appVersion = "test")
+            assertTrue("deployment failed: ${deployment.lastError}", deployment.success)
+            val engine =
+                RimeEngine.createPrebuilt(shared, user, appVersion = "test", compiledDir = deployment.compiledDir)
+            try {
+                assertTrue(engine.selectSchema("songyan_flypy"))
+                assertTrue("failed to load neural model", engine.loadNeuralModel(model))
+                engine.setNeuralEnabled(true)
+
+                // 1. Flypy 26-key `sr` (suan) with typo correction enabled in an empty box:
+                // exact match `算` must be #1, never a neighbor-key typo correction like `地`/`的`.
+                engine.clearComposition()
+                engine.setNeuralContext("")
+                type(engine, "sr")
+                val srEmpty =
+                    engine
+                        .readSnapshot()
+                        .candidates
+                        .map { it.text }
+                        .take(8)
+                Log.i(TAG, "FLYPY sr (empty ctx) -> $srEmpty")
+                assertEquals("empty-box `sr` must rank exact match 算 first, got $srEmpty", "算", srEmpty.first())
+                engine.clearComposition()
+
+                // 2. Flypy `sr` after existing text (including `慢慢`, which strongly predicts `地`):
+                // exact match `算` must still stay ahead of typo-corrected `地`.
+                for (ctx in listOf("我", "慢慢")) {
+                    engine.setNeuralContext(ctx)
+                    type(engine, "sr")
+                    val cands =
+                        engine
+                            .readSnapshot()
+                            .candidates
+                            .map { it.text }
+                            .take(8)
+                    Log.i(TAG, "FLYPY sr (ctx=$ctx) -> $cands")
+                    assertEquals("`sr` after $ctx must rank exact match 算 first, got $cands", "算", cands.first())
+                    engine.clearComposition()
+                }
+
+                // 3. First prediction selection must immediately refresh predictions (even after host
+                // calls setNeuralContext following the first commit, as SongyanInputMethodService does).
+                engine.setNeuralContext("")
+                type(engine, "ni")
+                val niCands = engine.readSnapshot().candidates.map { it.text }
+                val niIdx = niCands.indexOf("你").coerceAtLeast(0)
+                val commit1 = engine.selectCandidate(niIdx)
+                assertEquals("你", commit1?.commitText)
+                // Simulate onUpdateSelection pushing cursor text after commit1.
+                engine.setNeuralContext("你")
+                val preds1 =
+                    engine
+                        .readSnapshot()
+                        .candidates
+                        .map { it.text }
+                        .take(6)
+                Log.i(TAG, "PREDICT after 你 -> $preds1")
+                assertTrue("expected post-commit predictions after 你", preds1.isNotEmpty())
+
+                val commit2 = engine.selectCandidate(0)
+                assertEquals(preds1.first(), commit2?.commitText)
+                val preds2 =
+                    engine
+                        .readSnapshot()
+                        .candidates
+                        .map { it.text }
+                        .take(6)
+                Log.i(TAG, "PREDICT after 你+${preds1.first()} -> $preds2")
+                assertTrue("expected chained predictions after first prediction tap", preds2.isNotEmpty())
+                assertFalse(
+                    "chained predictions must refresh immediately, still got $preds2",
+                    preds2 == preds1,
+                )
+
+                // 4. Abandoning uncommitted pinyin (leave/return keyboard) must not leave stuck predictions.
+                engine.clearComposition()
+                type(engine, "ni")
+                engine.clearComposition()
+                assertTrue(
+                    "clearComposition must leave no prediction candidates",
+                    engine.readSnapshot().candidates.isEmpty(),
+                )
+
+                engine.unloadNeuralModel()
+            } finally {
+                engine.close()
+            }
+        }
+
     private suspend fun withEngine(
         enableFilter: Boolean,
         block: suspend (RimeEngine) -> Unit,

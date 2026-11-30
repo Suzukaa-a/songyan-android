@@ -89,7 +89,10 @@ data class UserConfigStatus(
                 else -> failed(null, DeploymentCoordinator.DEPLOY_PROBLEM, error.message)
             }
 
-        fun skipped(sourceId: String) = UserConfigStatus(State.SKIPPED, sourceId = sourceId)
+        fun skipped(
+            sourceId: String,
+            detail: String? = null,
+        ) = UserConfigStatus(State.SKIPPED, sourceId = sourceId, detail = detail)
 
         fun decode(text: String?): UserConfigStatus? {
             if (text.isNullOrBlank()) return null

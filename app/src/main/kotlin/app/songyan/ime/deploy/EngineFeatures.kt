@@ -189,6 +189,25 @@ internal class EngineFeatures(
                 val model = choice.model
                 when {
                     model == null -> recipes += GrammarModelRecipe.disabling(listOf(id))
+                    model in grammarModels && model.endsWith(".sygr") -> {
+                        // Strict mutual exclusion with librime-octagram: clear `grammar/language`
+                        // so octagram never loads a .gram while .sygr is active for this schema.
+                        recipes += GrammarModelRecipe.disabling(listOf(id))
+                        val sygrYaml =
+                            listOf(
+                                "recipe:",
+                                "  Rx: songyan_grammar",
+                                "patch_files:",
+                                "  $id.custom.yaml:",
+                                "    - patch/+:",
+                                "        songyan_grammar/model: \"$model\"",
+                            ).joinToString("\n") + "\n"
+                        recipes +=
+                            DeclarativeRecipe.parse(
+                                "songyan_grammar.recipe.yaml",
+                                sygrYaml.toByteArray(Charsets.UTF_8),
+                            )
+                    }
                     model in grammarModels -> recipes += GrammarModelRecipe.make(model, listOf(id))
                 }
             }

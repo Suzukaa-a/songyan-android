@@ -676,6 +676,25 @@ class RimeEngineBackend(
         loadedNeuralModelPath = null
     }
 
+    private var songyanGrammarLoaded = false
+    private var loadedSongyanGrammarPath: String? = null
+
+    suspend fun loadSongyanGrammar(path: java.io.File): Boolean {
+        val targetPath = path.absolutePath
+        if (songyanGrammarLoaded && loadedSongyanGrammarPath == targetPath) return true
+        val ok = catchingNonCancellation { engine.loadSongyanGrammar(path) }.getOrDefault(false)
+        songyanGrammarLoaded = ok
+        loadedSongyanGrammarPath = if (ok) targetPath else null
+        return ok
+    }
+
+    suspend fun unloadSongyanGrammar() {
+        if (!songyanGrammarLoaded) return
+        catchingNonCancellation { engine.unloadSongyanGrammar() }
+        songyanGrammarLoaded = false
+        loadedSongyanGrammarPath = null
+    }
+
     suspend fun setNeuralContext(textBeforeCursor: String) {
         if (!neuralModelLoaded || neuralSuppressed) return
         catchingNonCancellation { engine.setNeuralContext(textBeforeCursor.takeLast(MAX_NEURAL_CONTEXT_CHARS)) }

@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "songyan_lm.h"
+#include "songyan_grammar.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,6 +51,10 @@ SYLM_API int sylm_rime_complete_prefix(
     int max_steps,
     int top_k,
     sylm_prediction_t* out_preds);
+
+/* Load or hot-swap a .sygr (Songyan Grammar v1) model via read-only mmap. */
+SYLM_API int sylm_rime_load_grammar(const char* sygr_path);
+SYLM_API void sylm_rime_unload_grammar(void);
 
 #ifdef __cplusplus
 }

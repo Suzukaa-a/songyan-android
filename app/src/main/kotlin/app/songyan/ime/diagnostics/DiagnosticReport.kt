@@ -53,14 +53,28 @@ data class RecoveryFact(
     val minutesAgo: Long,
 )
 
-/** One finished or running deploy request: its state, the problem code and how long ago it ended. */
+/**
+ * One finished or running deploy request: its state, the problem code, how long ago it ended, and
+ * an optional failure detail (sanitized before rendering so no paths, file names or links leak).
+ */
 data class RequestFact(
     val state: RequestState,
     val problem: String?,
     val minutesAgo: Long,
+    val detail: String? = null,
 )
 
 object DiagnosticReport {
+    private const val MAX_DETAIL_LENGTH = 120
+    private val URL_PATTERN = Regex("""\b(?:https?|ftp|content|file)://[^\s,;)"]+""", RegexOption.IGNORE_CASE)
+    private val PATH_PATTERN = Regex("""(?:[A-Za-z]:)?[^\s,;)"':]*[/\\][^\s,;)"':]*""")
+    private val FILE_PATTERN =
+        Regex(
+            """\b[^\s/\\:,;)"']+\.(?:yaml|yml|lua|txt|json|dict|db|gram|sygr|sylm|ocd|ocd2|bin|zip)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+    private val WHITESPACE_PATTERN = Regex("""\s+""")
+
     /** What the report contains, one line each; the settings dialog shows the same list. */
     fun render(facts: DiagnosticFacts): String =
         buildString {
@@ -82,7 +96,9 @@ object DiagnosticReport {
             appendLine("free storage: ${facts.freeStorageMb} MB")
             appendLine("recent requests: ${if (facts.recentRequests.isEmpty()) "none" else ""}".trimEnd())
             facts.recentRequests.forEach {
-                appendLine("  ${it.state} ${it.problem ?: "-"} ${it.minutesAgo} min ago")
+                val note = if (it.state == RequestState.FAILED) sanitizeDetail(it.detail) else null
+                val suffix = if (note != null) " ($note)" else ""
+                appendLine("  ${it.state} ${it.problem ?: "-"} ${it.minutesAgo} min ago$suffix")
             }
             appendLine("engine start recoveries: ${if (facts.engineRecoveries.isEmpty()) "none" else ""}".trimEnd())
             facts.engineRecoveries.forEach {
@@ -101,4 +117,22 @@ object DiagnosticReport {
                 )
             }
         }
+
+    /** Strips links, paths and file names so a failure message stays within the privacy boundary. */
+    internal fun sanitizeDetail(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned =
+            raw
+                .replace(URL_PATTERN, "<url>")
+                .replace(PATH_PATTERN, "<path>")
+                .replace(FILE_PATTERN, "<file>")
+                .replace(WHITESPACE_PATTERN, " ")
+                .trim()
+        if (cleaned.isEmpty()) return null
+        return if (cleaned.length <= MAX_DETAIL_LENGTH) {
+            cleaned
+        } else {
+            cleaned.take(MAX_DETAIL_LENGTH - 3).trimEnd() + "..."
+        }
+    }
 }

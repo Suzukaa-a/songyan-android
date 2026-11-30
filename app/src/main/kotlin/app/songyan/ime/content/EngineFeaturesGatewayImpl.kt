@@ -199,14 +199,21 @@ internal class EngineFeaturesGatewayImpl(
     private suspend fun storePrediction(imported: Imported): FeatureChangeResult =
         when (imported) {
             is Imported.Refused -> imported.result
-            is Imported.Stored -> change { it.copy(predictionDatabase = imported.file) }
+            is Imported.Stored -> {
+                val enabled = withContext(Dispatchers.IO) { store.lock { store.read().prediction } }
+                if (enabled) {
+                    change { it.copy(predictionDatabase = imported.file) }
+                } else {
+                    storeOnly { it.copy(predictionDatabase = imported.file) }
+                }
+            }
         }
 
     private suspend fun storeGrammar(imported: Imported): FeatureChangeResult =
         when (imported) {
             is Imported.Refused -> imported.result
             is Imported.Stored ->
-                change { settings ->
+                storeOnly { settings ->
                     settings.copy(
                         grammarModels =
                             settings.grammarModels.filter { it.name != imported.file.name } + imported.file,
@@ -217,24 +224,16 @@ internal class EngineFeaturesGatewayImpl(
         }
 
     private suspend fun storeNeural(
-        schemaId: String,
+        @Suppress("UNUSED_PARAMETER") schemaId: String,
         imported: Imported,
     ): FeatureChangeResult =
         when (imported) {
             is Imported.Refused -> imported.result
             is Imported.Stored ->
-                change { settings ->
-                    val map = settings.neural.toMutableMap()
-                    val prev = map[schemaId]
-                    map[schemaId] =
-                        EngineFeatureSettings.NeuralChoice(
-                            model = imported.file.name,
-                            prediction = prev?.prediction ?: true,
-                        )
+                storeOnly { settings ->
                     settings.copy(
                         neuralModels =
                             settings.neuralModels.filter { it.name != imported.file.name } + imported.file,
-                        neural = map,
                     )
                 }
         }
@@ -256,7 +255,7 @@ internal class EngineFeaturesGatewayImpl(
     private suspend fun downloaded(
         url: String,
         directory: File,
-        name: (String) -> String,
+        name: (String, File) -> String,
         kind: FileKind,
         progress: (TransferProgress) -> Unit,
     ): Imported =
@@ -325,7 +324,7 @@ internal class EngineFeaturesGatewayImpl(
         open: () -> InputStream,
         displayName: String?,
         directory: File,
-        name: (String) -> String,
+        name: (String, File) -> String,
         kind: FileKind,
     ): Imported =
         client.detached {
@@ -351,7 +350,7 @@ internal class EngineFeaturesGatewayImpl(
                         return@withContext refused(kind.invalidMessage)
                     }
                     val sha = digest.digest().toHexString()
-                    val stored = EngineFeatureSettings.StoredFile(name(sha), size, sha, displayName)
+                    val stored = EngineFeatureSettings.StoredFile(name(sha, temp), size, sha, displayName)
                     // Under the feature lock: a deployment never sees a half-moved file.
                     store.lock {
                         Files.move(
@@ -376,6 +375,27 @@ internal class EngineFeaturesGatewayImpl(
         }
 
     private fun refused(message: Int) = Imported.Refused(FeatureChangeResult.Failure(appContext.getString(message)))
+
+    /**
+     * Records a downloaded or imported file in the feature store without redeploying the active
+     * build, because storing a file does not enable it for any input method.
+     */
+    private suspend fun storeOnly(update: (EngineFeatureSettings) -> EngineFeatureSettings): FeatureChangeResult =
+        client.detached {
+            changes.withLock {
+                withContext(Dispatchers.IO) {
+                    store.lock {
+                        val previous = store.read()
+                        val next = update(previous)
+                        if (next != previous) {
+                            store.write(next)
+                            store.deleteUnnamed(next)
+                        }
+                    }
+                }
+                FeatureChangeResult.Success
+            }
+        }
 
     /**
      * Stores the settings [update] makes and redeploys the source in use; on failure the previous
@@ -412,11 +432,25 @@ internal class EngineFeaturesGatewayImpl(
     private fun info(stored: EngineFeatureSettings.StoredFile) =
         StoredFeatureFile(stored.name, stored.displayName ?: stored.name, stored.size)
 
-    private fun predictionName(sha: String) = "predict-" + sha.take(NAME_DIGEST) + ".db"
+    private fun predictionName(
+        sha: String,
+        @Suppress("UNUSED_PARAMETER") file: File,
+    ) = "predict-" + sha.take(NAME_DIGEST) + ".db"
 
-    private fun grammarName(sha: String) = "songyan-model-" + sha.take(NAME_DIGEST) + ".gram"
+    private fun grammarName(
+        sha: String,
+        file: File,
+    ): String =
+        if (isSygrFile(file)) {
+            "songyan-gram-" + sha.take(NAME_DIGEST) + ".sygr"
+        } else {
+            "songyan-model-" + sha.take(NAME_DIGEST) + ".gram"
+        }
 
-    private fun neuralName(sha: String) = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
+    private fun neuralName(
+        sha: String,
+        @Suppress("UNUSED_PARAMETER") file: File,
+    ) = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
 
     private fun displayName(uri: Uri): String? =
         runCatching {
@@ -432,12 +466,100 @@ internal class EngineFeaturesGatewayImpl(
         private val PREDICTION =
             FileKind(R.string.features_error_prediction_file) { Prediction.validateDatabase(it.toPath()) }
 
+        private const val SYGR_HEADER_BYTES = 104
+        private const val MAX_GRAMMAR_FILE_BYTES = 512L * 1024L * 1024L
+        private const val SYGR_BUCKET_BYTES = 65537L * 4L
+
+        private fun readLeInt(
+            buf: ByteArray,
+            off: Int,
+        ): Int =
+            (buf[off].toInt() and 0xFF) or
+                ((buf[off + 1].toInt() and 0xFF) shl 8) or
+                ((buf[off + 2].toInt() and 0xFF) shl 16) or
+                ((buf[off + 3].toInt() and 0xFF) shl 24)
+
+        private fun readLeLong(
+            buf: ByteArray,
+            off: Int,
+        ): Long =
+            (readLeInt(buf, off).toLong() and 0xFFFFFFFFL) or
+                ((readLeInt(buf, off + 4).toLong() and 0xFFFFFFFFL) shl 32)
+
+        private fun isSygrFile(file: File): Boolean {
+            val len = file.length()
+            if (len < SYGR_HEADER_BYTES || len > MAX_GRAMMAR_FILE_BYTES) return false
+            val header = ByteArray(12)
+            FileInputStream(file).use { stream ->
+                if (stream.read(header) != 12) return false
+            }
+            val validMagic =
+                header[0] == 'S'.code.toByte() &&
+                    header[1] == 'Y'.code.toByte() &&
+                    header[2] == 'G'.code.toByte() &&
+                    header[3] == 'R'.code.toByte()
+            val version = readLeInt(header, 4)
+            val maxOrder = readLeInt(header, 8)
+            return validMagic && version == 1 && maxOrder == 4
+        }
+
+        private fun validateSygrHeader(file: File) {
+            val len = file.length()
+            if (len < SYGR_HEADER_BYTES || len > MAX_GRAMMAR_FILE_BYTES) {
+                throw IOException("invalid SYGR file size")
+            }
+            val hdr = ByteArray(SYGR_HEADER_BYTES)
+            FileInputStream(file).use { stream ->
+                if (stream.read(hdr) != SYGR_HEADER_BYTES) throw IOException("truncated SYGR header")
+            }
+            val defaultLp = Float.fromBits(readLeInt(hdr, 16))
+            val rearPen = Float.fromBits(readLeInt(hdr, 20))
+            val invalidFloats =
+                !defaultLp.isFinite() ||
+                    defaultLp > 0f ||
+                    defaultLp < -50f ||
+                    !rearPen.isFinite() ||
+                    kotlin.math.abs(rearPen) > 50f
+            if (invalidFloats) {
+                throw IOException("invalid SYGR header floats")
+            }
+            val entrySizes = longArrayOf(12L, 12L, 12L, 10L, 10L)
+            for (i in 0 until 5) {
+                val cnt = readLeLong(hdr, 24 + i * 8)
+                val off = readLeLong(hdr, 64 + i * 8)
+                if (cnt == 0L) continue
+                if (cnt < 0L || cnt > 50_000_000L || off < SYGR_HEADER_BYTES || off > len) {
+                    throw IOException("invalid SYGR table bounds")
+                }
+                val rem = len - off
+                if (rem < SYGR_BUCKET_BYTES || cnt > (rem - SYGR_BUCKET_BYTES) / entrySizes[i]) {
+                    throw IOException("truncated SYGR table $i")
+                }
+            }
+        }
+
         private val GRAMMAR =
-            FileKind(R.string.features_error_grammar_file) {
-                if (it.length() ==
-                    0L
-                ) {
-                    throw IOException("empty grammar model")
+            FileKind(R.string.features_error_grammar_file) { file ->
+                val len = file.length()
+                if (len < 48L || len > MAX_GRAMMAR_FILE_BYTES) throw IOException("invalid grammar model size")
+                if (isSygrFile(file)) {
+                    validateSygrHeader(file)
+                    return@FileKind
+                }
+                val header = ByteArray(44)
+                FileInputStream(file).use { stream ->
+                    if (stream.read(header) != 44) throw IOException("unreadable grammar header")
+                }
+                val isOctagram = header.decodeToString(0, 17) == "Rime::Grammar/1.0"
+                if (!isOctagram) {
+                    throw IOException("invalid grammar model header (expected SYGR v1 or Rime::Grammar/1.0)")
+                }
+                // Validate Darts double-array bounds at offsets 36..43 so truncated .gram files cannot crash octagram.
+                val arraySize = readLeInt(header, 36).toLong() and 0xFFFFFFFFL
+                val arrayRelOff = readLeInt(header, 40).toLong() and 0xFFFFFFFFL
+                val baseOff = 40L + arrayRelOff
+                if (arraySize == 0L || baseOff > len || arraySize > (len - baseOff) / 4L) {
+                    throw IOException("invalid octagram Darts array bounds")
                 }
             }
 

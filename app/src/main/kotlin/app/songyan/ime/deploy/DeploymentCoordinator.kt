@@ -622,7 +622,7 @@ class DeploymentCoordinator(
             // Rime's own behaviour beats no keyboard: deploy without it, and tell.
             Log.w(TAG, "cannot deploy " + manifest.sourceId + " with the user's configuration; deploying without it", e)
             deployOnce(sourceDir, manifest, allCompanions, resume = null, config = null).also {
-                configStatus(manifest.sourceId).write(UserConfigStatus.skipped(manifest.sourceId))
+                configStatus(manifest.sourceId).write(UserConfigStatus.skipped(manifest.sourceId, detail = e.message))
             }
         }
     }

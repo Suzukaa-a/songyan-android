@@ -158,10 +158,12 @@ fun EngineFeaturesScreen(
                         onImportDatabase = { databasePicker.launch(arrayOf("*/*")) },
                         onImportDatabaseFromLink = { linkTarget = LINK_PREDICTION },
                         onOpenGrammar = { grammarDialog = true },
+                        onDownloadSongyanGrammar = { viewModel.importGrammarModelFromUrl(SONGYAN_GRAM_2M_URL) },
                         onImportModel = { modelPicker.launch(arrayOf("*/*")) },
                         onImportModelFromLink = { linkTarget = LINK_GRAMMAR },
                         onOpenNeural = { neuralDialog = true },
                         onNeuralPrediction = viewModel::setNeuralPrediction,
+                        onDownloadSongyanNeural = { viewModel.importNeuralModelFromUrl(SONGYAN_LM_18M_URL) },
                         onImportNeural = { neuralPicker.launch(arrayOf("*/*")) },
                         onImportNeuralFromLink = { linkTarget = LINK_NEURAL },
                         onLuaComponent = viewModel::setLuaComponent,
@@ -227,10 +229,12 @@ private fun FeatureRows(
     onImportDatabase: () -> Unit,
     onImportDatabaseFromLink: () -> Unit,
     onOpenGrammar: () -> Unit,
+    onDownloadSongyanGrammar: () -> Unit,
     onImportModel: () -> Unit,
     onImportModelFromLink: () -> Unit,
     onOpenNeural: () -> Unit,
     onNeuralPrediction: (Boolean) -> Unit,
+    onDownloadSongyanNeural: () -> Unit,
     onImportNeural: () -> Unit,
     onImportNeuralFromLink: () -> Unit,
     onLuaComponent: (String, Boolean) -> Unit,
@@ -333,8 +337,13 @@ private fun FeatureRows(
                 onClick = { if (enabled) onOpenGrammar() },
             )
             SettingsRow(
+                title = stringResource(R.string.features_grammar_download_songyan),
+                subtitle = null,
+                onClick = { if (enabled) onDownloadSongyanGrammar() },
+            )
+            SettingsRow(
                 title = stringResource(R.string.features_grammar_import),
-                subtitle = stringResource(R.string.features_grammar_body),
+                subtitle = null,
                 onClick = { if (enabled) onImportModel() },
             )
             SettingsRow(
@@ -359,8 +368,13 @@ private fun FeatureRows(
         enabled = enabled && snapshot.neuralModel != null,
     )
     SettingsRow(
+        title = stringResource(R.string.features_neural_download_songyan),
+        subtitle = null,
+        onClick = { if (enabled) onDownloadSongyanNeural() },
+    )
+    SettingsRow(
         title = stringResource(R.string.features_neural_import),
-        subtitle = stringResource(R.string.features_neural_body),
+        subtitle = null,
         onClick = { if (enabled) onImportNeural() },
     )
     SettingsRow(
@@ -543,6 +557,10 @@ private fun NeuralModelDialog(
 private const val LINK_PREDICTION = "prediction"
 private const val LINK_GRAMMAR = "grammar"
 private const val LINK_NEURAL = "neural"
+private const val SONGYAN_GRAM_2M_URL =
+    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr"
+private const val SONGYAN_LM_18M_URL =
+    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm"
 
 /** Asks for an https link; the keyboard and settings only go online after this dialog's "Import". */
 @Composable

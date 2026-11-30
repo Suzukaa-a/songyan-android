@@ -926,6 +926,17 @@ class RimeEngine private constructor(
         }
     }
 
+    suspend fun loadSongyanGrammar(path: File): Boolean =
+        dispatcher.onEngine {
+            RimeNative.nativeLmLoadGrammar(path.absolutePath)
+        }
+
+    suspend fun unloadSongyanGrammar() {
+        dispatcher.onEngine {
+            RimeNative.nativeLmUnloadGrammar()
+        }
+    }
+
     suspend fun isNeuralModelLoaded(): Boolean =
         dispatcher.onEngine {
             RimeNative.nativeLmIsLoaded()

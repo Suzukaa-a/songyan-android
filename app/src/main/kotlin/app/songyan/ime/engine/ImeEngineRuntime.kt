@@ -343,27 +343,45 @@ class ImeEngineRuntime(
         if (createdHandle != null) {
             val rimeBackend = createdHandle.backend as? app.songyan.ime.rime.RimeEngineBackend
             if (rimeBackend != null) {
-                val syncNeuralForSchema: suspend (String?) -> Unit = { schemaId ->
-                    val modelFile =
+                val syncModelsForSchema: suspend (String?) -> Unit = { schemaId ->
+                    val resolvedSchemaId =
+                        schemaId?.let { id ->
+                            rimeBackend.encodingAdapters.firstOrNull { it.schemaID == id }?.sourceSchemaID ?: id
+                        }
+                    val (neuralFile, sygrFile) =
                         withContext(ioDispatcher) {
                             val store =
                                 app.songyan.ime.storage
                                     .EngineFeatureStore(storage)
                             val settings = store.read()
-                            val chosen = schemaId?.let { settings.neural[it]?.model }
-                            chosen?.let { store.neuralModel(settings, it) }
-                                ?: storage.activeNeuralModelFile.takeIf {
-                                    settings.neuralModels.isEmpty() && settings.neural.isEmpty() && it.isFile
-                                }
+                            val chosenNeural = resolvedSchemaId?.let { settings.neural[it]?.model }
+                            val neural =
+                                chosenNeural?.let { store.neuralModel(settings, it) }
+                                    ?: storage.activeNeuralModelFile.takeIf {
+                                        settings.neuralModels.isEmpty() && settings.neural.isEmpty() && it.isFile
+                                    }
+                            val chosenGrammar = resolvedSchemaId?.let { settings.grammar[it]?.model }
+                            val sygr =
+                                chosenGrammar
+                                    ?.takeIf { it.endsWith(".sygr") }
+                                    ?.let { store.grammarModel(settings, it) }
+                            neural to sygr
                         }
-                    if (modelFile != null) {
-                        runCatching { rimeBackend.loadNeuralModel(modelFile) }
+                    if (neuralFile != null) {
+                        runCatching { rimeBackend.loadNeuralModel(neuralFile) }
                     } else {
                         runCatching { rimeBackend.unloadNeuralModel() }
                     }
+                    // Strict mutual exclusion with octagram: load .sygr only when this schema
+                    // explicitly binds a .sygr file, otherwise unload it.
+                    if (sygrFile != null) {
+                        runCatching { rimeBackend.loadSongyanGrammar(sygrFile) }
+                    } else {
+                        runCatching { rimeBackend.unloadSongyanGrammar() }
+                    }
                 }
-                rimeBackend.onSchemaSelected = { schemaId -> syncNeuralForSchema(schemaId) }
-                syncNeuralForSchema(rimeBackend.currentSnapshot().schemaID)
+                rimeBackend.onSchemaSelected = { schemaId -> syncModelsForSchema(schemaId) }
+                syncModelsForSchema(rimeBackend.currentSnapshot().schemaID)
             }
         }
         return createdHandle

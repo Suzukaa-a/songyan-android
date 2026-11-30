@@ -984,3 +984,25 @@ ENTRY jobjectArray JNI_FN(nativeLmPredictNext)(
 #endif
   SONGYAN_JNI_CATCH(nullptr)
 }
+
+ENTRY jboolean JNI_FN(nativeLmLoadGrammar)(JNIEnv* env, jclass, jstring path) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  ScopedString p(env, path);
+  if (p.c_str() == nullptr) return JNI_FALSE;
+  return sylm_rime_load_grammar(p.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)env;
+  (void)path;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY void JNI_FN(nativeLmUnloadGrammar)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  sylm_rime_unload_grammar();
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}

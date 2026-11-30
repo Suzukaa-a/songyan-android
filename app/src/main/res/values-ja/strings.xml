@@ -101,7 +101,7 @@
     <string name="scheme_import_error_dictionary_stack">このパッケージの新しいバージョンには、インポートした辞書を追加できません。辞書を削除してから、もう一度インポートしてください。</string>
     <string name="scheme_import_error_keyboard_companion">この入力パックは 14 キー、18 キー、9 キーでは使えないため、インポートしませんでした。設定ファイルを確認してください。</string>
     <string name="features_error_prediction_file">選んだファイルは有効な予測変換辞書（predict.db）ではありません。</string>
-    <string name="features_error_grammar_file">選んだファイルは使える文法モデル（.gram）ではありません。</string>
+    <string name="features_error_grammar_file">選んだファイルは使える文法モデル（.sygr または .gram）ではありません。</string>
     <string name="features_error_neural_file">選んだファイルは使える言語モデル（.sylm）ではありません。</string>
     <string name="features_error_too_large">ファイルが大きすぎます。上限は 512 MB です。</string>
     <string name="features_error_read">選んだファイルを開けませんでした。もう一度選んでください。</string>

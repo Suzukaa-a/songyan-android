@@ -102,7 +102,7 @@
     <string name="scheme_import_error_dictionary_stack">新版本的方案包無法加入你匯入的詞庫。先移除這個詞庫，再匯入。</string>
     <string name="scheme_import_error_keyboard_companion">這個輸入方案無法用於 14 鍵、18 鍵和 9 鍵，沒有匯入。請檢查方案裡的配置檔案。</string>
     <string name="features_error_prediction_file">所選檔案不是有效的聯想詞庫（predict.db）。</string>
-    <string name="features_error_grammar_file">所選檔案不是可用的語法模型（.gram）。</string>
+    <string name="features_error_grammar_file">所選檔案不是可用的語法模型（.sygr 或 .gram）。</string>
     <string name="features_error_neural_file">所選檔案不是可用的語言模型（.sylm）。</string>
     <string name="features_error_too_large">檔案太大，最大支援 512 MB。</string>
     <string name="features_error_read">無法開啟所選檔案，請重新選擇。</string>

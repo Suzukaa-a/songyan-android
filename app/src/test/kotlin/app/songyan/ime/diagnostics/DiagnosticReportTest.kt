@@ -1,6 +1,7 @@
 package app.songyan.ime.diagnostics
 
 import app.songyan.ime.deploy.RequestState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -94,5 +95,56 @@ class DiagnosticReportTest {
                 .toSet()
         assertTrue("unexpected fields: " + (actual - allowed), actual == allowed)
         assertFalse(DiagnosticReport.render(facts).contains("http"))
+    }
+
+    @Test
+    fun failedRequestRendersSanitizedDetailAndSucceededIgnoresIt() {
+        val withDetails =
+            facts.copy(
+                recentRequests =
+                    listOf(
+                        RequestFact(
+                            RequestState.FAILED,
+                            "CONFIG_DEPLOY",
+                            16,
+                            detail = "patch target files must use LF line endings",
+                        ),
+                        RequestFact(
+                            RequestState.FAILED,
+                            "CONFIG_DEPLOY",
+                            19,
+                            detail =
+                                "cannot load /data/user/0/app.songyan.ime/files/rime/my_secret.custom.yaml:12\n" +
+                                    "from https://example.com/private/scheme.zip and custom_dict.dict.yaml",
+                        ),
+                        RequestFact(
+                            RequestState.SUCCEEDED,
+                            null,
+                            15,
+                            detail = "should never appear",
+                        ),
+                    ),
+            )
+        val text = DiagnosticReport.render(withDetails)
+
+        assertTrue(text.contains("  FAILED CONFIG_DEPLOY 16 min ago (patch target files must use LF line endings)"))
+        assertTrue(
+            text.contains(
+                "  FAILED CONFIG_DEPLOY 19 min ago (cannot load <path>:12 from <url> and <file>)",
+            ),
+        )
+        assertTrue(text.contains("  SUCCEEDED - 15 min ago\n"))
+        assertFalse(text.contains("my_secret"))
+        assertFalse(text.contains("custom_dict"))
+        assertFalse(text.contains("http"))
+        assertFalse(text.contains("should never appear"))
+    }
+
+    @Test
+    fun longFailureDetailIsTruncated() {
+        val longDetail = "error ".repeat(40)
+        val sanitized = DiagnosticReport.sanitizeDetail(longDetail)
+        assertTrue(sanitized != null && sanitized.length <= 120 && sanitized.endsWith("..."))
+        assertEquals(null, DiagnosticReport.sanitizeDetail("   \n\t  "))
     }
 }

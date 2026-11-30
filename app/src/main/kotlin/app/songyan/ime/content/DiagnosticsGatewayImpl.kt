@@ -5,6 +5,7 @@ import android.os.Build
 import app.songyan.ime.BuildConfig
 import app.songyan.ime.deploy.DeployRequestStore
 import app.songyan.ime.deploy.DeployStatusStore
+import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.diagnostics.DeleteKeyFact
 import app.songyan.ime.diagnostics.DiagnosticFacts
 import app.songyan.ime.diagnostics.DiagnosticReport
@@ -58,7 +59,12 @@ internal class DiagnosticsGatewayImpl(
                     freeStorageMb = storage.rimeRoot.usableSpace / (1024 * 1024),
                     recentRequests =
                         DeployRequestStore(storage).recent(RECENT_REQUESTS).map {
-                            RequestFact(it.state, it.problem, minutesSince(now, it.updatedAtEpochMs))
+                            RequestFact(
+                                state = it.state,
+                                problem = it.problem,
+                                minutesAgo = minutesSince(now, it.updatedAtEpochMs),
+                                detail = it.detail?.takeIf { _ -> it.state == RequestState.FAILED },
+                            )
                         },
                     engineRecoveries =
                         EngineStartGuard.quarantines(storage).take(RECENT_RECOVERIES).map {

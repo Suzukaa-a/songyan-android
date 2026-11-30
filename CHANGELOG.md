@@ -7,6 +7,10 @@
 - 输入方案详情页新增「模型」：为每个输入方式分别选择语法模型（`.sygr` 或 `.gram`）和语言模型（`.sylm`），可从文件或链接导入、随时关闭，在选择列表里删除不用的模型；语言模型用于候选重排与上屏联想，「上屏联想预测」可以单独关闭。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「点按时」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
+### 改进
+
+- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的整句候选重排，连续输入长句时的首选准确率更高，无需重新下载模型。
+
 ### 修复
 
 - 「我的键盘」里没在使用的输入方案也会列出 14 键、18 键和 9 键，还没准备好的显示「正在准备…」，不再只显示 26 键。
@@ -20,6 +24,10 @@
 
 - Input scheme pages have a new Models section: choose a grammar model (`.sygr` or `.gram`) and a language model (`.sylm`) for each input method, import them from a file or link, turn them off at any time, and delete unused models from the picker. The language model reranks candidates and suggests the next word after you commit, and Next-word prediction can be turned off on its own.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
+
+### Improved
+
+- Improved sentence scoring for grammar models (`.sygr`) and multi-sentence reranking for language models (`.sylm`), raising top-candidate accuracy on continuous typing with no model re-download needed.
 
 ### Fixed
 

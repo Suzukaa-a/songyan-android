@@ -238,7 +238,7 @@
     <string name="features_neural_download_songyan">下載松煙語言模型（約 11 MB）</string>
     <string name="features_neural_dialog_title">選擇語言模型</string>
     <string name="features_neural_prediction_title">上屏聯想預測</string>
-    <string name="features_neural_prediction_body">關閉後仍保留打字時的候選重排，不再於詞句上屏後彈出聯想。</string>
+    <string name="features_neural_prediction_body">關閉後仍保留打字時的候選重排，不再在詞句上屏後彈出聯想。</string>
     <string name="features_lua_section">Lua 功能</string>
     <string name="features_lua_processors">按鍵處理</string>
     <string name="features_lua_segmentors">分詞</string>

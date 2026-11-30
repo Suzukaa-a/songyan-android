@@ -114,10 +114,19 @@ interface EngineFeaturesGateway {
         selection: GrammarSelection,
     ): FeatureChangeResult
 
+    /**
+     * Deletes an imported grammar model; input methods that used it go back to what their scheme
+     * configures.
+     */
+    suspend fun deleteGrammarModel(name: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
     suspend fun setNeuralModel(
         schemaId: String,
         name: String?,
     ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /** Deletes an imported language model; input methods that used it go without one. */
+    suspend fun deleteNeuralModel(name: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     suspend fun setNeuralPrediction(
         schemaId: String,

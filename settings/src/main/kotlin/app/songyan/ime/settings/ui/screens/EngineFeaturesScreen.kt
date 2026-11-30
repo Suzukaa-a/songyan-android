@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -19,7 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,8 +42,8 @@ import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.packages.FuzzyPinyin
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
-import app.songyan.ime.settings.state.GrammarSelection
 import app.songyan.ime.settings.state.LuaComponentInfo
+import app.songyan.ime.settings.ui.EngineFeaturesUiState
 import app.songyan.ime.settings.ui.EngineFeaturesViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.ImeDialog
@@ -57,8 +55,9 @@ import app.songyan.ime.settings.ui.components.TransferIndicator
 import app.songyan.ime.settings.ui.normalizeDictionaryUrl
 
 /**
- * Typo correction, fuzzy pinyin, next-word prediction, the grammar model and the scheme's Lua
- * components, for the input method in use. Everything shown is read from the keyboard's current
+ * Typo correction, fuzzy pinyin, next-word prediction and the scheme's Lua components, for the
+ * input method in use. The grammar and language models belong to each input method and are set
+ * from its input scheme ([MethodModelsScreen]). Everything shown is read from the keyboard's current
  * build; a change is saved by deploying it, which the screen waits for.
  */
 @Composable
@@ -74,18 +73,8 @@ fun EngineFeaturesScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             uri?.let(viewModel::importPredictionDatabase)
         }
-    val modelPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let(viewModel::importGrammarModel)
-        }
-    val neuralPicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let(viewModel::importNeuralModel)
-        }
-    var linkTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var linkDialog by rememberSaveable { mutableStateOf(false) }
     var fuzzyDialog by rememberSaveable { mutableStateOf(false) }
-    var grammarDialog by rememberSaveable { mutableStateOf(false) }
-    var neuralDialog by rememberSaveable { mutableStateOf(false) }
 
     SettingsScaffold(
         title = stringResource(R.string.features_title),
@@ -107,39 +96,7 @@ fun EngineFeaturesScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            if (state.saving) {
-                // Once the file has arrived the rest is the install, which cannot be stopped halfway.
-                val downloading = state.cancellable && state.transfer?.finished != true
-                TransferIndicator(state.transfer, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                Text(
-                    text =
-                        stringResource(
-                            if (downloading) R.string.features_downloading else R.string.features_saving,
-                        ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                if (downloading) {
-                    TextButton(onClick = viewModel::cancelDownload, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text(stringResource(R.string.features_stop))
-                    }
-                }
-            }
-            if (state.failed) {
-                // The reason stays until the user closes it; a download that can work on a second try offers one.
-                Text(
-                    text = state.failure ?: stringResource(R.string.features_error_generic),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                Row(modifier = Modifier.padding(horizontal = 8.dp)) {
-                    if (state.retryable) {
-                        TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.features_retry)) }
-                    }
-                    TextButton(onClick = viewModel::consumeFailure) { Text(stringResource(R.string.features_dismiss)) }
-                }
-            }
+            FeatureChangeStatus(state, viewModel)
             val snapshot = state.snapshot
             when {
                 state.loading -> DetailRow(title = stringResource(R.string.features_loading), body = "")
@@ -156,32 +113,19 @@ fun EngineFeaturesScreen(
                         onOpenFuzzy = { fuzzyDialog = true },
                         onPrediction = viewModel::setPrediction,
                         onImportDatabase = { databasePicker.launch(arrayOf("*/*")) },
-                        onImportDatabaseFromLink = { linkTarget = LINK_PREDICTION },
-                        onOpenGrammar = { grammarDialog = true },
-                        onDownloadSongyanGrammar = { viewModel.importGrammarModelFromUrl(SONGYAN_GRAM_2M_URL) },
-                        onImportModel = { modelPicker.launch(arrayOf("*/*")) },
-                        onImportModelFromLink = { linkTarget = LINK_GRAMMAR },
-                        onOpenNeural = { neuralDialog = true },
-                        onNeuralPrediction = viewModel::setNeuralPrediction,
-                        onDownloadSongyanNeural = { viewModel.importNeuralModelFromUrl(SONGYAN_LM_18M_URL) },
-                        onImportNeural = { neuralPicker.launch(arrayOf("*/*")) },
-                        onImportNeuralFromLink = { linkTarget = LINK_NEURAL },
+                        onImportDatabaseFromLink = { linkDialog = true },
                         onLuaComponent = viewModel::setLuaComponent,
                     )
             }
         }
     }
 
-    linkTarget?.let { target ->
+    if (linkDialog) {
         FeatureLinkDialog(
-            onDismiss = { linkTarget = null },
+            onDismiss = { linkDialog = false },
             onConfirm = { url ->
-                linkTarget = null
-                when (target) {
-                    LINK_PREDICTION -> viewModel.importPredictionDatabaseFromUrl(url)
-                    LINK_NEURAL -> viewModel.importNeuralModelFromUrl(url)
-                    else -> viewModel.importGrammarModelFromUrl(url)
-                }
+                linkDialog = false
+                viewModel.importPredictionDatabaseFromUrl(url)
             },
         )
     }
@@ -197,26 +141,6 @@ fun EngineFeaturesScreen(
             },
         )
     }
-    if (grammarDialog && snapshot != null) {
-        GrammarDialog(
-            snapshot = snapshot,
-            onDismiss = { grammarDialog = false },
-            onSelect = { selection ->
-                grammarDialog = false
-                viewModel.setGrammar(selection)
-            },
-        )
-    }
-    if (neuralDialog && snapshot != null) {
-        NeuralModelDialog(
-            snapshot = snapshot,
-            onDismiss = { neuralDialog = false },
-            onSelect = { name ->
-                neuralDialog = false
-                viewModel.setNeuralModel(name)
-            },
-        )
-    }
 }
 
 @Composable
@@ -228,15 +152,6 @@ private fun FeatureRows(
     onPrediction: (Boolean) -> Unit,
     onImportDatabase: () -> Unit,
     onImportDatabaseFromLink: () -> Unit,
-    onOpenGrammar: () -> Unit,
-    onDownloadSongyanGrammar: () -> Unit,
-    onImportModel: () -> Unit,
-    onImportModelFromLink: () -> Unit,
-    onOpenNeural: () -> Unit,
-    onNeuralPrediction: (Boolean) -> Unit,
-    onDownloadSongyanNeural: () -> Unit,
-    onImportNeural: () -> Unit,
-    onImportNeuralFromLink: () -> Unit,
     onLuaComponent: (String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -320,69 +235,6 @@ private fun FeatureRows(
         )
     }
 
-    SectionHeader(stringResource(R.string.features_grammar_section))
-    when (snapshot.grammar) {
-        Availability.UNSUPPORTED ->
-            DetailRow(
-                title = stringResource(R.string.features_grammar_title),
-                body = stringResource(R.string.features_grammar_unsupported),
-            )
-        Availability.SCHEME -> {
-            DetailRow(title = stringResource(R.string.features_grammar_title), body = schemeManaged)
-        }
-        Availability.AVAILABLE -> {
-            SettingsRow(
-                title = stringResource(R.string.features_grammar_title),
-                subtitle = grammarLabel(snapshot),
-                onClick = { if (enabled) onOpenGrammar() },
-            )
-            SettingsRow(
-                title = stringResource(R.string.features_grammar_download_songyan),
-                subtitle = null,
-                onClick = { if (enabled) onDownloadSongyanGrammar() },
-            )
-            SettingsRow(
-                title = stringResource(R.string.features_grammar_import),
-                subtitle = null,
-                onClick = { if (enabled) onImportModel() },
-            )
-            SettingsRow(
-                title = stringResource(R.string.features_link_import),
-                subtitle = null,
-                onClick = { if (enabled) onImportModelFromLink() },
-            )
-        }
-    }
-
-    SectionHeader(stringResource(R.string.features_neural_section))
-    SettingsRow(
-        title = stringResource(R.string.features_neural_title),
-        subtitle = neuralLabel(snapshot),
-        onClick = { if (enabled) onOpenNeural() },
-    )
-    SwitchRow(
-        title = stringResource(R.string.features_neural_prediction_title),
-        subtitle = stringResource(R.string.features_neural_prediction_body),
-        checked = snapshot.neuralPrediction,
-        onCheckedChange = onNeuralPrediction,
-        enabled = enabled && snapshot.neuralModel != null,
-    )
-    SettingsRow(
-        title = stringResource(R.string.features_neural_download_songyan),
-        subtitle = null,
-        onClick = { if (enabled) onDownloadSongyanNeural() },
-    )
-    SettingsRow(
-        title = stringResource(R.string.features_neural_import),
-        subtitle = null,
-        onClick = { if (enabled) onImportNeural() },
-    )
-    SettingsRow(
-        title = stringResource(R.string.features_link_import),
-        subtitle = null,
-        onClick = { if (enabled) onImportNeuralFromLink() },
-    )
-
     if (snapshot.luaComponents.isNotEmpty()) {
         SectionHeader(stringResource(R.string.features_lua_section))
         if (snapshot.lua == Availability.SCHEME) {
@@ -404,16 +256,6 @@ private fun FeatureRows(
         }
     }
 }
-
-@Composable
-private fun grammarLabel(snapshot: EngineFeaturesSnapshot): String =
-    when (val choice = snapshot.grammarChoice) {
-        GrammarSelection.SchemeDefault -> stringResource(R.string.features_grammar_default)
-        GrammarSelection.Off -> stringResource(R.string.features_grammar_off)
-        is GrammarSelection.Model ->
-            snapshot.grammarModels.firstOrNull { it.name == choice.name }?.displayName
-                ?: stringResource(R.string.features_grammar_default)
-    }
 
 @Composable
 private fun luaKind(component: LuaComponentInfo): String {
@@ -471,100 +313,9 @@ internal fun FuzzyPinyinDialog(
     )
 }
 
-@Composable
-private fun GrammarDialog(
-    snapshot: EngineFeaturesSnapshot,
-    onDismiss: () -> Unit,
-    onSelect: (GrammarSelection) -> Unit,
-) {
-    val options =
-        listOf(
-            GrammarSelection.SchemeDefault to stringResource(R.string.features_grammar_default),
-            GrammarSelection.Off to stringResource(R.string.features_grammar_off),
-        ) + snapshot.grammarModels.map { GrammarSelection.Model(it.name) to it.displayName }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.features_grammar_dialog_title)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                for ((selection, label) in options) {
-                    val selected = selection == snapshot.grammarChoice
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = selected, role = Role.RadioButton) {
-                                    if (selected) onDismiss() else onSelect(selection)
-                                }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.features_cancel)) } },
-    )
-}
-
-@Composable
-private fun neuralLabel(snapshot: EngineFeaturesSnapshot): String {
-    val active = snapshot.neuralModel ?: return stringResource(R.string.features_neural_off)
-    return snapshot.neuralModels.firstOrNull { it.name == active }?.displayName
-        ?: stringResource(R.string.features_neural_off)
-}
-
-@Composable
-private fun NeuralModelDialog(
-    snapshot: EngineFeaturesSnapshot,
-    onDismiss: () -> Unit,
-    onSelect: (String?) -> Unit,
-) {
-    val options: List<Pair<String?, String>> =
-        listOf(null to stringResource(R.string.features_neural_off)) +
-            snapshot.neuralModels.map { it.name to it.displayName }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.features_neural_dialog_title)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                for ((selection, label) in options) {
-                    val selected = selection == snapshot.neuralModel
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = selected, role = Role.RadioButton) {
-                                    if (selected) onDismiss() else onSelect(selection)
-                                }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.features_cancel)) } },
-    )
-}
-
-private const val LINK_PREDICTION = "prediction"
-private const val LINK_GRAMMAR = "grammar"
-private const val LINK_NEURAL = "neural"
-private const val SONGYAN_GRAM_2M_URL =
-    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr"
-private const val SONGYAN_LM_18M_URL =
-    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm"
-
 /** Asks for an https link; the keyboard and settings only go online after this dialog's "Import". */
 @Composable
-private fun FeatureLinkDialog(
+internal fun FeatureLinkDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
@@ -596,5 +347,46 @@ private fun FeatureLinkDialog(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** The change in flight (with the download's progress) or the last change's failure. */
+@Composable
+internal fun FeatureChangeStatus(
+    state: EngineFeaturesUiState,
+    viewModel: EngineFeaturesViewModel,
+) {
+    if (state.saving) {
+        // Once the file has arrived the rest is the install, which cannot be stopped halfway.
+        val downloading = state.cancellable && state.transfer?.finished != true
+        TransferIndicator(state.transfer, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        Text(
+            text =
+                stringResource(
+                    if (downloading) R.string.features_downloading else R.string.features_saving,
+                ),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        if (downloading) {
+            TextButton(onClick = viewModel::cancelDownload, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.features_stop))
+            }
+        }
+    }
+    if (state.failed) {
+        // The reason stays until the user closes it; a download that can work on a second try offers one.
+        Text(
+            text = state.failure ?: stringResource(R.string.features_error_generic),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+            if (state.retryable) {
+                TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.features_retry)) }
+            }
+            TextButton(onClick = viewModel::consumeFailure) { Text(stringResource(R.string.features_dismiss)) }
+        }
     }
 }

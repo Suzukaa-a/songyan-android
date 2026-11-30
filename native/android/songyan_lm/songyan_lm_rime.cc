@@ -532,11 +532,11 @@ class SongyanLmPredictTranslator : public rime::Translator {
 
 // Unified Grammar dispatcher enforcing strict mutual exclusion between Songyan Grammar (.sygr)
 // and librime-octagram (.gram):
-//   - If `songyan_grammar/model` is configured (or `grammar/language` ends with `.sygr`, or a
-//     .sygr model was hot-loaded via JNI while `grammar/language` is empty), runs sygr_query()
-//     exclusively and NEVER instantiates octagram.
+//   - If `songyan_grammar/model` is configured (or `grammar/language` ends with `.sygr`), runs
+//     sygr_query() exclusively and NEVER instantiates octagram.
 //   - Otherwise, if a standard `.gram` language is configured and octagram is registered,
 //     delegates exclusively to octagram and skips .sygr.
+//   - With neither configured, no grammar applies.
 class SongyanGrammarComponent : public rime::Grammar {
  public:
   explicit SongyanGrammarComponent(rime::Config* config) {
@@ -581,8 +581,9 @@ class SongyanGrammarComponent : public rime::Grammar {
 #endif
     }
 
-    // No octagram language configured: allow JNI hot-loaded .sygr when present.
-    use_sygr_ = true;
+    // Nothing configured (the scheme has no grammar, or the user turned it off): a .sygr left
+    // loaded by another input method must not apply here.
+    use_sygr_ = false;
   }
 
   double Query(const std::string& context, const std::string& word, bool is_rear) override {

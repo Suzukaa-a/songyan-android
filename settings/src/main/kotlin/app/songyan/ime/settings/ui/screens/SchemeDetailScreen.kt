@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.layout.LayoutDefinition
 import app.songyan.ime.settings.R
+import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.KeyboardGroup
 import app.songyan.ime.settings.state.KeyboardList
 import app.songyan.ime.settings.state.KeyboardStatus
@@ -88,6 +89,9 @@ fun SchemeDetailScreen(
     keyboardList: KeyboardList? = null,
     onAddKeyboard: (PublishedKeyboard, LayoutDefinition?) -> Unit = { _, _ -> },
     onRemoveKeyboard: (PublishedKeyboard) -> Unit = {},
+    /** The models of each input method, by id; null hides the section. */
+    methodModels: Map<String, EngineFeaturesSnapshot>? = null,
+    onOpenModels: (String) -> Unit = {},
 ) {
     var addingTo by rememberSaveable { mutableStateOf<String?>(null) }
     val schemePicker =
@@ -167,6 +171,7 @@ fun SchemeDetailScreen(
                     onAdd = { addingTo = it },
                     onRemove = onRemoveKeyboard,
                 )
+                if (methodModels != null) modelItems(source, methodModels, idle, onOpenModels)
                 if (source.kind == StoredSourceKind.SCHEME && source.usable) {
                     updateItems(source, idle, onUpdate) { schemePicker.launch(arrayOf("*/*")) }
                 }
@@ -297,6 +302,36 @@ private fun LazyListScope.statusItems(
                 Text(stringResource(useLabel))
             }
         }
+    }
+}
+
+/**
+ * The grammar and language model of each input method. Only the package in use has a build to
+ * read them from and deploy them to, so another package only says how to get there.
+ */
+private fun LazyListScope.modelItems(
+    source: StoredSourceInfo,
+    models: Map<String, EngineFeaturesSnapshot>,
+    idle: Boolean,
+    onOpen: (String) -> Unit,
+) {
+    if (source.schemes.isEmpty() || !source.usable) return
+    item(key = "models_header") { SectionHeader(stringResource(R.string.models_section)) }
+    if (!source.inUse) {
+        item(key = "models_note") { DetailNote(stringResource(R.string.models_not_in_use)) }
+        return
+    }
+    items(source.schemes.size, key = { "models_" + source.schemes[it].id }) { index ->
+        val method = source.schemes[index]
+        val snapshot = models[method.id]
+        app.songyan.ime.settings.ui.components.SettingsRow(
+            title = if (source.schemes.size == 1) stringResource(R.string.models_title) else method.name,
+            subtitle =
+                snapshot?.let {
+                    stringResource(R.string.models_summary, grammarLabel(it), neuralLabel(it))
+                },
+            onClick = { if (idle) onOpen(method.id) },
+        )
     }
 }
 

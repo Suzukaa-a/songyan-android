@@ -48,7 +48,14 @@ class EngineFeaturesViewModel(
     private val mutable = MutableStateFlow(EngineFeaturesUiState())
     val uiState: StateFlow<EngineFeaturesUiState> = mutable.asStateFlow()
 
+    private val mutableMethods = MutableStateFlow<Map<String, EngineFeaturesSnapshot>>(emptyMap())
+
+    /** The features of the input methods [showMethods] asked for, for summaries on the scheme page. */
+    val methods: StateFlow<Map<String, EngineFeaturesSnapshot>> = mutableMethods.asStateFlow()
+
     private var schemaId: String? = null
+    private var methodIds: List<String> = emptyList()
+    private var methodsJob: Job? = null
     private var reloadJob: Job? = null
     private var lastDownload: (() -> Unit)? = null
 
@@ -66,6 +73,17 @@ class EngineFeaturesViewModel(
             viewModelScope.launch {
                 val snapshot = gateway.load(id)
                 if (schemaId == id) mutable.update { it.copy(loading = false, snapshot = snapshot) }
+            }
+    }
+
+    /** Reads the features of every input method in [ids]; read again after each change. */
+    fun showMethods(ids: List<String>) {
+        methodIds = ids
+        methodsJob?.cancel()
+        methodsJob =
+            viewModelScope.launch {
+                val loaded = ids.mapNotNull { id -> gateway.load(id)?.let { id to it } }.toMap()
+                if (methodIds == ids) mutableMethods.value = loaded
             }
     }
 
@@ -105,6 +123,10 @@ class EngineFeaturesViewModel(
     fun setGrammar(selection: GrammarSelection) = withSchema { gateway.setGrammar(it, selection) }
 
     fun setNeuralModel(name: String?) = withSchema { gateway.setNeuralModel(it, name) }
+
+    fun deleteGrammarModel(name: String) = launchChange { gateway.deleteGrammarModel(name) }
+
+    fun deleteNeuralModel(name: String) = launchChange { gateway.deleteNeuralModel(name) }
 
     fun setNeuralPrediction(enabled: Boolean) = withSchema { gateway.setNeuralPrediction(it, enabled) }
 
@@ -175,6 +197,7 @@ class EngineFeaturesViewModel(
                     grammarModelImported = grammarModel && result is FeatureChangeResult.Success,
                 )
             }
+            if (methodIds.isNotEmpty()) showMethods(methodIds)
         }
     }
 

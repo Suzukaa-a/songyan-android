@@ -91,7 +91,7 @@ class EngineFeatureStore(
         }
         val neural = settings.neuralModels.map { it.name }.toSet()
         for (file in storage.neuralModelsDir.listFiles().orEmpty()) {
-            if (file.isFile && file.name !in neural && file != storage.activeNeuralModelFile) file.delete()
+            if (file.isFile && file.name !in neural) file.delete()
         }
     }
 

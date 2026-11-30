@@ -115,7 +115,7 @@ class EngineFeaturesLinkTest {
     private fun has(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun openLinkDialog() {
-        compose.waitUntil(5_000) { linkRows().fetchSemanticsNodes().size == 2 }
+        compose.waitUntil(5_000) { linkRows().fetchSemanticsNodes().size == 1 }
         linkRows()[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
     }

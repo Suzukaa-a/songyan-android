@@ -355,11 +355,7 @@ class ImeEngineRuntime(
                                     .EngineFeatureStore(storage)
                             val settings = store.read()
                             val chosenNeural = resolvedSchemaId?.let { settings.neural[it]?.model }
-                            val neural =
-                                chosenNeural?.let { store.neuralModel(settings, it) }
-                                    ?: storage.activeNeuralModelFile.takeIf {
-                                        settings.neuralModels.isEmpty() && settings.neural.isEmpty() && it.isFile
-                                    }
+                            val neural = chosenNeural?.let { store.neuralModel(settings, it) }
                             val chosenGrammar = resolvedSchemaId?.let { settings.grammar[it]?.model }
                             val sygr =
                                 chosenGrammar

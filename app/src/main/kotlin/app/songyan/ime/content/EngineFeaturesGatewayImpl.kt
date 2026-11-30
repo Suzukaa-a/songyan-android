@@ -178,6 +178,39 @@ internal class EngineFeaturesGatewayImpl(
         settings.copy(neural = map)
     }
 
+    override suspend fun deleteGrammarModel(name: String): FeatureChangeResult =
+        deleteModel(
+            inUse = { settings -> settings.grammar.values.any { it.model == name } },
+            update = { settings ->
+                settings.copy(
+                    grammarModels = settings.grammarModels.filter { it.name != name },
+                    grammar = settings.grammar.filterValues { it.model != name },
+                )
+            },
+        ).also { result ->
+            if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+        }
+
+    override suspend fun deleteNeuralModel(name: String): FeatureChangeResult =
+        deleteModel(
+            inUse = { settings -> settings.neural.values.any { it.model == name } },
+            update = { settings ->
+                settings.copy(
+                    neuralModels = settings.neuralModels.filter { it.name != name },
+                    neural = settings.neural.filterValues { it.model != name },
+                )
+            },
+        )
+
+    /** A model no input method uses only leaves the store; one in use takes a deployment without it. */
+    private suspend fun deleteModel(
+        inUse: (EngineFeatureSettings) -> Boolean,
+        update: (EngineFeatureSettings) -> EngineFeatureSettings,
+    ): FeatureChangeResult {
+        val used = withContext(Dispatchers.IO) { store.lock { inUse(store.read()) } }
+        return if (used) change(update) else storeOnly(update)
+    }
+
     override suspend fun importNeuralModel(
         schemaId: String,
         uri: Uri,

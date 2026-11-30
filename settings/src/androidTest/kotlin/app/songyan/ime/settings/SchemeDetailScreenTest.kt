@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
+import app.songyan.ime.packages.EngineFeatureReport.Availability
+import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.EngineStatus
 import app.songyan.ime.settings.state.ImeStatus
 import app.songyan.ime.settings.state.ImportedSchemeInfo
@@ -81,6 +83,7 @@ class SchemeDetailScreenTest {
     private val deleted = mutableListOf<String>()
     private val cancelled = mutableListOf<ImportKind>()
     private val learningAnswers = mutableListOf<Boolean>()
+    private val openedModels = mutableListOf<String>()
 
     private fun show(
         id: String,
@@ -88,6 +91,7 @@ class SchemeDetailScreenTest {
         schemeImport: SchemeImportUiState = SchemeImportUiState.Idle,
         sourceAction: StoredSourceUiState = StoredSourceUiState.Idle,
         grammarModel: app.songyan.ime.settings.ui.screens.GrammarModelCardInput? = null,
+        methodModels: Map<String, EngineFeaturesSnapshot>? = null,
     ) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
@@ -108,6 +112,8 @@ class SchemeDetailScreenTest {
                     onAnswerSchemeLearning = { learningAnswers += it },
                     onBack = null,
                     grammarModel = grammarModel,
+                    methodModels = methodModels,
+                    onOpenModels = { openedModels += it },
                 )
             }
         }
@@ -118,6 +124,34 @@ class SchemeDetailScreenTest {
     }
 
     private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+
+    @Test
+    fun eachInputMethodOfThePackageInUseOpensItsModels() {
+        val models =
+            mapOf(
+                "rime_ice" to EngineFeaturesSnapshot("rime_ice", grammar = Availability.AVAILABLE),
+                "double_pinyin" to EngineFeaturesSnapshot("double_pinyin", neuralModel = "lm.sylm"),
+            )
+        show("scheme-1", listOf(ice), methodModels = models)
+        val section = str(R.string.models_section)
+        scrollTo(section)
+        val summary =
+            str(
+                R.string.models_summary,
+                str(R.string.features_grammar_default),
+                str(R.string.features_neural_off),
+            )
+        scrollTo(summary)
+        compose.onNode(hasText(summary) and hasClickAction()).performClick()
+        assertEquals(listOf("rime_ice"), openedModels)
+    }
+
+    @Test
+    fun aPackageNotInUseOnlySaysHowToChooseItsModels() {
+        show("scheme-2", listOf(ice, other), methodModels = emptyMap())
+        scrollTo(str(R.string.models_not_in_use))
+        assertTrue(openedModels.isEmpty())
+    }
 
     @Test
     fun tappingAPackageInTheListOpensItsPage() {

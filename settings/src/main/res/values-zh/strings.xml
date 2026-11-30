@@ -196,7 +196,7 @@
     <string name="quick_content_deleted">已删除。</string>
     <string name="quick_content_undo">撤销</string>
     <string name="features_title">纠错与联想</string>
-    <string name="features_entry_body">错键纠正、模糊音、上屏联想、语法模型、Lua 功能</string>
+    <string name="features_entry_body">错键纠正、模糊音、上屏联想、Lua 功能</string>
     <string name="features_current">当前输入方式：%1$s</string>
     <string name="features_loading">正在读取…</string>
     <string name="features_unavailable">暂时无法读取当前输入方式的设置。</string>
@@ -409,4 +409,13 @@
     <string name="extensions_copied">已复制</string>
     <string name="extensions_permissions_section">权限</string>
     <string name="extensions_last_call_section">最近使用</string>
+    <string name="models_section">模型</string>
+    <string name="models_title">语法模型与语言模型</string>
+    <string name="models_summary">语法模型：%1$s · 语言模型：%2$s</string>
+    <string name="models_not_in_use">开始使用这个输入方案后，可以在这里选择模型。</string>
+    <string name="models_delete">删除 %1$s</string>
+    <string name="models_delete_title">删除「%1$s」？</string>
+    <string name="models_delete_grammar_body">用它的输入方式会改回方案默认。</string>
+    <string name="models_delete_neural_body">用它的输入方式会关闭语言模型。</string>
+    <string name="models_delete_confirm">删除</string>
 </resources>

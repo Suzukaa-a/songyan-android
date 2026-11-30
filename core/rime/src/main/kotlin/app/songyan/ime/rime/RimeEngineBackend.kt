@@ -669,8 +669,9 @@ class RimeEngineBackend(
         return ok
     }
 
+    // The native model is process-wide and outlives this backend: a backend over a new generation
+    // starts with the flag clear while the previous one's model is still loaded, so always unload.
     suspend fun unloadNeuralModel() {
-        if (!neuralModelLoaded) return
         catchingNonCancellation { engine.unloadNeuralModel() }
         neuralModelLoaded = false
         loadedNeuralModelPath = null
@@ -688,8 +689,8 @@ class RimeEngineBackend(
         return ok
     }
 
+    // Process-wide like the neural model; see [unloadNeuralModel].
     suspend fun unloadSongyanGrammar() {
-        if (!songyanGrammarLoaded) return
         catchingNonCancellation { engine.unloadSongyanGrammar() }
         songyanGrammarLoaded = false
         loadedSongyanGrammarPath = null

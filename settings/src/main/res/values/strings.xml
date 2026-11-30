@@ -196,7 +196,7 @@
     <string name="quick_content_deleted">Deleted.</string>
     <string name="quick_content_undo">Undo</string>
     <string name="features_title">Corrections and suggestions</string>
-    <string name="features_entry_body">Typo correction, fuzzy pinyin, next-word suggestions, grammar model, Lua features</string>
+    <string name="features_entry_body">Typo correction, fuzzy pinyin, next-word suggestions, Lua features</string>
     <string name="features_current">Current input method: %1$s</string>
     <string name="features_loading">Loading…</string>
     <string name="features_unavailable">The settings of the current input method cannot be read right now.</string>
@@ -409,4 +409,13 @@
     <string name="extensions_copied">Copied</string>
     <string name="extensions_permissions_section">Permissions</string>
     <string name="extensions_last_call_section">Last use</string>
+    <string name="models_section">Models</string>
+    <string name="models_title">Grammar and language models</string>
+    <string name="models_summary">Grammar: %1$s · Language: %2$s</string>
+    <string name="models_not_in_use">Start using this input scheme to choose its models.</string>
+    <string name="models_delete">Delete %1$s</string>
+    <string name="models_delete_title">Delete “%1$s”?</string>
+    <string name="models_delete_grammar_body">Input methods using it go back to the scheme default.</string>
+    <string name="models_delete_neural_body">Input methods using it stop using a language model.</string>
+    <string name="models_delete_confirm">Delete</string>
 </resources>

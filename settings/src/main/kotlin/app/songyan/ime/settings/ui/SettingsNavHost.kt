@@ -94,6 +94,7 @@ import app.songyan.ime.settings.ui.screens.LayoutsScreen
 import app.songyan.ime.settings.ui.screens.LearningBackupScreen
 import app.songyan.ime.settings.ui.screens.LicenceDetailRoute
 import app.songyan.ime.settings.ui.screens.LicensesScreen
+import app.songyan.ime.settings.ui.screens.MethodModelsScreen
 import app.songyan.ime.settings.ui.screens.OnboardingScreen
 import app.songyan.ime.settings.ui.screens.PageEditorScreen
 import app.songyan.ime.settings.ui.screens.PagesScreen
@@ -109,19 +110,38 @@ import app.songyan.ime.settings.ui.screens.ToolbarScreen
 import app.songyan.ime.settings.ui.screens.TryOutScreen
 import kotlinx.coroutines.launch
 
+/** The feature view model, owned by the activity so a download keeps going across pages. */
 @Composable
-private fun grammarModelInput(navController: NavHostController): GrammarModelCardInput {
+private fun activityFeaturesModel(): EngineFeaturesViewModel {
     val owner = LocalActivity.current as? ComponentActivity
-    val model: EngineFeaturesViewModel =
-        if (owner != null) {
-            viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory())
-        } else {
-            viewModel(factory = EngineFeaturesViewModel.Factory())
-        }
-    val state by model.uiState.collectAsStateWithLifecycle()
+    return if (owner != null) {
+        viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory())
+    } else {
+        viewModel(factory = EngineFeaturesViewModel.Factory())
+    }
+}
+
+/** The models page of the input method in use, or the scheme list when none is known yet. */
+private fun inUseModelsRoute(state: SettingsUiState): String {
+    val source = state.sources.firstOrNull { it.inUse }
+    val schema = state.inUseSchemeId?.takeIf { id -> source?.schemes?.any { it.id == id } == true }
+    return if (source != null && schema != null) {
+        SettingsRoutes.methodModels(source.id, schema)
+    } else {
+        SettingsRoutes.SCHEMES
+    }
+}
+
+@Composable
+private fun grammarModelInput(
+    navController: NavHostController,
+    state: SettingsUiState,
+): GrammarModelCardInput {
+    val model = activityFeaturesModel()
+    val features by model.uiState.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.reload() }
     return GrammarModelCardInput(
-        state = state,
+        state = features,
         actions =
             GrammarModelActions(
                 onDownload = model::importGrammarModelFromUrl,
@@ -129,7 +149,7 @@ private fun grammarModelInput(navController: NavHostController): GrammarModelCar
                 onCancel = model::cancelDownload,
                 onRetry = model::retry,
                 onDismissFailure = model::consumeFailure,
-                onOpenFeatures = { navController.navigate(SettingsRoutes.FEATURES) },
+                onOpenFeatures = { navController.navigate(inUseModelsRoute(state)) },
                 onDismiss = model::consumeGrammarModelImported,
             ),
         onImportFile = model::importGrammarModel,
@@ -142,6 +162,7 @@ object SettingsRoutes {
     const val ONBOARDING = "onboarding"
     const val SCHEMES = "schemes"
     const val SCHEME_DETAIL = "schemes/{id}"
+    const val METHOD_MODELS = "schemes/{id}/models/{schema}"
     const val ADD_SCHEME = "addScheme"
     const val KEYBOARDS = "keyboards"
     const val APPEARANCE = "appearance"
@@ -207,6 +228,11 @@ object SettingsRoutes {
     fun licenseDetail(index: Int): String = "licenses/$index"
 
     fun schemeDetail(sourceId: String): String = "schemes/" + Uri.encode(sourceId)
+
+    fun methodModels(
+        sourceId: String,
+        schemaId: String,
+    ): String = "schemes/" + Uri.encode(sourceId) + "/models/" + Uri.encode(schemaId)
 
     /** The in-app editor for the user's file of an input method; [grammar] adds the commented grammar example. */
     fun rimeFile(
@@ -289,7 +315,7 @@ private fun NavGraphBuilder.settingsGraph(
                 onAnswerSchemeLearning = { accept ->
                     if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                 },
-                grammarModel = grammarModelInput(navController),
+                grammarModel = grammarModelInput(navController, state.value),
                 queryState = homeQuery,
             )
         }
@@ -323,7 +349,7 @@ private fun NavGraphBuilder.settingsGraph(
             onAnswerSchemeLearning = { accept ->
                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
             },
-            grammarModel = grammarModelInput(navController),
+            grammarModel = grammarModelInput(navController, state.value),
         )
     }
 
@@ -341,12 +367,7 @@ private fun NavGraphBuilder.settingsGraph(
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rimeConfigModel.refresh() }
         // The same activity-owned model the 纠错与联想 page uses, so a model downloaded from the card
         // there is the one that page lists, and a download keeps going while the user looks elsewhere.
-        val featuresModel: EngineFeaturesViewModel =
-            if (owner != null) {
-                viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory())
-            } else {
-                viewModel(factory = EngineFeaturesViewModel.Factory())
-            }
+        val featuresModel = activityFeaturesModel()
         val features = featuresModel.uiState.collectAsStateWithLifecycle()
         SchemesScreen(
             schemes = state.value.schemes,
@@ -399,7 +420,7 @@ private fun NavGraphBuilder.settingsGraph(
                             onCancel = featuresModel::cancelDownload,
                             onRetry = featuresModel::retry,
                             onDismissFailure = featuresModel::consumeFailure,
-                            onOpenFeatures = { navController.navigate(SettingsRoutes.FEATURES) },
+                            onOpenFeatures = { navController.navigate(inUseModelsRoute(state.value)) },
                             onDismiss = featuresModel::consumeGrammarModelImported,
                         ),
                     onImportFile = featuresModel::importGrammarModel,
@@ -426,8 +447,21 @@ private fun NavGraphBuilder.settingsGraph(
         route = SettingsRoutes.SCHEME_DETAIL,
         arguments = listOf(navArgument("id") { type = NavType.StringType }),
     ) { entry ->
+        val sourceId = entry.arguments?.getString("id").orEmpty()
+        val featuresModel = activityFeaturesModel()
+        val methodIds =
+            state.value.sources
+                .firstOrNull { it.id == sourceId && it.inUse }
+                ?.schemes
+                ?.map { it.id }
+                .orEmpty()
+        LaunchedEffect(methodIds) { featuresModel.showMethods(methodIds) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { featuresModel.showMethods(methodIds) }
+        val methodModels by featuresModel.methods.collectAsStateWithLifecycle()
         SchemeDetailScreen(
-            sourceId = entry.arguments?.getString("id").orEmpty(),
+            sourceId = sourceId,
+            methodModels = methodModels,
+            onOpenModels = { schema -> navController.navigate(SettingsRoutes.methodModels(sourceId, schema)) },
             sources = state.value.sources,
             sourceAction = state.value.sourceAction,
             schemeImport = state.value.schemeImport,
@@ -435,7 +469,7 @@ private fun NavGraphBuilder.settingsGraph(
             onUse = viewModel::useSource,
             onSelectMethod = viewModel::useScheme,
             onImportScheme = viewModel::importScheme,
-            grammarModel = grammarModelInput(navController),
+            grammarModel = grammarModelInput(navController, state.value),
             keyboardList = state.value.keyboardList,
             onAddKeyboard = viewModel::addKeyboard,
             onRemoveKeyboard = viewModel::removeKeyboard,
@@ -449,6 +483,25 @@ private fun NavGraphBuilder.settingsGraph(
                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
             },
             onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(
+        route = SettingsRoutes.METHOD_MODELS,
+        arguments =
+            listOf(
+                navArgument("id") { type = NavType.StringType },
+                navArgument("schema") { type = NavType.StringType },
+            ),
+    ) { entry ->
+        val sourceId = entry.arguments?.getString("id").orEmpty()
+        val schemaId = entry.arguments?.getString("schema").orEmpty()
+        val source = state.value.sources.firstOrNull { it.id == sourceId }
+        MethodModelsScreen(
+            schemaId = schemaId,
+            methodName = source?.schemes?.firstOrNull { it.id == schemaId }?.name,
+            onBack = { navController.popBackStack() },
+            viewModel = activityFeaturesModel(),
         )
     }
 
@@ -789,17 +842,11 @@ private fun NavGraphBuilder.settingsGraph(
     composable(SettingsRoutes.FEATURES) {
         // Owned by the activity, not this page: a download keeps showing its progress and its
         // outcome after the user leaves the page and comes back.
-        val owner = LocalActivity.current as? ComponentActivity
         EngineFeaturesScreen(
             schemaId = state.value.inUseSchemeId,
             schemaName = state.value.inUseScheme?.name,
             onBack = { navController.popBackStack() },
-            viewModel =
-                if (owner != null) {
-                    viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory())
-                } else {
-                    viewModel(factory = EngineFeaturesViewModel.Factory())
-                },
+            viewModel = activityFeaturesModel(),
         )
     }
 
@@ -1044,7 +1091,7 @@ private fun SettingsPanes(
                                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                             },
                             selectedRoute = selected,
-                            grammarModel = grammarModelInput(navController),
+                            grammarModel = grammarModelInput(navController, state.value),
                             queryState = homeQuery,
                         )
                     }

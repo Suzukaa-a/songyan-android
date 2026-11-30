@@ -25,7 +25,8 @@ import kotlin.system.measureNanoTime
  * - fail-closed privacy disable & KV-cache memory trimming
  *
  * Provision the model on device with:
- * `adb push songyan_lm_stage2_q4.sylm /data/local/tmp/songyan-neural/songyan_lm.sylm`
+ * `adb push songyan_lm_18m_q4.sylm /data/local/tmp/songyan-neural/songyan_lm.sylm` and
+ * `adb push songyan_gram_2m.sygr /data/local/tmp/songyan-neural/songyan_gram.sygr`
  * Without the model file, tests are skipped rather than faked.
  */
 @RunWith(AndroidJUnit4::class)
@@ -359,23 +360,106 @@ class SongyanLmDeviceTest {
             }
         }
 
+    /**
+     * The models live in the native library for the whole process, while each new build of the
+     * keyboard gets a new backend. Turning a model off from that new backend must unload what an
+     * earlier backend loaded.
+     */
+    @Test
+    fun aNewBackendUnloadsTheModelsAnEarlierBackendLoaded() =
+        runBlocking {
+            val model = File(MODEL_DEVICE_PATH)
+            val grammar = File(GRAMMAR_DEVICE_PATH)
+            assumeTrue(
+                "models not provisioned at $MODEL_DEVICE_PATH and $GRAMMAR_DEVICE_PATH",
+                model.isFile && grammar.isFile,
+            )
+            // The grammar is configured but its file is absent, so only the one loaded here can apply.
+            withEngine(
+                "backend-swap",
+                "patch:\n  grammar/language: \"\"\n  songyan_grammar/model: absent.sygr\n",
+            ) { engine ->
+                val baseline = GRAMMAR_INPUTS.map { firstCandidate(engine, it) }
+                val earlier = RimeEngineBackend(engine)
+                assertTrue(earlier.loadNeuralModel(model))
+                assertTrue(earlier.loadSongyanGrammar(grammar))
+                assertTrue(engine.isNeuralModelLoaded())
+                val withGrammar = GRAMMAR_INPUTS.map { firstCandidate(engine, it) }
+                Log.i(TAG, "GRAMMAR baseline=$baseline loaded=$withGrammar")
+                assertTrue(
+                    "the grammar must change some sentence for this test to mean anything",
+                    withGrammar != baseline,
+                )
+
+                val next = RimeEngineBackend(engine)
+                next.unloadNeuralModel()
+                next.unloadSongyanGrammar()
+                assertFalse("the language model is still loaded", engine.isNeuralModelLoaded())
+                assertEquals("the grammar still applies", baseline, GRAMMAR_INPUTS.map { firstCandidate(engine, it) })
+            }
+        }
+
+    /** An input method without a grammar (or with it turned off) ignores a grammar another one loaded. */
+    @Test
+    fun anInputMethodWithoutAGrammarIgnoresALoadedOne() =
+        runBlocking {
+            val grammar = File(GRAMMAR_DEVICE_PATH)
+            assumeTrue("grammar not provisioned at $GRAMMAR_DEVICE_PATH", grammar.isFile)
+            withEngine("grammar-off", "patch:\n  grammar/language: \"\"\n") { engine ->
+                engine.unloadSongyanGrammar()
+                val baseline = GRAMMAR_INPUTS.map { firstCandidate(engine, it) }
+                assertTrue(engine.loadSongyanGrammar(grammar))
+                try {
+                    assertEquals(baseline, GRAMMAR_INPUTS.map { firstCandidate(engine, it) })
+                } finally {
+                    engine.unloadSongyanGrammar()
+                }
+            }
+        }
+
+    private suspend fun firstCandidate(
+        engine: RimeEngine,
+        input: String,
+    ): String? {
+        engine.clearComposition()
+        type(engine, input)
+        val first =
+            engine
+                .readSnapshot()
+                .candidates
+                .firstOrNull()
+                ?.text
+        engine.clearComposition()
+        return first
+    }
+
     private suspend fun withEngine(
         enableFilter: Boolean,
         block: suspend (RimeEngine) -> Unit,
     ) {
-        val caseDir = File(root, if (enableFilter) "with-filter" else "no-filter").also { it.deleteRecursively() }
-        val shared = File(caseDir, "shared")
-        AssetTrees.copy(instrumentation.context.assets, FIXTURE_DIR, shared)
-        File(shared, "wanxiang-lts-zh-hans.json").delete()
         val filtersPatch =
             if (enableFilter) {
                 "  engine/filters: [uniquifier, songyan_lm_filter]\n"
             } else {
                 ""
             }
-        File(shared, "songyan_quanpin.custom.yaml").writeText(
+        withEngine(
+            if (enableFilter) "with-filter" else "no-filter",
             "patch:\n  grammar/language: \"\"\n$filtersPatch",
+            block,
         )
+    }
+
+    private suspend fun withEngine(
+        case: String,
+        custom: String,
+        block: suspend (RimeEngine) -> Unit,
+    ) {
+        val caseDir = File(root, case).also { it.deleteRecursively() }
+        val shared = File(caseDir, "shared")
+        AssetTrees.copy(instrumentation.context.assets, FIXTURE_DIR, shared)
+        File(shared, "wanxiang-lts-zh-hans.json").delete()
+        File(shared, "songyan_quanpin.custom.yaml").writeText(custom)
         val user = File(caseDir, "user").also { it.mkdirs() }
         File(shared, "rime.lua").copyTo(File(user, "rime.lua"))
         val deployment = RimeDeployment.deploy(shared, user, appVersion = "test")
@@ -393,5 +477,15 @@ class SongyanLmDeviceTest {
         const val TAG = "SongyanLmDeviceTest"
         const val FIXTURE_DIR = "${EngineTestSupport.FIXTURE_ASSET_ROOT}/grammar-ranking"
         const val MODEL_DEVICE_PATH = "/data/local/tmp/songyan-neural/songyan_lm.sylm"
+        const val GRAMMAR_DEVICE_PATH = "/data/local/tmp/songyan-neural/songyan_gram.sygr"
+        val GRAMMAR_INPUTS =
+            listOf(
+                "zhegewentiwoyoudianbuqingchu",
+                "womenmingtianqukaihui",
+                "tamenzaitaolunzhegewenti",
+                "jintiantianqihenhao",
+                "woxiangquxuexiaokankan",
+                "zhegedifanghenyouyisi",
+            )
     }
 }

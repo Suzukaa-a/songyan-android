@@ -130,11 +130,13 @@ abstract class QuickContentPanelView(
     private val repeatTick =
         object : Runnable {
             override fun run() {
+                val cell = repeatingCell
                 val item = pressedItem
-                if (repeatingCell < 0 || item != repeatingCell + cellItemBase()) return
+                if (cell < 0 || item != cell + cellItemBase() || !cellEnabled(cell)) return
                 val token = repeatToken
-                onCellRepeated(item) {
-                    token == repeatToken && repeatingCell >= 0 && pressedItem == item
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onCellRepeated(cell) {
+                    token == repeatToken && repeatingCell == cell && pressedItem == item
                 }
                 ui.postDelayed(this, cellRepeatIntervalMs())
             }

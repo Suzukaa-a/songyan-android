@@ -223,6 +223,11 @@ internal class EngineFeatures(
                         add("        engine/translators/@before 0: songyan_lm_predict_translator")
                     }
                     add("        engine/filters/@after last: songyan_lm_filter")
+                    // librime defaults max_sentences to 1, which leaves SongyanLmFilter with a single
+                    // full-sentence candidate and bypasses neural reranking on continuous typing.
+                    for (namespace in scriptTranslatorNamespacesNeedingSentences(compiled)) {
+                        add("        $namespace/max_sentences: $NEURAL_RERANK_MAX_SENTENCES")
+                    }
                 }
             val yaml =
                 (
@@ -350,9 +355,31 @@ internal class EngineFeatures(
             else -> false
         }
 
+    private fun scriptTranslatorNamespacesNeedingSentences(compiled: ByteArray): List<String> {
+        val root =
+            try {
+                BoundedYaml.load(compiled.toString(Charsets.UTF_8)) as? Map<*, *>
+            } catch (_: Exception) {
+                null
+            } ?: return emptyList()
+        val translators =
+            ((root["engine"] as? Map<*, *>)?.get("translators") as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                .orEmpty()
+        return translators
+            .mapNotNull { spec ->
+                val pieces = spec.split("@", limit = 2).filter { it.isNotEmpty() }
+                if (pieces.firstOrNull() != "script_translator") return@mapNotNull null
+                val namespace = pieces.getOrNull(1) ?: "translator"
+                val configured = ((root[namespace] as? Map<*, *>)?.get("max_sentences") as? Number)?.toInt()
+                namespace.takeIf { configured == null || configured <= 1 }
+            }.distinct()
+    }
+
     companion object {
         /** The package reference in the managed blocks' Rx markers. */
         const val REFERENCE = "songyan"
+        private const val NEURAL_RERANK_MAX_SENTENCES = 5
         private const val TAG = "EngineFeatures"
     }
 }

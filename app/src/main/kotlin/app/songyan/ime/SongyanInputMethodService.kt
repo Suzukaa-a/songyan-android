@@ -1126,7 +1126,7 @@ class SongyanInputMethodService : InputMethodService() {
         if (movedAway) controller?.discardComposition()
         if (editor.selectionMovedExternally) controller?.onSelectionMovedExternally()
         controller?.onEditorSelectionChanged(newSelStart, newSelEnd)
-        if (!policy.privateInput && candidatesStart == -1 && candidatesEnd == -1) {
+        if (!policy.privateInput && candidatesStart == -1 && candidatesEnd == -1 && newSelStart == newSelEnd) {
             val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
             runtime?.setNeuralContext(beforeCursor)
         }

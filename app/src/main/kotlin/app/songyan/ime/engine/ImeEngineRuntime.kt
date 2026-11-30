@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -131,6 +132,8 @@ class ImeEngineRuntime(
     @Volatile
     private var swapDeferred = false
     private var swapWhileShownOnce = false
+    private var neuralContextJob: Job? = null
+    private var lastNeuralContext: String? = null
 
     val isRunning: Boolean get() = handle != null
 
@@ -161,10 +164,17 @@ class ImeEngineRuntime(
 
     fun setNeuralContext(textBeforeCursor: String) {
         val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
-        scope.launch(ioDispatcher) { runCatching { rimeBackend.setNeuralContext(textBeforeCursor) } }
+        if (textBeforeCursor == lastNeuralContext) return
+        lastNeuralContext = textBeforeCursor
+        neuralContextJob?.cancel()
+        neuralContextJob =
+            scope.launch(ioDispatcher) { runCatching { rimeBackend.setNeuralContext(textBeforeCursor) } }
     }
 
     fun trimNeuralMemory() {
+        neuralContextJob?.cancel()
+        neuralContextJob = null
+        lastNeuralContext = null
         val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
         scope.launch(ioDispatcher) { runCatching { rimeBackend.trimNeuralMemory() } }
     }
@@ -364,8 +374,10 @@ class ImeEngineRuntime(
                             neural to sygr
                         }
                     if (neuralFile != null) {
+                        lastNeuralContext = null
                         runCatching { rimeBackend.loadNeuralModel(neuralFile) }
                     } else {
+                        lastNeuralContext = null
                         runCatching { rimeBackend.unloadNeuralModel() }
                     }
                     // Strict mutual exclusion with octagram: load .sygr only when this schema

@@ -265,6 +265,84 @@ class EditEmojiPanelDeviceTest {
         }
 
     @Test
+    fun holdingArrowsInSelectModeRepeatsThatArrowInsteadOfItsNeighbour() =
+        withHost { host ->
+            host.start()
+            host.setText("abcdefghij", 9)
+            host.tapToolbar(host.string(R.string.ime_toolbar_edit))
+            host.tap(host.string(R.string.ime_edit_select), EditPanelView::class.java)
+            val left = editKeyBounds(host).getValue(host.string(R.string.ime_edit_left))
+            val panel = host.main2 { host.find(EditPanelView::class.java) }
+            val downTime = android.os.SystemClock.uptimeMillis()
+            host.main {
+                panel.dispatchTouchEvent(
+                    android.view.MotionEvent.obtain(
+                        downTime,
+                        downTime,
+                        android.view.MotionEvent.ACTION_DOWN,
+                        left.exactCenterX(),
+                        left.exactCenterY(),
+                        0,
+                    ),
+                )
+            }
+            android.os.SystemClock.sleep(700L)
+            host.main {
+                panel.dispatchTouchEvent(
+                    android.view.MotionEvent.obtain(
+                        downTime,
+                        android.os.SystemClock.uptimeMillis(),
+                        android.view.MotionEvent.ACTION_UP,
+                        left.exactCenterX(),
+                        left.exactCenterY(),
+                        0,
+                    ),
+                )
+            }
+            host.awaitIdle()
+            val (start, end) = host.selection().sorted()
+            assertEquals(9, end)
+            assertTrue("holding Left should extend past one character, got $start..$end", start <= 7)
+
+            host.tap(host.string(R.string.ime_panel_close), EditPanelView::class.java)
+            host.setText("abcdef\n123456", 0)
+            host.tapToolbar(host.string(R.string.ime_toolbar_edit))
+            host.tap(host.string(R.string.ime_edit_select), EditPanelView::class.java)
+            val right = editKeyBounds(host).getValue(host.string(R.string.ime_edit_right))
+            val panel2 = host.main2 { host.find(EditPanelView::class.java) }
+            val downTime2 = android.os.SystemClock.uptimeMillis()
+            host.main {
+                panel2.dispatchTouchEvent(
+                    android.view.MotionEvent.obtain(
+                        downTime2,
+                        downTime2,
+                        android.view.MotionEvent.ACTION_DOWN,
+                        right.exactCenterX(),
+                        right.exactCenterY(),
+                        0,
+                    ),
+                )
+            }
+            android.os.SystemClock.sleep(700L)
+            host.main {
+                panel2.dispatchTouchEvent(
+                    android.view.MotionEvent.obtain(
+                        downTime2,
+                        android.os.SystemClock.uptimeMillis(),
+                        android.view.MotionEvent.ACTION_UP,
+                        right.exactCenterX(),
+                        right.exactCenterY(),
+                        0,
+                    ),
+                )
+            }
+            host.awaitIdle()
+            val (rStart, rEnd) = host.selection().sorted()
+            assertEquals(0, rStart)
+            assertTrue("holding Right must extend rightward along line 1, not Down, got $rStart..$rEnd", rEnd in 2..6)
+        }
+
+    @Test
     fun copyAndCutFollowASelectionTheEditorReportsWhileThePanelIsOpen() =
         withHost { host ->
             host.start()

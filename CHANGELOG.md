@@ -13,6 +13,8 @@
 - 万象拼音等输入方案在「添加键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
 - 在「启用松烟」或首页下载的输入方案需要语法模型时，下载完成后也会提示并可一键下载模型，不再只在「输入方案」页提示；已经导入过的模型不再重复提示。
 - 抖音直播间评论框等自绘输入框不再锁在英文，可以用语言切换键切到中文输入。
+- 单独启用语言模型（`.sylm`）连打整句时，会生成多个整句候选参与重排，不再被跳过。
+- 编辑面板长按方向键或删除键不再错位触发相邻按键，移动光标后也会清除残留的联想词让工具栏恢复显示。
 
 ### New
 
@@ -25,6 +27,8 @@
 - Add a keyboard again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
 - Input schemes downloaded from Enable Songyan or the home page now also say when they need a grammar model and offer to download it, not only on the Input schemes page; models already imported are no longer asked for again.
 - Custom text boxes such as Douyin live-room comments are no longer stuck in English; the language switch key now switches them to Chinese.
+- Enabling only a language model (`.sylm`) now generates multiple sentence candidates for reranking during continuous typing instead of bypassing it.
+- Holding an arrow key or Delete in the edit panel now repeats that key instead of firing its neighbour, and moving the cursor clears stale predictions so the toolbar returns.
 
 ## 0.2.0 (2026-11-20)
 

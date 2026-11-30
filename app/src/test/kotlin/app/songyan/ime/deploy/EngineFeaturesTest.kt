@@ -260,6 +260,45 @@ class EngineFeaturesTest {
         }
 
     @Test
+    fun neuralModelRaisesMaxSentencesToFiveForScriptTranslator() =
+        runBlocking {
+            val (dirs, engine) = setUp()
+            val model = EngineFeatureSettings.StoredFile(name = "songyan_lm_18m_q4.sylm", size = 1024, sha256 = "abc")
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    neuralModels = listOf(model),
+                    neural = mapOf(id to EngineFeatureSettings.NeuralChoice(model = model.name, prediction = true)),
+                )
+
+            features(dirs, settings).apply(engine)
+
+            val custom = File(dirs.work, "$id.custom.yaml").readText()
+            assertTrue(custom, custom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertTrue(custom, custom.contains("translator/max_sentences: 5"))
+        }
+
+    @Test
+    fun neuralModelKeepsExistingHigherMaxSentences() =
+        runBlocking {
+            val configured = schemaText.replace("translator:\n", "translator:\n  max_sentences: 8\n")
+            val (dirs, engine) = setUp(compiled = configured)
+            val model = EngineFeatureSettings.StoredFile(name = "songyan_lm_18m_q4.sylm", size = 1024, sha256 = "abc")
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    neuralModels = listOf(model),
+                    neural = mapOf(id to EngineFeatureSettings.NeuralChoice(model = model.name, prediction = false)),
+                )
+
+            features(dirs, settings).apply(engine)
+
+            val custom = File(dirs.work, "$id.custom.yaml").readText()
+            assertTrue(custom, custom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertFalse(custom, custom.contains("translator/max_sentences:"))
+        }
+
+    @Test
     fun aPatchedInputMethodLibrimeRefusesFailsTheDeployment() {
         val (dirs, engine) = setUp()
         engine.compiles = false

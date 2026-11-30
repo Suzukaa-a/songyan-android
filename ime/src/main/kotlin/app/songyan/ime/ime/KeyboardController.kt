@@ -1129,9 +1129,18 @@ class KeyboardController(
         panels?.updateEditSelection(start != end)
     }
 
-    /** The user moved the caret or the host changed the document: the English word guess is stale. */
+    /** The user moved the caret or the host changed the document: English guesses and post-commit predictions are stale. */
     fun onSelectionMovedExternally() {
         resetEnglishWord()
+        if (session?.takeIf { ready }?.snapshot?.isPrediction == true) {
+            enqueue {
+                val active = session.takeIf { ready } ?: return@enqueue
+                if (active.snapshot.isPrediction) {
+                    active.dismissPrediction()
+                    render()
+                }
+            }
+        }
     }
 
     fun discardComposition() {
@@ -1279,6 +1288,15 @@ class KeyboardController(
         val quick = panels ?: return
         if (retired) return
         closeKeyboardMenu()
+        if (session?.takeIf { ready }?.snapshot?.isPrediction == true) {
+            enqueue {
+                val active = session.takeIf { ready } ?: return@enqueue
+                if (active.snapshot.isPrediction) {
+                    active.dismissPrediction()
+                    render()
+                }
+            }
+        }
         quick.openEdit()
         refreshEditPanel()
         callbacks.panelsChanged(true)

@@ -193,14 +193,24 @@ internal class EngineFeatures(
                         // Strict mutual exclusion with librime-octagram: clear `grammar/language`
                         // so octagram never loads a .gram while .sygr is active for this schema.
                         recipes += GrammarModelRecipe.disabling(listOf(id))
+                        val sygrEntries =
+                            buildList {
+                                add("        songyan_grammar/model: \"$model\"")
+                                // librime defaults max_homophones to 1, which prunes homophones before
+                                // .sygr can score them; inject 8 only when the schema did not set it.
+                                for (namespace in scriptTranslatorNamespacesNeedingHomophones(compiled)) {
+                                    add("        $namespace/max_homophones: $SYGR_DEFAULT_MAX_HOMOPHONES")
+                                }
+                            }
                         val sygrYaml =
-                            listOf(
-                                "recipe:",
-                                "  Rx: songyan_grammar",
-                                "patch_files:",
-                                "  $id.custom.yaml:",
-                                "    - patch/+:",
-                                "        songyan_grammar/model: \"$model\"",
+                            (
+                                listOf(
+                                    "recipe:",
+                                    "  Rx: songyan_grammar",
+                                    "patch_files:",
+                                    "  $id.custom.yaml:",
+                                    "    - patch/+:",
+                                ) + sygrEntries
                             ).joinToString("\n") + "\n"
                         recipes +=
                             DeclarativeRecipe.parse(
@@ -355,6 +365,27 @@ internal class EngineFeatures(
             else -> false
         }
 
+    private fun scriptTranslatorNamespacesNeedingHomophones(compiled: ByteArray): List<String> {
+        val root =
+            try {
+                BoundedYaml.load(compiled.toString(Charsets.UTF_8)) as? Map<*, *>
+            } catch (_: Exception) {
+                null
+            } ?: return emptyList()
+        val translators =
+            ((root["engine"] as? Map<*, *>)?.get("translators") as? List<*>)
+                ?.mapNotNull { it?.toString() }
+                .orEmpty()
+        return translators
+            .mapNotNull { spec ->
+                val pieces = spec.split("@", limit = 2).filter { it.isNotEmpty() }
+                if (pieces.firstOrNull() != "script_translator") return@mapNotNull null
+                val namespace = pieces.getOrNull(1) ?: "translator"
+                val configured = ((root[namespace] as? Map<*, *>)?.get("max_homophones") as? Number)?.toInt()
+                namespace.takeIf { configured == null }
+            }.distinct()
+    }
+
     private fun scriptTranslatorNamespacesNeedingSentences(compiled: ByteArray): List<String> {
         val root =
             try {
@@ -380,6 +411,7 @@ internal class EngineFeatures(
         /** The package reference in the managed blocks' Rx markers. */
         const val REFERENCE = "songyan"
         private const val NEURAL_RERANK_MAX_SENTENCES = 5
+        private const val SYGR_DEFAULT_MAX_HOMOPHONES = 8
         private const val TAG = "EngineFeatures"
     }
 }

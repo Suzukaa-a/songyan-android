@@ -74,7 +74,8 @@ class EngineFeaturesTest {
         dirs: Dirs,
         settings: EngineFeatureSettings,
         database: Boolean = false,
-    ) = EngineFeatures(settings, dirs.source, dirs.work, listOf(id), database, emptySet())
+        grammarModels: Set<String> = emptySet(),
+    ) = EngineFeatures(settings, dirs.source, dirs.work, listOf(id), database, grammarModels)
 
     private fun report(dirs: Dirs): EngineFeatureReport.SchemaFeatures =
         requireNotNull(
@@ -296,6 +297,43 @@ class EngineFeaturesTest {
             val custom = File(dirs.work, "$id.custom.yaml").readText()
             assertTrue(custom, custom.contains("engine/filters/@after last: songyan_lm_filter"))
             assertFalse(custom, custom.contains("translator/max_sentences:"))
+        }
+
+    @Test
+    fun sygrGrammarInjectsMaxHomophonesWhenSchemaLeavesItUnset() =
+        runBlocking {
+            val (dirs, engine) = setUp()
+            val model = "songyan_gram_2m.sygr"
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    grammar = mapOf(id to EngineFeatureSettings.GrammarChoice(model = model)),
+                )
+
+            features(dirs, settings, grammarModels = setOf(model)).apply(engine)
+
+            val custom = File(dirs.work, "$id.custom.yaml").readText()
+            assertTrue(custom, custom.contains("songyan_grammar/model: \"$model\""))
+            assertTrue(custom, custom.contains("translator/max_homophones: 8"))
+        }
+
+    @Test
+    fun sygrGrammarPreservesExistingSchemaMaxHomophones() =
+        runBlocking {
+            val configured = schemaText.replace("translator:\n", "translator:\n  max_homophones: 4\n")
+            val (dirs, engine) = setUp(compiled = configured)
+            val model = "songyan_gram_2m.sygr"
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    grammar = mapOf(id to EngineFeatureSettings.GrammarChoice(model = model)),
+                )
+
+            features(dirs, settings, grammarModels = setOf(model)).apply(engine)
+
+            val custom = File(dirs.work, "$id.custom.yaml").readText()
+            assertTrue(custom, custom.contains("songyan_grammar/model: \"$model\""))
+            assertFalse(custom, custom.contains("translator/max_homophones:"))
         }
 
     @Test

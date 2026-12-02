@@ -423,7 +423,7 @@
     <string name="search_keywords_models">model grammar language sygr sylm rerank prediction</string>
     <string name="features_grammar_download_songyan_6m">Download Songyan grammar model (6M, recommended)</string>
     <string name="features_grammar_download_songyan_6m_body">~68 MB · Higher sentence accuracy</string>
-    <string name="features_grammar_download_songyan_2m">Download Songyan grammar model (2M, light)</string>
+    <string name="features_grammar_download_songyan_2m">Download Songyan grammar model (2M)</string>
     <string name="features_grammar_download_songyan_2m_body">~29 MB · Smaller storage footprint</string>
     <string name="features_neural_download_songyan_body">~11 MB · Candidate reranking and prediction</string>
     <string name="models_downloaded">Downloaded</string>
@@ -432,8 +432,8 @@
     <string name="models_apply_all">Apply to all input methods in this scheme</string>
     <string name="models_apply_all_body">Copy current model choices to all %2$d input methods in %1$s</string>
     <string name="models_methods_configured">Active on %1$d of %2$d input methods</string>
-    <string name="models_name_songyan_gram_6m">Songyan grammar (6M)</string>
-    <string name="models_name_songyan_gram_2m">Songyan grammar (2M)</string>
+    <string name="models_name_songyan_gram_6m">Songyan grammar model (6M)</string>
+    <string name="models_name_songyan_gram_2m">Songyan grammar model (2M)</string>
     <string name="models_name_songyan_lm_18m">Songyan language model (18M)</string>
     <string name="models_name_songyan_lm_30m">Songyan language model (30M)</string>
     <string name="models_no_active_scheme">Choose an input scheme under Input Schemes first.</string>

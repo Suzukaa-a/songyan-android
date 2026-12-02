@@ -420,9 +420,9 @@
     <string name="row_models_title">文法・言語モデル</string>
     <string name="row_models_subtitle">文脈変換と候補の並び替え</string>
     <string name="search_keywords_models">モデル 文法 言語 sygr sylm 並び替え 予測</string>
-    <string name="features_grammar_download_songyan_6m">松煙文法モデルをダウンロード（高精度 6M・おすすめ）</string>
+    <string name="features_grammar_download_songyan_6m">松煙文法モデル（6M・おすすめ）をダウンロード</string>
     <string name="features_grammar_download_songyan_6m_body">約 68 MB・文脈変換の精度が向上</string>
-    <string name="features_grammar_download_songyan_2m">松煙文法モデルをダウンロード（軽量 2M）</string>
+    <string name="features_grammar_download_songyan_2m">松煙文法モデル（2M）をダウンロード</string>
     <string name="features_grammar_download_songyan_2m_body">約 29 MB・容量を抑える</string>
     <string name="features_neural_download_songyan_body">約 11 MB・候補の並び替えと予測</string>
     <string name="models_downloaded">ダウンロード済み</string>

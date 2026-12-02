@@ -421,9 +421,9 @@
     <string name="row_models_title">语法与语言模型</string>
     <string name="row_models_subtitle">整句排序与候选重排</string>
     <string name="search_keywords_models">模型 语法 语言 sygr sylm 整句 重排 联想</string>
-    <string name="features_grammar_download_songyan_6m">下载松烟语法模型（增强版 6M，推荐）</string>
+    <string name="features_grammar_download_songyan_6m">下载松烟语法模型（6M，推荐）</string>
     <string name="features_grammar_download_songyan_6m_body">约 68 MB · 整句准确率更高</string>
-    <string name="features_grammar_download_songyan_2m">下载松烟语法模型（轻量版 2M）</string>
+    <string name="features_grammar_download_songyan_2m">下载松烟语法模型（2M）</string>
     <string name="features_grammar_download_songyan_2m_body">约 29 MB · 更省存储空间</string>
     <string name="features_neural_download_songyan_body">约 11 MB · 候选重排与联想</string>
     <string name="models_downloaded">已下载</string>
@@ -432,8 +432,8 @@
     <string name="models_apply_all">应用到本方案全部输入方式</string>
     <string name="models_apply_all_body">将当前语法与语言模型同步到 %1$s 中的全部 %2$d 个输入方式</string>
     <string name="models_methods_configured">已为 %1$d/%2$d 个输入方式启用模型</string>
-    <string name="models_name_songyan_gram_6m">松烟语法模型（增强版 6M）</string>
-    <string name="models_name_songyan_gram_2m">松烟语法模型（轻量版 2M）</string>
+    <string name="models_name_songyan_gram_6m">松烟语法模型（6M）</string>
+    <string name="models_name_songyan_gram_2m">松烟语法模型（2M）</string>
     <string name="models_name_songyan_lm_18m">松烟语言模型（18M）</string>
     <string name="models_name_songyan_lm_30m">松烟语言模型（30M）</string>
     <string name="models_no_active_scheme">请先在「输入方案」中启用一个输入方案。</string>

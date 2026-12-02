@@ -3,6 +3,8 @@ package app.songyan.ime.deploy
 import app.songyan.ime.packages.EngineFeatureReport
 import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.packages.EngineFeatureSettings
+import app.songyan.ime.packages.SongyanPinyinScheme
+import app.songyan.ime.packages.SongyanPinyinSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -344,4 +346,73 @@ class EngineFeaturesTest {
             runCatching { runBlocking { features(dirs, EngineFeatureSettings()).apply(engine) } }.exceptionOrNull()
         assertTrue(failure is DeployException)
     }
+
+    @Test
+    fun nonSongyanPackageIgnoresSongyanPinyinSettingsCompletely() =
+        runBlocking {
+            val (dirs, engine) = setUp()
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    songyanPinyin =
+                        SongyanPinyinSettings(
+                            fuzzyPairs = listOf("z-zh", "r-l"),
+                            englishMixed = false,
+                        ),
+                )
+
+            val changed = features(dirs, settings).apply(engine)
+
+            assertTrue(changed.isEmpty())
+            assertFalse(File(dirs.work, SongyanPinyinScheme.SETTINGS_FILE_NAME).exists())
+            assertFalse(File(dirs.work, "$id.custom.yaml").exists())
+        }
+
+    @Test
+    fun songyanPinyinPackageWritesManagedSettingsWithoutClobberingUserCustomYaml() =
+        runBlocking {
+            val source = temp.newFolder("songyan-source")
+            val work = temp.newFolder("songyan-work")
+            val build = File(work, "build").also { it.mkdirs() }
+            val spSchema = schemaText.replace("schema_id: $id", "schema_id: songyan_pinyin")
+            val flypySchema = schemaText.replace("schema_id: $id", "schema_id: songyan_flypy")
+            File(source, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            File(source, "songyan_flypy.schema.yaml").writeText(flypySchema)
+            File(build, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            File(build, "songyan_flypy.schema.yaml").writeText(flypySchema)
+            val userHandWritten = "# user custom\npatch:\n  menu/page_size: 9\n"
+            File(work, "songyan_pinyin.custom.yaml").writeText(userHandWritten)
+            val engine = FakeEngine(build)
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    songyanPinyin =
+                        SongyanPinyinSettings(
+                            fuzzyPairs = listOf("z-zh", "ian-iang"),
+                            scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK,
+                            englishMixed = false,
+                        ),
+                )
+
+            val changed =
+                EngineFeatures(
+                    settings = settings,
+                    sourceDir = source,
+                    workDir = work,
+                    schemaIds = listOf("songyan_pinyin", "songyan_flypy"),
+                    predictionDatabase = false,
+                    grammarModels = emptySet(),
+                ).apply(engine)
+
+            assertEquals(setOf("songyan_pinyin", "songyan_flypy"), changed)
+            assertTrue(File(work, SongyanPinyinScheme.SETTINGS_FILE_NAME).isFile)
+            val mainCustom = File(work, "songyan_pinyin.custom.yaml").readText()
+            assertTrue(mainCustom, mainCustom.startsWith(userHandWritten))
+            assertTrue(mainCustom, mainCustom.contains("# Rx: songyan:songyan-pinyin-settings: {"))
+            assertTrue(mainCustom, mainCustom.contains("fuzz/ian(?!g)/iang/"))
+            assertTrue(mainCustom, mainCustom.contains("\"traditionalization/opencc_config\": \"s2hk.json\""))
+            val flypyCustom = File(work, "songyan_flypy.custom.yaml").readText()
+            assertTrue(flypyCustom, flypyCustom.contains("# Rx: songyan:songyan-pinyin-settings: {"))
+            assertTrue(flypyCustom, flypyCustom.contains("\"switches/@songyan_en/reset\": 0"))
+        }
 }

@@ -1,0 +1,59 @@
+package app.songyan.ime.settings.state
+
+import app.songyan.ime.packages.SongyanPinyinSettings
+
+/**
+ * Current `songyan-pinyin` settings together with which feature groups the user's own
+ * `.custom.yaml` explicitly controls (so the app never overwrites hand-written rules).
+ */
+data class SongyanPinyinSnapshot(
+    val settings: SongyanPinyinSettings = SongyanPinyinSettings.DEFAULT,
+    val userOwned: Set<SongyanPinyinSettings.FeatureGroup> = emptySet(),
+)
+
+/**
+ * Bridge the settings UI uses to read and save dedicated `songyan-pinyin` preferences.
+ * Non-`songyan-pinyin` schemes never enter this gateway.
+ */
+interface SongyanPinyinGateway {
+    val available: Boolean
+
+    suspend fun load(
+        sourceId: String,
+        schemaIds: List<String>,
+    ): SongyanPinyinSnapshot?
+
+    suspend fun save(
+        sourceId: String,
+        settings: SongyanPinyinSettings,
+    ): FeatureChangeResult
+}
+
+class UnavailableSongyanPinyinGateway : SongyanPinyinGateway {
+    override val available: Boolean = false
+
+    override suspend fun load(
+        sourceId: String,
+        schemaIds: List<String>,
+    ): SongyanPinyinSnapshot? = null
+
+    override suspend fun save(
+        sourceId: String,
+        settings: SongyanPinyinSettings,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+}
+
+/** Process-wide holder; the app module installs its implementation once during Application creation. */
+object SongyanPinyinHolder {
+    private val fallback = UnavailableSongyanPinyinGateway()
+
+    @Volatile
+    private var installed: SongyanPinyinGateway? = null
+
+    val current: SongyanPinyinGateway
+        get() = installed ?: fallback
+
+    fun install(gateway: SongyanPinyinGateway) {
+        installed = gateway
+    }
+}

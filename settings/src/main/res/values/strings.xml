@@ -437,4 +437,38 @@
     <string name="models_name_songyan_lm_18m">Songyan language model (18M)</string>
     <string name="models_name_songyan_lm_30m">Songyan language model (30M)</string>
     <string name="models_no_active_scheme">Choose an input scheme under Input Schemes first.</string>
+
+    <!-- Songyan Pinyin dedicated settings -->
+    <string name="songyan_pinyin_entry_section">Songyan Pinyin</string>
+    <string name="songyan_pinyin_title">Songyan Pinyin settings</string>
+    <string name="songyan_pinyin_entry_subtitle">Fuzzy pinyin, script conversion, mixed English and shortcuts</string>
+    <string name="songyan_pinyin_unavailable">These settings are only available for Songyan Pinyin.</string>
+    <string name="songyan_pinyin_user_managed">Controlled by your custom configuration; edit it there instead.</string>
+    <string name="songyan_pinyin_script_section">Simplified &amp; Traditional</string>
+    <string name="songyan_pinyin_script_simplified">Simplified</string>
+    <string name="songyan_pinyin_script_traditional">Traditional</string>
+    <string name="songyan_pinyin_script_hk">Hong Kong</string>
+    <string name="songyan_pinyin_script_tw">Taiwan</string>
+    <string name="songyan_pinyin_fuzzy_section">Fuzzy pinyin</string>
+    <string name="songyan_pinyin_fuzzy_common">Common pairs</string>
+    <string name="songyan_pinyin_fuzzy_clear">Clear</string>
+    <string name="songyan_pinyin_fuzzy_initials">Initials</string>
+    <string name="songyan_pinyin_fuzzy_finals">Finals</string>
+    <string name="songyan_pinyin_candidates_section">Candidates</string>
+    <string name="songyan_pinyin_english_title">Mixed English input</string>
+    <string name="songyan_pinyin_english_body">Offer common English words alongside pinyin candidates.</string>
+    <string name="songyan_pinyin_emoji_title">Emoji &amp; kaomoji</string>
+    <string name="songyan_pinyin_emoji_body">Show matching emoji and kaomoji in candidates.</string>
+    <string name="songyan_pinyin_punctuation_section">Punctuation &amp; shortcuts</string>
+    <string name="songyan_pinyin_punct_chinese">Chinese punctuation</string>
+    <string name="songyan_pinyin_punct_english">English punctuation</string>
+    <string name="songyan_pinyin_paired_punct_title">Smart paired symbols</string>
+    <string name="songyan_pinyin_paired_punct_body">Pair brackets and quotes automatically.</string>
+    <string name="songyan_pinyin_quick_datetime_title">Date, time &amp; weekday shortcuts</string>
+    <string name="songyan_pinyin_quick_datetime_body">Type shortcuts to insert the current date, time, or weekday.</string>
+    <string name="songyan_pinyin_models_body">Choose grammar and language models for Songyan Pinyin.</string>
+    <string name="songyan_pinyin_coexistence_note">These settings are stored separately and leave your hand-edited custom files untouched.</string>
+    <string name="songyan_pinyin_reset">Reset to defaults</string>
+    <string name="songyan_pinyin_saved_applied">Settings saved and applied.</string>
+    <string name="songyan_pinyin_saved_pending">Settings saved. They will apply when you use Songyan Pinyin.</string>
 </resources>

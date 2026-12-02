@@ -13,6 +13,7 @@ import app.songyan.ime.content.EngineOptionsGatewayImpl
 import app.songyan.ime.content.LearningBackupGatewayImpl
 import app.songyan.ime.content.LinkDownloadGatewayImpl
 import app.songyan.ime.content.SchemeImportGatewayImpl
+import app.songyan.ime.content.SongyanPinyinGatewayImpl
 import app.songyan.ime.content.StoredSourcesGatewayImpl
 import app.songyan.ime.deploy.RimeDeployRunner
 import app.songyan.ime.engine.EngineOwnership
@@ -35,6 +36,7 @@ import app.songyan.ime.settings.state.RimeConfigHolder
 import app.songyan.ime.settings.state.SchemeImportHolder
 import app.songyan.ime.settings.state.SettingsAppStateHolder
 import app.songyan.ime.settings.state.SettingsPreferencesHolder
+import app.songyan.ime.settings.state.SongyanPinyinHolder
 import app.songyan.ime.settings.state.StoredSourcesHolder
 import app.songyan.ime.state.AppSettingsPreferences
 import app.songyan.ime.state.AppSettingsStateSource
@@ -179,6 +181,7 @@ class SongyanApplication : Application() {
             )
             StoredSourcesHolder.install(StoredSourcesGatewayImpl(this, storage))
             EngineFeaturesHolder.install(EngineFeaturesGatewayImpl(this, storage))
+            SongyanPinyinHolder.install(SongyanPinyinGatewayImpl(this, storage))
             EngineOptionsHolder.install(EngineOptionsGatewayImpl(storage))
             LinkDownloadHolder.install(LinkDownloadGatewayImpl(this, storage))
             RimeConfigHolder.install(RimeConfigGatewayImpl(this, storage))

@@ -106,6 +106,7 @@ import app.songyan.ime.settings.ui.screens.ScriptConfirmScreen
 import app.songyan.ime.settings.ui.screens.ScriptDetailScreen
 import app.songyan.ime.settings.ui.screens.ScriptsScreen
 import app.songyan.ime.settings.ui.screens.ShuangpinHintScreen
+import app.songyan.ime.settings.ui.screens.SongyanPinyinSettingsScreen
 import app.songyan.ime.settings.ui.screens.ToolbarScreen
 import app.songyan.ime.settings.ui.screens.TryOutScreen
 import kotlinx.coroutines.launch
@@ -159,6 +160,7 @@ object SettingsRoutes {
     const val ONBOARDING = "onboarding"
     const val SCHEMES = "schemes"
     const val SCHEME_DETAIL = "schemes/{id}"
+    const val SONGYAN_PINYIN = "schemes/{id}/songyanPinyin"
     const val MODELS = "models"
     const val METHOD_MODELS = "schemes/{id}/models/{schema}"
     const val ADD_SCHEME = "addScheme"
@@ -211,7 +213,7 @@ object SettingsRoutes {
             T9_SYMBOLS,
             NINE_KEY_EDITOR,
             -> KEYBOARDS
-            SCHEME_DETAIL, ADD_SCHEME -> SCHEMES
+            SCHEME_DETAIL, SONGYAN_PINYIN, ADD_SCHEME -> SCHEMES
             METHOD_MODELS -> MODELS
             LICENSES, LICENSE_DETAIL -> ABOUT
             else -> route
@@ -227,6 +229,8 @@ object SettingsRoutes {
     fun licenseDetail(index: Int): String = "licenses/$index"
 
     fun schemeDetail(sourceId: String): String = "schemes/" + Uri.encode(sourceId)
+
+    fun songyanPinyin(sourceId: String): String = "schemes/" + Uri.encode(sourceId) + "/songyanPinyin"
 
     fun methodModels(
         sourceId: String,
@@ -461,6 +465,7 @@ private fun NavGraphBuilder.settingsGraph(
             sourceId = sourceId,
             methodModels = methodModels,
             onOpenModels = { schema -> navController.navigate(SettingsRoutes.methodModels(sourceId, schema)) },
+            onOpenSongyanPinyin = { navController.navigate(SettingsRoutes.songyanPinyin(sourceId)) },
             sources = state.value.sources,
             sourceAction = state.value.sourceAction,
             schemeImport = state.value.schemeImport,
@@ -481,6 +486,25 @@ private fun NavGraphBuilder.settingsGraph(
             onAnswerSchemeLearning = { accept ->
                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
             },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(
+        route = SettingsRoutes.SONGYAN_PINYIN,
+        arguments = listOf(navArgument("id") { type = NavType.StringType }),
+    ) { entry ->
+        val sourceId = entry.arguments?.getString("id").orEmpty()
+        val source = state.value.sources.firstOrNull { it.id == sourceId }
+        val activeSchema = source?.inUseSchemeId ?: source?.schemes?.firstOrNull()?.id
+        SongyanPinyinSettingsScreen(
+            sourceId = sourceId,
+            schemaIds = source?.schemes?.map { it.id }.orEmpty(),
+            sourceInUse = source?.inUse == true,
+            onOpenModels =
+                activeSchema?.let { schema ->
+                    { navController.navigate(SettingsRoutes.methodModels(sourceId, schema)) }
+                },
             onBack = { navController.popBackStack() },
         )
     }

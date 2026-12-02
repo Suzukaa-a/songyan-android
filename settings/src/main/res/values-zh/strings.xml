@@ -437,4 +437,38 @@
     <string name="models_name_songyan_lm_18m">松烟语言模型（18M）</string>
     <string name="models_name_songyan_lm_30m">松烟语言模型（30M）</string>
     <string name="models_no_active_scheme">请先在「输入方案」中启用一个输入方案。</string>
+
+    <!-- Songyan Pinyin dedicated settings -->
+    <string name="songyan_pinyin_entry_section">松烟拼音</string>
+    <string name="songyan_pinyin_title">松烟拼音设置</string>
+    <string name="songyan_pinyin_entry_subtitle">模糊音、简繁、中英混输与快捷输入</string>
+    <string name="songyan_pinyin_unavailable">只有松烟拼音支持这里的设置。</string>
+    <string name="songyan_pinyin_user_managed">由你的自定义配置控制，无法在这里修改。</string>
+    <string name="songyan_pinyin_script_section">简繁输出</string>
+    <string name="songyan_pinyin_script_simplified">简体</string>
+    <string name="songyan_pinyin_script_traditional">繁体</string>
+    <string name="songyan_pinyin_script_hk">香港</string>
+    <string name="songyan_pinyin_script_tw">台湾</string>
+    <string name="songyan_pinyin_fuzzy_section">模糊音</string>
+    <string name="songyan_pinyin_fuzzy_common">常用组合</string>
+    <string name="songyan_pinyin_fuzzy_clear">清空</string>
+    <string name="songyan_pinyin_fuzzy_initials">声母</string>
+    <string name="songyan_pinyin_fuzzy_finals">韵母</string>
+    <string name="songyan_pinyin_candidates_section">候选与混输</string>
+    <string name="songyan_pinyin_english_title">中英混输</string>
+    <string name="songyan_pinyin_english_body">输入拼音时同时给出常用英文候选。</string>
+    <string name="songyan_pinyin_emoji_title">表情与颜文字</string>
+    <string name="songyan_pinyin_emoji_body">在候选里显示对应的表情和颜文字。</string>
+    <string name="songyan_pinyin_punctuation_section">标点与快捷输入</string>
+    <string name="songyan_pinyin_punct_chinese">中文标点</string>
+    <string name="songyan_pinyin_punct_english">英文标点</string>
+    <string name="songyan_pinyin_paired_punct_title">智能成对符号</string>
+    <string name="songyan_pinyin_paired_punct_body">自动配对括号和引号。</string>
+    <string name="songyan_pinyin_quick_datetime_title">日期、时间与星期快输</string>
+    <string name="songyan_pinyin_quick_datetime_body">输入快捷词即可插入当前日期、时间或星期。</string>
+    <string name="songyan_pinyin_models_body">为松烟拼音选择语法模型和语言模型。</string>
+    <string name="songyan_pinyin_coexistence_note">这些设置会独立保存，不会改动你手写的自定义配置。</string>
+    <string name="songyan_pinyin_reset">恢复默认</string>
+    <string name="songyan_pinyin_saved_applied">设置已保存并生效。</string>
+    <string name="songyan_pinyin_saved_pending">设置已保存，切换到松烟拼音后生效。</string>
 </resources>

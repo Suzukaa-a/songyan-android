@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.layout.LayoutDefinition
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.KeyboardGroup
@@ -92,6 +93,8 @@ fun SchemeDetailScreen(
     /** The models of each input method, by id; null hides the section. */
     methodModels: Map<String, EngineFeaturesSnapshot>? = null,
     onOpenModels: (String) -> Unit = {},
+    /** Opens the dedicated `songyan-pinyin` settings screen; shown only when this package is `songyan-pinyin`. */
+    onOpenSongyanPinyin: (() -> Unit)? = null,
 ) {
     var addingTo by rememberSaveable { mutableStateOf<String?>(null) }
     val schemePicker =
@@ -171,6 +174,21 @@ fun SchemeDetailScreen(
                     onAdd = { addingTo = it },
                     onRemove = onRemoveKeyboard,
                 )
+                if (onOpenSongyanPinyin != null &&
+                    source.usable &&
+                    SongyanPinyinScheme.isSongyanPinyin(source.schemes.map { it.id })
+                ) {
+                    item(key = "songyan_pinyin_header") {
+                        SectionHeader(stringResource(R.string.songyan_pinyin_entry_section))
+                    }
+                    item(key = "songyan_pinyin_entry") {
+                        app.songyan.ime.settings.ui.components.SettingsRow(
+                            title = stringResource(R.string.songyan_pinyin_title),
+                            subtitle = stringResource(R.string.songyan_pinyin_entry_subtitle),
+                            onClick = { if (idle) onOpenSongyanPinyin() },
+                        )
+                    }
+                }
                 if (methodModels != null) modelItems(source, methodModels, idle, onOpenModels)
                 if (source.kind == StoredSourceKind.SCHEME && source.usable) {
                     updateItems(source, idle, onUpdate) { schemePicker.launch(arrayOf("*/*")) }

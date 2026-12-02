@@ -34,6 +34,8 @@ data class EngineFeatureSettings(
     @SerialName("neuralModels") val neuralModels: List<StoredFile> = emptyList(),
     /** Input method id to its neural language model choice; absent means off. */
     @SerialName("neural") val neural: Map<String, NeuralChoice> = emptyMap(),
+    /** Dedicated app-managed settings for the `songyan-pinyin` scheme package only. */
+    @SerialName("songyanPinyin") val songyanPinyin: SongyanPinyinSettings = SongyanPinyinSettings(),
 ) {
     /** A file the app stored for the engine, with its identity for the published revision. */
     @Serializable

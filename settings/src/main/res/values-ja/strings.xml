@@ -436,4 +436,38 @@
     <string name="models_name_songyan_lm_18m">松煙言語モデル（18M）</string>
     <string name="models_name_songyan_lm_30m">松煙言語モデル（30M）</string>
     <string name="models_no_active_scheme">先に「入力パック」で使う入力パックを選んでください。</string>
+
+    <!-- Songyan Pinyin dedicated settings -->
+    <string name="songyan_pinyin_entry_section">松煙ピンイン</string>
+    <string name="songyan_pinyin_title">松煙ピンイン設定</string>
+    <string name="songyan_pinyin_entry_subtitle">あいまい音・簡繁変換・英字混在・ショートカット</string>
+    <string name="songyan_pinyin_unavailable">この設定は松煙ピンインでのみ利用できます。</string>
+    <string name="songyan_pinyin_user_managed">カスタム設定で管理されているため、ここでは変更できません。</string>
+    <string name="songyan_pinyin_script_section">簡体字・繁体字</string>
+    <string name="songyan_pinyin_script_simplified">簡体字</string>
+    <string name="songyan_pinyin_script_traditional">繁体字</string>
+    <string name="songyan_pinyin_script_hk">香港繁体</string>
+    <string name="songyan_pinyin_script_tw">台湾正体</string>
+    <string name="songyan_pinyin_fuzzy_section">あいまい音</string>
+    <string name="songyan_pinyin_fuzzy_common">よく使う組み合わせ</string>
+    <string name="songyan_pinyin_fuzzy_clear">クリア</string>
+    <string name="songyan_pinyin_fuzzy_initials">子音（声母）</string>
+    <string name="songyan_pinyin_fuzzy_finals">母音（韻母）</string>
+    <string name="songyan_pinyin_candidates_section">候補と英字混在</string>
+    <string name="songyan_pinyin_english_title">英字混在入力</string>
+    <string name="songyan_pinyin_english_body">ピンイン入力中に一般的な英単語を候補に表示します。</string>
+    <string name="songyan_pinyin_emoji_title">絵文字・顔文字</string>
+    <string name="songyan_pinyin_emoji_body">対応する絵文字や顔文字を候補に表示します。</string>
+    <string name="songyan_pinyin_punctuation_section">句読点・ショートカット</string>
+    <string name="songyan_pinyin_punct_chinese">中国語句読点</string>
+    <string name="songyan_pinyin_punct_english">英語句読点</string>
+    <string name="songyan_pinyin_paired_punct_title">括弧・引用符の自動ペア</string>
+    <string name="songyan_pinyin_paired_punct_body">括弧や引用符を自動で対にして入力します。</string>
+    <string name="songyan_pinyin_quick_datetime_title">日付・時刻・曜日のクイック入力</string>
+    <string name="songyan_pinyin_quick_datetime_body">短いキーワードで現在の日付・時刻・曜日を入力できます。</string>
+    <string name="songyan_pinyin_models_body">松煙ピンインで使う文法モデルと言語モデルを選びます。</string>
+    <string name="songyan_pinyin_coexistence_note">これらの設定は独立して保存され、手動で編集したカスタム設定は変更されません。</string>
+    <string name="songyan_pinyin_reset">初期値に戻す</string>
+    <string name="songyan_pinyin_saved_applied">設定を保存して適用しました。</string>
+    <string name="songyan_pinyin_saved_pending">設定を保存しました。松煙ピンインを使うと適用されます。</string>
 </resources>

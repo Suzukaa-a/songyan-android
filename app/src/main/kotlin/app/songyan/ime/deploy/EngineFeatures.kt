@@ -13,6 +13,8 @@ import app.songyan.ime.packages.GrammarModelRecipe
 import app.songyan.ime.packages.LuaComponents
 import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeInstallError
+import app.songyan.ime.packages.SongyanPinyinPatch
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.TypoCorrection
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -38,10 +40,18 @@ internal class EngineFeatures(
     private val predictionDatabase: Boolean,
     private val grammarModels: Set<String>,
 ) {
+    private val isSongyanPinyinPackage: Boolean = SongyanPinyinScheme.isSongyanPinyin(schemaIds)
+
     /** Patches and recompiles; returns the input methods whose compiled schema changed. */
     suspend fun apply(engine: DeployedEngine): Set<String> {
         val report = LinkedHashMap<String, EngineFeatureReport.SchemaFeatures>()
         val changed = LinkedHashSet<String>()
+        if (isSongyanPinyinPackage && !settings.songyanPinyin.isDefault) {
+            File(workDir, SongyanPinyinScheme.SETTINGS_FILE_NAME).also {
+                it.writeText(SongyanPinyinPatch.renderSettingsYaml(settings.songyanPinyin), Charsets.UTF_8)
+                CompiledReuse.stampConfigTime(it)
+            }
+        }
         for (id in schemaIds.distinct()) {
             // A switch to another package must not wait for every input method of this one.
             coroutineContext[DeployCancellation]?.check()
@@ -138,9 +148,27 @@ internal class EngineFeatures(
                     else -> Availability.AVAILABLE
                 }
             val pairs = settings.fuzzyPairs(id)
-            if (fuzzy == Availability.AVAILABLE && pairs.isNotEmpty()) {
+            val songyanHandlesFuzzy =
+                isSongyanPinyinPackage &&
+                    SongyanPinyinScheme.supportsAlphabeticFuzzy(id) &&
+                    settings.songyanPinyin.normalizedFuzzyPairs.isNotEmpty()
+            if (fuzzy == Availability.AVAILABLE && pairs.isNotEmpty() && !songyanHandlesFuzzy) {
                 fuzzyRules = FuzzyPinyin.rules(pairs).orEmpty()
                 recipes += FuzzyPinyin.make(mapOf(id to pairs), listOf(fuzzyTarget))
+            }
+        }
+        if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
+            val existingMarker = "# Rx: " + SongyanPinyinPatch.rx(REFERENCE) + " {"
+            val hasPriorSongyanBlock =
+                packageCustom?.toString(Charsets.UTF_8)?.contains(existingMarker) == true
+            if (!settings.songyanPinyin.isDefault || hasPriorSongyanBlock) {
+                SongyanPinyinPatch
+                    .makeRecipeForSchema(
+                        settings = settings.songyanPinyin,
+                        schemaId = id,
+                        customYaml = packageCustom,
+                        packageReference = REFERENCE,
+                    )?.let { recipes += it }
             }
         }
 

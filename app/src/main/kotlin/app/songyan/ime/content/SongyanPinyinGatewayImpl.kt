@@ -5,7 +5,6 @@ import app.songyan.ime.R
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
-import app.songyan.ime.deploy.EngineFeatures
 import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.packages.SongyanPinyinPatch
 import app.songyan.ime.packages.SongyanPinyinScheme
@@ -100,7 +99,7 @@ internal class SongyanPinyinGatewayImpl(
         for (schemaId in SongyanPinyinScheme.targetSchemaIds(schemaIds)) {
             val file = dirs.firstNotNullOfOrNull { dir -> File(dir, "$schemaId.custom.yaml").takeIf { it.isFile } }
             val bytes = runCatching { file?.readBytes() }.getOrNull() ?: continue
-            owned += SongyanPinyinPatch.userOwnedFeatures(bytes, EngineFeatures.REFERENCE)
+            owned += SongyanPinyinPatch.userOwnedFeatures(bytes)
         }
         return owned
     }

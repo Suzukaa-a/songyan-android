@@ -449,6 +449,8 @@
     <string name="songyan_pinyin_script_traditional">Traditional</string>
     <string name="songyan_pinyin_script_hk">Hong Kong</string>
     <string name="songyan_pinyin_script_tw">Taiwan</string>
+    <string name="songyan_pinyin_tw_phrases_title">Taiwan regional phrasing</string>
+    <string name="songyan_pinyin_tw_phrases_body">Convert vocabulary to common Taiwan usage in addition to characters.</string>
     <string name="songyan_pinyin_fuzzy_section">Fuzzy pinyin</string>
     <string name="songyan_pinyin_fuzzy_common">Common pairs</string>
     <string name="songyan_pinyin_fuzzy_clear">Clear</string>
@@ -462,8 +464,12 @@
     <string name="songyan_pinyin_punctuation_section">Punctuation &amp; shortcuts</string>
     <string name="songyan_pinyin_punct_chinese">Chinese punctuation</string>
     <string name="songyan_pinyin_punct_english">English punctuation</string>
-    <string name="songyan_pinyin_paired_punct_title">Smart paired symbols</string>
-    <string name="songyan_pinyin_paired_punct_body">Pair brackets and quotes automatically.</string>
+    <string name="songyan_pinyin_paired_punct_title">Quote &amp; bracket style</string>
+    <string name="songyan_pinyin_paired_style_paired">Curly “”</string>
+    <string name="songyan_pinyin_paired_style_corner">Corner 「」</string>
+    <string name="songyan_pinyin_paired_style_standard">Candidate menu</string>
+    <string name="songyan_pinyin_full_shape_title">Full-width characters</string>
+    <string name="songyan_pinyin_full_shape_body">Use full-width letters and digits by default.</string>
     <string name="songyan_pinyin_quick_datetime_title">Date, time &amp; weekday shortcuts</string>
     <string name="songyan_pinyin_quick_datetime_body">Type shortcuts to insert the current date, time, or weekday.</string>
     <string name="songyan_pinyin_models_body">Choose grammar and language models for Songyan Pinyin.</string>

@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.FuzzyPair
+import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.R
@@ -164,13 +165,22 @@ private fun SongyanPinyinSettingsBody(
                             when (mode) {
                                 ScriptMode.SIMPLIFIED -> R.string.songyan_pinyin_script_simplified
                                 ScriptMode.TRADITIONAL -> R.string.songyan_pinyin_script_traditional
-                                ScriptMode.TRADITIONAL_HK -> R.string.songyan_pinyin_script_hk
                                 ScriptMode.TRADITIONAL_TW -> R.string.songyan_pinyin_script_tw
+                                ScriptMode.TRADITIONAL_HK -> R.string.songyan_pinyin_script_hk
                             },
                         ),
                     )
                 }
             }
+        }
+        if (draft.scriptMode == ScriptMode.TRADITIONAL_TW) {
+            SwitchRow(
+                title = stringResource(R.string.songyan_pinyin_tw_phrases_title),
+                subtitle = stringResource(R.string.songyan_pinyin_tw_phrases_body),
+                checked = draft.taiwanPhrases,
+                onCheckedChange = viewModel::setTaiwanPhrases,
+                enabled = editable,
+            )
         }
     }
 
@@ -258,11 +268,40 @@ private fun SongyanPinyinSettingsBody(
                 }
             }
         }
+        Text(
+            text = stringResource(R.string.songyan_pinyin_paired_punct_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        val styles = PairedPunctuationStyle.entries
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            styles.forEachIndexed { index, style ->
+                SegmentedButton(
+                    selected = draft.pairedPunctuationStyle == style,
+                    onClick = { viewModel.setPairedPunctuationStyle(style) },
+                    enabled = editable,
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = styles.size),
+                ) {
+                    Text(
+                        stringResource(
+                            when (style) {
+                                PairedPunctuationStyle.PAIRED -> R.string.songyan_pinyin_paired_style_paired
+                                PairedPunctuationStyle.CORNER -> R.string.songyan_pinyin_paired_style_corner
+                                PairedPunctuationStyle.STANDARD -> R.string.songyan_pinyin_paired_style_standard
+                            },
+                        ),
+                    )
+                }
+            }
+        }
         SwitchRow(
-            title = stringResource(R.string.songyan_pinyin_paired_punct_title),
-            subtitle = stringResource(R.string.songyan_pinyin_paired_punct_body),
-            checked = draft.smartPairedPunctuation,
-            onCheckedChange = viewModel::setSmartPairedPunctuation,
+            title = stringResource(R.string.songyan_pinyin_full_shape_title),
+            subtitle = stringResource(R.string.songyan_pinyin_full_shape_body),
+            checked = draft.fullShape,
+            onCheckedChange = viewModel::setFullShape,
             enabled = editable,
         )
     }

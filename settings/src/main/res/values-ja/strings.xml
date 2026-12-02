@@ -448,6 +448,8 @@
     <string name="songyan_pinyin_script_traditional">繁体字</string>
     <string name="songyan_pinyin_script_hk">香港繁体</string>
     <string name="songyan_pinyin_script_tw">台湾正体</string>
+    <string name="songyan_pinyin_tw_phrases_title">台湾の語彙に変換</string>
+    <string name="songyan_pinyin_tw_phrases_body">字形に加えて台湾で一般的な語彙にも変換します。</string>
     <string name="songyan_pinyin_fuzzy_section">あいまい音</string>
     <string name="songyan_pinyin_fuzzy_common">よく使う組み合わせ</string>
     <string name="songyan_pinyin_fuzzy_clear">クリア</string>
@@ -461,8 +463,12 @@
     <string name="songyan_pinyin_punctuation_section">句読点・ショートカット</string>
     <string name="songyan_pinyin_punct_chinese">中国語句読点</string>
     <string name="songyan_pinyin_punct_english">英語句読点</string>
-    <string name="songyan_pinyin_paired_punct_title">括弧・引用符の自動ペア</string>
-    <string name="songyan_pinyin_paired_punct_body">括弧や引用符を自動で対にして入力します。</string>
+    <string name="songyan_pinyin_paired_punct_title">引用符・括弧のスタイル</string>
+    <string name="songyan_pinyin_paired_style_paired">丸引用符 “”</string>
+    <string name="songyan_pinyin_paired_style_corner">かぎ括弧 「」</string>
+    <string name="songyan_pinyin_paired_style_standard">候補から選択</string>
+    <string name="songyan_pinyin_full_shape_title">既定で全角</string>
+    <string name="songyan_pinyin_full_shape_body">英数字を既定で全角入力します。</string>
     <string name="songyan_pinyin_quick_datetime_title">日付・時刻・曜日のクイック入力</string>
     <string name="songyan_pinyin_quick_datetime_body">短いキーワードで現在の日付・時刻・曜日を入力できます。</string>
     <string name="songyan_pinyin_models_body">松煙ピンインで使う文法モデルと言語モデルを選びます。</string>

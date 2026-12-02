@@ -97,6 +97,14 @@ class SongyanPinyinViewModel(
         updateDraft { it.copy(scriptMode = mode) }
     }
 
+    fun setTaiwanPhrases(enabled: Boolean) {
+        updateDraft { it.copy(taiwanPhrases = enabled) }
+    }
+
+    fun setFullShape(enabled: Boolean) {
+        updateDraft { it.copy(fullShape = enabled) }
+    }
+
     fun setEnglishMixed(enabled: Boolean) {
         updateDraft { it.copy(englishMixed = enabled) }
     }
@@ -109,8 +117,8 @@ class SongyanPinyinViewModel(
         updateDraft { it.copy(punctuationMode = mode) }
     }
 
-    fun setSmartPairedPunctuation(enabled: Boolean) {
-        updateDraft { it.copy(smartPairedPunctuation = enabled) }
+    fun setPairedPunctuationStyle(style: SongyanPinyinSettings.PairedPunctuationStyle) {
+        updateDraft { it.copy(pairedPunctuationStyle = style) }
     }
 
     fun setQuickDateTime(enabled: Boolean) {

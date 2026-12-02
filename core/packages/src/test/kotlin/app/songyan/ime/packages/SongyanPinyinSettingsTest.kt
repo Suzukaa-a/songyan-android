@@ -1,67 +1,139 @@
 package app.songyan.ime.packages
 
+import app.songyan.ime.keyboard.layout.CompactFold
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SongyanPinyinSettingsTest {
     @Test
-    fun detectionGateMatchesOnlySongyanPinyin() {
+    fun detectionGateMatchesOnlySongyanPinyinAndFourCanonicalSchemas() {
+        assertEquals(
+            listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+            SongyanPinyinScheme.ALL_SCHEMA_IDS,
+        )
         assertTrue(SongyanPinyinScheme.isSongyanPinyin(listOf("songyan_pinyin")))
-        assertTrue(SongyanPinyinScheme.isSongyanPinyin(listOf("songyan_pinyin", "songyan_flypy", "songyan_t9")))
+        assertTrue(
+            SongyanPinyinScheme.isSongyanPinyin(
+                listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+            ),
+        )
+        assertEquals(
+            listOf("songyan_pinyin", "songyan_flypy"),
+            SongyanPinyinScheme.targetSchemaIds(listOf("songyan_pinyin", "songyan_flypy", "songyan_t9")),
+        )
 
-        // Built-in basic pinyin and third-party schemes must never trigger dedicated UI or patches.
+        // Built-in basic pinyin and third-party schemes must never trigger dedicated UI or settings.
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("songyan_quanpin")))
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("rime_ice", "double_pinyin_flypy")))
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("rime_frost")))
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("wanxiang")))
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("luna_pinyin")))
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(emptyList()))
-        // Even a sibling ID alone without primary `songyan_pinyin` fails closed.
         assertFalse(SongyanPinyinScheme.isSongyanPinyin(listOf("songyan_flypy")))
+        assertFalse(SongyanPinyinScheme.isKnownSchema("songyan_t9"))
+        assertFalse(SongyanPinyinScheme.isKnownSchema("songyan_sogou"))
+        assertFalse(SongyanPinyinScheme.isKnownSchema("songyan_abc"))
+        assertFalse(SongyanPinyinScheme.isKnownSchema("songyan_ziguang"))
     }
 
     @Test
-    fun sourceDetectionRequiresExactSchemaId() {
-        val valid = mapOf("songyan_pinyin.schema.yaml" to "schema:\n  schema_id: songyan_pinyin\n".toByteArray())
-        val spoofed = mapOf("songyan_pinyin.schema.yaml" to "schema:\n  schema_id: rime_ice\n".toByteArray())
-        val other = mapOf("rime_ice.schema.yaml" to "schema:\n  schema_id: rime_ice\n".toByteArray())
+    fun sourceDetectionRequiresExactSchemaIdAndValidManifestWhenPresent() {
+        val validSchema = "schema:\n  schema_id: songyan_pinyin\n".toByteArray()
+        val validManifest = "id: songyan-pinyin\nschemaSettingsContractVersion: 1\n".toByteArray()
+        val wrongManifest = "id: other-pinyin\nschemaSettingsContractVersion: 1\n".toByteArray()
+        val spoofedSchema = "schema:\n  schema_id: rime_ice\n".toByteArray()
 
-        assertTrue(SongyanPinyinScheme.isSongyanPinyinSource(valid))
-        assertFalse(SongyanPinyinScheme.isSongyanPinyinSource(spoofed))
-        assertFalse(SongyanPinyinScheme.isSongyanPinyinSource(other))
+        assertTrue(SongyanPinyinScheme.isSongyanPinyinSource(mapOf("songyan_pinyin.schema.yaml" to validSchema)))
+        assertTrue(
+            SongyanPinyinScheme.isSongyanPinyinSource(
+                mapOf("songyan_pinyin.schema.yaml" to validSchema, "manifest.yaml" to validManifest),
+            ),
+        )
+        assertFalse(
+            SongyanPinyinScheme.isSongyanPinyinSource(
+                mapOf("songyan_pinyin.schema.yaml" to validSchema, "manifest.yaml" to wrongManifest),
+            ),
+        )
+        assertFalse(SongyanPinyinScheme.isSongyanPinyinSource(mapOf("songyan_pinyin.schema.yaml" to spoofedSchema)))
         assertFalse(SongyanPinyinScheme.isSongyanPinyinSource(emptyMap()))
     }
 
     @Test
-    fun nonSongyanSchemeProducesNoRecipeAndLeavesFilesUntouched() {
-        val existing = mapOf("rime_ice.custom.yaml" to "patch:\n  menu/page_size: 9\n".toByteArray())
-        val settings = SongyanPinyinSettings(fuzzyPairs = listOf("z-zh", "r-l"), englishMixed = false)
+    fun renderedYamlMatchesFrozenContractV1AndRoundTripsCleanly() {
+        val defaultsYaml = SongyanPinyinPatch.renderSettingsYaml(SongyanPinyinSettings.DEFAULT)
+        assertTrue(defaultsYaml, defaultsYaml.contains("schema_settings_version: 1\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("script_reset: 0\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("zh_tw_opencc_config: s2tw.json\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("full_shape_reset: 0\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("ascii_punct_reset: 0\n"))
+        assertTrue(
+            defaultsYaml,
+            defaultsYaml.contains("punct_half_shape:\n  __include: songyan_symbols:/half_shape_paired\n"),
+        )
+        assertTrue(defaultsYaml, defaultsYaml.contains("emoji_reset: 0\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("en_tag: abc\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("en_initial_quality: -0.5\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("date_enabled: true\n"))
+        assertTrue(
+            defaultsYaml,
+            defaultsYaml.contains("fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"),
+        )
+        assertTrue(
+            defaultsYaml,
+            defaultsYaml.contains(
+                "songyan_grammar:\n  edge_penalty: -4.0\n  no_model_edge_penalty: -4.0\n  max_homophones: 8\n",
+            ),
+        )
+        assertTrue(defaultsYaml, defaultsYaml.contains("songyan_lm:\n  sentence_prior_weight: 0.25\n"))
+        assertEquals(SongyanPinyinSettings.DEFAULT, SongyanPinyinPatch.parseSettingsYaml(defaultsYaml))
 
-        assertNull(SongyanPinyinPatch.makeRecipe(settings, listOf("rime_ice"), existing, "songyan"))
-        val out = SongyanPinyinPatch.applyToFiles(existing, settings, listOf("rime_ice"), "songyan")
-        assertEquals(existing.keys, out.keys)
-        assertEquals("patch:\n  menu/page_size: 9\n", out.getValue("rime_ice.custom.yaml").toString(Charsets.UTF_8))
+        val custom =
+            SongyanPinyinSettings(
+                fuzzyPairs = listOf("uan-uang", "z-zh", "r-l"),
+                scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_TW,
+                taiwanPhrases = true,
+                fullShape = true,
+                englishMixed = false,
+                emojiEnabled = true,
+                punctuationMode = SongyanPinyinSettings.PunctuationMode.ENGLISH_HALF,
+                pairedPunctuationStyle = SongyanPinyinSettings.PairedPunctuationStyle.CORNER,
+                quickDateTime = false,
+            )
+        val customYaml = SongyanPinyinPatch.renderSettingsYaml(custom)
+        assertTrue(customYaml, customYaml.contains("script_reset: 2\n"))
+        assertTrue(customYaml, customYaml.contains("zh_tw_opencc_config: s2twp.json\n"))
+        assertTrue(customYaml, customYaml.contains("full_shape_reset: 1\n"))
+        assertTrue(customYaml, customYaml.contains("ascii_punct_reset: 1\n"))
+        assertTrue(customYaml, customYaml.contains("  __include: songyan_symbols:/half_shape_corner\n"))
+        assertTrue(customYaml, customYaml.contains("emoji_reset: 1\n"))
+        assertTrue(customYaml, customYaml.contains("en_tag: songyan_en_disabled\n"))
+        assertTrue(customYaml, customYaml.contains("date_enabled: false\n"))
+        assertTrue(
+            customYaml,
+            customYaml.contains(
+                "fuzzy_algebra:\n" +
+                    "  __include: songyan_algebra:/fuzzy_empty\n" +
+                    "  __patch:\n" +
+                    "    - songyan_algebra:/patch_fuzzy_zh_z\n" +
+                    "    - songyan_algebra:/patch_fuzzy_r_l\n" +
+                    "    - songyan_algebra:/patch_fuzzy_uan_uang\n",
+            ),
+        )
+        assertEquals(custom.normalized(), SongyanPinyinPatch.parseSettingsYaml(customYaml))
+
+        // Verify HK script_reset == 3 and Traditional == 1 per Contract v1.
+        assertEquals(1, SongyanPinyinSettings.ScriptMode.TRADITIONAL.resetValue)
+        assertEquals(2, SongyanPinyinSettings.ScriptMode.TRADITIONAL_TW.resetValue)
+        assertEquals(3, SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK.resetValue)
     }
 
     @Test
-    fun nonDestructivePatchPreservesHandEditedCustomYamlAndSiblingFiles() {
-        val userMain =
-            """
-            # Hand-written user rules for main schema
-            patch:
-              menu/page_size: 9
-              translator/enable_user_dict: false
-            """.trimIndent() + "\n"
-        val userFlypy =
-            """
-            # Hand-written user rules for flypy
-            patch:
-              menu/page_size: 7
-            """.trimIndent() + "\n"
+    fun applyToFilesWritesOnlyAppSettingsYamlAndNeverModifiesCustomYaml() {
+        val userMain = "# Hand-written user rules\npatch:\n  menu/page_size: 9\n  date_enabled: true\n"
+        val userFlypy = "# Flypy user rules\npatch:\n  menu/page_size: 7\n"
         val existing =
             mapOf(
                 "songyan_pinyin.custom.yaml" to userMain.toByteArray(),
@@ -69,149 +141,160 @@ class SongyanPinyinSettingsTest {
             )
         val settings =
             SongyanPinyinSettings(
-                fuzzyPairs = listOf("uan-uang", "z-zh", "r-l"),
-                scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_TW,
-                englishMixed = false,
-                emojiEnabled = false,
-                punctuationMode = SongyanPinyinSettings.PunctuationMode.ENGLISH_HALF,
-                smartPairedPunctuation = false,
-                quickDateTime = false,
-            )
-
-        val result =
-            SongyanPinyinPatch.applyToFiles(
-                existingFiles = existing,
-                settings = settings,
-                schemaIds = listOf("songyan_pinyin", "songyan_flypy", "songyan_t9"),
-                packageReference = "songyan",
-            )
-
-        val mainOut = result.getValue("songyan_pinyin.custom.yaml").toString(Charsets.UTF_8)
-        assertTrue(mainOut, mainOut.startsWith(userMain))
-        assertTrue(mainOut, mainOut.contains("# Rx: songyan:songyan-pinyin-settings: {"))
-        assertTrue(mainOut, mainOut.contains("fuzz/^zh/z/"))
-        assertTrue(mainOut, mainOut.contains("fuzz/^r/l/"))
-        assertTrue(mainOut, mainOut.contains("fuzz/uan(?!g)/uang/"))
-        assertTrue(mainOut, mainOut.contains("\"traditionalization/opencc_config\": \"s2tw.json\""))
-        assertTrue(mainOut, mainOut.contains("\"switches/@songyan_en/reset\": 0"))
-        assertTrue(mainOut, mainOut.contains("\"switches/@emoji/reset\": 0"))
-        assertTrue(mainOut, mainOut.contains("\"switches/@ascii_punct/reset\": 1"))
-        assertTrue(mainOut, mainOut.contains("\"songyan_punct/paired_symbols\": false"))
-        assertTrue(mainOut, mainOut.contains("\"songyan_quick_triggers/date_time\": false"))
-
-        // Sibling double-pinyin keeps its own hand-written patch and also receives fuzzy + switches.
-        val flypyOut = result.getValue("songyan_flypy.custom.yaml").toString(Charsets.UTF_8)
-        assertTrue(flypyOut, flypyOut.startsWith(userFlypy))
-        assertTrue(flypyOut, flypyOut.contains("fuzz/^zh/z/"))
-        assertTrue(flypyOut, flypyOut.contains("\"switches/@songyan_en/reset\": 0"))
-
-        // T9 receives shared switches but never alphabetic fuzzy rules.
-        val t9Out = result.getValue("songyan_t9.custom.yaml").toString(Charsets.UTF_8)
-        assertFalse(t9Out, t9Out.contains("speller/algebra"))
-        assertTrue(t9Out, t9Out.contains("\"switches/@songyan_en/reset\": 0"))
-
-        // Standalone settings artifact round-trips cleanly.
-        val artifact = result.getValue(SongyanPinyinScheme.SETTINGS_FILE_NAME).toString(Charsets.UTF_8)
-        assertEquals(settings.normalized(), SongyanPinyinPatch.parseSettingsYaml(artifact))
-    }
-
-    @Test
-    fun userOwnedFeatureKeysAreNeverOverwrittenWhileOtherManagedFeaturesStillApply() {
-        val userCustom =
-            """
-            patch:
-              speller/algebra/+:
-                - derive/^z/zh/
-              traditionalization/opencc_config: custom.json
-              menu/page_size: 8
-            """.trimIndent() + "\n"
-        val existing = mapOf("songyan_pinyin.custom.yaml" to userCustom.toByteArray())
-        val settings =
-            SongyanPinyinSettings(
-                fuzzyPairs = listOf("z-zh", "n-l"),
+                fuzzyPairs = listOf("z-zh", "ian-iang"),
                 scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK,
                 englishMixed = false,
                 emojiEnabled = true,
             )
 
-        val owned = SongyanPinyinPatch.userOwnedFeatures(existing["songyan_pinyin.custom.yaml"], "songyan")
-        assertEquals(
-            setOf(
-                SongyanPinyinSettings.FeatureGroup.FUZZY_PINYIN,
-                SongyanPinyinSettings.FeatureGroup.SCRIPT_MODE,
-            ),
-            owned,
-        )
-
-        val result =
+        val out =
             SongyanPinyinPatch.applyToFiles(
                 existingFiles = existing,
                 settings = settings,
-                schemaIds = listOf("songyan_pinyin"),
-                packageReference = "songyan",
+                schemaIds = listOf("songyan_pinyin", "songyan_flypy"),
             )
-        val out = result.getValue("songyan_pinyin.custom.yaml").toString(Charsets.UTF_8)
-        // User hand-written patch stays intact at top of file.
-        assertTrue(out, out.startsWith(userCustom))
-        // Managed block yields on fuzzy and script mode, while still applying non-conflicting toggles.
-        val managedBlock = out.substringAfter("# Rx: songyan:songyan-pinyin-settings: {")
-        assertFalse(managedBlock, managedBlock.contains("speller/algebra"))
-        assertFalse(managedBlock, managedBlock.contains("traditionalization"))
-        assertTrue(managedBlock, managedBlock.contains("\"switches/@songyan_en/reset\": 0"))
-        assertTrue(managedBlock, managedBlock.contains("\"switches/@emoji/reset\": 1"))
+
+        // User .custom.yaml files are NEVER modified byte-for-byte.
+        assertEquals(userMain, out.getValue("songyan_pinyin.custom.yaml").toString(Charsets.UTF_8))
+        assertEquals(userFlypy, out.getValue("songyan_flypy.custom.yaml").toString(Charsets.UTF_8))
+        // Only songyan_app_settings.yaml is written.
+        val artifact = out.getValue(SongyanPinyinScheme.SETTINGS_FILE_NAME).toString(Charsets.UTF_8)
+        assertEquals(settings.normalized(), SongyanPinyinPatch.parseSettingsYaml(artifact))
+        assertTrue(artifact, artifact.contains("script_reset: 3\n"))
+
+        // Non-songyan-pinyin packages stay completely untouched.
+        val nonSongyan = mapOf("rime_ice.custom.yaml" to userMain.toByteArray())
+        val untouched = SongyanPinyinPatch.applyToFiles(nonSongyan, settings, listOf("rime_ice"))
+        assertEquals(nonSongyan.keys, untouched.keys)
+        assertEquals(userMain, untouched.getValue("rime_ice.custom.yaml").toString(Charsets.UTF_8))
     }
 
     @Test
-    fun repeatedSavesReplaceOnlyOurBlockAndPreserveForeignBlocks() {
-        val initial =
+    fun readOnlyUserOwnedDetectionIdentifiesCustomYamlOverrides() {
+        val userCustom =
             """
-            # user comment
             patch:
-              menu/page_size: 6
-            __patch:
-            # Rx: other:plugin: {
-              - patch/+:
-                  translator/enable_sentence: true
-            # }
+              speller/algebra/+:
+                - derive/^z/zh/
+              zh_tw/opencc_config: custom.json
+              songyan_en/initial_quality: 0.5
+              emoji/opencc_config: my_emoji.json
+              punctuator/half_shape: {}
+              songyan_date/enabled: false
+              menu/page_size: 8
             """.trimIndent() + "\n"
-        val first =
-            SongyanPinyinPatch.applyToFiles(
-                existingFiles = mapOf("songyan_pinyin.custom.yaml" to initial.toByteArray()),
-                settings = SongyanPinyinSettings(fuzzyPairs = listOf("z-zh"), englishMixed = false),
-                schemaIds = listOf("songyan_pinyin"),
-                packageReference = "songyan",
-            )
-        val second =
-            SongyanPinyinPatch.applyToFiles(
-                existingFiles = first,
-                settings = SongyanPinyinSettings(fuzzyPairs = listOf("n-l"), englishMixed = true),
-                schemaIds = listOf("songyan_pinyin"),
-                packageReference = "songyan",
-            )
-        val out = second.getValue("songyan_pinyin.custom.yaml").toString(Charsets.UTF_8)
-        assertTrue(out, out.contains("# user comment"))
-        assertTrue(out, out.contains("menu/page_size: 6"))
-        assertTrue(out, out.contains("# Rx: other:plugin: {"))
-        assertTrue(out, out.contains("translator/enable_sentence: true"))
-        assertFalse(out, out.contains("fuzz/^zh/z/"))
-        assertTrue(out, out.contains("fuzz/^n/l/"))
-        assertEquals(1, out.split("# Rx: songyan:songyan-pinyin-settings: {").size - 1)
-    }
 
-    @Test
-    fun unclosedManagedBlockFailsClosedAsUserOwned() {
-        val damaged =
-            "__patch:\n# Rx: songyan:songyan-pinyin-settings: {\n  - patch/+:\n      switches/@emoji/reset: 0\n"
-        val owned = SongyanPinyinPatch.userOwnedFeatures(damaged.toByteArray(), "songyan")
+        val owned = SongyanPinyinPatch.userOwnedFeatures(userCustom.toByteArray())
         assertEquals(SongyanPinyinSettings.FeatureGroup.entries.toSet(), owned)
+
+        // Unrelated keys like menu/page_size must not mark any feature group as user-owned.
+        val unrelated = "patch:\n  menu/page_size: 9\n  songyan_grammar/edge_penalty: -3.5\n"
+        assertTrue(SongyanPinyinPatch.userOwnedFeatures(unrelated.toByteArray()).isEmpty())
     }
 
     @Test
-    fun jsonRoundTripNormalizesFuzzyPairOrderAndIgnoresUnknownPairs() {
+    fun compactSchemaAdapterAcceptsSongyanPinyinForPhone9AndMerged14() {
+        // Compiled form matching Track 2's songyan_pinyin.schema.yaml + songyan_base.yaml
+        // (script_translator primary + table_translator@songyan_en + lua_translator@*songyan_date).
+        val compiled =
+            """
+            schema:
+              schema_id: songyan_pinyin
+              name: 松烟拼音
+              dependencies:
+                - songyan_en
+            engine:
+              processors:
+                - ascii_composer
+                - recognizer
+                - key_binder
+                - speller
+                - punctuator
+                - selector
+                - navigator
+                - express_editor
+              segmentors:
+                - ascii_segmentor
+                - matcher
+                - abc_segmentor
+                - punct_segmentor
+                - fallback_segmentor
+              translators:
+                - punct_translator
+                - script_translator
+                - table_translator@songyan_en
+                - lua_translator@*songyan_date
+              filters:
+                - simplifier@zht
+                - simplifier@zh_tw
+                - simplifier@zh_hk
+                - simplifier@emoji
+                - uniquifier
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+              delimiter: " '"
+              algebra:
+                - abbrev/^([a-z]).+$/$1/
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+              user_dict: songyan_pinyin
+            songyan_en:
+              dictionary: songyan_en
+              tag: abc
+            keyboard_adapter_source: canonical_pinyin
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        assertEquals(
+            CompactSchemaAdapter.Adaptability.Adaptable,
+            CompactSchemaAdapter.adaptability(compiled, "songyan_pinyin"),
+        )
+        val projection =
+            CompactSchemaAdapter.SourceProjection(
+                sourceSchema = "songyan_pinyin",
+                translatorNamespace = "translator",
+                dictionary = "songyan_pinyin",
+                alphabet = "zyxwvutsrqponmlkjihgfedcba",
+                algebra = listOf("abbrev/^([a-z]).+$/$1/"),
+                separator = " ",
+                declaration = "canonical_pinyin",
+                producerClass = "script_translator",
+                syllables =
+                    listOf("a", "ai", "an", "ba", "ni", "hao", "zhong", "guo", "song", "yan").map { token ->
+                        CompactSchemaAdapter.ProjectedSyllable(
+                            token = token,
+                            spellings =
+                                listOf(
+                                    CompactSchemaAdapter.ProjectedSpelling(
+                                        text = token,
+                                        isNormal = true,
+                                        isCorrection = false,
+                                    ),
+                                ),
+                        )
+                    },
+            )
+        val plan = CompactSchemaAdapter.CompanionPlan(compiled, "songyan_pinyin", projection, " '")
+        val generated = plan.companions(listOf(CompactFold.PHONE9, CompactFold.MERGED14))
+        val phone9Id = CompactSchemaAdapter.identifier("songyan_pinyin", CompactFold.PHONE9)
+        val merged14Id = CompactSchemaAdapter.identifier("songyan_pinyin", CompactFold.MERGED14)
+        assertNotNull(generated["$phone9Id.schema.yaml"])
+        assertNotNull(generated["$merged14Id.schema.yaml"])
+    }
+
+    @Test
+    fun jsonRoundTripNormalizesFuzzyPairOrderAndCoversAllElevenPairs() {
         val raw = SongyanPinyinSettings(fuzzyPairs = listOf("uan-uang", "unknown-pair", "z-zh", "z-zh"))
         val decoded = SongyanPinyinSettings.decode(raw.encode())
         assertEquals(listOf("z-zh", "uan-uang"), decoded.fuzzyPairs)
         assertNotNull(SongyanPinyinSettings.FuzzyPair.byId("ian-iang"))
         assertEquals(11, SongyanPinyinSettings.FuzzyPair.ALL.size)
+        assertEquals(
+            11,
+            SongyanPinyinSettings.FuzzyPair.ALL
+                .map { it.patchRef }
+                .toSet()
+                .size,
+        )
     }
 }

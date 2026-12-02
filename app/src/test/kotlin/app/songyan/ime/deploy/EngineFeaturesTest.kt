@@ -369,10 +369,14 @@ class EngineFeaturesTest {
         }
 
     @Test
-    fun songyanPinyinPackageWritesManagedSettingsWithoutClobberingUserCustomYaml() =
+    fun songyanPinyinSettingsNeverModifiesCustomYamlAndOverlayWritesContractV1Settings() =
         runBlocking {
+            val storage =
+                app.songyan.ime.storage
+                    .AppStorage(temp.newFolder("storage"))
             val source = temp.newFolder("songyan-source")
             val work = temp.newFolder("songyan-work")
+            val userConfig = temp.newFolder("songyan-user-config")
             val build = File(work, "build").also { it.mkdirs() }
             val spSchema = schemaText.replace("schema_id: $id", "schema_id: songyan_pinyin")
             val flypySchema = schemaText.replace("schema_id: $id", "schema_id: songyan_flypy")
@@ -381,8 +385,7 @@ class EngineFeaturesTest {
             File(build, "songyan_pinyin.schema.yaml").writeText(spSchema)
             File(build, "songyan_flypy.schema.yaml").writeText(flypySchema)
             val userHandWritten = "# user custom\npatch:\n  menu/page_size: 9\n"
-            File(work, "songyan_pinyin.custom.yaml").writeText(userHandWritten)
-            val engine = FakeEngine(build)
+            File(userConfig, "songyan_pinyin.custom.yaml").writeText(userHandWritten)
             val settings =
                 EngineFeatureSettings(
                     typoCorrection = false,
@@ -391,9 +394,39 @@ class EngineFeaturesTest {
                             fuzzyPairs = listOf("z-zh", "ian-iang"),
                             scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK,
                             englishMixed = false,
+                            emojiEnabled = true,
+                        ),
+                )
+            val manifest =
+                app.songyan.ime.storage.SourceManifest(
+                    sourceId = "scheme-songyan",
+                    kind = app.songyan.ime.storage.SourceKind.SCHEME,
+                    displayName = "松烟拼音",
+                    revision = "rev-1",
+                    schemes =
+                        listOf(
+                            app.songyan.ime.storage
+                                .SourceScheme("songyan_pinyin", "松烟拼音"),
+                            app.songyan.ime.storage
+                                .SourceScheme("songyan_flypy", "松烟双拼·小鹤"),
                         ),
                 )
 
+            DeployOverlay(storage).write(source, manifest, work, config = userConfig, features = settings)
+
+            val settingsFile = File(work, SongyanPinyinScheme.SETTINGS_FILE_NAME)
+            assertTrue(settingsFile.isFile)
+            val rendered = settingsFile.readText()
+            assertTrue(rendered, rendered.contains("schema_settings_version: 1"))
+            assertTrue(rendered, rendered.contains("script_reset: 3"))
+            assertTrue(rendered, rendered.contains("en_tag: songyan_en_disabled"))
+            assertTrue(rendered, rendered.contains("emoji_reset: 1"))
+            assertTrue(rendered, rendered.contains("songyan_algebra:/patch_fuzzy_ian_iang"))
+            // Hand-edited .custom.yaml is preserved byte-for-byte; no # Rx: songyan-pinyin-settings block is injected.
+            assertEquals(userHandWritten, File(work, "songyan_pinyin.custom.yaml").readText())
+            assertFalse(File(work, "songyan_flypy.custom.yaml").exists())
+
+            val engine = FakeEngine(build)
             val changed =
                 EngineFeatures(
                     settings = settings,
@@ -403,16 +436,7 @@ class EngineFeaturesTest {
                     predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(engine)
-
-            assertEquals(setOf("songyan_pinyin", "songyan_flypy"), changed)
-            assertTrue(File(work, SongyanPinyinScheme.SETTINGS_FILE_NAME).isFile)
-            val mainCustom = File(work, "songyan_pinyin.custom.yaml").readText()
-            assertTrue(mainCustom, mainCustom.startsWith(userHandWritten))
-            assertTrue(mainCustom, mainCustom.contains("# Rx: songyan:songyan-pinyin-settings: {"))
-            assertTrue(mainCustom, mainCustom.contains("fuzz/ian(?!g)/iang/"))
-            assertTrue(mainCustom, mainCustom.contains("\"traditionalization/opencc_config\": \"s2hk.json\""))
-            val flypyCustom = File(work, "songyan_flypy.custom.yaml").readText()
-            assertTrue(flypyCustom, flypyCustom.contains("# Rx: songyan:songyan-pinyin-settings: {"))
-            assertTrue(flypyCustom, flypyCustom.contains("\"switches/@songyan_en/reset\": 0"))
+            assertTrue(changed.isEmpty())
+            assertEquals(userHandWritten, File(work, "songyan_pinyin.custom.yaml").readText())
         }
 }

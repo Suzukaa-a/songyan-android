@@ -6,6 +6,8 @@ import app.songyan.ime.packages.DictionaryImportBuilder
 import app.songyan.ime.packages.DictionaryStacking
 import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.packages.SchemePackageImportBuilder
+import app.songyan.ime.packages.SongyanPinyinPatch
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SourceKind
@@ -71,6 +73,7 @@ internal class DeployOverlay(
         manifest: SourceManifest,
         workDir: File,
         config: File? = null,
+        features: EngineFeatureSettings = EngineFeatureSettings(),
     ): List<File> {
         val configured = config?.let { UserConfigFiles.copyInto(it, workDir, excluded(manifest, it)) }.orEmpty()
         for ((path, file) in provided(manifest)) {
@@ -78,6 +81,15 @@ internal class DeployOverlay(
             if (!target.exists()) link(file, target)
         }
         stackOf(manifest)?.let { writeStack(sourceDir, manifest, it, workDir) }
+        // Schema Settings Contract v1: write ONLY songyan_app_settings.yaml before librime compiles;
+        // hand-edited <schema_id>.custom.yaml files are never touched and always override on top.
+        if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
+            workDir.mkdirs()
+            File(workDir, SongyanPinyinScheme.SETTINGS_FILE_NAME).also {
+                it.writeText(SongyanPinyinPatch.renderSettingsYaml(features.songyanPinyin), Charsets.UTF_8)
+                CompiledReuse.stampConfigTime(it)
+            }
+        }
         return configured
     }
 

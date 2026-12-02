@@ -449,6 +449,8 @@
     <string name="songyan_pinyin_script_traditional">繁体</string>
     <string name="songyan_pinyin_script_hk">香港</string>
     <string name="songyan_pinyin_script_tw">台湾</string>
+    <string name="songyan_pinyin_tw_phrases_title">转换台湾常用词</string>
+    <string name="songyan_pinyin_tw_phrases_body">除字形外，同时转换为台湾习惯用语。</string>
     <string name="songyan_pinyin_fuzzy_section">模糊音</string>
     <string name="songyan_pinyin_fuzzy_common">常用组合</string>
     <string name="songyan_pinyin_fuzzy_clear">清空</string>
@@ -462,8 +464,12 @@
     <string name="songyan_pinyin_punctuation_section">标点与快捷输入</string>
     <string name="songyan_pinyin_punct_chinese">中文标点</string>
     <string name="songyan_pinyin_punct_english">英文标点</string>
-    <string name="songyan_pinyin_paired_punct_title">智能成对符号</string>
-    <string name="songyan_pinyin_paired_punct_body">自动配对括号和引号。</string>
+    <string name="songyan_pinyin_paired_punct_title">引号与括号样式</string>
+    <string name="songyan_pinyin_paired_style_paired">弯引号 “”</string>
+    <string name="songyan_pinyin_paired_style_corner">直角 「」</string>
+    <string name="songyan_pinyin_paired_style_standard">候选选择</string>
+    <string name="songyan_pinyin_full_shape_title">默认全角</string>
+    <string name="songyan_pinyin_full_shape_body">默认以全角方式输出字母和数字。</string>
     <string name="songyan_pinyin_quick_datetime_title">日期、时间与星期快输</string>
     <string name="songyan_pinyin_quick_datetime_body">输入快捷词即可插入当前日期、时间或星期。</string>
     <string name="songyan_pinyin_models_body">为松烟拼音选择语法模型和语言模型。</string>

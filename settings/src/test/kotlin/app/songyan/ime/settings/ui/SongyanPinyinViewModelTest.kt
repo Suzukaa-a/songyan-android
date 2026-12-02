@@ -2,6 +2,7 @@ package app.songyan.ime.settings.ui
 
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
+import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.state.FeatureChangeResult
@@ -72,7 +73,7 @@ class SongyanPinyinViewModelTest {
         }
 
     @Test
-    fun editsBatchIntoOneSaveAndPersistNormalizedSettings() =
+    fun editsBatchIntoOneSaveAndPersistNormalizedContractV1Settings() =
         runTest(dispatcher) {
             val gateway =
                 FakeGateway(
@@ -83,20 +84,26 @@ class SongyanPinyinViewModelTest {
                         ),
                 )
             val vm = SongyanPinyinViewModel(gateway)
-            vm.load("songyan-pinyin", listOf("songyan_pinyin", "songyan_flypy"))
+            vm.load(
+                "songyan-pinyin",
+                listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+            )
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.available)
             assertFalse(vm.uiState.value.hasUnsavedChanges)
+            assertFalse(vm.uiState.value.draft.emojiEnabled)
             assertEquals(setOf(FeatureGroup.QUICK_TRIGGERS), vm.uiState.value.userOwned)
 
             vm.toggleFuzzyPair("uan-uang")
             vm.toggleFuzzyPair("z-zh")
             vm.setScriptMode(ScriptMode.TRADITIONAL_TW)
+            vm.setTaiwanPhrases(true)
+            vm.setFullShape(true)
             vm.setEnglishMixed(false)
-            vm.setEmojiEnabled(false)
+            vm.setEmojiEnabled(true)
             vm.setPunctuationMode(PunctuationMode.ENGLISH_HALF)
-            vm.setSmartPairedPunctuation(false)
+            vm.setPairedPunctuationStyle(PairedPunctuationStyle.CORNER)
             assertTrue(vm.uiState.value.hasUnsavedChanges)
             assertTrue(gateway.saved.isEmpty())
 
@@ -108,10 +115,12 @@ class SongyanPinyinViewModelTest {
             assertEquals("songyan-pinyin", sourceId)
             assertEquals(listOf("z-zh", "uan-uang"), persisted.fuzzyPairs)
             assertEquals(ScriptMode.TRADITIONAL_TW, persisted.scriptMode)
+            assertTrue(persisted.taiwanPhrases)
+            assertTrue(persisted.fullShape)
             assertFalse(persisted.englishMixed)
-            assertFalse(persisted.emojiEnabled)
+            assertTrue(persisted.emojiEnabled)
             assertEquals(PunctuationMode.ENGLISH_HALF, persisted.punctuationMode)
-            assertFalse(persisted.smartPairedPunctuation)
+            assertEquals(PairedPunctuationStyle.CORNER, persisted.pairedPunctuationStyle)
             assertFalse(vm.uiState.value.hasUnsavedChanges)
             assertTrue(vm.uiState.value.savedNotice)
             assertNull(vm.uiState.value.failure)

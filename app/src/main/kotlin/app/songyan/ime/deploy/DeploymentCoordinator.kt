@@ -658,9 +658,10 @@ class DeploymentCoordinator(
                     kept
                 } else {
                     workDir.deleteRecursively()
-                    timer.phase("overlay") { overlay.write(sourceDir, manifest, workDir, config) }
+                    val linked = linkFeatureFiles(workDir)
+                    timer.phase("overlay") { overlay.write(sourceDir, manifest, workDir, config, linked.settings) }
                     timer.phase("seed") { seedCompiled(sourceDir, workDir, manifest.sourceId) }
-                    linkFeatureFiles(workDir)
+                    linked
                 }
             // The user's files are published with the build: librime reads some of them at run time
             // (custom_phrase.txt), and the generation shows what it was built from.

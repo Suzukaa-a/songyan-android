@@ -4,7 +4,7 @@
 
 ### 新增
 
-- 输入方案详情页新增「模型」：为每个输入方式分别选择语法模型（`.sygr` 或 `.gram`）和语言模型（`.sylm`），可从文件或链接导入、随时关闭，在选择列表里删除不用的模型；语言模型用于候选重排与上屏联想，「上屏联想预测」可以单独关闭。
+- 设置首页与搜索新增「语法与语言模型」独立入口，输入方案详情页收拢为单行入口：直接展示已安装模型与清晰名称，提供松烟语法模型增强版（6M）与轻量版（2M）及语言模型（18M）一键下载并自动启用，支持顶部切换同方案的输入方式并一键应用到全部输入方式；「上屏联想预测」可单独关闭。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「点按时」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
 
 ### 改进
@@ -22,7 +22,7 @@
 
 ### New
 
-- Input scheme pages have a new Models section: choose a grammar model (`.sygr` or `.gram`) and a language model (`.sylm`) for each input method, import them from a file or link, turn them off at any time, and delete unused models from the picker. The language model reranks candidates and suggests the next word after you commit, and Next-word prediction can be turned off on its own.
+- Settings home and search now have a top-level Grammar & Language Models page (replacing the repetitive per-method list on input scheme pages): installed models appear inline with readable names, Songyan grammar (6M recommended / 2M light) and language (18M) models download and enable in one step, and schemes with multiple input methods can switch via top chips or apply choices to all methods at once; Next-word prediction can be turned off independently.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
 
 ### Improved

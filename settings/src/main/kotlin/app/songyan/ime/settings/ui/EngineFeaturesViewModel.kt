@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
+import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesHolder
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
@@ -102,6 +103,15 @@ class EngineFeaturesViewModel(
 
     fun importGrammarModel(uri: Uri) = launchChange(grammarModel = true) { gateway.importGrammarModel(uri) }
 
+    fun importGrammarModelForCurrent(uri: Uri) {
+        val id = schemaId
+        if (id == null) {
+            importGrammarModel(uri)
+        } else {
+            launchChange(grammarModel = true) { gateway.importGrammarModel(id, uri) }
+        }
+    }
+
     fun importPredictionDatabaseFromUrl(url: String) =
         launchDownload(url) { link, progress -> gateway.importPredictionDatabaseFromUrl(link, progress) }
 
@@ -109,6 +119,42 @@ class EngineFeaturesViewModel(
         launchDownload(url, grammarModel = true) { link, progress ->
             gateway.importGrammarModelFromUrl(link, progress)
         }
+
+    fun importGrammarModelFromUrlForCurrent(url: String) {
+        val id = schemaId
+        if (id == null) {
+            importGrammarModelFromUrl(url)
+        } else {
+            launchDownload(url, grammarModel = true) { link, progress ->
+                gateway.importGrammarModelFromUrl(id, link, progress)
+            }
+        }
+    }
+
+    /** Applies the current input method's grammar and language models to every method in [allSchemaIds]. */
+    fun applyModelsToAll(allSchemaIds: List<String>) {
+        val current = mutable.value.snapshot ?: return
+        if (allSchemaIds.isEmpty()) return
+        val loaded = mutableMethods.value
+        val grammarTargets =
+            if (current.grammar == Availability.AVAILABLE) {
+                allSchemaIds.filter { id ->
+                    val avail = loaded[id]?.grammar
+                    avail == null || avail == Availability.AVAILABLE
+                }
+            } else {
+                emptyList()
+            }
+        launchChange {
+            gateway.applyModelsToAll(
+                grammarSchemaIds = grammarTargets,
+                grammarSelection = if (grammarTargets.isNotEmpty()) current.grammarChoice else null,
+                neuralSchemaIds = allSchemaIds,
+                neuralModel = current.neuralModel,
+                neuralPrediction = current.neuralPrediction,
+            )
+        }
+    }
 
     /** Stops the download in flight. */
     fun cancelDownload() = gateway.cancelRunning()

@@ -149,7 +149,6 @@ class MethodModelsScreenTest {
     fun theLanguageModelTurnsOff() {
         val gateway = Gateway()
         show(gateway)
-        tap(str(R.string.features_neural_title))
         tap(str(R.string.features_neural_off))
         compose.waitUntil(5_000) { gateway.calls.isNotEmpty() }
         assertEquals(listOf("neural quanpin null"), gateway.calls)
@@ -159,7 +158,6 @@ class MethodModelsScreenTest {
     fun theGrammarModelTurnsOff() {
         val gateway = Gateway()
         show(gateway)
-        tap(str(R.string.features_grammar_title))
         tap(str(R.string.features_grammar_off))
         compose.waitUntil(5_000) { gateway.calls.isNotEmpty() }
         assertEquals(listOf("grammar quanpin Off"), gateway.calls)
@@ -169,14 +167,15 @@ class MethodModelsScreenTest {
     fun anImportedLanguageModelIsDeletedAfterConfirming() {
         val gateway = Gateway()
         show(gateway)
-        tap(str(R.string.features_neural_title))
         val delete = str(R.string.models_delete, "songyan_lm_18m_q4.sylm")
-        compose.onNode(hasContentDescription(delete)).performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription(delete)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasContentDescription(delete)).performScrollTo().performClick()
         assertTrue("nothing is deleted before confirming", gateway.calls.isEmpty())
         tap(str(R.string.models_delete_confirm))
         compose.waitUntil(5_000) { gateway.calls.isNotEmpty() }
         assertEquals(listOf("delete neural $NEURAL"), gateway.calls)
-        // The row now says the input method has no language model.
         compose.waitUntil(5_000) { has(str(R.string.features_neural_off)) }
     }
 
@@ -184,8 +183,11 @@ class MethodModelsScreenTest {
     fun anImportedGrammarModelIsDeletedAfterConfirming() {
         val gateway = Gateway()
         show(gateway)
-        tap(str(R.string.features_grammar_title))
-        compose.onNode(hasContentDescription(str(R.string.models_delete, "songyan_gram_2m.sygr"))).performClick()
+        val delete = str(R.string.models_delete, "songyan_gram_2m.sygr")
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasContentDescription(delete)).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNode(hasContentDescription(delete)).performScrollTo().performClick()
         tap(str(R.string.models_delete_confirm))
         compose.waitUntil(5_000) { gateway.calls.isNotEmpty() }
         assertEquals(listOf("delete grammar $GRAMMAR"), gateway.calls)

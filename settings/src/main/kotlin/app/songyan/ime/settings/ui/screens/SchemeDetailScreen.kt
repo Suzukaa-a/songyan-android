@@ -306,8 +306,8 @@ private fun LazyListScope.statusItems(
 }
 
 /**
- * The grammar and language model of each input method. Only the package in use has a build to
- * read them from and deploy them to, so another package only says how to get there.
+ * Single summary row for the package's grammar and language models; tapping opens the unified
+ * model screen where all input methods of the package can be switched or updated together.
  */
 private fun LazyListScope.modelItems(
     source: StoredSourceInfo,
@@ -321,16 +321,35 @@ private fun LazyListScope.modelItems(
         item(key = "models_note") { DetailNote(stringResource(R.string.models_not_in_use)) }
         return
     }
-    items(source.schemes.size, key = { "models_" + source.schemes[it].id }) { index ->
-        val method = source.schemes[index]
-        val snapshot = models[method.id]
+    item(key = "models_summary") {
+        val activeMethod =
+            source.schemes.firstOrNull { it.id == source.inUseSchemeId } ?: source.schemes.first()
+        val activeSnap = models[activeMethod.id]
+        val configuredCount =
+            source.schemes.count { method ->
+                val snap = models[method.id]
+                snap != null &&
+                    (
+                        snap.grammarChoice is app.songyan.ime.settings.state.GrammarSelection.Model ||
+                            snap.neuralModel != null
+                    )
+            }
+        val subtitle =
+            when {
+                activeSnap != null && source.schemes.size > 1 && configuredCount > 1 ->
+                    stringResource(
+                        R.string.models_summary,
+                        grammarLabel(activeSnap),
+                        neuralLabel(activeSnap),
+                    ) + " · " + stringResource(R.string.models_methods_configured, configuredCount, source.schemes.size)
+                activeSnap != null ->
+                    stringResource(R.string.models_summary, grammarLabel(activeSnap), neuralLabel(activeSnap))
+                else -> null
+            }
         app.songyan.ime.settings.ui.components.SettingsRow(
-            title = if (source.schemes.size == 1) stringResource(R.string.models_title) else method.name,
-            subtitle =
-                snapshot?.let {
-                    stringResource(R.string.models_summary, grammarLabel(it), neuralLabel(it))
-                },
-            onClick = { if (idle) onOpen(method.id) },
+            title = stringResource(R.string.models_title),
+            subtitle = subtitle,
+            onClick = { if (idle) onOpen(activeMethod.id) },
         )
     }
 }

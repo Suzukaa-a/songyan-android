@@ -61,6 +61,7 @@ class SettingsSearchTest {
                 SettingsRoutes.NINE_KEY_EDITOR,
                 SettingsRoutes.TRY_OUT,
                 SettingsRoutes.SCHEMES,
+                SettingsRoutes.MODELS,
                 SettingsRoutes.ADD_SCHEME,
                 SettingsRoutes.KEYBOARDS,
                 SettingsRoutes.LAYOUTS,
@@ -105,5 +106,13 @@ class SettingsSearchTest {
         val entry = SettingsSearch.entries.single { it.title == R.string.voice_title }
         assertEquals(SettingsRoutes.SCRIPTS, entry.route)
         assertEquals(R.string.search_keywords_voice, entry.keywords)
+    }
+
+    @Test
+    fun grammarAndLanguageModelsAreFoundOnTheModelsPage() {
+        val grammar = SettingsSearch.entries.single { it.title == R.string.features_grammar_title }
+        val neural = SettingsSearch.entries.single { it.title == R.string.features_neural_title }
+        assertEquals(SettingsRoutes.MODELS, grammar.route)
+        assertEquals(SettingsRoutes.MODELS, neural.route)
     }
 }

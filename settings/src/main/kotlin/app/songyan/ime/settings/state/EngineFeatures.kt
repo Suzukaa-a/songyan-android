@@ -94,6 +94,12 @@ interface EngineFeaturesGateway {
 
     suspend fun importGrammarModel(uri: Uri): FeatureChangeResult
 
+    /** Imports a grammar model and binds it to [schemaId] in one deploy when supported. */
+    suspend fun importGrammarModel(
+        schemaId: String,
+        uri: Uri,
+    ): FeatureChangeResult = importGrammarModel(uri)
+
     /** Downloads a prediction database from an https link, then imports it like a picked file. */
     suspend fun importPredictionDatabaseFromUrl(
         url: String,
@@ -105,6 +111,22 @@ interface EngineFeaturesGateway {
         url: String,
         progress: (TransferProgress) -> Unit = {},
     ): FeatureChangeResult
+
+    /** Downloads a grammar model and binds it to [schemaId] in one deploy when supported. */
+    suspend fun importGrammarModelFromUrl(
+        schemaId: String,
+        url: String,
+        progress: (TransferProgress) -> Unit = {},
+    ): FeatureChangeResult = importGrammarModelFromUrl(url, progress)
+
+    /** Applies the grammar and language model choices across multiple input methods in one deploy. */
+    suspend fun applyModelsToAll(
+        grammarSchemaIds: List<String>,
+        grammarSelection: GrammarSelection?,
+        neuralSchemaIds: List<String>,
+        neuralModel: String?,
+        neuralPrediction: Boolean,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     /** Asks the running download to stop; the change then ends with a cancelled failure. */
     fun cancelRunning() = Unit

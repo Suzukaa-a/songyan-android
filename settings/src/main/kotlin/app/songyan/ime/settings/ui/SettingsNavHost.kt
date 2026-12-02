@@ -121,16 +121,13 @@ private fun activityFeaturesModel(): EngineFeaturesViewModel {
     }
 }
 
-/** The models page of the input method in use, or the scheme list when none is known yet. */
-private fun inUseModelsRoute(state: SettingsUiState): String {
-    val source = state.sources.firstOrNull { it.inUse }
-    val schema = state.inUseSchemeId?.takeIf { id -> source?.schemes?.any { it.id == id } == true }
-    return if (source != null && schema != null) {
-        SettingsRoutes.methodModels(source.id, schema)
+/** The unified models page, or the scheme list when no active scheme is known yet. */
+private fun inUseModelsRoute(state: SettingsUiState): String =
+    if (state.sources.any { it.inUse && it.schemes.isNotEmpty() }) {
+        SettingsRoutes.MODELS
     } else {
         SettingsRoutes.SCHEMES
     }
-}
 
 @Composable
 private fun grammarModelInput(
@@ -162,6 +159,7 @@ object SettingsRoutes {
     const val ONBOARDING = "onboarding"
     const val SCHEMES = "schemes"
     const val SCHEME_DETAIL = "schemes/{id}"
+    const val MODELS = "models"
     const val METHOD_MODELS = "schemes/{id}/models/{schema}"
     const val ADD_SCHEME = "addScheme"
     const val KEYBOARDS = "keyboards"
@@ -214,6 +212,7 @@ object SettingsRoutes {
             NINE_KEY_EDITOR,
             -> KEYBOARDS
             SCHEME_DETAIL, ADD_SCHEME -> SCHEMES
+            METHOD_MODELS -> MODELS
             LICENSES, LICENSE_DETAIL -> ABOUT
             else -> route
         }
@@ -486,6 +485,25 @@ private fun NavGraphBuilder.settingsGraph(
         )
     }
 
+    composable(SettingsRoutes.MODELS) {
+        val activeSource = state.value.sources.firstOrNull { it.inUse }
+        val activeSchemaId =
+            state.value.inUseSchemeId?.takeIf { id -> activeSource?.schemes?.any { it.id == id } == true }
+                ?: activeSource
+                    ?.schemes
+                    ?.firstOrNull()
+                    ?.id
+                    .orEmpty()
+        MethodModelsScreen(
+            schemaId = activeSchemaId,
+            methodName = activeSource?.schemes?.firstOrNull { it.id == activeSchemaId }?.name,
+            onBack = topBack(navController),
+            viewModel = activityFeaturesModel(),
+            schemeName = activeSource?.name,
+            schemeMethods = activeSource?.schemes.orEmpty(),
+        )
+    }
+
     composable(
         route = SettingsRoutes.METHOD_MODELS,
         arguments =
@@ -502,6 +520,8 @@ private fun NavGraphBuilder.settingsGraph(
             methodName = source?.schemes?.firstOrNull { it.id == schemaId }?.name,
             onBack = { navController.popBackStack() },
             viewModel = activityFeaturesModel(),
+            schemeName = source?.name,
+            schemeMethods = source?.schemes.orEmpty(),
         )
     }
 

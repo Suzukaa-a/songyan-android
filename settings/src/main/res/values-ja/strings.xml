@@ -417,4 +417,23 @@
     <string name="models_delete_grammar_body">使っている入力方式は入力パックの既定に戻ります。</string>
     <string name="models_delete_neural_body">使っている入力方式は言語モデルを使わなくなります。</string>
     <string name="models_delete_confirm">削除</string>
+    <string name="row_models_title">文法・言語モデル</string>
+    <string name="row_models_subtitle">文脈変換と候補の並び替え</string>
+    <string name="search_keywords_models">モデル 文法 言語 sygr sylm 並び替え 予測</string>
+    <string name="features_grammar_download_songyan_6m">松煙文法モデルをダウンロード（高精度 6M・おすすめ）</string>
+    <string name="features_grammar_download_songyan_6m_body">約 68 MB・文脈変換の精度が向上</string>
+    <string name="features_grammar_download_songyan_2m">松煙文法モデルをダウンロード（軽量 2M）</string>
+    <string name="features_grammar_download_songyan_2m_body">約 29 MB・容量を抑える</string>
+    <string name="features_neural_download_songyan_body">約 11 MB・候補の並び替えと予測</string>
+    <string name="models_downloaded">ダウンロード済み</string>
+    <string name="models_add_grammar">文法モデルを追加</string>
+    <string name="models_add_neural">言語モデルを追加</string>
+    <string name="models_apply_all">この入力パックの全入力方式に適用</string>
+    <string name="models_apply_all_body">%1$s 内の %2$d 件の入力方式すべてに現在の設定を適用</string>
+    <string name="models_methods_configured">%2$d 件中 %1$d 件の入力方式で有効</string>
+    <string name="models_name_songyan_gram_6m">松煙文法モデル（6M）</string>
+    <string name="models_name_songyan_gram_2m">松煙文法モデル（2M）</string>
+    <string name="models_name_songyan_lm_18m">松煙言語モデル（18M）</string>
+    <string name="models_name_songyan_lm_30m">松煙言語モデル（30M）</string>
+    <string name="models_no_active_scheme">先に「入力パック」で使う入力パックを選んでください。</string>
 </resources>

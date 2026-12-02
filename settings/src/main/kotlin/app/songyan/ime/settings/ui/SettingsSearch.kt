@@ -115,7 +115,29 @@ object SettingsSearch {
             SearchEntry(SettingsRoutes.FEATURES, R.string.features_typo_title, R.string.features_title),
             SearchEntry(SettingsRoutes.FEATURES, R.string.features_fuzzy_title, R.string.features_title),
             SearchEntry(SettingsRoutes.FEATURES, R.string.features_prediction_title, R.string.features_title),
-            SearchEntry(SettingsRoutes.FEATURES, R.string.features_grammar_title, R.string.features_title),
+            SearchEntry(
+                SettingsRoutes.MODELS,
+                R.string.row_models_title,
+                R.string.section_content,
+                R.string.search_keywords_models,
+            ),
+            SearchEntry(
+                SettingsRoutes.MODELS,
+                R.string.features_grammar_title,
+                R.string.row_models_title,
+                R.string.search_keywords_models,
+            ),
+            SearchEntry(
+                SettingsRoutes.MODELS,
+                R.string.features_neural_title,
+                R.string.row_models_title,
+                R.string.search_keywords_models,
+            ),
+            SearchEntry(
+                SettingsRoutes.MODELS,
+                R.string.features_neural_prediction_title,
+                R.string.row_models_title,
+            ),
             SearchEntry(
                 SettingsRoutes.TRY_OUT,
                 R.string.row_tryout_title,

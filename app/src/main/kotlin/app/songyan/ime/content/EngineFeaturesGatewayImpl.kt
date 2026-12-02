@@ -143,6 +143,15 @@ internal class EngineFeaturesGatewayImpl(
     override suspend fun importGrammarModel(uri: Uri): FeatureChangeResult =
         storeGrammar(importFile(uriSource(uri), displayName(uri), storage.grammarModelsDir, ::grammarName, GRAMMAR))
 
+    override suspend fun importGrammarModel(
+        schemaId: String,
+        uri: Uri,
+    ): FeatureChangeResult =
+        storeGrammar(
+            importFile(uriSource(uri), displayName(uri), storage.grammarModelsDir, ::grammarName, GRAMMAR),
+            bindSchemaId = schemaId,
+        )
+
     override suspend fun importPredictionDatabaseFromUrl(
         url: String,
         progress: (TransferProgress) -> Unit,
@@ -153,6 +162,47 @@ internal class EngineFeaturesGatewayImpl(
         url: String,
         progress: (TransferProgress) -> Unit,
     ): FeatureChangeResult = storeGrammar(downloaded(url, storage.grammarModelsDir, ::grammarName, GRAMMAR, progress))
+
+    override suspend fun importGrammarModelFromUrl(
+        schemaId: String,
+        url: String,
+        progress: (TransferProgress) -> Unit,
+    ): FeatureChangeResult =
+        storeGrammar(
+            downloaded(url, storage.grammarModelsDir, ::grammarName, GRAMMAR, progress),
+            bindSchemaId = schemaId,
+        )
+
+    override suspend fun applyModelsToAll(
+        grammarSchemaIds: List<String>,
+        grammarSelection: GrammarSelection?,
+        neuralSchemaIds: List<String>,
+        neuralModel: String?,
+        neuralPrediction: Boolean,
+    ): FeatureChangeResult =
+        change { settings ->
+            val grammarMap = settings.grammar.toMutableMap()
+            if (grammarSelection != null) {
+                for (id in grammarSchemaIds) {
+                    when (grammarSelection) {
+                        GrammarSelection.SchemeDefault -> grammarMap.remove(id)
+                        GrammarSelection.Off -> grammarMap[id] = EngineFeatureSettings.GrammarChoice(null)
+                        is GrammarSelection.Model ->
+                            grammarMap[id] = EngineFeatureSettings.GrammarChoice(grammarSelection.name)
+                    }
+                }
+            }
+            val neuralMap = settings.neural.toMutableMap()
+            for (id in neuralSchemaIds) {
+                if (neuralModel == null) {
+                    neuralMap.remove(id)
+                } else {
+                    neuralMap[id] =
+                        EngineFeatureSettings.NeuralChoice(model = neuralModel, prediction = neuralPrediction)
+                }
+            }
+            settings.copy(grammar = grammarMap, neural = neuralMap)
+        }
 
     override suspend fun setNeuralModel(
         schemaId: String,
@@ -242,32 +292,47 @@ internal class EngineFeaturesGatewayImpl(
             }
         }
 
-    private suspend fun storeGrammar(imported: Imported): FeatureChangeResult =
+    private suspend fun storeGrammar(
+        imported: Imported,
+        bindSchemaId: String? = null,
+    ): FeatureChangeResult =
         when (imported) {
             is Imported.Refused -> imported.result
-            is Imported.Stored ->
-                storeOnly { settings ->
-                    settings.copy(
-                        grammarModels =
-                            settings.grammarModels.filter { it.name != imported.file.name } + imported.file,
-                    )
-                }.also { result ->
-                    if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+            is Imported.Stored -> {
+                val update: (EngineFeatureSettings) -> EngineFeatureSettings = { settings ->
+                    val models = settings.grammarModels.filter { it.name != imported.file.name } + imported.file
+                    if (bindSchemaId == null) {
+                        settings.copy(grammarModels = models)
+                    } else {
+                        val map = settings.grammar.toMutableMap()
+                        map[bindSchemaId] = EngineFeatureSettings.GrammarChoice(imported.file.name)
+                        settings.copy(grammarModels = models, grammar = map)
+                    }
                 }
+                val result = if (bindSchemaId != null) change(update) else storeOnly(update)
+                result.also {
+                    if (it is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+                }
+            }
         }
 
     private suspend fun storeNeural(
-        @Suppress("UNUSED_PARAMETER") schemaId: String,
+        schemaId: String,
         imported: Imported,
     ): FeatureChangeResult =
         when (imported) {
             is Imported.Refused -> imported.result
             is Imported.Stored ->
-                storeOnly { settings ->
-                    settings.copy(
-                        neuralModels =
-                            settings.neuralModels.filter { it.name != imported.file.name } + imported.file,
-                    )
+                change { settings ->
+                    val models = settings.neuralModels.filter { it.name != imported.file.name } + imported.file
+                    val map = settings.neural.toMutableMap()
+                    val prev = map[schemaId]
+                    map[schemaId] =
+                        EngineFeatureSettings.NeuralChoice(
+                            model = imported.file.name,
+                            prediction = prev?.prediction ?: true,
+                        )
+                    settings.copy(neuralModels = models, neural = map)
                 }
         }
 

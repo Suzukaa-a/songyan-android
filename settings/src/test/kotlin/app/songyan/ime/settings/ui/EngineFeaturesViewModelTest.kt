@@ -271,6 +271,18 @@ class EngineFeaturesViewModelTest {
             assertFalse(viewModel.uiState.value.grammarModelImported)
         }
 
+    @Test
+    fun applyingCurrentModelsToAllSendsOneBatchUpdate() =
+        runTest(dispatcher) {
+            val gateway = FakeGateway()
+            val viewModel = EngineFeaturesViewModel(gateway)
+            viewModel.show("quanpin")
+            advanceUntilIdle()
+            viewModel.applyModelsToAll(listOf("quanpin", "flypy"))
+            advanceUntilIdle()
+            assertEquals(listOf("applyAll [quanpin, flypy] [quanpin, flypy]"), gateway.calls)
+        }
+
     private class FakeGateway(
         private val result: FeatureChangeResult = FeatureChangeResult.Success,
         private val gate: CompletableDeferred<Unit>? = null,
@@ -341,5 +353,13 @@ class EngineFeaturesViewModelTest {
             schemaId: String,
             selection: GrammarSelection,
         ) = record("grammar $selection") {}
+
+        override suspend fun applyModelsToAll(
+            grammarSchemaIds: List<String>,
+            grammarSelection: GrammarSelection?,
+            neuralSchemaIds: List<String>,
+            neuralModel: String?,
+            neuralPrediction: Boolean,
+        ) = record("applyAll $grammarSchemaIds $neuralSchemaIds") {}
     }
 }

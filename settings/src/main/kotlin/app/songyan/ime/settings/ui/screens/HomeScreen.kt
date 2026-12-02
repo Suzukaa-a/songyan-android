@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -217,6 +218,13 @@ fun HomeScreen(
                         icon = Icons.Outlined.Book,
                         onClick = { onOpen(SettingsRoutes.SCHEMES) },
                         selected = selectedRoute == SettingsRoutes.SCHEMES,
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.row_models_title),
+                        subtitle = stringResource(R.string.row_models_subtitle),
+                        icon = Icons.Outlined.Memory,
+                        onClick = { onOpen(SettingsRoutes.MODELS) },
+                        selected = selectedRoute == SettingsRoutes.MODELS,
                     )
                     SettingsRow(
                         title = stringResource(R.string.row_quick_content_title),

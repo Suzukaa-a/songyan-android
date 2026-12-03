@@ -53,6 +53,14 @@ data class RecommendedScheme(
     val downloadBytes: Long get() = archives.sumOf { it.bytes }
 }
 
+// Official rolling release asset: updated on GitHub Releases without repinning a commit hash.
+private val SONGYAN_PINYIN_ARCHIVE =
+    RecommendedArchive(
+        url = "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip",
+        sha256 = "",
+        bytes = 25_000_000,
+    )
+
 private val RIME_ICE_ARCHIVE =
     RecommendedArchive(
         url = "https://codeload.github.com/iDvel/rime-ice/zip/fbb516b2786e4d5444383706d13c31c2e4d10c08",
@@ -137,6 +145,16 @@ private val EMOJI_CANTONESE_ARCHIVE =
         url = "https://codeload.github.com/rime/rime-emoji-cantonese/zip/e89d9bdb1c454cf8dbc15db21cce0f6b1a54ed99",
         sha256 = "6436f0193048d6351f726f4a714ca779492f9abfed6d1bbe9abc01e38e9d0fb4",
         bytes = 48_321,
+    )
+
+private val SONGYAN_PINYIN =
+    RecommendedScheme(
+        id = "songyan-pinyin",
+        nameRes = R.string.schemes_recommended_songyan_pinyin_name,
+        detailRes = R.string.schemes_recommended_songyan_pinyin_detail,
+        main = SONGYAN_PINYIN_ARCHIVE,
+        licenses = listOf("GPL-3.0"),
+        homepage = "https://github.com/Suzukaa-a/songyan-pinyin",
     )
 
 private val RIME_ICE =
@@ -245,6 +263,7 @@ object RecommendedSchemes {
     /** Same pinned versions as the iOS catalog; they change only together with it. */
     val catalog: List<RecommendedScheme> =
         listOf(
+            SONGYAN_PINYIN,
             RIME_ICE,
             RIME_WANXIANG,
             RIME_BOPOMOFO,

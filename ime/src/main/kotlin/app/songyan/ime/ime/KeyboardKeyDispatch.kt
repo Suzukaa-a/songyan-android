@@ -269,4 +269,13 @@ internal suspend fun KeyboardController.dispatch(
         ImePerf.keyDispatched()
     }
     session.takeIf { ready }?.let { enforceLostLearningProtection(it) }
+    val mayTriggerTier3 =
+        action.type == LayoutActionKind.CODE ||
+            action.type == LayoutActionKind.KANA ||
+            action.type == LayoutActionKind.KANA_MODIFIER
+    if (mayTriggerTier3) {
+        scheduleTier3PauseTriggerIfEligible()
+    } else {
+        cancelTier3PauseTrigger()
+    }
 }

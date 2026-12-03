@@ -241,6 +241,11 @@ internal class EngineFeatures(
                         add("        engine/translators/@before 0: songyan_lm_predict_translator")
                     }
                     add("        engine/filters/@after last: songyan_lm_filter")
+                    if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
+                        val tier = settings.songyanPinyin.performanceTier
+                        add("        songyan_lm/tier3: ${tier.tier3Enabled}")
+                        add("        songyan_lm/tier3_on_demand: ${tier.tier3OnDemand}")
+                    }
                     // librime defaults max_sentences to 1, which leaves SongyanLmFilter with a single
                     // full-sentence candidate and bypasses neural reranking on continuous typing.
                     for (namespace in scriptTranslatorNamespacesNeedingSentences(compiled)) {

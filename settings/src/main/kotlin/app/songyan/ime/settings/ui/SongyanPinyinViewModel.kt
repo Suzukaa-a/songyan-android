@@ -4,14 +4,25 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.songyan.ime.packages.SongyanPinyinSettings
+import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
+import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinHolder
+import app.songyan.ime.settings.state.TransferProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Missing model files that require user confirmation before downloading for [tier]. */
+data class PendingTierDownload(
+    val tier: PerformanceTier,
+    val missingFiles: List<ModelFileSpec>,
+) {
+    val approxTotalBytes: Long get() = missingFiles.sumOf { it.approxBytes }
+}
 
 data class SongyanPinyinUiState(
     val loading: Boolean = true,
@@ -20,21 +31,34 @@ data class SongyanPinyinUiState(
     val saved: SongyanPinyinSettings = SongyanPinyinSettings.DEFAULT,
     val draft: SongyanPinyinSettings = SongyanPinyinSettings.DEFAULT,
     val userOwned: Set<SongyanPinyinSettings.FeatureGroup> = emptySet(),
+    val installedGrammarFiles: Set<String> = emptySet(),
+    val installedNeuralFiles: Set<String> = emptySet(),
+    val pendingTierDownload: PendingTierDownload? = null,
+    val transfer: TransferProgress? = null,
+    val cancellable: Boolean = false,
     val failure: String? = null,
+    val failureRetryable: Boolean = false,
     val savedNotice: Boolean = false,
 ) {
+    val activeTier: PerformanceTier get() = saved.performanceTier
+
     val hasUnsavedChanges: Boolean
         get() = draft.normalized() != saved.normalized()
 
     val canReset: Boolean
-        get() = !draft.isDefault || !saved.isDefault
+        get() {
+            val base = SongyanPinyinSettings.DEFAULT.copy(performanceTier = saved.performanceTier)
+            return draft.normalized() != base || saved.normalized() != base
+        }
 }
 
 /**
  * Edits and saves app-managed settings for `songyan-pinyin`.
  *
  * Multiple toggles are batched into one draft and saved in a single deployment so switching
- * several fuzzy pairs or switches never triggers redundant recompilations.
+ * several fuzzy pairs or switches never triggers redundant recompilations. Performance tier
+ * changes check local model files first, ask for confirmation before any download, and apply
+ * immediately once all required files are present.
  */
 class SongyanPinyinViewModel(
     private val gateway: SongyanPinyinGateway = SongyanPinyinHolder.current,
@@ -44,6 +68,7 @@ class SongyanPinyinViewModel(
 
     private var currentSourceId: String? = null
     private var currentSchemaIds: List<String> = emptyList()
+    private var lastRetryTier: PerformanceTier? = null
 
     fun load(
         sourceId: String,
@@ -55,7 +80,7 @@ class SongyanPinyinViewModel(
             mutable.value = SongyanPinyinUiState(loading = false, available = false)
             return
         }
-        mutable.update { it.copy(loading = true, failure = null) }
+        mutable.update { it.copy(loading = true, failure = null, failureRetryable = false) }
         viewModelScope.launch {
             val snapshot = gateway.load(sourceId, schemaIds)
             if (snapshot == null) {
@@ -69,7 +94,128 @@ class SongyanPinyinViewModel(
                         saved = normalized,
                         draft = normalized,
                         userOwned = snapshot.userOwned,
+                        installedGrammarFiles = snapshot.installedGrammarFiles,
+                        installedNeuralFiles = snapshot.installedNeuralFiles,
                     )
+            }
+        }
+    }
+
+    /**
+     * Handles a user selection of [tier] on the 4-tier slider:
+     * - If all required model files are already on disk (or [tier] is [PerformanceTier.OFF]),
+     *   applies immediately with zero network prompt.
+     * - Otherwise opens a confirmation dialog listing the missing files and approximate size.
+     */
+    fun selectPerformanceTier(tier: PerformanceTier) {
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        if (tier == state.activeTier) {
+            mutable.update { it.copy(pendingTierDownload = null) }
+            return
+        }
+        val missing = tier.missingFiles(state.installedGrammarFiles, state.installedNeuralFiles)
+        if (missing.isEmpty()) {
+            applyPerformanceTier(tier, downloadsNeeded = false)
+        } else {
+            mutable.update {
+                it.copy(
+                    pendingTierDownload = PendingTierDownload(tier = tier, missingFiles = missing),
+                    failure = null,
+                    failureRetryable = false,
+                    savedNotice = false,
+                )
+            }
+        }
+    }
+
+    fun dismissTierDownloadDialog() {
+        mutable.update { it.copy(pendingTierDownload = null) }
+    }
+
+    fun confirmTierDownload() {
+        val pending = mutable.value.pendingTierDownload ?: return
+        mutable.update { it.copy(pendingTierDownload = null) }
+        applyPerformanceTier(pending.tier, downloadsNeeded = true)
+    }
+
+    fun retryTierChange() {
+        val tier = lastRetryTier ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        val missing = tier.missingFiles(state.installedGrammarFiles, state.installedNeuralFiles)
+        applyPerformanceTier(tier, downloadsNeeded = missing.isNotEmpty())
+    }
+
+    fun cancelTierDownload() {
+        gateway.cancelDownload()
+    }
+
+    private fun applyPerformanceTier(
+        tier: PerformanceTier,
+        downloadsNeeded: Boolean,
+    ) {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        lastRetryTier = null
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = downloadsNeeded,
+                transfer = if (downloadsNeeded) TransferProgress(0L, null) else null,
+                pendingTierDownload = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result =
+                gateway.applyPerformanceTier(sourceId, tier) { progress ->
+                    mutable.update { current ->
+                        if (current.saving) current.copy(transfer = progress) else current
+                    }
+                }
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            when (result) {
+                FeatureChangeResult.Success -> {
+                    val persisted =
+                        refreshed?.settings?.normalized()
+                            ?: state.saved.copy(performanceTier = tier).normalized()
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            cancellable = false,
+                            transfer = null,
+                            saved = persisted,
+                            // Keep any unsaved non-tier draft toggles while syncing the active tier.
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            userOwned = refreshed?.userOwned ?: current.userOwned,
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            savedNotice = true,
+                        )
+                    }
+                }
+                is FeatureChangeResult.Failure -> {
+                    if (result.retryable) lastRetryTier = tier
+                    mutable.update { current ->
+                        val persisted = refreshed?.settings?.normalized() ?: current.saved
+                        current.copy(
+                            saving = false,
+                            cancellable = false,
+                            transfer = null,
+                            saved = persisted,
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            failure = result.message,
+                            failureRetryable = result.retryable,
+                            savedNotice = false,
+                        )
+                    }
+                }
             }
         }
     }
@@ -126,15 +272,15 @@ class SongyanPinyinViewModel(
     }
 
     fun resetDraftToDefaults() {
-        updateDraft { SongyanPinyinSettings.DEFAULT }
+        updateDraft { current -> SongyanPinyinSettings.DEFAULT.copy(performanceTier = current.performanceTier) }
     }
 
     fun save() {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
         if (!state.available || state.saving || !state.hasUnsavedChanges) return
-        val target = state.draft.normalized()
-        mutable.update { it.copy(saving = true, failure = null, savedNotice = false) }
+        val target = state.draft.copy(performanceTier = state.saved.performanceTier).normalized()
+        mutable.update { it.copy(saving = true, failure = null, failureRetryable = false, savedNotice = false) }
         viewModelScope.launch {
             when (val result = gateway.save(sourceId, target)) {
                 FeatureChangeResult.Success -> {
@@ -146,6 +292,8 @@ class SongyanPinyinViewModel(
                             saved = persisted,
                             draft = persisted,
                             userOwned = refreshed?.userOwned ?: it.userOwned,
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: it.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
                             savedNotice = true,
                         )
                     }
@@ -155,6 +303,7 @@ class SongyanPinyinViewModel(
                         it.copy(
                             saving = false,
                             failure = result.message,
+                            failureRetryable = false,
                             savedNotice = false,
                         )
                     }
@@ -164,7 +313,8 @@ class SongyanPinyinViewModel(
     }
 
     fun dismissFailure() {
-        mutable.update { it.copy(failure = null) }
+        lastRetryTier = null
+        mutable.update { it.copy(failure = null, failureRetryable = false) }
     }
 
     fun dismissSavedNotice() {

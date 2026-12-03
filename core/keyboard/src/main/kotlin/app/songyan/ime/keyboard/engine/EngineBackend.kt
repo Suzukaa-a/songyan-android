@@ -213,6 +213,21 @@ interface EngineBackend {
     ): EngineSnapshot = throw EngineBackendError.OperationFailed("current input scheme does not support option $name")
 
     /**
+     * Writes a session property and refreshes the composition snapshot without committing input,
+     * or returns null when unsupported.
+     */
+    suspend fun setProperty(
+        name: String,
+        value: String,
+    ): EngineSnapshot? = null
+
+    /**
+     * Whether a neural model is active and configured for on-demand Tier-3 candidate refinement
+     * after a short typing pause.
+     */
+    val supportsOnDemandTier3: Boolean get() = false
+
+    /**
      * Composition display request: when it returns true and a composition is active, the snapshot
      * must carry the highlighted candidate's trusted spelling. [InputSession] installs it for the
      * actual current layout, and it is evaluated inside the same engine call.

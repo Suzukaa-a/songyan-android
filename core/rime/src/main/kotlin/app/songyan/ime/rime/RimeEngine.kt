@@ -277,6 +277,16 @@ class RimeEngine private constructor(
             RimeNative.nativeGetOption(engine, session, name)
         }
 
+    /** Sets a session property on librime's property channel; false when no session is active. */
+    suspend fun setProperty(
+        name: String,
+        value: String,
+    ): Boolean =
+        dispatcher.onEngine {
+            if (!canAct()) return@onEngine false
+            RimeNative.nativeSetProperty(engine, session, name, value)
+        }
+
     /** Activates a schema; false when the engine refuses (unknown or unusable schema). */
     suspend fun selectSchema(schemaId: String): Boolean =
         dispatcher.onEngine {

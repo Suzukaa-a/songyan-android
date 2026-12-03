@@ -9,6 +9,10 @@ import app.songyan.ime.packages.SongyanPinyinSettings
 data class SongyanPinyinSnapshot(
     val settings: SongyanPinyinSettings = SongyanPinyinSettings.DEFAULT,
     val userOwned: Set<SongyanPinyinSettings.FeatureGroup> = emptySet(),
+    /** Canonical file names of locally installed grammar models present on disk. */
+    val installedGrammarFiles: Set<String> = emptySet(),
+    /** Canonical file names of locally installed neural language models present on disk. */
+    val installedNeuralFiles: Set<String> = emptySet(),
 )
 
 /**
@@ -27,6 +31,20 @@ interface SongyanPinyinGateway {
         sourceId: String,
         settings: SongyanPinyinSettings,
     ): FeatureChangeResult
+
+    /**
+     * Switches `songyan-pinyin` to [tier], downloading only missing required model files (reusing
+     * already-installed files such as `songyan_gram_12m.sygr`), binding models across canonical
+     * `songyan-pinyin` schemas, persisting [tier], and redeploying when [sourceId] is active.
+     */
+    suspend fun applyPerformanceTier(
+        sourceId: String,
+        tier: SongyanPinyinSettings.PerformanceTier,
+        progress: (TransferProgress) -> Unit = {},
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /** Cancels any model download currently running for a performance tier switch. */
+    fun cancelDownload() = Unit
 }
 
 class UnavailableSongyanPinyinGateway : SongyanPinyinGateway {

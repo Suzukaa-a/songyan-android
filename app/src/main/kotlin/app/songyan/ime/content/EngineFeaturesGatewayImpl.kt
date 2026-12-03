@@ -538,17 +538,12 @@ internal class EngineFeaturesGatewayImpl(
     private fun grammarName(
         sha: String,
         file: File,
-    ): String =
-        if (isSygrFile(file)) {
-            "songyan-gram-" + sha.take(NAME_DIGEST) + ".sygr"
-        } else {
-            "songyan-model-" + sha.take(NAME_DIGEST) + ".gram"
-        }
+    ): String = grammarFileName(sha, file)
 
     private fun neuralName(
         sha: String,
         @Suppress("UNUSED_PARAMETER") file: File,
-    ) = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
+    ) = neuralFileName(sha)
 
     private fun displayName(uri: Uri): String? =
         runCatching {
@@ -560,6 +555,22 @@ internal class EngineFeaturesGatewayImpl(
     companion object {
         private const val TAG = "EngineFeatures"
         private const val NAME_DIGEST = 16
+
+        internal fun grammarFileName(
+            sha: String,
+            file: File,
+        ): String =
+            if (isSygrFile(file)) {
+                "songyan-gram-" + sha.take(NAME_DIGEST) + ".sygr"
+            } else {
+                "songyan-model-" + sha.take(NAME_DIGEST) + ".gram"
+            }
+
+        internal fun neuralFileName(sha: String): String = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
+
+        internal fun validateGrammarFile(file: File) = GRAMMAR.validate(file)
+
+        internal fun validateNeuralFile(file: File) = NEURAL.validate(file)
 
         private val PREDICTION =
             FileKind(R.string.features_error_prediction_file) { Prediction.validateDatabase(it.toPath()) }

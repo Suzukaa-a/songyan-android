@@ -212,6 +212,19 @@ class MethodModelsScreenTest {
         assertTrue(!has(str(R.string.features_neural_title)))
     }
 
+    @Test
+    fun nonSongyanModelsPageHasNoOneClickSongyanDownloadsAndKeepsManualImport() {
+        val gateway = Gateway()
+        show(gateway)
+        compose.waitUntil(5_000) { has(str(R.string.features_grammar_import)) }
+        assertTrue(has(str(R.string.features_grammar_import)))
+        assertTrue(has(str(R.string.features_neural_import)))
+        assertTrue(has(str(R.string.features_link_import)))
+        // Non-songyan-pinyin recipes must not expose one-click Songyan model download rows.
+        assertTrue(compose.onAllNodes(hasText("Download Songyan", substring = true)).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText("下载松烟", substring = true)).fetchSemanticsNodes().isEmpty())
+    }
+
     private companion object {
         const val GRAMMAR = "songyan-gram-0123456789abcdef.sygr"
         const val NEURAL = "songyan-lm-0123456789abcdef.sylm"

@@ -38,6 +38,8 @@
     <string name="schemes_scheme_link_note">The network is used only after you tap Download. Files can be up to 1.5 GB.</string>
     <string name="schemes_scheme_link_confirm">Download</string>
     <string name="schemes_recommended_section">Recommended</string>
+    <string name="schemes_recommended_songyan_pinyin_name">Songyan Pinyin (松烟拼音)</string>
+    <string name="schemes_recommended_songyan_pinyin_detail">Full pinyin and double pinyin, tailored for Songyan with optional smart models</string>
     <string name="schemes_recommended_rime_ice_name">Rime-ice (雾凇拼音)</string>
     <string name="schemes_recommended_rime_ice_detail">Full pinyin and several double pinyin layouts, large dictionary</string>
     <string name="schemes_recommended_wanxiang_name">Wanxiang Pinyin (万象拼音)</string>

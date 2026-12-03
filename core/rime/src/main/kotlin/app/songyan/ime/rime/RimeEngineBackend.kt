@@ -73,7 +73,9 @@ class RimeEngineBackend(
         // The engine is created with its directories by RimeEngine.createPrebuilt;
         // the backend only needs the schema list the running engine reports.
         refreshSchemas()
-        mutableSnapshot.value = readEngineSnapshot()
+        val snap = readEngineSnapshot()
+        mutableSnapshot.value = snap
+        refreshTier3OnDemand(snap.schemaID)
     }
 
     override suspend fun selectSchema(schemaID: String) {
@@ -82,7 +84,9 @@ class RimeEngineBackend(
         }
         refreshSchemas()
         val snap = readEngineSnapshot()
-        onSchemaSelected?.invoke(snap.schemaID ?: schemaID)
+        val resolved = snap.schemaID.ifEmpty { schemaID }
+        refreshTier3OnDemand(resolved)
+        onSchemaSelected?.invoke(resolved)
     }
 
     /** Optional hook invoked after a schema switch so host runtime can swap per-schema resources. */
@@ -653,9 +657,56 @@ class RimeEngineBackend(
 
     private suspend fun readEngineSnapshot(): EngineSnapshot = publish(engine.readSnapshot())
 
+    override suspend fun setProperty(
+        name: String,
+        value: String,
+    ): EngineSnapshot? {
+        val ok =
+            try {
+                engine.setProperty(name, value)
+            } catch (e: RimeException) {
+                throw e.asBackendError()
+            }
+        if (!ok) return null
+        return publish(engine.readSnapshot())
+    }
+
+    private val tier3OnDemandCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    @Volatile
+    private var activeTier3OnDemand = false
+
+    @Volatile
     private var neuralModelLoaded = false
     private var loadedNeuralModelPath: String? = null
+
+    @Volatile
     private var neuralSuppressed = false
+
+    override val supportsOnDemandTier3: Boolean
+        get() = neuralModelLoaded && !neuralSuppressed && activeTier3OnDemand
+
+    private suspend fun refreshTier3OnDemand(schemaID: String) {
+        if (schemaID.isEmpty()) {
+            activeTier3OnDemand = false
+            return
+        }
+        tier3OnDemandCache[schemaID]?.let {
+            activeTier3OnDemand = it
+            return
+        }
+        val values =
+            catchingNonCancellation {
+                engine.schemaValues(schemaID, listOf(KEY_TIER3, KEY_TIER3_ON_DEMAND))
+            }.getOrNull()
+        if (values == null) {
+            activeTier3OnDemand = false
+            return
+        }
+        val enabled = isYamlTrue(values[KEY_TIER3]) && isYamlTrue(values[KEY_TIER3_ON_DEMAND])
+        tier3OnDemandCache[schemaID] = enabled
+        activeTier3OnDemand = enabled
+    }
 
     suspend fun loadNeuralModel(path: java.io.File): Boolean {
         val targetPath = path.absolutePath
@@ -940,6 +991,17 @@ class RimeEngineBackend(
 /** The `librime-predict` switch; off while learning is suppressed. */
 private const val PREDICTION_OPTION = "prediction"
 private const val MAX_NEURAL_CONTEXT_CHARS = 96
+private const val KEY_TIER3 = "songyan_lm/tier3"
+private const val KEY_TIER3_ON_DEMAND = "songyan_lm/tier3_on_demand"
+
+private fun isYamlTrue(value: String?): Boolean =
+    value != null &&
+        (
+            value.equals("true", ignoreCase = true) ||
+                value == "1" ||
+                value.equals("yes", ignoreCase = true) ||
+                value.equals("on", ignoreCase = true)
+        )
 
 /** [runCatching] that lets coroutine cancellation through. */
 private inline fun <T> catchingNonCancellation(block: () -> T): Result<T> =

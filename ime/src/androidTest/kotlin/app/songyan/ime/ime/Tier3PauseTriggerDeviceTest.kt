@@ -1,0 +1,124 @@
+package app.songyan.ime.ime
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.songyan.ime.keyboard.engine.EngineBackend
+import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.layout.LayoutAction
+import app.songyan.ime.layout.LayoutActionKind
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Verifies the 100 ms typing-pause trigger for on-demand Tier-3 neural refinement in `:ime`:
+ * fires once after a settled composing pause, cancels on backspace / commit / view hide, and
+ * stays completely suppressed in password and no-personalized-learning editors.
+ */
+@RunWith(AndroidJUnit4::class)
+class Tier3PauseTriggerDeviceTest {
+    private class ObservingTier3Backend(
+        private val delegate: EngineBackend,
+        override val supportsOnDemandTier3: Boolean = true,
+    ) : EngineBackend by delegate {
+        val properties = CopyOnWriteArrayList<Pair<String, String>>()
+
+        override suspend fun setProperty(
+            name: String,
+            value: String,
+        ): EngineSnapshot? {
+            properties += name to value
+            return delegate.setProperty(name, value)
+        }
+    }
+
+    private fun withHost(block: (FeatureHost, ObservingTier3Backend) -> Unit) {
+        val backend = ObservingTier3Backend(engine.backend())
+        val host = FeatureHost(backend)
+        try {
+            block(host, backend)
+        } finally {
+            host.close()
+            kotlinx.coroutines.runBlocking { backend.shutdown() }
+        }
+    }
+
+    @Test
+    fun firesOnceAfterTypingPauseWhileComposing() =
+        withHost { host, backend ->
+            host.start()
+            host.main {
+                host.controller.tier3PauseDelayMs = 150L
+                for (ch in "nihao") {
+                    host.controller.enqueueKey(LayoutAction(LayoutActionKind.CODE, ch.toString()))
+                }
+            }
+            assertTrue(host.await { backend.properties.isNotEmpty() })
+            Thread.sleep(250L)
+            host.awaitIdle()
+
+            assertEquals(1, backend.properties.size)
+            assertEquals(TIER3_TRIGGER_PROPERTY, backend.properties[0].first)
+            assertEquals("1", backend.properties[0].second)
+        }
+
+    @Test
+    fun backspaceOrWindowHideCancelsPendingPauseTrigger() =
+        withHost { host, backend ->
+            host.start()
+            host.main { host.controller.tier3PauseDelayMs = 200L }
+            host.type("ni")
+            host.tapControl(ControlKey.DELETE)
+            Thread.sleep(300L)
+            host.awaitIdle()
+            assertTrue("backspace must cancel pending pause trigger", backend.properties.isEmpty())
+
+            host.type("hao")
+            host.main { host.controller.onWindowHidden() }
+            Thread.sleep(300L)
+            host.awaitIdle()
+            assertTrue("onWindowHidden must cancel pending pause trigger", backend.properties.isEmpty())
+        }
+
+    @Test
+    fun neverFiresInPasswordOrNoPersonalizedLearningEditors() =
+        withHost { host, backend ->
+            host.start(
+                inputType = InputType.TYPE_CLASS_TEXT,
+                imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
+            )
+            host.main { host.controller.tier3PauseDelayMs = 60L }
+            host.type("nihao")
+            Thread.sleep(200L)
+            host.awaitIdle()
+            assertTrue("no-personalized-learning must suppress Tier-3 trigger", backend.properties.isEmpty())
+
+            host.start(inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            host.main { host.controller.tier3PauseDelayMs = 60L }
+            host.type("nihao")
+            Thread.sleep(200L)
+            host.awaitIdle()
+            assertTrue("password field must suppress Tier-3 trigger", backend.properties.isEmpty())
+        }
+
+    private companion object {
+        private lateinit var engine: DeployedEngine
+
+        @BeforeClass
+        @JvmStatic
+        fun deploy() {
+            engine = DeployedEngine("tier3-pause", english = false)
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun cleanUp() {
+            engine.delete()
+        }
+    }
+}

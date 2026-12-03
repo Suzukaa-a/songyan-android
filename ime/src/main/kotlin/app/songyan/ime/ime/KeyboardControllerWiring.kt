@@ -311,6 +311,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
         }
     }
     bar.onCandidate = { choice ->
+        cancelTier3PauseTrigger()
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow
         enqueue {

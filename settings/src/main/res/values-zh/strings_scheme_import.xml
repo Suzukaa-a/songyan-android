@@ -39,6 +39,8 @@
     <string name="schemes_scheme_link_note">点按「下载」后才会联网，文件最大 1.5 GB。</string>
     <string name="schemes_scheme_link_confirm">下载</string>
     <string name="schemes_recommended_section">推荐</string>
+    <string name="schemes_recommended_songyan_pinyin_name">松烟拼音</string>
+    <string name="schemes_recommended_songyan_pinyin_detail">全拼与多种双拼，为松烟定制，支持按需开启智能模型</string>
     <string name="schemes_recommended_rime_ice_name">雾凇拼音</string>
     <string name="schemes_recommended_rime_ice_detail">全拼与多种双拼，词库丰富</string>
     <string name="schemes_recommended_wanxiang_name">万象拼音</string>

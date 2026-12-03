@@ -583,6 +583,22 @@ ENTRY jboolean JNI_FN(nativeGetOption)(JNIEnv* env, jclass, jlong engine, jlong 
   SONGYAN_JNI_CATCH(JNI_FALSE)
 }
 
+// Writes a session property through librime's property channel (used e.g. for on-demand Tier-3
+// trigger notifications); returns false when the session or API is unavailable.
+ENTRY jboolean JNI_FN(nativeSetProperty)(JNIEnv* env, jclass, jlong engine, jlong session,
+                                         jstring prop, jstring value) {
+  SONGYAN_JNI_TRY
+  if (ENGINE_PTR(engine) == nullptr || SESSION_ID(session) == 0) return JNI_FALSE;
+  ScopedString key(env, prop);
+  ScopedString val(env, value);
+  if (key.c_str() == nullptr || val.c_str() == nullptr) return JNI_FALSE;
+  RimeApi* api = rime_get_api();
+  if (api == nullptr || api->set_property == nullptr) return JNI_FALSE;
+  api->set_property(SESSION_ID(session), key.c_str(), val.c_str());
+  return JNI_TRUE;
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
 ENTRY jboolean JNI_FN(nativeSelectSchema)(JNIEnv* env, jclass, jlong engine, jlong session,
                                           jstring schema_id) {
   SONGYAN_JNI_TRY

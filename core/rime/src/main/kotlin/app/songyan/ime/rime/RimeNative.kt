@@ -154,6 +154,13 @@ internal object RimeNative {
         option: String,
     ): Boolean
 
+    external fun nativeSetProperty(
+        engine: Long,
+        session: Long,
+        prop: String,
+        value: String,
+    ): Boolean
+
     // ---- schema ------------------------------------------------------------
 
     external fun nativeSelectSchema(

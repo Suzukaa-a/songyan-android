@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -19,25 +21,37 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.FuzzyPair
+import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
 import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
+import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.R
+import app.songyan.ime.settings.state.downloadSizeLabel
+import app.songyan.ime.settings.ui.PendingTierDownload
 import app.songyan.ime.settings.ui.SongyanPinyinUiState
 import app.songyan.ime.settings.ui.SongyanPinyinViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
@@ -45,13 +59,16 @@ import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
+import app.songyan.ime.settings.ui.components.TransferIndicator
+import kotlin.math.roundToInt
 
 /**
  * Dedicated Material 3 settings screen for the `songyan-pinyin` scheme package.
  *
  * Only opened when the viewed scheme package passes [app.songyan.ime.packages.SongyanPinyinScheme.isSongyanPinyin].
- * Any feature group already customized by the user in their own `.custom.yaml` is clearly marked
- * and left untouched so hand-written rules are never overwritten.
+ * Features the 4-tier on-device model performance slider (with on-demand download confirmation when
+ * required files are missing) plus non-destructive toggles that leave hand-written `.custom.yaml`
+ * rules untouched.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -91,12 +108,28 @@ fun SongyanPinyinSettingsScreen(
                     .padding(bottom = 24.dp),
         ) {
             if (state.saving) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                val downloading = state.cancellable && state.transfer?.finished != true
+                if (state.transfer != null) {
+                    TransferIndicator(state.transfer, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                }
                 Text(
-                    text = stringResource(R.string.features_saving),
+                    text =
+                        stringResource(
+                            if (downloading) R.string.features_downloading else R.string.features_saving,
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
+                if (downloading) {
+                    TextButton(
+                        onClick = viewModel::cancelTierDownload,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.features_stop))
+                    }
+                }
             }
             if (state.failure != null) {
                 Text(
@@ -105,11 +138,15 @@ fun SongyanPinyinSettingsScreen(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                TextButton(
-                    onClick = viewModel::dismissFailure,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                ) {
-                    Text(stringResource(R.string.features_dismiss))
+                Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+                    if (state.failureRetryable) {
+                        TextButton(onClick = viewModel::retryTierChange) {
+                            Text(stringResource(R.string.features_retry))
+                        }
+                    }
+                    TextButton(onClick = viewModel::dismissFailure) {
+                        Text(stringResource(R.string.features_dismiss))
+                    }
                 }
             }
             when {
@@ -129,6 +166,14 @@ fun SongyanPinyinSettingsScreen(
             }
         }
     }
+
+    state.pendingTierDownload?.let { pending ->
+        TierDownloadConfirmDialog(
+            pending = pending,
+            onConfirm = viewModel::confirmTierDownload,
+            onDismiss = viewModel::dismissTierDownloadDialog,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -142,6 +187,14 @@ private fun SongyanPinyinSettingsBody(
     val editable = !state.saving
     val draft = state.draft
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
+
+    // 0. 4-tier on-device model performance slider (exclusive to songyan-pinyin)
+    PerformanceTierSection(
+        activeTier = state.activeTier,
+        pendingTier = state.pendingTierDownload?.tier,
+        enabled = editable,
+        onSelectTier = viewModel::selectPerformanceTier,
+    )
 
     // 1. Simplified / Traditional output
     SectionHeader(stringResource(R.string.songyan_pinyin_script_section))
@@ -346,6 +399,159 @@ private fun SongyanPinyinSettingsBody(
         }
     }
 }
+
+@Composable
+private fun PerformanceTierSection(
+    activeTier: PerformanceTier,
+    pendingTier: PerformanceTier?,
+    enabled: Boolean,
+    onSelectTier: (PerformanceTier) -> Unit,
+) {
+    // Keep thumb synchronized with activeTier whenever a confirmation dialog is dismissed or a save finishes.
+    var sliderValue by remember(activeTier, pendingTier) {
+        mutableFloatStateOf((pendingTier ?: activeTier).sliderIndex.toFloat())
+    }
+    val shownTier = PerformanceTier.fromSliderIndex(sliderValue.roundToInt())
+
+    SectionHeader(stringResource(R.string.songyan_pinyin_perf_section))
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.songyan_pinyin_perf_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = tierLabel(shownTier),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = sliderValue,
+                onValueChange = { sliderValue = it },
+                onValueChangeFinished = {
+                    val chosen = PerformanceTier.fromSliderIndex(sliderValue.roundToInt())
+                    sliderValue = chosen.sliderIndex.toFloat()
+                    onSelectTier(chosen)
+                },
+                valueRange = 0f..(PerformanceTier.entries.lastIndex.toFloat()),
+                steps = PerformanceTier.entries.size - 2,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                for (tier in PerformanceTier.entries) {
+                    val selected = tier == shownTier
+                    Text(
+                        text = tierLabel(tier),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color =
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        modifier =
+                            Modifier
+                                .clickable(enabled = enabled, role = Role.Button) {
+                                    sliderValue = tier.sliderIndex.toFloat()
+                                    onSelectTier(tier)
+                                }.padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Text(
+                text = tierCaption(shownTier),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TierDownloadConfirmDialog(
+    pending: PendingTierDownload,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val tierName = tierLabel(pending.tier)
+    val sizeLabel = downloadSizeLabel(pending.approxTotalBytes)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.songyan_pinyin_perf_download_title, tierName)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel))
+                for (spec in pending.missingFiles) {
+                    Text(
+                        text = "• ${modelSpecLabel(spec)} (${downloadSizeLabel(spec.approxBytes)})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.songyan_pinyin_perf_download_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.features_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun tierLabel(tier: PerformanceTier): String =
+    stringResource(
+        when (tier) {
+            PerformanceTier.OFF -> R.string.songyan_pinyin_perf_off
+            PerformanceTier.LIGHT -> R.string.songyan_pinyin_perf_light
+            PerformanceTier.BALANCE -> R.string.songyan_pinyin_perf_balance
+            PerformanceTier.AGGRESSIVE -> R.string.songyan_pinyin_perf_aggressive
+        },
+    )
+
+@Composable
+private fun tierCaption(tier: PerformanceTier): String =
+    stringResource(
+        when (tier) {
+            PerformanceTier.OFF -> R.string.songyan_pinyin_perf_off_caption
+            PerformanceTier.LIGHT -> R.string.songyan_pinyin_perf_light_caption
+            PerformanceTier.BALANCE -> R.string.songyan_pinyin_perf_balance_caption
+            PerformanceTier.AGGRESSIVE -> R.string.songyan_pinyin_perf_aggressive_caption
+        },
+    )
+
+@Composable
+private fun modelSpecLabel(spec: ModelFileSpec): String =
+    when (spec.fileName.lowercase()) {
+        SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE -> stringResource(R.string.models_name_songyan_gram_12m)
+        SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE -> stringResource(R.string.models_name_songyan_lm_18m)
+        SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE -> stringResource(R.string.models_name_songyan_lm_30m)
+        SongyanPinyinPatchContract.SONGYAN_LM_50M_FILE -> stringResource(R.string.models_name_songyan_lm_50m)
+        else -> spec.fileName
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -136,7 +136,8 @@ data class DeployRequest(
                 if (columns.size != 3) return null
                 val url = columns[0]
                 if (!url.startsWith("https://") || url.any { it.isWhitespace() }) return null
-                if (!SHA256.matches(columns[1])) return null
+                // Rolling official release assets omit a pinned digest; any non-empty digest must be valid SHA-256.
+                if (columns[1].isNotEmpty() && !SHA256.matches(columns[1])) return null
                 val bytes = columns[2].toLongOrNull()?.takeIf { it >= 0 } ?: return null
                 decoded += PinnedArchive(url, columns[1], bytes)
             }

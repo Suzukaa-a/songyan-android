@@ -1,13 +1,16 @@
 package app.songyan.ime.settings.ui
 
+import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
+import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinSnapshot
+import app.songyan.ime.settings.state.TransferProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -40,9 +43,12 @@ class SongyanPinyinViewModelTest {
     private class FakeGateway(
         var snapshot: SongyanPinyinSnapshot? = SongyanPinyinSnapshot(),
         var saveResult: FeatureChangeResult = FeatureChangeResult.Success,
+        var tierResult: FeatureChangeResult = FeatureChangeResult.Success,
     ) : SongyanPinyinGateway {
         override val available: Boolean = true
         val saved = mutableListOf<Pair<String, SongyanPinyinSettings>>()
+        val appliedTiers = mutableListOf<Pair<String, PerformanceTier>>()
+        var cancelCalls = 0
 
         override suspend fun load(
             sourceId: String,
@@ -58,6 +64,33 @@ class SongyanPinyinViewModelTest {
                 snapshot = (snapshot ?: SongyanPinyinSnapshot()).copy(settings = settings)
             }
             return saveResult
+        }
+
+        override suspend fun applyPerformanceTier(
+            sourceId: String,
+            tier: PerformanceTier,
+            progress: (TransferProgress) -> Unit,
+        ): FeatureChangeResult {
+            appliedTiers += sourceId to tier
+            progress(TransferProgress(100L, 100L))
+            if (tierResult is FeatureChangeResult.Success) {
+                val prev = snapshot ?: SongyanPinyinSnapshot()
+                val nextGrammar =
+                    prev.installedGrammarFiles + listOfNotNull(tier.grammarFileName)
+                val nextNeural =
+                    prev.installedNeuralFiles + listOfNotNull(tier.neuralFileName)
+                snapshot =
+                    prev.copy(
+                        settings = prev.settings.copy(performanceTier = tier),
+                        installedGrammarFiles = nextGrammar,
+                        installedNeuralFiles = nextNeural,
+                    )
+            }
+            return tierResult
+        }
+
+        override fun cancelDownload() {
+            cancelCalls++
         }
     }
 
@@ -184,5 +217,86 @@ class SongyanPinyinViewModelTest {
             advanceUntilIdle()
             assertEquals(SongyanPinyinSettings.DEFAULT, vm.uiState.value.saved)
             assertFalse(vm.uiState.value.canReset)
+        }
+
+    @Test
+    fun performanceTierPromptsConfirmationBeforeDownloadingMissingFilesAndReusesGrammar() =
+        runTest(dispatcher) {
+            val gateway = FakeGateway()
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+
+            // No local models yet: choosing BALANCE must NOT auto-download; must prompt for both files.
+            vm.selectPerformanceTier(PerformanceTier.BALANCE)
+            advanceUntilIdle()
+            assertTrue(gateway.appliedTiers.isEmpty())
+            val pending = vm.uiState.value.pendingTierDownload
+            assertEquals(PerformanceTier.BALANCE, pending?.tier)
+            assertEquals(
+                listOf(
+                    SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE,
+                    SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
+                ),
+                pending?.missingFiles?.map { it.fileName },
+            )
+            assertEquals(
+                SongyanPinyinPatchContract.SONGYAN_GRAM_12M_BYTES + SongyanPinyinPatchContract.SONGYAN_LM_30M_BYTES,
+                pending?.approxTotalBytes,
+            )
+
+            // Dismissing the dialog keeps the previous tier untouched.
+            vm.dismissTierDownloadDialog()
+            assertNull(vm.uiState.value.pendingTierDownload)
+            assertEquals(PerformanceTier.OFF, vm.uiState.value.activeTier)
+            assertTrue(gateway.appliedTiers.isEmpty())
+
+            // Re-selecting and confirming downloads and applies BALANCE.
+            vm.selectPerformanceTier(PerformanceTier.BALANCE)
+            vm.confirmTierDownload()
+            advanceUntilIdle()
+            assertEquals(listOf("songyan-pinyin" to PerformanceTier.BALANCE), gateway.appliedTiers)
+            assertEquals(PerformanceTier.BALANCE, vm.uiState.value.activeTier)
+
+            // Upgrading to AGGRESSIVE reuses already-installed songyan_gram_12m.sygr and prompts ONLY for 50M.
+            vm.selectPerformanceTier(PerformanceTier.AGGRESSIVE)
+            advanceUntilIdle()
+            val upgradePrompt = vm.uiState.value.pendingTierDownload
+            assertEquals(PerformanceTier.AGGRESSIVE, upgradePrompt?.tier)
+            assertEquals(
+                listOf(SongyanPinyinPatchContract.SONGYAN_LM_50M_FILE),
+                upgradePrompt?.missingFiles?.map { it.fileName },
+            )
+            assertEquals(SongyanPinyinPatchContract.SONGYAN_LM_50M_BYTES, upgradePrompt?.approxTotalBytes)
+
+            // Switching to OFF needs no download and applies immediately.
+            vm.selectPerformanceTier(PerformanceTier.OFF)
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingTierDownload)
+            assertEquals(PerformanceTier.OFF, vm.uiState.value.activeTier)
+        }
+
+    @Test
+    fun performanceTierAppliesImmediatelyWithZeroPromptWhenAllRequiredFilesAlreadyExist() =
+        runTest(dispatcher) {
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.OFF),
+                            installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                            installedNeuralFiles = setOf(SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE),
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+
+            vm.selectPerformanceTier(PerformanceTier.LIGHT)
+            advanceUntilIdle()
+
+            assertNull(vm.uiState.value.pendingTierDownload)
+            assertEquals(listOf("songyan-pinyin" to PerformanceTier.LIGHT), gateway.appliedTiers)
+            assertEquals(PerformanceTier.LIGHT, vm.uiState.value.activeTier)
         }
 }

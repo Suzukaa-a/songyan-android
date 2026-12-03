@@ -91,13 +91,33 @@ class RecommendedSchemesOrderTest {
     }
 
     @Test
+    fun songyanPinyinIsPinnedFirstForChineseAndDefaultRecommendations() {
+        val top = catalog.first()
+        assertEquals("songyan-pinyin", top.id)
+        assertEquals(
+            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip",
+            top.main.url,
+        )
+        assertEquals("https://github.com/Suzukaa-a/songyan-pinyin", top.homepage)
+        assertEquals(listOf("GPL-3.0"), top.licenses)
+        assertEquals(25_000_000L, top.downloadBytes)
+        assertEquals("songyan-pinyin", ordered("zh-CN").first())
+        assertEquals("songyan-pinyin", ordered("zh-Hans-CN").first())
+        assertEquals("songyan-pinyin", ordered("en-US").first())
+    }
+
+    @Test
     fun theCatalogPinsEveryArchiveWithItsDigestSizeAndLicence() {
         assertEquals(DEFAULT_ORDER, catalog.map { it.id })
 
         val hex = Regex("[0-9a-f]{64}")
         for (scheme in catalog) {
             assertTrue(scheme.id + ": main archive over https", scheme.main.url.startsWith("https://"))
-            assertTrue(scheme.id + ": a pinned digest", hex.matches(scheme.main.sha256))
+            if (scheme.id == "songyan-pinyin") {
+                assertTrue(scheme.id + ": rolling latest release asset", scheme.main.sha256.isEmpty())
+            } else {
+                assertTrue(scheme.id + ": a pinned digest", hex.matches(scheme.main.sha256))
+            }
             assertTrue(scheme.id + ": a size hint", scheme.main.bytes > 0)
             assertTrue(scheme.id + ": a licence", scheme.licenses.isNotEmpty())
             assertTrue(scheme.id + ": an upstream homepage", scheme.homepage.startsWith("https://"))
@@ -189,6 +209,7 @@ class RecommendedSchemesOrderTest {
     private companion object {
         val DEFAULT_ORDER =
             listOf(
+                "songyan-pinyin",
                 "rime-ice",
                 "rime-wanxiang",
                 "rime-bopomofo",
@@ -197,7 +218,7 @@ class RecommendedSchemesOrderTest {
                 "rime-cantonese",
                 "rime-kagiroi",
             )
-        val REST = listOf("rime-ice", "rime-wanxiang", "rime-quick", "rime-cantonese", "rime-kagiroi")
-        val REST_WITHOUT_QUICK = listOf("rime-ice", "rime-wanxiang", "rime-bopomofo", "rime-kagiroi")
+        val REST = listOf("songyan-pinyin", "rime-ice", "rime-wanxiang", "rime-quick", "rime-cantonese", "rime-kagiroi")
+        val REST_WITHOUT_QUICK = listOf("songyan-pinyin", "rime-ice", "rime-wanxiang", "rime-bopomofo", "rime-kagiroi")
     }
 }

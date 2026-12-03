@@ -482,7 +482,7 @@ class DeployPipeline(
                     limit - offset,
                     cancelled,
                     DownloadProgress { bytes, _ -> progress.update(offset + bytes, total) },
-                    archive.sha256,
+                    archive.sha256.ifEmpty { null },
                 )
             offset += size
             progress.update(offset, total)

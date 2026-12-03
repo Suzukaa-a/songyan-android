@@ -111,6 +111,17 @@ object SongyanPinyinPatchContract {
     const val GRAMMAR_NO_MODEL_EDGE_PENALTY = -5.0
     const val GRAMMAR_MAX_HOMOPHONES = 8
     const val LM_SENTENCE_PRIOR_WEIGHT = 0.25
+
+    const val MODEL_BASE_URL = "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/"
+    const val SONGYAN_GRAM_12M_FILE = "songyan_gram_12m.sygr"
+    const val SONGYAN_LM_18M_FILE = "songyan_lm_18m_q4.sylm"
+    const val SONGYAN_LM_30M_FILE = "songyan_lm_30m_q4.sylm"
+    const val SONGYAN_LM_50M_FILE = "songyan_lm_50m_q4.sylm"
+
+    const val SONGYAN_GRAM_12M_BYTES = 175_000_000L
+    const val SONGYAN_LM_18M_BYTES = 11_000_000L
+    const val SONGYAN_LM_30M_BYTES = 18_000_000L
+    const val SONGYAN_LM_50M_BYTES = 29_000_000L
 }
 
 /**
@@ -130,7 +141,121 @@ data class SongyanPinyinSettings(
     @SerialName("pairedPunctuationStyle")
     val pairedPunctuationStyle: PairedPunctuationStyle = PairedPunctuationStyle.PAIRED,
     @SerialName("quickDateTime") val quickDateTime: Boolean = true,
+    @SerialName("performanceTier") val performanceTier: PerformanceTier = PerformanceTier.OFF,
 ) {
+    /** One downloadable model artifact required by a [PerformanceTier]. */
+    data class ModelFileSpec(
+        val fileName: String,
+        val url: String,
+        val approxBytes: Long,
+        val isGrammar: Boolean,
+    )
+
+    /**
+     * Four discrete on-device model performance tiers exclusively for `songyan-pinyin`.
+     * All active tiers share `songyan_gram_12m.sygr` so upgrading or downgrading between tiers
+     * only downloads the missing language model file.
+     */
+    @Serializable
+    enum class PerformanceTier(
+        val id: String,
+        val grammarFileName: String?,
+        val grammarApproxBytes: Long,
+        val neuralFileName: String?,
+        val neuralApproxBytes: Long,
+        val tier3Enabled: Boolean,
+        val tier3OnDemand: Boolean,
+    ) {
+        @SerialName("off")
+        OFF(
+            id = "off",
+            grammarFileName = null,
+            grammarApproxBytes = 0L,
+            neuralFileName = null,
+            neuralApproxBytes = 0L,
+            tier3Enabled = false,
+            tier3OnDemand = false,
+        ),
+
+        @SerialName("light")
+        LIGHT(
+            id = "light",
+            grammarFileName = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE,
+            grammarApproxBytes = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_BYTES,
+            neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE,
+            neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_18M_BYTES,
+            tier3Enabled = false,
+            tier3OnDemand = false,
+        ),
+
+        @SerialName("balance")
+        BALANCE(
+            id = "balance",
+            grammarFileName = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE,
+            grammarApproxBytes = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_BYTES,
+            neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
+            neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_30M_BYTES,
+            tier3Enabled = true,
+            tier3OnDemand = true,
+        ),
+
+        @SerialName("aggressive")
+        AGGRESSIVE(
+            id = "aggressive",
+            grammarFileName = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE,
+            grammarApproxBytes = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_BYTES,
+            neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_50M_FILE,
+            neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_50M_BYTES,
+            tier3Enabled = true,
+            tier3OnDemand = true,
+        ),
+        ;
+
+        val sliderIndex: Int get() = ordinal
+
+        /** Required model artifacts in download order (grammar first, then language model). */
+        fun requiredFiles(): List<ModelFileSpec> =
+            buildList {
+                grammarFileName?.let { name ->
+                    add(
+                        ModelFileSpec(
+                            fileName = name,
+                            url = SongyanPinyinPatchContract.MODEL_BASE_URL + name,
+                            approxBytes = grammarApproxBytes,
+                            isGrammar = true,
+                        ),
+                    )
+                }
+                neuralFileName?.let { name ->
+                    add(
+                        ModelFileSpec(
+                            fileName = name,
+                            url = SongyanPinyinPatchContract.MODEL_BASE_URL + name,
+                            approxBytes = neuralApproxBytes,
+                            isGrammar = false,
+                        ),
+                    )
+                }
+            }
+
+        /** Required files that are not yet present in the local model store. */
+        fun missingFiles(
+            installedGrammarNames: Collection<String>,
+            installedNeuralNames: Collection<String>,
+        ): List<ModelFileSpec> {
+            val grammarLower = installedGrammarNames.map { it.lowercase() }.toSet()
+            val neuralLower = installedNeuralNames.map { it.lowercase() }.toSet()
+            return requiredFiles().filter { spec ->
+                val target = spec.fileName.lowercase()
+                if (spec.isGrammar) target !in grammarLower else target !in neuralLower
+            }
+        }
+
+        companion object {
+            fun fromSliderIndex(index: Int): PerformanceTier = entries[index.coerceIn(0, entries.lastIndex)]
+        }
+    }
+
     /** Output script conversion mode matching `script_reset` (0/1/2/3) in Contract v1. */
     @Serializable
     enum class ScriptMode(
@@ -444,6 +569,8 @@ object SongyanPinyinPatch {
         lines.add("  max_homophones: ${SongyanPinyinPatchContract.GRAMMAR_MAX_HOMOPHONES}")
         lines.add("songyan_lm:")
         lines.add("  sentence_prior_weight: ${SongyanPinyinPatchContract.LM_SENTENCE_PRIOR_WEIGHT}")
+        lines.add("  tier3: ${n.performanceTier.tier3Enabled}")
+        lines.add("  tier3_on_demand: ${n.performanceTier.tier3OnDemand}")
         return lines.joinToString("\n") + "\n"
     }
 

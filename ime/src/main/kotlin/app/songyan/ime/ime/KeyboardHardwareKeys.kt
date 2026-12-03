@@ -70,6 +70,11 @@ private suspend fun KeyboardController.routeHardwareKey(
     }
     resetEnglishWord()
     enforceLostLearningProtection(active)
+    if (!up && stroke.printable && active.snapshot.isComposing) {
+        scheduleTier3PauseTriggerIfEligible()
+    } else if (!up) {
+        cancelTier3PauseTrigger()
+    }
 }
 
 /**

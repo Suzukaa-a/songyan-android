@@ -380,6 +380,69 @@ class SongyanPinyinSettingsTest {
         )
     }
 
+    @Test
+    fun performanceTiersDefineExactModelFilesUrlsAndTier3Flags() {
+        assertTrue(
+            SongyanPinyinSettings.PerformanceTier.OFF
+                .requiredFiles()
+                .isEmpty(),
+        )
+        assertFalse(SongyanPinyinSettings.PerformanceTier.OFF.tier3Enabled)
+        assertFalse(SongyanPinyinSettings.PerformanceTier.OFF.tier3OnDemand)
+
+        val light = SongyanPinyinSettings.PerformanceTier.LIGHT
+        assertEquals(
+            listOf("songyan_gram_12m.sygr", "songyan_lm_18m_q4.sylm"),
+            light.requiredFiles().map { it.fileName },
+        )
+        assertFalse(light.tier3Enabled)
+        assertFalse(light.tier3OnDemand)
+
+        val balance = SongyanPinyinSettings.PerformanceTier.BALANCE
+        assertEquals(
+            listOf("songyan_gram_12m.sygr", "songyan_lm_30m_q4.sylm"),
+            balance.requiredFiles().map { it.fileName },
+        )
+        assertTrue(balance.tier3Enabled)
+        assertTrue(balance.tier3OnDemand)
+
+        val aggressive = SongyanPinyinSettings.PerformanceTier.AGGRESSIVE
+        assertEquals(
+            listOf("songyan_gram_12m.sygr", "songyan_lm_50m_q4.sylm"),
+            aggressive.requiredFiles().map { it.fileName },
+        )
+        assertTrue(aggressive.tier3Enabled)
+        assertTrue(aggressive.tier3OnDemand)
+        assertTrue(
+            aggressive.requiredFiles().all {
+                it.url.startsWith("https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/")
+            },
+        )
+
+        // Shared 12M grammar model is reused when already installed locally.
+        assertEquals(
+            listOf("songyan_lm_30m_q4.sylm"),
+            balance.missingFiles(setOf("songyan_gram_12m.sygr"), emptySet()).map { it.fileName },
+        )
+        assertTrue(
+            balance.missingFiles(setOf("songyan_gram_12m.sygr"), setOf("songyan_lm_30m_q4.sylm")).isEmpty(),
+        )
+
+        val balanceYaml =
+            SongyanPinyinPatch.renderSettingsYaml(
+                SongyanPinyinSettings(performanceTier = SongyanPinyinSettings.PerformanceTier.BALANCE),
+            )
+        assertTrue(balanceYaml, balanceYaml.contains("  tier3: true\n"))
+        assertTrue(balanceYaml, balanceYaml.contains("  tier3_on_demand: true\n"))
+
+        val lightYaml =
+            SongyanPinyinPatch.renderSettingsYaml(
+                SongyanPinyinSettings(performanceTier = SongyanPinyinSettings.PerformanceTier.LIGHT),
+            )
+        assertTrue(lightYaml, lightYaml.contains("  tier3: false\n"))
+        assertTrue(lightYaml, lightYaml.contains("  tier3_on_demand: false\n"))
+    }
+
     private fun minimalSchema(
         schemaId: String,
         name: String,

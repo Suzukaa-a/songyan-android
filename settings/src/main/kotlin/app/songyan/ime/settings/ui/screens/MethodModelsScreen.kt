@@ -144,12 +144,6 @@ fun MethodModelsScreen(
                         onDeleteGrammar = { model ->
                             deletingModel = PendingDelete(kind = KIND_GRAMMAR, name = model.name)
                         },
-                        onDownloadSongyanGrammar6m = {
-                            viewModel.importGrammarModelFromUrlForCurrent(SONGYAN_GRAM_6M_URL)
-                        },
-                        onDownloadSongyanGrammar2m = {
-                            viewModel.importGrammarModelFromUrlForCurrent(SONGYAN_GRAM_2M_URL)
-                        },
                         onImportGrammar = { grammarPicker.launch(arrayOf("*/*")) },
                         onImportGrammarFromLink = { linkTarget = LINK_GRAMMAR },
                         onSelectNeural = viewModel::setNeuralModel,
@@ -157,7 +151,6 @@ fun MethodModelsScreen(
                             deletingModel = PendingDelete(kind = KIND_NEURAL, name = model.name)
                         },
                         onNeuralPrediction = viewModel::setNeuralPrediction,
-                        onDownloadSongyanNeural = { viewModel.importNeuralModelFromUrl(SONGYAN_LM_18M_URL) },
                         onImportNeural = { neuralPicker.launch(arrayOf("*/*")) },
                         onImportNeuralFromLink = { linkTarget = LINK_NEURAL },
                         onApplyToAll = { viewModel.applyModelsToAll(schemeMethods.map { it.id }) },
@@ -266,22 +259,16 @@ private fun ModelRows(
     schemeMethods: List<InstalledScheme>,
     onSelectGrammar: (GrammarSelection) -> Unit,
     onDeleteGrammar: (StoredFeatureFile) -> Unit,
-    onDownloadSongyanGrammar6m: () -> Unit,
-    onDownloadSongyanGrammar2m: () -> Unit,
     onImportGrammar: () -> Unit,
     onImportGrammarFromLink: () -> Unit,
     onSelectNeural: (String?) -> Unit,
     onDeleteNeural: (StoredFeatureFile) -> Unit,
     onNeuralPrediction: (Boolean) -> Unit,
-    onDownloadSongyanNeural: () -> Unit,
     onImportNeural: () -> Unit,
     onImportNeuralFromLink: () -> Unit,
     onApplyToAll: () -> Unit,
 ) {
     val context = LocalContext.current
-    val hasGram6m = snapshot.grammarModels.any { it.displayName.equals(SONGYAN_GRAM_6M_FILE, ignoreCase = true) }
-    val hasGram2m = snapshot.grammarModels.any { it.displayName.equals(SONGYAN_GRAM_2M_FILE, ignoreCase = true) }
-    val hasLm18m = snapshot.neuralModels.any { it.displayName.equals(SONGYAN_LM_18M_FILE, ignoreCase = true) }
 
     if (schemeMethods.size > 1 && !schemeName.isNullOrEmpty()) {
         SettingsRow(
@@ -358,26 +345,6 @@ private fun ModelRows(
                 )
             }
             SettingsRow(
-                title = stringResource(R.string.features_grammar_download_songyan_6m),
-                subtitle =
-                    if (hasGram6m) {
-                        stringResource(R.string.models_downloaded)
-                    } else {
-                        stringResource(R.string.features_grammar_download_songyan_6m_body)
-                    },
-                onClick = { if (enabled) onDownloadSongyanGrammar6m() },
-            )
-            SettingsRow(
-                title = stringResource(R.string.features_grammar_download_songyan_2m),
-                subtitle =
-                    if (hasGram2m) {
-                        stringResource(R.string.models_downloaded)
-                    } else {
-                        stringResource(R.string.features_grammar_download_songyan_2m_body)
-                    },
-                onClick = { if (enabled) onDownloadSongyanGrammar2m() },
-            )
-            SettingsRow(
                 title = stringResource(R.string.features_grammar_import),
                 subtitle = null,
                 onClick = { if (enabled) onImportGrammar() },
@@ -436,16 +403,6 @@ private fun ModelRows(
         enabled = enabled && snapshot.neuralModel != null,
     )
     SettingsRow(
-        title = stringResource(R.string.features_neural_download_songyan),
-        subtitle =
-            if (hasLm18m) {
-                stringResource(R.string.models_downloaded)
-            } else {
-                stringResource(R.string.features_neural_download_songyan_body)
-            },
-        onClick = { if (enabled) onDownloadSongyanNeural() },
-    )
-    SettingsRow(
         title = stringResource(R.string.features_neural_import),
         subtitle = null,
         onClick = { if (enabled) onImportNeural() },
@@ -460,10 +417,12 @@ private fun ModelRows(
 @Composable
 internal fun friendlyModelLabel(displayName: String): String =
     when (displayName.lowercase()) {
+        SONGYAN_GRAM_12M_FILE -> stringResource(R.string.models_name_songyan_gram_12m)
         SONGYAN_GRAM_6M_FILE -> stringResource(R.string.models_name_songyan_gram_6m)
         SONGYAN_GRAM_2M_FILE -> stringResource(R.string.models_name_songyan_gram_2m)
         SONGYAN_LM_18M_FILE -> stringResource(R.string.models_name_songyan_lm_18m)
         SONGYAN_LM_30M_FILE -> stringResource(R.string.models_name_songyan_lm_30m)
+        SONGYAN_LM_50M_FILE -> stringResource(R.string.models_name_songyan_lm_50m)
         else -> displayName
     }
 
@@ -539,13 +498,9 @@ private const val KIND_GRAMMAR = "grammar"
 private const val KIND_NEURAL = "neural"
 private const val LINK_GRAMMAR = "grammar"
 private const val LINK_NEURAL = "neural"
+private const val SONGYAN_GRAM_12M_FILE = "songyan_gram_12m.sygr"
 private const val SONGYAN_GRAM_6M_FILE = "songyan_gram_6m.sygr"
 private const val SONGYAN_GRAM_2M_FILE = "songyan_gram_2m.sygr"
 private const val SONGYAN_LM_18M_FILE = "songyan_lm_18m_q4.sylm"
 private const val SONGYAN_LM_30M_FILE = "songyan_lm_30m_q4.sylm"
-private const val SONGYAN_GRAM_6M_URL =
-    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_6m.sygr"
-private const val SONGYAN_GRAM_2M_URL =
-    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_gram_2m.sygr"
-private const val SONGYAN_LM_18M_URL =
-    "https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/songyan_lm_18m_q4.sylm"
+private const val SONGYAN_LM_50M_FILE = "songyan_lm_50m_q4.sylm"

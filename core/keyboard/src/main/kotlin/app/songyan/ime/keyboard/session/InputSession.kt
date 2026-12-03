@@ -710,6 +710,28 @@ class InputSession(
     }
 
     /**
+     * Writes an engine session property and refreshes the composition candidates without committing
+     * text. Used for on-demand Tier-3 refinement after a short typing pause.
+     */
+    suspend fun setProperty(
+        name: String,
+        value: String,
+    ): Boolean {
+        if (!inputAvailable() || !snapshot.isComposing) return false
+        val updated =
+            try {
+                engine.setProperty(name, value)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                onError?.invoke(error)
+                return false
+            } ?: return false
+        apply(updated.copy(committed = ""))
+        return true
+    }
+
+    /**
      * Explicitly discards only the engine composition. Never emits [onCommitted]; the host may clear
      * its document only after this returns true.
      *

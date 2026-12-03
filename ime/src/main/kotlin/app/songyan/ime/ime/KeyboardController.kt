@@ -56,6 +56,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What a generated companion certainly reads when the engine publishes no alphabet. */
@@ -72,6 +73,12 @@ private const val MAX_HELD_KEYS = 64
 
 /** Characters whose readings the keypad spelling remembers across compositions. */
 internal const val MAX_KNOWN_READINGS = 4096
+
+/** Typing-pause debounce before triggering on-demand Tier-3 neural candidate refinement. */
+internal const val TIER3_PAUSE_DELAY_MS = 100L
+
+/** Rime context property consumed by `songyan_lm_rime.cc` to arm a one-shot Tier-3 refresh. */
+internal const val TIER3_TRIGGER_PROPERTY = "songyan_lm.tier3_trigger"
 
 class KeyboardController(
     internal val context: Context,
@@ -613,6 +620,56 @@ class KeyboardController(
     internal var queuedPresses = 0
         private set
 
+    /** Debounced job for on-demand Tier-3 candidate refinement after a short typing pause. */
+    private var tier3PauseJob: Job? = null
+    private var tier3TriggerNonce: Long = 0L
+
+    /** Overridable in tests so pause-trigger debounce tests do not depend on wall-clock slack. */
+    internal var tier3PauseDelayMs: Long = TIER3_PAUSE_DELAY_MS
+
+    internal fun cancelTier3PauseTrigger() {
+        tier3PauseJob?.cancel()
+        tier3PauseJob = null
+    }
+
+    /**
+     * Schedules a single cancellable 100 ms typing-pause trigger when on-demand Tier-3 is active
+     * and composing in a non-private editor. Any subsequent keystroke, backspace, commit, clear,
+     * or view hide cancels it immediately.
+     */
+    internal fun scheduleTier3PauseTriggerIfEligible() {
+        cancelTier3PauseTrigger()
+        if (retired || !ready) return
+        if (policy.privateInput || policy.suppressesLearning || policy.ascii) return
+        if (queuedPresses > 0 || pendingHardwareKeys > 0) return
+        val active = session ?: return
+        if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
+        if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
+        if (!active.engine.supportsOnDemandTier3) return
+        val expectedEpoch = keyEpoch
+        val expectedGeneration = generation
+        val expectedInput = active.snapshot.rawInput
+        tier3PauseJob =
+            scope.launch {
+                delay(tier3PauseDelayMs)
+                if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) return@launch
+                if (queuedPresses > 0 || pendingHardwareKeys > 0) return@launch
+                enqueue {
+                    if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) {
+                        return@enqueue
+                    }
+                    if (queuedPresses > 0 || pendingHardwareKeys > 0) return@enqueue
+                    if (policy.privateInput || policy.suppressesLearning || policy.ascii) return@enqueue
+                    val current = session.takeIf { ready } ?: return@enqueue
+                    if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
+                    if (!current.snapshot.isComposing || current.snapshot.rawInput != expectedInput) return@enqueue
+                    if (!current.engine.supportsOnDemandTier3) return@enqueue
+                    val nonce = ++tier3TriggerNonce
+                    current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())
+                }
+            }
+    }
+
     private val worker =
         scope.launch {
             for ((token, operation) in operations) {
@@ -634,6 +691,7 @@ class KeyboardController(
      * the inserted text never lands inside (or ahead of) a spelling still being typed.
      */
     internal fun insertText(text: String) {
+        cancelTier3PauseTrigger()
         enqueue {
             // Inserted text ends whatever the kana model claimed on the composition tail.
             kana12Reset()
@@ -805,6 +863,7 @@ class KeyboardController(
         press: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        cancelTier3PauseTrigger()
         val epoch = keyEpoch
         queuedPresses++
         operations.trySend(
@@ -826,6 +885,7 @@ class KeyboardController(
         step: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        cancelTier3PauseTrigger()
         val epoch = keyEpoch
         val stepOp: suspend () -> Unit = {
             if (!retired && ready && epoch == keyEpoch && stillHeld()) step()
@@ -952,6 +1012,7 @@ class KeyboardController(
 
     /** Engine confirmation must not authorize a follow-up write to a replacement editor. */
     internal suspend fun confirmComposition(): Boolean {
+        cancelTier3PauseTrigger()
         val active = session.takeIf { ready } ?: return true
         val committed = active.commitComposition()
         return committed && fieldStillCurrent()
@@ -985,6 +1046,7 @@ class KeyboardController(
     }
 
     fun unbind() {
+        cancelTier3PauseTrigger()
         callbacks.swipeSelectEnd(false)
         generation++
         ready = false
@@ -1012,6 +1074,7 @@ class KeyboardController(
 
     fun configure(value: EditorPolicy) {
         val changed = value != policy
+        if (value.privateInput || value.suppressesLearning || value.ascii) cancelTier3PauseTrigger()
         if (changed && windowShown) copiedChipSource?.onInputStarted(value.privateInput)
         policy = value
         // A password field must not echo what is typed, not even as a magnified preview.
@@ -1034,6 +1097,7 @@ class KeyboardController(
         value: EditorPolicy,
         keepComposition: Boolean = false,
     ) {
+        cancelTier3PauseTrigger()
         // Search spelling belongs to the query, even when the editor itself survives a restart.
         val keepEditorComposition = keepComposition && panelSearch == null
         // A voice take and its undo offer belong to the editor they were made in.
@@ -1144,6 +1208,7 @@ class KeyboardController(
     }
 
     fun discardComposition() {
+        cancelTier3PauseTrigger()
         enqueue {
             kana12Reset()
             session?.discardComposition()
@@ -1157,6 +1222,7 @@ class KeyboardController(
      * field and the engine) instead of lingering as marked text nobody can see being edited.
      */
     fun hideInput() {
+        cancelTier3PauseTrigger()
         callbacks.swipeSelectEnd(false)
         closeAll()
         heldKeys.clear()
@@ -1164,6 +1230,7 @@ class KeyboardController(
     }
 
     fun finishInput() {
+        cancelTier3PauseTrigger()
         callbacks.swipeSelectEnd(false)
         inlineSuggestions.clear()
         generation++
@@ -1203,6 +1270,7 @@ class KeyboardController(
 
     /** The keyboard window went away: the chip and the inline suggestions go with it. */
     fun onWindowHidden() {
+        cancelTier3PauseTrigger()
         windowShown = false
         voiceInput.onWindowHidden()
         copiedChipSource?.onInputFinished()
@@ -1442,6 +1510,7 @@ class KeyboardController(
 
     fun retire() {
         retired = true
+        cancelTier3PauseTrigger()
         voiceInput.dispose()
         toolPanel?.close()
         noticeTimer.removeCallbacks(endSwitchNotice)

@@ -37,6 +37,8 @@
     <string name="schemes_scheme_link_note">「ダウンロード」をタップしたときだけ通信します。ファイルは最大 1.5 GB です。</string>
     <string name="schemes_scheme_link_confirm">ダウンロード</string>
     <string name="schemes_recommended_section">おすすめ</string>
+    <string name="schemes_recommended_songyan_pinyin_name">松煙ピンイン</string>
+    <string name="schemes_recommended_songyan_pinyin_detail">全拼と各種双拼に対応、松煙向けに最適化されスマートモデルも選択可能</string>
     <string name="schemes_recommended_rime_ice_name">雾凇拼音</string>
     <string name="schemes_recommended_rime_ice_detail">全拼と複数の双拼に対応、辞書が充実</string>
     <string name="schemes_recommended_wanxiang_name">万象拼音</string>

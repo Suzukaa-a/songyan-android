@@ -174,10 +174,8 @@ fun SchemeDetailScreen(
                     onAdd = { addingTo = it },
                     onRemove = onRemoveKeyboard,
                 )
-                if (onOpenSongyanPinyin != null &&
-                    source.usable &&
-                    SongyanPinyinScheme.isSongyanPinyin(source.schemes.map { it.id })
-                ) {
+                val isSongyanPinyin = SongyanPinyinScheme.isSongyanPinyin(source.schemes.map { it.id })
+                if (onOpenSongyanPinyin != null && source.usable && isSongyanPinyin) {
                     item(key = "songyan_pinyin_header") {
                         SectionHeader(stringResource(R.string.songyan_pinyin_entry_section))
                     }
@@ -189,11 +187,11 @@ fun SchemeDetailScreen(
                         )
                     }
                 }
-                if (methodModels != null) modelItems(source, methodModels, idle, onOpenModels)
+                if (methodModels != null && !isSongyanPinyin) modelItems(source, methodModels, idle, onOpenModels)
                 if (source.kind == StoredSourceKind.SCHEME && source.usable) {
                     updateItems(source, idle, onUpdate) { schemePicker.launch(arrayOf("*/*")) }
                 }
-                if (grammarModel != null && source.requiredModels.isNotEmpty()) {
+                if (!isSongyanPinyin && grammarModel != null && source.requiredModels.isNotEmpty()) {
                     item(key = "models_entry") {
                         app.songyan.ime.settings.ui.components.SettingsRow(
                             title = stringResource(R.string.schemes_detail_models),
@@ -202,7 +200,8 @@ fun SchemeDetailScreen(
                         )
                     }
                 }
-                if (grammarModel != null &&
+                if (!isSongyanPinyin &&
+                    grammarModel != null &&
                     ((showModels && source.requiredModels.isNotEmpty()) || grammarModel.state.grammarModelImported)
                 ) {
                     item(key = "required_models") {

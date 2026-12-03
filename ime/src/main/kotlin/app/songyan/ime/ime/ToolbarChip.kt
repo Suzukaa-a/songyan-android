@@ -7,17 +7,24 @@ enum class ToolbarChipKind {
 
     /** A one-time code found in copied text (for example an SMS the user copied). */
     CODE,
+
+    /** A copied image or other rich-media item accepted by the focused editor via commitContent. */
+    MEDIA,
 }
 
 /**
- * A tappable suggestion shown in the idle toolbar position. [text] is exactly what a tap commits;
- * [clipTimestamp] identifies the clip it came from so one clip is offered once.
+ * A tappable suggestion shown in the idle toolbar position. [text] is exactly what a tap commits
+ * for text chips; for [ToolbarChipKind.MEDIA], [mediaUri] and [mediaMimeType] carry the clipboard
+ * content URI and MIME type. [clipTimestamp] identifies the clip it came from so one clip is
+ * offered once.
  */
 data class ToolbarChip(
     val kind: ToolbarChipKind,
     val text: String,
     val clipTimestamp: Long,
     val expiresAt: Long,
+    val mediaUri: String? = null,
+    val mediaMimeType: String? = null,
 ) {
     /** The chip's visible text: whitespace collapsed to one line and cut to [maxChars]. */
     fun label(maxChars: Int = LABEL_MAX_CHARS): String {
@@ -43,14 +50,52 @@ data class ClipObservation(
     val sensitive: Boolean,
     /** `ClipDescription.getTimestamp()` (epoch ms): when the clip was set. */
     val timestamp: Long,
+    /** Rich-media MIME types present on the clip description (e.g. `image/png`, `image/gif`). */
+    val mediaMimeTypes: List<String> = emptyList(),
 )
 
+/** Pure MIME-type matching for rich-media clipboard chips (mirrors `ClipDescription.compareMimeTypes`). */
+object ClipMediaMime {
+    fun isRichMedia(mimeType: String): Boolean {
+        val lower = mimeType.trim().lowercase()
+        return lower.startsWith("image/") || lower.startsWith("video/") || lower.startsWith("audio/")
+    }
+
+    fun matches(
+        concreteMime: String,
+        pattern: String,
+    ): Boolean {
+        val c = concreteMime.trim().lowercase()
+        val p = pattern.trim().lowercase()
+        if (c.isEmpty() || p.isEmpty()) return false
+        if (p == "*/*" || p == c) return true
+        val pSlash = p.indexOf('/')
+        val cSlash = c.indexOf('/')
+        if (pSlash <= 0 || cSlash <= 0) return false
+        val pType = p.substring(0, pSlash)
+        val pSub = p.substring(pSlash + 1)
+        val cType = c.substring(0, cSlash)
+        return pSub == "*" && pType == cType
+    }
+
+    fun firstAccepted(
+        clipMimes: List<String>,
+        acceptedPatterns: List<String>,
+    ): String? {
+        if (clipMimes.isEmpty() || acceptedPatterns.isEmpty()) return null
+        return clipMimes.firstOrNull { mime ->
+            isRichMedia(mime) && acceptedPatterns.any { pattern -> matches(mime, pattern) }
+        }
+    }
+}
+
 /**
- * Decides when a copied-text chip may be read and shown. Free of Android types so the privacy and
- * expiry rules are unit-tested on the JVM; the controller maps clip descriptions onto
- * [ClipObservation] and supplies the clock.
+ * Decides when a copied-text or rich-media chip may be read and shown. Free of Android types so
+ * the privacy and expiry rules are unit-tested on the JVM; the controller maps clip descriptions
+ * onto [ClipObservation] and supplies the clock.
  *
  * - Nothing is read while the field is private ([setAllowed] false) or for a sensitive clip.
+ * - Rich media is only offered when the focused editor declares a matching `contentMimeTypes` entry.
  * - A chip lives [ttlMs] after the clip was set, until it is used or dismissed, whichever is first.
  * - A clip that was used or dismissed is never offered again, even if the listener fires twice.
  */
@@ -59,6 +104,7 @@ class ToolbarChipPolicy(
     private val maxChars: Int = MAX_CHARS,
 ) {
     private var allowed = false
+    private var acceptedMediaMimeTypes: List<String> = emptyList()
     private var current: ToolbarChip? = null
     private var settled = NONE
     private var rejected = NONE
@@ -69,19 +115,37 @@ class ToolbarChipPolicy(
         if (!value) current = null
     }
 
+    /** Updates the rich-media MIME patterns the current editor accepts via `commitContent`. */
+    fun setAcceptedMediaMimeTypes(mimeTypes: List<String>) {
+        acceptedMediaMimeTypes = mimeTypes
+        val cur = current ?: return
+        if (cur.kind == ToolbarChipKind.MEDIA) {
+            val mime = cur.mediaMimeType
+            if (mime == null || ClipMediaMime.firstAccepted(listOf(mime), acceptedMediaMimeTypes) == null) {
+                current = null
+            }
+        }
+    }
+
+    /** Returns the first rich-media MIME type of [observation] accepted by the current editor, or null. */
+    fun acceptedMediaMime(observation: ClipObservation): String? =
+        ClipMediaMime.firstAccepted(observation.mediaMimeTypes, acceptedMediaMimeTypes)
+
     /**
-     * Looks at a clip change or the clip present when the keyboard shows. True when the clip's text
-     * should now be read and handed to [offer]. A different clip always drops the chip of the older one.
+     * Looks at a clip change or the clip present when the keyboard shows. True when the clip
+     * should now be read and handed to [offer] or [offerMedia]. A different clip always drops the
+     * chip of the older one.
      */
     fun shouldRead(
         observation: ClipObservation,
         now: Long,
     ): Boolean {
         if (observation.timestamp != current?.clipTimestamp) current = null
+        val canMedia = acceptedMediaMime(observation) != null
         return when {
             !allowed -> false
             !observation.available || observation.timestamp <= 0L -> false
-            observation.sensitive || !observation.textMimeType -> false
+            observation.sensitive || (!observation.textMimeType && !canMedia) -> false
             observation.timestamp == settled || observation.timestamp == rejected -> false
             observation.timestamp == current?.clipTimestamp -> false
             now - observation.timestamp > ttlMs -> false
@@ -109,6 +173,36 @@ class ToolbarChipPolicy(
                 text = code ?: trimmed,
                 clipTimestamp = observation.timestamp,
                 expiresAt = start + ttlMs,
+            )
+        current = chip
+        return chip
+    }
+
+    /** Takes a rich-media content URI of a clip [shouldRead] approved; null when unsupported or invalid. */
+    fun offerMedia(
+        observation: ClipObservation,
+        uri: String?,
+        mimeType: String?,
+        now: Long,
+    ): ToolbarChip? {
+        val cleanUri = uri?.trim().orEmpty()
+        val cleanMime = mimeType?.trim().orEmpty()
+        if (!allowed ||
+            !cleanUri.startsWith("content://") ||
+            ClipMediaMime.firstAccepted(listOf(cleanMime), acceptedMediaMimeTypes) == null
+        ) {
+            rejected = observation.timestamp
+            return null
+        }
+        val start = minOf(observation.timestamp, now)
+        val chip =
+            ToolbarChip(
+                kind = ToolbarChipKind.MEDIA,
+                text = "",
+                clipTimestamp = observation.timestamp,
+                expiresAt = start + ttlMs,
+                mediaUri = cleanUri,
+                mediaMimeType = cleanMime,
             )
         current = chip
         return chip

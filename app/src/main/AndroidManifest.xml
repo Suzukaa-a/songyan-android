@@ -127,6 +127,19 @@
             </intent-filter>
         </provider>
 
+        <!-- Re-hosts clipboard rich media under a FileProvider we own so InputConnection.commitContent
+             can always grant temporary read permission to the focused editor without re-granting a
+             third-party provider's URI. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.richmedia"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/rich_media_paths" />
+        </provider>
+
         <receiver
             android:name=".deploy.PackageReplacedReceiver"
             android:exported="false">

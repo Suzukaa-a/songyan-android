@@ -109,6 +109,10 @@
     <string name="ime_chip_copied_paste">コピーした文字を貼り付け：%1$s</string>
     <string name="ime_chip_code_paste">認証コード %1$s を貼り付け</string>
     <string name="ime_chip_code_label">認証コード %1$s</string>
+    <string name="ime_chip_media_image">画像を貼り付け</string>
+    <string name="ime_chip_media_gif">GIFを貼り付け</string>
+    <string name="ime_chip_media_video">動画を貼り付け</string>
+    <string name="ime_chip_media_generic">メディアを貼り付け</string>
     <string name="ime_chip_dismiss">閉じる</string>
     <string name="ime_candidate_back">戻る</string>
     <string name="ime_ambiguity_stale">綴りが変わったので、もう一度選んでください。</string>

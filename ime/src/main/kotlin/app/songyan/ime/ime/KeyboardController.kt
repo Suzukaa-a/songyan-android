@@ -107,6 +107,7 @@ class KeyboardController(
 
     data class Callbacks(
         val commit: (String, Boolean) -> Boolean,
+        val commitContent: (uri: String, mimeType: String, description: String) -> Boolean = { _, _, _ -> false },
         val preedit: (String, InputLanguage) -> Unit,
         val delete: () -> Unit,
         val moveCursor: (Int) -> Unit,
@@ -1075,7 +1076,9 @@ class KeyboardController(
     fun configure(value: EditorPolicy) {
         val changed = value != policy
         if (value.privateInput || value.suppressesLearning || value.ascii) cancelTier3PauseTrigger()
-        if (changed && windowShown) copiedChipSource?.onInputStarted(value.privateInput)
+        if (changed && windowShown) {
+            copiedChipSource?.onInputStarted(value.privateInput, value.contentMimeTypes)
+        }
         policy = value
         // A password field must not echo what is typed, not even as a magnified preview.
         keyboard.previewSuppressed = value.privateInput
@@ -1259,7 +1262,7 @@ class KeyboardController(
      */
     fun onWindowShown() {
         windowShown = true
-        copiedChipSource?.onInputStarted(policy.privateInput)
+        copiedChipSource?.onInputStarted(policy.privateInput, policy.contentMimeTypes)
         syncBand()
         // Another package's engine may have arrived while the keyboard was closed.
         if (announceWhenReady && ready) {

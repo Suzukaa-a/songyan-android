@@ -148,7 +148,7 @@ internal class SongyanPinyinGatewayImpl(
                             neuralMap[schemaId] =
                                 EngineFeatureSettings.NeuralChoice(
                                     model = it.name,
-                                    prediction = neuralMap[schemaId]?.prediction ?: true,
+                                    prediction = previous.songyanPinyin.neuralPrediction,
                                 )
                         }
                     }
@@ -158,6 +158,39 @@ internal class SongyanPinyinGatewayImpl(
                         grammar = grammarMap,
                         neural = neuralMap,
                         songyanPinyin = previous.songyanPinyin.copy(performanceTier = tier).normalized(),
+                    )
+                if (next == previous) return@withLock FeatureChangeResult.Success
+                withContext(Dispatchers.IO) { store.lock { store.write(next) } }
+                val activeSourceId = withContext(Dispatchers.IO) { publisher.readActive()?.sourceId }
+                val result =
+                    if (activeSourceId != sourceId) {
+                        FeatureChangeResult.Success
+                    } else {
+                        redeployOrRollback(previous, next)
+                    }
+                if (result is FeatureChangeResult.Success) {
+                    SettingsAppStateHolder.current.refresh()
+                }
+                result
+            }
+        }
+
+    override suspend fun setNeuralPrediction(
+        sourceId: String,
+        enabled: Boolean,
+    ): FeatureChangeResult =
+        client.detached {
+            changes.withLock {
+                val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
+                val neuralMap = previous.neural.toMutableMap()
+                for (schemaId in SongyanPinyinScheme.ALL_SCHEMA_IDS) {
+                    val existing = neuralMap[schemaId] ?: continue
+                    neuralMap[schemaId] = existing.copy(prediction = enabled)
+                }
+                val next =
+                    previous.copy(
+                        neural = neuralMap,
+                        songyanPinyin = previous.songyanPinyin.copy(neuralPrediction = enabled).normalized(),
                     )
                 if (next == previous) return@withLock FeatureChangeResult.Success
                 withContext(Dispatchers.IO) { store.lock { store.write(next) } }

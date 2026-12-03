@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineStatus
 import app.songyan.ime.settings.state.displayPercent
@@ -97,10 +98,19 @@ fun HomeScreen(
     // would otherwise end flush against the navigation bar, which cuts it when the list is at its end.
     val fontScale = LocalDensity.current.fontScale
     val bottomPadding = 16.dp + 16.dp * (fontScale - 1f).coerceIn(0f, 1f)
+    val activeIsSongyanPinyin =
+        state.sources
+            .firstOrNull { it.inUse }
+            ?.let { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) } == true
     val context = LocalContext.current
     val searchIndex = remember(context) { SettingsSearch.resolve(context) }
     var query by queryState
-    val found = remember(query, searchIndex) { SettingsSearch.filter(searchIndex, query) }
+    val found =
+        remember(query, searchIndex, activeIsSongyanPinyin) {
+            SettingsSearch.filter(searchIndex, query).filterNot {
+                activeIsSongyanPinyin && it.route == SettingsRoutes.MODELS
+            }
+        }
     SettingsScaffold(
         title = stringResource(R.string.app_name_settings),
         onBack = null,
@@ -219,13 +229,15 @@ fun HomeScreen(
                         onClick = { onOpen(SettingsRoutes.SCHEMES) },
                         selected = selectedRoute == SettingsRoutes.SCHEMES,
                     )
-                    SettingsRow(
-                        title = stringResource(R.string.row_models_title),
-                        subtitle = stringResource(R.string.row_models_subtitle),
-                        icon = Icons.Outlined.Memory,
-                        onClick = { onOpen(SettingsRoutes.MODELS) },
-                        selected = selectedRoute == SettingsRoutes.MODELS,
-                    )
+                    if (!activeIsSongyanPinyin) {
+                        SettingsRow(
+                            title = stringResource(R.string.row_models_title),
+                            subtitle = stringResource(R.string.row_models_subtitle),
+                            icon = Icons.Outlined.Memory,
+                            onClick = { onOpen(SettingsRoutes.MODELS) },
+                            selected = selectedRoute == SettingsRoutes.MODELS,
+                        )
+                    }
                     SettingsRow(
                         title = stringResource(R.string.row_quick_content_title),
                         subtitle = stringResource(R.string.row_quick_content_subtitle),

@@ -142,6 +142,7 @@ data class SongyanPinyinSettings(
     val pairedPunctuationStyle: PairedPunctuationStyle = PairedPunctuationStyle.PAIRED,
     @SerialName("quickDateTime") val quickDateTime: Boolean = true,
     @SerialName("performanceTier") val performanceTier: PerformanceTier = PerformanceTier.OFF,
+    @SerialName("neuralPrediction") val neuralPrediction: Boolean = true,
 ) {
     /** One downloadable model artifact required by a [PerformanceTier]. */
     data class ModelFileSpec(

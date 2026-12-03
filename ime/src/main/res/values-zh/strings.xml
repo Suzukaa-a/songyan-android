@@ -107,6 +107,10 @@
     <string name="ime_chip_copied_paste">粘贴刚复制的文字：%1$s</string>
     <string name="ime_chip_code_paste">粘贴验证码 %1$s</string>
     <string name="ime_chip_code_label">验证码 %1$s</string>
+    <string name="ime_chip_media_image">粘贴图片</string>
+    <string name="ime_chip_media_gif">粘贴动图</string>
+    <string name="ime_chip_media_video">粘贴视频</string>
+    <string name="ime_chip_media_generic">粘贴媒体</string>
     <string name="ime_chip_dismiss">关闭</string>
     <string name="ime_candidate_back">返回</string>
     <string name="ime_ambiguity_stale">拼写已变化，请重新选择。</string>

@@ -235,4 +235,63 @@ class ToolbarChipTest {
         val g = ToolbarChipGeometry.of(width = 300, height = 100, contentWidth = 5_000, marginPx = 20, dismissPx = 100)
         assertTrue(g.chipRight <= g.dismissLeft)
     }
+
+    // Rich-media clipboard chips (Android commitContent).
+
+    @Test
+    fun richMediaClipIsOfferedOnlyWhenEditorAcceptsMatchingMimeType() {
+        val p = policy()
+        val imageClip =
+            ClipObservation(
+                available = true,
+                textMimeType = false,
+                sensitive = false,
+                timestamp = 1_000L,
+                mediaMimeTypes = listOf("image/png"),
+            )
+        // Plain-text editor declares no contentMimeTypes -> must not read or reject.
+        assertFalse(p.shouldRead(imageClip, now = 2_000L))
+        // Switching to a chat app that accepts image/* within TTL immediately offers the chip.
+        p.setAcceptedMediaMimeTypes(listOf("image/*"))
+        assertTrue(p.shouldRead(imageClip, now = 3_000L))
+        val chip = p.offerMedia(imageClip, "content://media/external/images/media/42", "image/png", now = 3_000L)
+        assertNotNull(chip)
+        assertEquals(ToolbarChipKind.MEDIA, chip?.kind)
+        assertEquals("content://media/external/images/media/42", chip?.mediaUri)
+        assertEquals("image/png", chip?.mediaMimeType)
+        // Leaving to a plain-text editor drops the active media chip.
+        p.setAcceptedMediaMimeTypes(emptyList())
+        assertNull(p.current(now = 4_000L))
+    }
+
+    @Test
+    fun richMediaClipRespectsPrivateFieldSensitiveFlagAndContentScheme() {
+        val p = policy().also { it.setAcceptedMediaMimeTypes(listOf("image/gif", "image/png")) }
+        val sensitiveImg =
+            ClipObservation(
+                available = true,
+                textMimeType = false,
+                sensitive = true,
+                timestamp = 1_000L,
+                mediaMimeTypes = listOf("image/gif"),
+            )
+        assertFalse(p.shouldRead(sensitiveImg, now = 2_000L))
+        val normalImg = sensitiveImg.copy(sensitive = false, timestamp = 2_000L)
+        assertTrue(p.shouldRead(normalImg, now = 2_500L))
+        // Non-content:// URIs are refused.
+        assertNull(p.offerMedia(normalImg, "file:///sdcard/a.gif", "image/gif", now = 2_500L))
+        // Private field suppresses media chips completely.
+        p.setAllowed(false)
+        assertFalse(p.shouldRead(normalImg.copy(timestamp = 3_000L), now = 3_500L))
+    }
+
+    @Test
+    fun mimeMatcherSupportsExactSubtypeWildcardAndGlobalWildcard() {
+        assertTrue(ClipMediaMime.matches("image/png", "image/png"))
+        assertTrue(ClipMediaMime.matches("IMAGE/WEBP", "image/*"))
+        assertTrue(ClipMediaMime.matches("video/mp4", "*/*"))
+        assertFalse(ClipMediaMime.matches("video/mp4", "image/*"))
+        assertFalse(ClipMediaMime.isRichMedia("text/plain"))
+        assertEquals("image/gif", ClipMediaMime.firstAccepted(listOf("image/gif"), listOf("image/*")))
+    }
 }

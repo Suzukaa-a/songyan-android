@@ -56,7 +56,6 @@ import app.songyan.ime.settings.ui.SongyanPinyinUiState
 import app.songyan.ime.settings.ui.SongyanPinyinViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.SectionHeader
-import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
@@ -76,7 +75,6 @@ fun SongyanPinyinSettingsScreen(
     sourceId: String,
     schemaIds: List<String>,
     sourceInUse: Boolean,
-    onOpenModels: (() -> Unit)?,
     onBack: (() -> Unit)?,
     viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory()),
 ) {
@@ -159,9 +157,7 @@ fun SongyanPinyinSettingsScreen(
                 else ->
                     SongyanPinyinSettingsBody(
                         state = state,
-                        sourceInUse = sourceInUse,
                         viewModel = viewModel,
-                        onOpenModels = onOpenModels,
                     )
             }
         }
@@ -180,20 +176,20 @@ fun SongyanPinyinSettingsScreen(
 @Composable
 private fun SongyanPinyinSettingsBody(
     state: SongyanPinyinUiState,
-    sourceInUse: Boolean,
     viewModel: SongyanPinyinViewModel,
-    onOpenModels: (() -> Unit)?,
 ) {
     val editable = !state.saving
     val draft = state.draft
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
-    // 0. 4-tier on-device model performance slider (exclusive to songyan-pinyin)
+    // 0. 4-tier on-device model performance slider + LM prediction toggle (exclusive to songyan-pinyin)
     PerformanceTierSection(
         activeTier = state.activeTier,
         pendingTier = state.pendingTierDownload?.tier,
+        neuralPrediction = state.saved.neuralPrediction,
         enabled = editable,
         onSelectTier = viewModel::selectPerformanceTier,
+        onToggleNeuralPrediction = viewModel::setNeuralPrediction,
     )
 
     // 1. Simplified / Traditional output
@@ -368,17 +364,7 @@ private fun SongyanPinyinSettingsBody(
         enabled = editable && !quickOwned,
     )
 
-    // 5. Grammar & Language Models shortcut
-    if (onOpenModels != null && sourceInUse) {
-        SectionHeader(stringResource(R.string.models_section))
-        SettingsRow(
-            title = stringResource(R.string.models_title),
-            subtitle = stringResource(R.string.songyan_pinyin_models_body),
-            onClick = { if (editable) onOpenModels() },
-        )
-    }
-
-    // 6. Save & Reset actions
+    // 5. Save & Reset actions
     SupportingNote(stringResource(R.string.songyan_pinyin_coexistence_note))
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -404,8 +390,10 @@ private fun SongyanPinyinSettingsBody(
 private fun PerformanceTierSection(
     activeTier: PerformanceTier,
     pendingTier: PerformanceTier?,
+    neuralPrediction: Boolean,
     enabled: Boolean,
     onSelectTier: (PerformanceTier) -> Unit,
+    onToggleNeuralPrediction: (Boolean) -> Unit,
 ) {
     // Keep thumb synchronized with activeTier whenever a confirmation dialog is dismissed or a save finishes.
     var sliderValue by remember(activeTier, pendingTier) {
@@ -483,6 +471,13 @@ private fun PerformanceTierSection(
             )
         }
     }
+    SwitchRow(
+        title = stringResource(R.string.features_neural_prediction_title),
+        subtitle = stringResource(R.string.features_neural_prediction_body),
+        checked = activeTier != PerformanceTier.OFF && neuralPrediction,
+        onCheckedChange = onToggleNeuralPrediction,
+        enabled = enabled && activeTier != PerformanceTier.OFF,
+    )
 }
 
 @Composable

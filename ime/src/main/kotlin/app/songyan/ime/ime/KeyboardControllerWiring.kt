@@ -32,7 +32,11 @@ internal fun KeyboardController.wireViews() {
     copiedChipSource?.onChanged = { syncBand() }
     toolbar.onChipPaste = { chip ->
         copiedChipSource?.used()
-        insertText(chip.text)
+        if (chip.kind == ToolbarChipKind.MEDIA && chip.mediaUri != null && chip.mediaMimeType != null) {
+            callbacks.commitContent(chip.mediaUri, chip.mediaMimeType, toolbar.chipDisplayText(chip))
+        } else {
+            insertText(chip.text)
+        }
         syncBand()
     }
     toolbar.onChipDismiss = {

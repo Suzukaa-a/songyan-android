@@ -2,6 +2,7 @@ package app.songyan.ime.ime
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.emoji2.text.EmojiCompat
 import app.songyan.ime.keyboard.session.InputMode
 
@@ -97,6 +98,11 @@ data class EditorPolicy(
      * `EDITOR_INFO_METAVERSION_KEY`); 0 when it does not say, and every emoji the device draws is offered.
      */
     val emojiMetaVersion: Int = 0,
+    /**
+     * MIME types the editor declared it accepts via `InputConnection.commitContent`
+     * (`EditorInfoCompat.getContentMimeTypes`); empty when the editor accepts plain text only.
+     */
+    val contentMimeTypes: List<String> = emptyList(),
 ) {
     /**
      * A URL field and a key-event editor start in English yet may switch to Chinese; every other
@@ -150,7 +156,10 @@ data class EditorPolicy(
 
         fun from(info: EditorInfo): EditorPolicy =
             fromInputType(info.inputType, info.imeOptions, info.actionLabel, info.actionId)
-                .copy(emojiMetaVersion = info.extras?.getInt(EmojiCompat.EDITOR_INFO_METAVERSION_KEY, 0) ?: 0)
+                .copy(
+                    emojiMetaVersion = info.extras?.getInt(EmojiCompat.EDITOR_INFO_METAVERSION_KEY, 0) ?: 0,
+                    contentMimeTypes = EditorInfoCompat.getContentMimeTypes(info).toList(),
+                )
 
         /**
          * [rawInputType] with a missing class read as text when a text variation is set. Some apps

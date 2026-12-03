@@ -107,6 +107,10 @@
     <string name="ime_chip_copied_paste">貼上剛複製的文字：%1$s</string>
     <string name="ime_chip_code_paste">貼上驗證碼 %1$s</string>
     <string name="ime_chip_code_label">驗證碼 %1$s</string>
+    <string name="ime_chip_media_image">貼上圖片</string>
+    <string name="ime_chip_media_gif">貼上動圖</string>
+    <string name="ime_chip_media_video">貼上影片</string>
+    <string name="ime_chip_media_generic">貼上媒體</string>
     <string name="ime_chip_dismiss">關閉</string>
     <string name="ime_candidate_back">返回</string>
     <string name="ime_ambiguity_stale">拼寫已變化，請重新選擇。</string>

@@ -330,7 +330,8 @@ class ToolbarView(
         val margin = (CHIP_MARGIN_DP * density).toInt()
         val dismiss = (metrics.minTouchTargetDp * density).toInt()
         val pad = (metrics.candidateChipPaddingDp * density).toInt()
-        val icon = if (chip.kind == ToolbarChipKind.COPIED) ((ICON_SMALL_DP + ICON_GAP_DP) * density).toInt() else 0
+        val hasIcon = chip.kind == ToolbarChipKind.COPIED || chip.kind == ToolbarChipKind.MEDIA
+        val icon = if (hasIcon) ((ICON_SMALL_DP + ICON_GAP_DP) * density).toInt() else 0
         textPaint.textSize = metrics.candidateTextSizeSp * resources.configuration.fontScale * density
         val room = (ToolbarChipGeometry.maxWidth(width, margin, dismiss) - 2 * pad - icon).coerceAtLeast(0)
         val label = chipDisplayText(chip)
@@ -340,18 +341,29 @@ class ToolbarView(
         return ChipLayout(geometry, text, geometry.chipLeft + pad + icon.toFloat()).also { chipLayout = it }
     }
 
-    private fun chipDisplayText(chip: ToolbarChip): String =
-        if (chip.kind == ToolbarChipKind.CODE) {
-            context.getString(R.string.ime_chip_code_label, chip.label())
-        } else {
-            chip.label()
+    internal fun chipDisplayText(chip: ToolbarChip): String =
+        when (chip.kind) {
+            ToolbarChipKind.CODE -> context.getString(R.string.ime_chip_code_label, chip.label())
+            ToolbarChipKind.MEDIA -> mediaChipLabel(chip.mediaMimeType)
+            ToolbarChipKind.COPIED -> chip.label()
         }
 
+    private fun mediaChipLabel(mimeType: String?): String {
+        val lower = mimeType?.lowercase().orEmpty()
+        return when {
+            lower == "image/gif" -> context.getString(R.string.ime_chip_media_gif)
+            lower.startsWith("image/") -> context.getString(R.string.ime_chip_media_image)
+            lower.startsWith("video/") -> context.getString(R.string.ime_chip_media_video)
+            else -> context.getString(R.string.ime_chip_media_generic)
+        }
+    }
+
     private fun chipLabel(chip: ToolbarChip): String =
-        context.getString(
-            if (chip.kind == ToolbarChipKind.CODE) R.string.ime_chip_code_paste else R.string.ime_chip_copied_paste,
-            chip.text,
-        )
+        when (chip.kind) {
+            ToolbarChipKind.CODE -> context.getString(R.string.ime_chip_code_paste, chip.text)
+            ToolbarChipKind.MEDIA -> mediaChipLabel(chip.mediaMimeType)
+            ToolbarChipKind.COPIED -> context.getString(R.string.ime_chip_copied_paste, chip.text)
+        }
 
     private fun drawChip(
         canvas: Canvas,
@@ -368,15 +380,19 @@ class ToolbarView(
         paint.color = if (down == 0) palette.pressed else palette.candidateSelectedBackground
         canvas.drawRoundRect(bounds, radius, radius, paint)
         textPaint.color = palette.candidateSelectedText
-        if (chip.kind == ToolbarChipKind.COPIED) {
-            drawable(Action.CLIPBOARD)?.let { icon ->
-                icon.setTint(palette.candidateSelectedText)
-                val half = (ICON_SMALL_DP * density / 2).toInt()
-                val x = (g.chipLeft + metrics.candidateChipPaddingDp * density).toInt() + half
-                val y = centerY.toInt()
-                icon.setBounds(x - half, y - half, x + half, y + half)
-                icon.draw(canvas)
+        val iconDrawable =
+            when (chip.kind) {
+                ToolbarChipKind.COPIED -> drawable(Action.CLIPBOARD)
+                ToolbarChipKind.MEDIA -> drawable(R.drawable.ic_toolbar_image)
+                ToolbarChipKind.CODE -> null
             }
+        if (iconDrawable != null) {
+            iconDrawable.setTint(palette.candidateSelectedText)
+            val half = (ICON_SMALL_DP * density / 2).toInt()
+            val x = (g.chipLeft + metrics.candidateChipPaddingDp * density).toInt() + half
+            val y = centerY.toInt()
+            iconDrawable.setBounds(x - half, y - half, x + half, y + half)
+            iconDrawable.draw(canvas)
         }
         canvas.drawText(layout.text, layout.textLeft, BarContentLine.hanCentredBaseline(textPaint, centerY), textPaint)
         // The close button: a thin cross in a full touch target.

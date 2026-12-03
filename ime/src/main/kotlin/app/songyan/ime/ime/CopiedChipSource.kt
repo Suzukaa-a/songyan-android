@@ -30,8 +30,12 @@ class CopiedChipSource(
     private val expire = Runnable { onChanged() }
 
     /** A new editor is on screen. A private field never gets a chip, and nothing of it is read. */
-    fun onInputStarted(privateInput: Boolean) {
+    fun onInputStarted(
+        privateInput: Boolean,
+        acceptedMediaMimeTypes: List<String> = emptyList(),
+    ) {
         policy.setAllowed(!privateInput)
+        policy.setAcceptedMediaMimeTypes(if (privateInput) emptyList() else acceptedMediaMimeTypes)
         if (!privateInput && !listening) {
             clipboard?.addPrimaryClipChangedListener(this)
             listening = true
@@ -80,7 +84,17 @@ class CopiedChipSource(
         val observation = observe(description)
         val now = clock()
         if (!policy.shouldRead(observation, now)) return
-        policy.offer(observation, readText(), now)
+        val payload = readPayload()
+        val acceptedMime = policy.acceptedMediaMime(observation)
+        if (acceptedMime != null && payload.uri != null) {
+            if (policy.offerMedia(observation, payload.uri, acceptedMime, now) != null) return
+        }
+        if (observation.textMimeType) {
+            policy.offer(observation, payload.text, now)
+        } else if (acceptedMime != null) {
+            // Media MIME declared without a content:// URI: mark rejected so we do not re-read every tick.
+            policy.offerMedia(observation, null, acceptedMime, now)
+        }
     }
 
     private fun schedule() {
@@ -92,20 +106,41 @@ class CopiedChipSource(
     private fun observe(description: ClipDescription?): ClipObservation {
         if (description == null) return ClipObservation(false, false, false, 0L)
         val sensitive = description.isSensitiveClip()
+        val mediaMimes =
+            buildList {
+                for (i in 0 until description.mimeTypeCount) {
+                    val mime = description.getMimeType(i)
+                    if (ClipMediaMime.isRichMedia(mime)) add(mime)
+                }
+            }
         return ClipObservation(
             available = true,
             textMimeType = description.hasMimeType("text/plain") || description.hasMimeType("text/html"),
             sensitive = sensitive,
             timestamp = description.timestamp,
+            mediaMimeTypes = mediaMimes,
         )
     }
 
-    /** Only the item's text; a locked or denied clipboard throws and must never crash the keyboard. */
-    private fun readText(): String? =
+    private data class ClipPayload(
+        val text: String?,
+        val uri: String?,
+    )
+
+    /** Reads text and content URI string without opening any stream; never crashes on denied clipboard. */
+    private fun readPayload(): ClipPayload =
         runCatching {
             val clip = clipboard?.primaryClip
-            if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).text?.toString()
-        }.getOrNull()
+            if (clip == null || clip.itemCount == 0) {
+                ClipPayload(null, null)
+            } else {
+                val item = clip.getItemAt(0)
+                ClipPayload(
+                    text = item.text?.toString(),
+                    uri = item.uri?.takeIf { it.scheme.equals("content", ignoreCase = true) }?.toString(),
+                )
+            }
+        }.getOrElse { ClipPayload(null, null) }
 }
 
 /** The host flagged the clip with `EXTRA_IS_SENSITIVE` (or its pre-API 33 spelling); its content is never read. */

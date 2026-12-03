@@ -496,15 +496,10 @@ private fun NavGraphBuilder.settingsGraph(
     ) { entry ->
         val sourceId = entry.arguments?.getString("id").orEmpty()
         val source = state.value.sources.firstOrNull { it.id == sourceId }
-        val activeSchema = source?.inUseSchemeId ?: source?.schemes?.firstOrNull()?.id
         SongyanPinyinSettingsScreen(
             sourceId = sourceId,
             schemaIds = source?.schemes?.map { it.id }.orEmpty(),
             sourceInUse = source?.inUse == true,
-            onOpenModels =
-                activeSchema?.let { schema ->
-                    { navController.navigate(SettingsRoutes.methodModels(sourceId, schema)) }
-                },
             onBack = { navController.popBackStack() },
         )
     }

@@ -43,6 +43,12 @@ interface SongyanPinyinGateway {
         progress: (TransferProgress) -> Unit = {},
     ): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
+    /** Toggles language-model next-word prediction exclusively for `songyan-pinyin`. */
+    suspend fun setNeuralPrediction(
+        sourceId: String,
+        enabled: Boolean,
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
     /** Cancels any model download currently running for a performance tier switch. */
     fun cancelDownload() = Unit
 }

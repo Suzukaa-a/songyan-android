@@ -47,7 +47,11 @@ data class SongyanPinyinUiState(
 
     val canReset: Boolean
         get() {
-            val base = SongyanPinyinSettings.DEFAULT.copy(performanceTier = saved.performanceTier)
+            val base =
+                SongyanPinyinSettings.DEFAULT.copy(
+                    performanceTier = saved.performanceTier,
+                    neuralPrediction = saved.neuralPrediction,
+                )
             return draft.normalized() != base || saved.normalized() != base
         }
 }
@@ -149,6 +153,59 @@ class SongyanPinyinViewModel(
 
     fun cancelTierDownload() {
         gateway.cancelDownload()
+    }
+
+    /** Toggles language-model next-word prediction immediately when a model tier is active. */
+    fun setNeuralPrediction(enabled: Boolean) {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        if (enabled == state.saved.neuralPrediction) return
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = false,
+                transfer = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result = gateway.setNeuralPrediction(sourceId, enabled)
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            when (result) {
+                FeatureChangeResult.Success -> {
+                    val persisted =
+                        refreshed?.settings?.normalized()
+                            ?: state.saved.copy(neuralPrediction = enabled).normalized()
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            saved = persisted,
+                            draft = current.draft.copy(neuralPrediction = persisted.neuralPrediction).normalized(),
+                            userOwned = refreshed?.userOwned ?: current.userOwned,
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            savedNotice = true,
+                        )
+                    }
+                }
+                is FeatureChangeResult.Failure -> {
+                    mutable.update { current ->
+                        val persisted = refreshed?.settings?.normalized() ?: current.saved
+                        current.copy(
+                            saving = false,
+                            saved = persisted,
+                            draft = current.draft.copy(neuralPrediction = persisted.neuralPrediction).normalized(),
+                            failure = result.message,
+                            failureRetryable = false,
+                            savedNotice = false,
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun applyPerformanceTier(
@@ -272,14 +329,24 @@ class SongyanPinyinViewModel(
     }
 
     fun resetDraftToDefaults() {
-        updateDraft { current -> SongyanPinyinSettings.DEFAULT.copy(performanceTier = current.performanceTier) }
+        updateDraft { current ->
+            SongyanPinyinSettings.DEFAULT.copy(
+                performanceTier = current.performanceTier,
+                neuralPrediction = current.neuralPrediction,
+            )
+        }
     }
 
     fun save() {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
         if (!state.available || state.saving || !state.hasUnsavedChanges) return
-        val target = state.draft.copy(performanceTier = state.saved.performanceTier).normalized()
+        val target =
+            state.draft
+                .copy(
+                    performanceTier = state.saved.performanceTier,
+                    neuralPrediction = state.saved.neuralPrediction,
+                ).normalized()
         mutable.update { it.copy(saving = true, failure = null, failureRetryable = false, savedNotice = false) }
         viewModelScope.launch {
             when (val result = gateway.save(sourceId, target)) {

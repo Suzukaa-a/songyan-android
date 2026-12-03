@@ -141,6 +141,10 @@
     <string name="ime_chip_copied_paste">Paste copied text: %1$s</string>
     <string name="ime_chip_code_paste">Paste verification code %1$s</string>
     <string name="ime_chip_code_label">Code %1$s</string>
+    <string name="ime_chip_media_image">Paste image</string>
+    <string name="ime_chip_media_gif">Paste GIF</string>
+    <string name="ime_chip_media_video">Paste video</string>
+    <string name="ime_chip_media_generic">Paste media</string>
     <string name="ime_chip_dismiss">Dismiss</string>
     <string name="ime_candidate_back">Back</string>
     <string name="ime_ambiguity_stale">The spelling changed. Choose again.</string>

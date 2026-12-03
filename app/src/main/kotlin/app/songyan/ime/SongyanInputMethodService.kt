@@ -787,33 +787,46 @@ class SongyanInputMethodService : InputMethodService() {
                     ),
                 )
             }
+        val richMediaCommitter =
+            RichMediaCommitter(
+                context = this,
+                scope = scope,
+                currentConnection = { currentInputConnection },
+                currentEditorInfo = { currentInputEditorInfo },
+            )
         val pad =
             KeyboardController(
                 this,
                 scope,
-                editor.keyboardCallbacks(
-                    action = { performAction() },
-                    onCommitted = { text ->
-                        // A private editor's text must not seed the repeat buffer: the buffer
-                        // outlives the field and can be replayed into another app.
-                        if (quickInsertPolicy.mayRecordCommit()) quickInsert?.recordCommitted(text)
-                        controller?.onTextInserted()
-                    },
-                    panelsChanged = { updatePanelBack(it) },
-                    openSettings = { openSongyanSettings() },
-                    hideKeyboard = { requestHideSelf(0) },
-                    automaticCapsWanted = { updateAutomaticCaps() },
-                    openSettingsPage = { openSongyanSettings(it) },
-                    clipboard = getSystemService(android.content.ClipboardManager::class.java),
-                    inputMethods = inputMethods,
-                    engineNoticeAction = { action ->
-                        when (action) {
-                            EngineNoticeAction.RETRY -> retryEngine()
-                            EngineNoticeAction.SETTINGS -> openSongyanSettings()
-                        }
-                    },
-                    switchSource = { sourceId, schemaId -> switchSource(sourceId, schemaId) },
-                ),
+                editor
+                    .keyboardCallbacks(
+                        action = { performAction() },
+                        onCommitted = { text ->
+                            // A private editor's text must not seed the repeat buffer: the buffer
+                            // outlives the field and can be replayed into another app.
+                            if (quickInsertPolicy.mayRecordCommit()) quickInsert?.recordCommitted(text)
+                            controller?.onTextInserted()
+                        },
+                        panelsChanged = { updatePanelBack(it) },
+                        openSettings = { openSongyanSettings() },
+                        hideKeyboard = { requestHideSelf(0) },
+                        automaticCapsWanted = { updateAutomaticCaps() },
+                        openSettingsPage = { openSongyanSettings(it) },
+                        clipboard = getSystemService(android.content.ClipboardManager::class.java),
+                        inputMethods = inputMethods,
+                        engineNoticeAction = { action ->
+                            when (action) {
+                                EngineNoticeAction.RETRY -> retryEngine()
+                                EngineNoticeAction.SETTINGS -> openSongyanSettings()
+                            }
+                        },
+                        switchSource = { sourceId, schemaId -> switchSource(sourceId, schemaId) },
+                    ).copy(
+                        commitContent = { uri, mimeType, description ->
+                            richMediaCommitter.commit(uri, mimeType, description)
+                            true
+                        },
+                    ),
                 preferences,
                 quickContentDataSource = panelDataSource,
                 quickInsert = quickInsertHost,

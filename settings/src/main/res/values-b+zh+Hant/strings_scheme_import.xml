@@ -40,7 +40,7 @@
     <string name="schemes_scheme_link_confirm">下載</string>
     <string name="schemes_recommended_section">推薦</string>
     <string name="schemes_recommended_songyan_pinyin_name">松煙拼音</string>
-    <string name="schemes_recommended_songyan_pinyin_detail">全拼與多種雙拼，為松煙訂製，支援按需開啟智慧模型</string>
+    <string name="schemes_recommended_songyan_pinyin_detail">全拼與多種雙拼，為松煙定製，支援按需開啟智慧模型</string>
     <string name="schemes_recommended_rime_ice_name">雾凇拼音</string>
     <string name="schemes_recommended_rime_ice_detail">全拼與多種雙拼，詞庫豐富</string>
     <string name="schemes_recommended_wanxiang_name">万象拼音</string>

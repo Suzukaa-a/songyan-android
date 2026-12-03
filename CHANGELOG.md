@@ -12,7 +12,7 @@
 
 ### 改进
 
-- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，支持均衡与激进档位下的输入停顿补全，连续输入长句时的首选准确率更高。
+- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，均衡与激进档采用同步置信度门控生成，候选显示后不再突然跳变，连续输入长句时的首选准确率更高。
 - 正在使用松烟拼音时，设置首页「键盘」分区新增「松烟拼音设置」直达入口，无需层层进入方案详情。
 
 ### 修复
@@ -38,7 +38,7 @@
 
 ### Improved
 
-- Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, adding pause-triggered sentence refinement on Balanced and Aggressive tiers for higher top-candidate accuracy on continuous typing.
+- Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, using synchronous confidence-gated generation on Balanced and Aggressive tiers so top candidates never jump after appearing.
 - When Songyan Pinyin is in use, the home screen now shows a direct "Songyan Pinyin settings" entry under Keyboard instead of requiring navigation through Input schemes.
 
 ### Fixed

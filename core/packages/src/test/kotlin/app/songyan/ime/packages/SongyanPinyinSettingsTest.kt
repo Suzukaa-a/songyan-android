@@ -404,7 +404,7 @@ class SongyanPinyinSettingsTest {
             balance.requiredFiles().map { it.fileName },
         )
         assertTrue(balance.tier3Enabled)
-        assertTrue(balance.tier3OnDemand)
+        assertFalse(balance.tier3OnDemand)
 
         val aggressive = SongyanPinyinSettings.PerformanceTier.AGGRESSIVE
         assertEquals(
@@ -412,7 +412,7 @@ class SongyanPinyinSettingsTest {
             aggressive.requiredFiles().map { it.fileName },
         )
         assertTrue(aggressive.tier3Enabled)
-        assertTrue(aggressive.tier3OnDemand)
+        assertFalse(aggressive.tier3OnDemand)
         assertTrue(
             aggressive.requiredFiles().all {
                 it.url.startsWith("https://huggingface.co/Suzukaa-a/songyan-lm/resolve/main/models/")
@@ -433,7 +433,7 @@ class SongyanPinyinSettingsTest {
                 SongyanPinyinSettings(performanceTier = SongyanPinyinSettings.PerformanceTier.BALANCE),
             )
         assertTrue(balanceYaml, balanceYaml.contains("  tier3: true\n"))
-        assertTrue(balanceYaml, balanceYaml.contains("  tier3_on_demand: true\n"))
+        assertTrue(balanceYaml, balanceYaml.contains("  tier3_on_demand: false\n"))
 
         val lightYaml =
             SongyanPinyinPatch.renderSettingsYaml(

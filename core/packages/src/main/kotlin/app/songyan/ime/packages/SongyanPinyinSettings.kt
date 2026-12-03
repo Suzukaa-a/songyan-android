@@ -197,7 +197,9 @@ data class SongyanPinyinSettings(
             neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
             neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_30M_BYTES,
             tier3Enabled = true,
-            tier3OnDemand = true,
+            // Synchronous confidence-gated Tier-3: candidates settle before display so top-1 never
+            // mutates under the user's thumb while typing fast.
+            tier3OnDemand = false,
         ),
 
         @SerialName("aggressive")
@@ -208,7 +210,7 @@ data class SongyanPinyinSettings(
             neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_50M_FILE,
             neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_50M_BYTES,
             tier3Enabled = true,
-            tier3OnDemand = true,
+            tier3OnDemand = false,
         ),
         ;
 

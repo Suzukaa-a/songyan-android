@@ -99,12 +99,15 @@ object DictionaryLanguage {
     private fun dictionaryFile(
         sourceDir: File,
         name: String,
-    ): File? =
-        if (name.isEmpty() || name.any { it == '/' || it == '\\' } || name == "." || name == "..") {
-            null
-        } else {
-            File(sourceDir, "$name.dict.yaml").takeIf { it.isFile }
-        }
+    ): File? {
+        if (name.isEmpty() || name.contains('\\')) return null
+        val segments = name.split('/')
+        if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+        val root = runCatching { sourceDir.canonicalFile }.getOrNull() ?: return null
+        val candidate = runCatching { File(root, "$name.dict.yaml").canonicalFile }.getOrNull() ?: return null
+        if (!candidate.toPath().startsWith(root.toPath())) return null
+        return candidate.takeIf { it.isFile }
+    }
 
     /** The entries' text added to [texts]; returns the tables the header imports, or null when unreadable. */
     private fun readTable(

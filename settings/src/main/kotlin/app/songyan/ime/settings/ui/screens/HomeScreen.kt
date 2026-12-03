@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
@@ -98,10 +99,11 @@ fun HomeScreen(
     // would otherwise end flush against the navigation bar, which cuts it when the list is at its end.
     val fontScale = LocalDensity.current.fontScale
     val bottomPadding = 16.dp + 16.dp * (fontScale - 1f).coerceIn(0f, 1f)
-    val activeIsSongyanPinyin =
+    val activeSongyanPinyinSource =
         state.sources
             .firstOrNull { it.inUse }
-            ?.let { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) } == true
+            ?.takeIf { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) }
+    val activeIsSongyanPinyin = activeSongyanPinyinSource != null
     val context = LocalContext.current
     val searchIndex = remember(context) { SettingsSearch.resolve(context) }
     var query by queryState
@@ -209,6 +211,16 @@ fun HomeScreen(
                         onClick = { onOpen(SettingsRoutes.OPTIONS) },
                         selected = selectedRoute == SettingsRoutes.OPTIONS,
                     )
+                    if (activeSongyanPinyinSource != null) {
+                        val route = SettingsRoutes.songyanPinyin(activeSongyanPinyinSource.id)
+                        SettingsRow(
+                            title = stringResource(R.string.songyan_pinyin_title),
+                            subtitle = stringResource(R.string.songyan_pinyin_entry_subtitle),
+                            icon = Icons.Outlined.Tune,
+                            onClick = { onOpen(route) },
+                            selected = selectedRoute == route,
+                        )
+                    }
                     SettingsRow(
                         title = stringResource(R.string.row_tryout_title),
                         subtitle = stringResource(R.string.row_tryout_subtitle),

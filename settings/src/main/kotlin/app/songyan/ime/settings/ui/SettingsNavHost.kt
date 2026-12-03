@@ -619,7 +619,12 @@ private fun NavGraphBuilder.settingsGraph(
             onBack = { navController.popBackStack() },
             onEdit = { id -> navController.navigate(SettingsRoutes.pageEditor(id)) },
             onUse = { id -> navController.navigate(SettingsRoutes.useContent(id, page = true)) },
-            inputMethodNames = BuiltinTemplateSchemas.NAMES + state.value.schemes.associate { it.id to it.name },
+            inputMethodNames =
+                BuiltinTemplateSchemas.NAMES +
+                    state.value.sources
+                        .flatMap { it.schemes }
+                        .associate { it.id to it.name } +
+                    state.value.schemes.associate { it.id to it.name },
             families = familiesOfSchemes(state.value.schemes),
         )
     }

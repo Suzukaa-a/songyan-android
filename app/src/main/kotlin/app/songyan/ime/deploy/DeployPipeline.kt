@@ -473,21 +473,31 @@ class DeployPipeline(
         val total = archives.sumOf { it.bytes }.takeIf { it > 0 }
         val limit = schemeArchiveBytes
         var offset = 0L
-        return archives.mapIndexed { index, archive ->
-            val target = File(incoming, PINNED_PREFIX + index + ".zip")
-            val size =
-                fetcher.fetchArchive(
-                    archive.url,
-                    target,
-                    limit - offset,
-                    cancelled,
-                    DownloadProgress { bytes, _ -> progress.update(offset + bytes, total) },
-                    archive.sha256.ifEmpty { null },
-                )
-            offset += size
-            progress.update(offset, total)
-            target
-        }
+        val files =
+            archives.mapIndexed { index, archive ->
+                val target = File(incoming, PINNED_PREFIX + index + ".zip")
+                val size =
+                    fetcher.fetchArchive(
+                        archive.url,
+                        target,
+                        limit - offset,
+                        cancelled,
+                        DownloadProgress { bytes, announced ->
+                            // Single rolling-release archives report their exact Content-Length from
+                            // the server, whereas the catalogue byte count is only an estimate.
+                            val reportedTotal = if (archives.size == 1 && announced != null) announced else total
+                            progress.update(offset + bytes, reportedTotal)
+                        },
+                        archive.sha256.ifEmpty { null },
+                    )
+                offset += size
+                progress.update(offset, total)
+                target
+            }
+        // Always mark the download finished with the actual total so rolling releases whose size
+        // differs from the catalogue estimate flush immediately and switch the UI to importing.
+        progress.update(offset, offset)
+        return files
     }
 
     /**

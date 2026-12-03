@@ -680,11 +680,12 @@ internal class KeyboardSwitcherPanel(
         }
 
     private fun schemaLabel(id: String): String =
-        when (id) {
-            BuiltinTemplateSchemas.QUANPIN -> context.getString(R.string.ime_schema_quanpin)
-            BuiltinTemplateSchemas.FLYPY -> context.getString(R.string.ime_schema_flypy)
-            else -> schemaNames[id]?.takeIf { it.isNotBlank() } ?: BuiltinTemplateSchemas.NAMES[id] ?: id
-        }
+        resolveSchemaLabel(
+            id = id,
+            declaredName = schemaNames[id],
+            builtinQuanpin = context.getString(R.string.ime_schema_quanpin),
+            builtinFlypy = context.getString(R.string.ime_schema_flypy),
+        )
 
     private fun padding(dp: Int): Int = (dp * density).toInt()
 
@@ -736,4 +737,26 @@ internal fun layoutName(
         bundledLayoutNameRes(definition.id)?.let { return context.getString(it) }
     }
     return layoutName(context, kind)
+}
+
+/**
+ * Resolves the label shown on a schema chip. Only applies the localized built-in label when the
+ * schema carries no custom name (or still carries the built-in template's YAML name), so an
+ * imported package sharing an id such as `songyan_flypy` keeps its own declared name.
+ */
+internal fun resolveSchemaLabel(
+    id: String,
+    declaredName: String?,
+    builtinQuanpin: String,
+    builtinFlypy: String,
+): String {
+    val declared = declaredName?.trim()?.takeIf { it.isNotEmpty() }
+    val isBuiltinName = declared == null || declared == id || declared == BuiltinTemplateSchemas.NAMES[id]
+    if (isBuiltinName) {
+        when (id) {
+            BuiltinTemplateSchemas.QUANPIN -> return builtinQuanpin
+            BuiltinTemplateSchemas.FLYPY -> return builtinFlypy
+        }
+    }
+    return declared ?: BuiltinTemplateSchemas.NAMES[id] ?: id
 }

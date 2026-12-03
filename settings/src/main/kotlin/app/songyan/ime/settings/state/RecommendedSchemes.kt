@@ -58,7 +58,7 @@ private val SONGYAN_PINYIN_ARCHIVE =
     RecommendedArchive(
         url = "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip",
         sha256 = "",
-        bytes = 25_000_000,
+        bytes = 26_853_907,
     )
 
 private val RIME_ICE_ARCHIVE =

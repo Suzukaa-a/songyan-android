@@ -100,7 +100,7 @@ class RecommendedSchemesOrderTest {
         )
         assertEquals("https://github.com/Suzukaa-a/songyan-pinyin", top.homepage)
         assertEquals(listOf("GPL-3.0"), top.licenses)
-        assertEquals(25_000_000L, top.downloadBytes)
+        assertEquals(26_853_907L, top.downloadBytes)
         assertEquals("songyan-pinyin", ordered("zh-CN").first())
         assertEquals("songyan-pinyin", ordered("zh-Hans-CN").first())
         assertEquals("songyan-pinyin", ordered("en-US").first())

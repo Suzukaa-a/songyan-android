@@ -294,7 +294,8 @@ class DeployWorker private constructor(
             total: Long?,
         ) {
             val now = SystemClock.elapsedRealtime()
-            if (now - lastWrite < PROGRESS_INTERVAL_MS && bytes != total) return
+            val finished = total != null && bytes >= total
+            if (now - lastWrite < PROGRESS_INTERVAL_MS && !finished) return
             lastWrite = now
             val status = RequestStatus(RequestState.RUNNING, downloadedBytes = bytes, totalBytes = total)
             requestIds.forEach { id -> runCatching { requests.write(id, status) } }

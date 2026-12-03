@@ -69,6 +69,21 @@ class DictionaryLanguageTest {
     }
 
     @Test
+    fun importedTablesInSubdirectoriesAreReadWhileTraversalIsRefused() {
+        val dir = temp.newFolder("sub")
+        val dicts = File(dir, "dicts").apply { mkdirs() }
+        File(dir, "songyan_pinyin.dict.yaml").writeText(
+            "---\nname: songyan_pinyin\nversion: \"1\"\nimport_tables:\n  - dicts/songyan_base\n...\n",
+        )
+        File(dicts, "songyan_base.dict.yaml").writeText(
+            "---\nname: songyan_base\n...\n" + simplified.map { "$it\tx" }.joinToString("\n") + "\n",
+        )
+        assertEquals("zh-Hans", DictionaryLanguage.read(dir, "songyan_pinyin"))
+        assertNull(DictionaryLanguage.read(dir, "dicts/../escape"))
+        assertNull(DictionaryLanguage.read(dir, "/absolute"))
+    }
+
+    @Test
     fun aMissingDictionaryCannotBeTold() {
         val dir = temp.newFolder("empty")
         assertNull(DictionaryLanguage.read(dir, "nothing"))

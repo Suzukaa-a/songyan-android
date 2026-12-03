@@ -177,6 +177,34 @@ class MultiArchiveDeployTest {
         }
 
     @Test
+    fun rollingReleaseReportsFinishedProgressEvenWhenActualSizeDiffersFromCatalogueEstimate() =
+        runTest {
+            val archive = zip(MAIN_WRAPPER, dependencyFiles(DICTIONARY))
+            served[MAIN_URL] = archive
+            val actualSize = archive.size.toLong()
+            val seen = mutableListOf<Pair<Long, Long?>>()
+
+            // Both smaller and larger catalogue estimates must still finish with bytes == total.
+            for (estimate in listOf(actualSize - 100L, actualSize + 500L)) {
+                seen.clear()
+                val req =
+                    DeployRequest(
+                        "r-$estimate",
+                        DeployMode.IMPORT_SCHEME_URL,
+                        archives = listOf(PinnedArchive(MAIN_URL, "", estimate)),
+                    )
+                val status = pipeline.run(req, progress = { bytes, total -> seen += bytes to total })
+
+                assertEquals(status.problem, RequestState.SUCCEEDED, status.state)
+                assertEquals(
+                    "final progress must mark the download finished using actual bytes",
+                    actualSize to actualSize,
+                    seen.last(),
+                )
+            }
+        }
+
+    @Test
     fun theRequestCarriesItsPinnedArchivesAndAdvertisedSchemasThroughStringExtras() {
         val archives =
             listOf(

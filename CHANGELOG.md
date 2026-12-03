@@ -13,8 +13,13 @@
 ### 改进
 
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，支持均衡与激进档位下的输入停顿补全，连续输入长句时的首选准确率更高。
+- 正在使用松烟拼音时，设置首页「键盘」分区新增「松烟拼音设置」直达入口，无需层层进入方案详情。
 
 ### 修复
+
+- 下载松烟拼音等滚动更新方案完成后会立即切到「正在导入…」，不再在下载进度末尾停留直到部署完成。
+- 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
+- 键盘内切换菜单与布局页不再把松烟拼音的「松烟双拼·小鹤」误显示为「内置小鹤双拼」。
 
 - 「我的键盘」里没在使用的输入方案也会列出 14 键、18 键和 9 键，还没准备好的显示「正在准备…」，不再只显示 26 键。
 - 万象拼音等输入方案在「添加键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
@@ -34,8 +39,13 @@
 ### Improved
 
 - Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, adding pause-triggered sentence refinement on Balanced and Aggressive tiers for higher top-candidate accuracy on continuous typing.
+- When Songyan Pinyin is in use, the home screen now shows a direct "Songyan Pinyin settings" entry under Keyboard instead of requiring navigation through Input schemes.
 
 ### Fixed
+
+- Rolling-release downloads such as Songyan Pinyin now switch immediately from "Downloading…" to "Importing…" once the archive finishes downloading.
+- Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
+- The in-keyboard switcher and layout pages no longer mislabel Songyan Pinyin's Xiaohe input method as the built-in Xiaohe Shuangpin.
 
 - My Keyboards now lists 14-, 18- and 9-key keyboards for input schemes not in use, showing "Preparing…" until they are ready, instead of only 26 keys.
 - Add a keyboard again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.

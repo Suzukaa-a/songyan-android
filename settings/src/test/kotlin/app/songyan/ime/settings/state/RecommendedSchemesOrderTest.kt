@@ -95,7 +95,7 @@ class RecommendedSchemesOrderTest {
         val top = catalog.first()
         assertEquals("songyan-pinyin", top.id)
         assertEquals(
-            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip",
+            "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip",
             top.main.url,
         )
         assertEquals("https://github.com/Suzukaa-a/songyan-pinyin", top.homepage)

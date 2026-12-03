@@ -56,7 +56,7 @@ data class RecommendedScheme(
 // Official rolling release asset: updated on GitHub Releases without repinning a commit hash.
 private val SONGYAN_PINYIN_ARCHIVE =
     RecommendedArchive(
-        url = "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin-standard.zip",
+        url = "https://github.com/Suzukaa-a/songyan-pinyin/releases/latest/download/songyan-pinyin.zip",
         sha256 = "",
         bytes = 25_000_000,
     )

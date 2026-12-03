@@ -127,9 +127,12 @@ class AppSettingsStateSource(
         val stored = catalog.list()
         // A source that lists fine but lost files its manifest names is as unusable as one without manifest.
         val damaged = catalog.damaged()
-        val schemes = usable?.let { schemesOf(it, stored) }.orEmpty()
+        // The internal built-in starter is kept only for automated tests and engine fallback;
+        // never expose it as a user-facing input scheme on Android.
+        val visibleActive = usable?.takeIf { it.sourceId != SourceIds.BUILTIN }
+        val schemes = visibleActive?.let { schemesOf(it, stored) }.orEmpty()
         val user =
-            usable
+            visibleActive
                 ?.let { record ->
                     stored.firstOrNull { it.sourceId == record.sourceId }
                 }?.let(::dependencyUser)
@@ -169,9 +172,9 @@ class AppSettingsStateSource(
             stackedDictionaries = stackedDictionaries(stored, usable),
             sources =
                 (stored + catalog.listData())
-                    .filter { it.kind != SourceKind.BUILTIN || active?.sourceId == it.sourceId }
+                    .filter { it.kind != SourceKind.BUILTIN }
                     .map {
-                        sourceInfo(it, if (it.kind == SourceKind.BUILTIN) active else usable, activeSchemaId, user)
+                        sourceInfo(it, visibleActive, activeSchemaId, user)
                     } + damaged.map(::damagedInfo),
             otherSources =
                 SwitchTargets

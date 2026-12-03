@@ -107,8 +107,8 @@ object SongyanPinyinPatchContract {
 
     const val FUZZY_EMPTY_INCLUDE = "songyan_algebra:/fuzzy_empty"
 
-    const val GRAMMAR_EDGE_PENALTY = -4.0
-    const val GRAMMAR_NO_MODEL_EDGE_PENALTY = -4.0
+    const val GRAMMAR_EDGE_PENALTY = -8.0
+    const val GRAMMAR_NO_MODEL_EDGE_PENALTY = -5.0
     const val GRAMMAR_MAX_HOMOPHONES = 8
     const val LM_SENTENCE_PRIOR_WEIGHT = 0.25
 }

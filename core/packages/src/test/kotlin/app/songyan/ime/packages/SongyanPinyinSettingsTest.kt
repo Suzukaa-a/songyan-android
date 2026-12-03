@@ -6,6 +6,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class SongyanPinyinSettingsTest {
     @Test
@@ -84,7 +89,7 @@ class SongyanPinyinSettingsTest {
         assertTrue(
             defaultsYaml,
             defaultsYaml.contains(
-                "songyan_grammar:\n  edge_penalty: -4.0\n  no_model_edge_penalty: -4.0\n  max_homophones: 8\n",
+                "songyan_grammar:\n  edge_penalty: -8.0\n  no_model_edge_penalty: -5.0\n  max_homophones: 8\n",
             ),
         )
         assertTrue(defaultsYaml, defaultsYaml.contains("songyan_lm:\n  sentence_prior_weight: 0.25\n"))
@@ -283,6 +288,83 @@ class SongyanPinyinSettingsTest {
     }
 
     @Test
+    fun optionBPackagedArchiveEnablesOnlyFullPinyinWhileKeepingAllFourSchemasDiscoverable() {
+        val manifestYaml =
+            """
+            formatVersion: 1
+            id: songyan-pinyin
+            version: 1.0.0
+            kind: schema
+            name: 松烟拼音
+            schemaSettingsContractVersion: 1
+            settingsFile: songyan_app_settings.yaml
+            entrypoints:
+              primarySchema: songyan_pinyin
+              schemas:
+                - songyan_pinyin
+                - songyan_flypy
+                - songyan_double_pinyin
+                - songyan_mspy
+            """.trimIndent() + "\n"
+        val defaultYaml =
+            """
+            config_version: "1.0"
+            schema_list:
+              - schema: songyan_pinyin
+            """.trimIndent() + "\n"
+        val dictYaml = "---\nname: songyan_pinyin\nversion: '1'\n...\n松\tsong\n烟\tyan\n"
+        val entries =
+            linkedMapOf(
+                "songyan-pinyin/manifest.yaml" to manifestYaml,
+                "songyan-pinyin/default.yaml" to defaultYaml,
+                "songyan-pinyin/songyan_app_settings.yaml" to
+                    SongyanPinyinPatch.renderSettingsYaml(SongyanPinyinSettings.DEFAULT),
+                "songyan-pinyin/songyan_algebra.yaml" to "fuzzy_empty: []\n",
+                "songyan-pinyin/songyan_symbols.yaml" to "half_shape_paired: {}\n",
+                "songyan-pinyin/songyan_pinyin.dict.yaml" to dictYaml,
+                "songyan-pinyin/songyan_pinyin.schema.yaml" to
+                    minimalSchema("songyan_pinyin", "松烟拼音", "songyan_pinyin"),
+                "songyan-pinyin/songyan_flypy.schema.yaml" to
+                    minimalSchema("songyan_flypy", "松烟小鹤双拼", "songyan_pinyin"),
+                "songyan-pinyin/songyan_double_pinyin.schema.yaml" to
+                    minimalSchema("songyan_double_pinyin", "松烟自然码双拼", "songyan_pinyin"),
+                "songyan-pinyin/songyan_mspy.schema.yaml" to
+                    minimalSchema("songyan_mspy", "松烟微软双拼", "songyan_pinyin"),
+            )
+
+        val scratch = Files.createTempDirectory("songyan-option-b").toFile()
+        try {
+            val archive = File(scratch, "songyan-pinyin.zip")
+            archive.writeBytes(buildZip(entries))
+            val prepared = SchemePackageImportBuilder.prepare(archive, File(scratch, "out"))
+
+            // Option B: default.yaml enables ONLY songyan_pinyin so first deploy compiles a single prism.
+            assertEquals(listOf("songyan_pinyin"), prepared.schemaIds)
+            assertTrue(SongyanPinyinScheme.isSongyanPinyin(prepared.schemaIds))
+
+            val rootFiles =
+                prepared.root
+                    .listFiles()
+                    .orEmpty()
+                    .filter { it.isFile }
+                    .associate { it.name to it.readBytes() }
+            assertTrue(SongyanPinyinScheme.isSongyanPinyinSource(rootFiles))
+
+            // All 4 canonical input methods remain staged and discoverable in the package root.
+            val discoveredSchemas =
+                rootFiles.keys
+                    .filter { it.endsWith(".schema.yaml") }
+                    .map { it.removeSuffix(".schema.yaml") }
+            assertEquals(
+                listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+                SongyanPinyinScheme.targetSchemaIds(discoveredSchemas),
+            )
+        } finally {
+            scratch.deleteRecursively()
+        }
+    }
+
+    @Test
     fun jsonRoundTripNormalizesFuzzyPairOrderAndCoversAllElevenPairs() {
         val raw = SongyanPinyinSettings(fuzzyPairs = listOf("uan-uang", "unknown-pair", "z-zh", "z-zh"))
         val decoded = SongyanPinyinSettings.decode(raw.encode())
@@ -296,5 +378,33 @@ class SongyanPinyinSettingsTest {
                 .toSet()
                 .size,
         )
+    }
+
+    private fun minimalSchema(
+        schemaId: String,
+        name: String,
+        dictionary: String,
+    ): String =
+        """
+        schema:
+          schema_id: $schemaId
+          name: $name
+        engine:
+          translators:
+            - script_translator
+        translator:
+          dictionary: $dictionary
+        """.trimIndent() + "\n"
+
+    private fun buildZip(entries: Map<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((path, content) in entries) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
     }
 }

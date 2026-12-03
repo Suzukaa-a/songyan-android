@@ -492,6 +492,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun shutdown() {
+        tier3BurstSuppressed = false
         runCatching { engine.close() }
     }
 
@@ -683,8 +684,19 @@ class RimeEngineBackend(
     @Volatile
     private var neuralSuppressed = false
 
+    private var tier3BurstSuppressed = false
+
     override val supportsOnDemandTier3: Boolean
         get() = neuralModelLoaded && !neuralSuppressed && activeTier3OnDemand
+
+    override suspend fun setTier3BurstSuppressed(suppressed: Boolean) {
+        if (tier3BurstSuppressed == suppressed) return
+        if (!neuralModelLoaded && !tier3BurstSuppressed) return
+        tier3BurstSuppressed = suppressed
+        catchingNonCancellation {
+            engine.setProperty(PROP_TIER3, if (suppressed) "0" else "")
+        }
+    }
 
     private suspend fun refreshTier3OnDemand(schemaID: String) {
         if (schemaID.isEmpty()) {
@@ -993,6 +1005,7 @@ private const val PREDICTION_OPTION = "prediction"
 private const val MAX_NEURAL_CONTEXT_CHARS = 96
 private const val KEY_TIER3 = "songyan_lm/tier3"
 private const val KEY_TIER3_ON_DEMAND = "songyan_lm/tier3_on_demand"
+private const val PROP_TIER3 = "songyan_lm.tier3"
 
 private fun isYamlTrue(value: String?): Boolean =
     value != null &&

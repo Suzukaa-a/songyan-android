@@ -870,6 +870,10 @@ class KeyboardController(
         operations.trySend(
             ANY_GENERATION to {
                 queuedPresses--
+                // Reuse the existing fast-typing queue gate: while follow-up presses are already
+                // queued behind this one, skip synchronous Tier-3 generation and restore it once
+                // the burst settles on the final queued press.
+                session?.takeIf { ready }?.engine?.setTier3BurstSuppressed(queuedPresses > 0)
                 runOrHold(backspace, epoch, press)
             },
         )

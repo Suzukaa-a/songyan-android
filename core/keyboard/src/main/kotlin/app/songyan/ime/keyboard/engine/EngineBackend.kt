@@ -228,6 +228,12 @@ interface EngineBackend {
     val supportsOnDemandTier3: Boolean get() = false
 
     /**
+     * Suppresses synchronous Tier-3 candidate generation while follow-up presses are already queued
+     * in a fast-typing burst, restoring the schema's own Tier-3 setting once the burst settles.
+     */
+    suspend fun setTier3BurstSuppressed(suppressed: Boolean) {}
+
+    /**
      * Composition display request: when it returns true and a composition is active, the snapshot
      * must carry the highlighted candidate's trusted spelling. [InputSession] installs it for the
      * actual current layout, and it is evaluated inside the same engine call.

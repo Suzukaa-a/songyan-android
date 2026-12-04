@@ -9,18 +9,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -208,30 +210,22 @@ private fun SongyanPinyinSettingsBody(
     if (scriptOwned) {
         SupportingNote(userManagedText)
     } else {
-        val modes = ScriptMode.entries
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            modes.forEachIndexed { index, mode ->
-                SegmentedButton(
-                    selected = draft.scriptMode == mode,
-                    onClick = { viewModel.setScriptMode(mode) },
-                    enabled = editable,
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                ) {
-                    Text(
-                        stringResource(
-                            when (mode) {
-                                ScriptMode.SIMPLIFIED -> R.string.songyan_pinyin_script_simplified
-                                ScriptMode.TRADITIONAL -> R.string.songyan_pinyin_script_traditional
-                                ScriptMode.TRADITIONAL_TW -> R.string.songyan_pinyin_script_tw
-                                ScriptMode.TRADITIONAL_HK -> R.string.songyan_pinyin_script_hk
-                            },
-                        ),
-                    )
-                }
-            }
-        }
+        SingleChoiceChipGroup(
+            options = ScriptMode.entries,
+            selected = draft.scriptMode,
+            enabled = editable,
+            label = { mode ->
+                stringResource(
+                    when (mode) {
+                        ScriptMode.SIMPLIFIED -> R.string.songyan_pinyin_script_simplified
+                        ScriptMode.TRADITIONAL -> R.string.songyan_pinyin_script_traditional
+                        ScriptMode.TRADITIONAL_TW -> R.string.songyan_pinyin_script_tw
+                        ScriptMode.TRADITIONAL_HK -> R.string.songyan_pinyin_script_hk
+                    },
+                )
+            },
+            onSelect = viewModel::setScriptMode,
+        )
         if (draft.scriptMode == ScriptMode.TRADITIONAL_TW) {
             SwitchRow(
                 title = stringResource(R.string.songyan_pinyin_tw_phrases_title),
@@ -305,57 +299,41 @@ private fun SongyanPinyinSettingsBody(
     if (punctOwned) {
         SupportingNote(userManagedText)
     } else {
-        val punctModes = PunctuationMode.entries
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            punctModes.forEachIndexed { index, mode ->
-                SegmentedButton(
-                    selected = draft.punctuationMode == mode,
-                    onClick = { viewModel.setPunctuationMode(mode) },
-                    enabled = editable,
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = punctModes.size),
-                ) {
-                    Text(
-                        stringResource(
-                            when (mode) {
-                                PunctuationMode.CHINESE_FULL -> R.string.songyan_pinyin_punct_chinese
-                                PunctuationMode.ENGLISH_HALF -> R.string.songyan_pinyin_punct_english
-                            },
-                        ),
-                    )
-                }
-            }
-        }
+        SingleChoiceChipGroup(
+            options = PunctuationMode.entries,
+            selected = draft.punctuationMode,
+            enabled = editable,
+            label = { mode ->
+                stringResource(
+                    when (mode) {
+                        PunctuationMode.CHINESE_FULL -> R.string.songyan_pinyin_punct_chinese
+                        PunctuationMode.ENGLISH_HALF -> R.string.songyan_pinyin_punct_english
+                    },
+                )
+            },
+            onSelect = viewModel::setPunctuationMode,
+        )
         Text(
             text = stringResource(R.string.songyan_pinyin_paired_punct_title),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
-        val styles = PairedPunctuationStyle.entries
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            styles.forEachIndexed { index, style ->
-                SegmentedButton(
-                    selected = draft.pairedPunctuationStyle == style,
-                    onClick = { viewModel.setPairedPunctuationStyle(style) },
-                    enabled = editable,
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = styles.size),
-                ) {
-                    Text(
-                        stringResource(
-                            when (style) {
-                                PairedPunctuationStyle.PAIRED -> R.string.songyan_pinyin_paired_style_paired
-                                PairedPunctuationStyle.CORNER -> R.string.songyan_pinyin_paired_style_corner
-                                PairedPunctuationStyle.STANDARD -> R.string.songyan_pinyin_paired_style_standard
-                            },
-                        ),
-                    )
-                }
-            }
-        }
+        SingleChoiceChipGroup(
+            options = PairedPunctuationStyle.entries,
+            selected = draft.pairedPunctuationStyle,
+            enabled = editable,
+            label = { style ->
+                stringResource(
+                    when (style) {
+                        PairedPunctuationStyle.PAIRED -> R.string.songyan_pinyin_paired_style_paired
+                        PairedPunctuationStyle.CORNER -> R.string.songyan_pinyin_paired_style_corner
+                        PairedPunctuationStyle.STANDARD -> R.string.songyan_pinyin_paired_style_standard
+                    },
+                )
+            },
+            onSelect = viewModel::setPairedPunctuationStyle,
+        )
         SwitchRow(
             title = stringResource(R.string.songyan_pinyin_full_shape_title),
             subtitle = stringResource(R.string.songyan_pinyin_full_shape_body),
@@ -557,6 +535,49 @@ private fun modelSpecLabel(spec: ModelFileSpec): String =
         SongyanPinyinPatchContract.SONGYAN_LM_50M_FILE -> stringResource(R.string.models_name_songyan_lm_50m)
         else -> spec.fileName
     }
+
+/**
+ * Flowing single-choice chips keep longer localized labels (such as English or Japanese script
+ * names) on a single line with uniform pill height instead of wrapping unevenly inside narrow
+ * segmented columns.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> SingleChoiceChipGroup(
+    options: List<T>,
+    selected: T,
+    enabled: Boolean,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (option in options) {
+            val isSelected = option == selected
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(option) },
+                enabled = enabled,
+                leadingIcon =
+                    if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                label = { Text(label(option), maxLines = 1) },
+            )
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

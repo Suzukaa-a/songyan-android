@@ -3,9 +3,13 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.songyan.ime.packages.EngineFeatureReport.Availability
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
+import app.songyan.ime.settings.state.EngineFeaturesGateway
+import app.songyan.ime.settings.state.EngineFeaturesHolder
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinHolder
@@ -39,6 +43,8 @@ data class SongyanPinyinUiState(
     val failure: String? = null,
     val failureRetryable: Boolean = false,
     val savedNotice: Boolean = false,
+    val typoCorrection: Availability = Availability.UNSUPPORTED,
+    val typoCorrectionOn: Boolean = false,
 ) {
     val activeTier: PerformanceTier get() = saved.performanceTier
 
@@ -66,6 +72,7 @@ data class SongyanPinyinUiState(
  */
 class SongyanPinyinViewModel(
     private val gateway: SongyanPinyinGateway = SongyanPinyinHolder.current,
+    private val featuresGateway: EngineFeaturesGateway = EngineFeaturesHolder.current,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(SongyanPinyinUiState(loading = gateway.available))
     val uiState: StateFlow<SongyanPinyinUiState> = mutable.asStateFlow()
@@ -87,6 +94,7 @@ class SongyanPinyinViewModel(
         mutable.update { it.copy(loading = true, failure = null, failureRetryable = false) }
         viewModelScope.launch {
             val snapshot = gateway.load(sourceId, schemaIds)
+            val featureSnapshot = featuresGateway.load(SongyanPinyinScheme.PRIMARY_SCHEMA_ID)
             if (snapshot == null) {
                 mutable.value = SongyanPinyinUiState(loading = false, available = false)
             } else {
@@ -100,7 +108,52 @@ class SongyanPinyinViewModel(
                         userOwned = snapshot.userOwned,
                         installedGrammarFiles = snapshot.installedGrammarFiles,
                         installedNeuralFiles = snapshot.installedNeuralFiles,
+                        typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
+                        typoCorrectionOn = featureSnapshot?.typoCorrectionOn == true,
                     )
+            }
+        }
+    }
+
+    /** Toggles adjacent-key typo correction (26-key) exclusively for Songyan Pinyin. */
+    fun setTypoCorrection(enabled: Boolean) {
+        val state = mutable.value
+        if (!state.available || state.saving || state.typoCorrection != Availability.AVAILABLE) return
+        if (enabled == state.typoCorrectionOn) return
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = false,
+                transfer = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result = featuresGateway.setTypoCorrection(enabled)
+            val refreshed = featuresGateway.load(SongyanPinyinScheme.PRIMARY_SCHEMA_ID)
+            when (result) {
+                FeatureChangeResult.Success ->
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
+                            typoCorrectionOn = refreshed?.typoCorrectionOn ?: enabled,
+                            savedNotice = true,
+                        )
+                    }
+                is FeatureChangeResult.Failure ->
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
+                            typoCorrectionOn = refreshed?.typoCorrectionOn ?: current.typoCorrectionOn,
+                            failure = result.message,
+                            failureRetryable = false,
+                            savedNotice = false,
+                        )
+                    }
             }
         }
     }

@@ -2,6 +2,8 @@ package app.songyan.ime.deploy
 
 import app.songyan.ime.packages.EngineFeatureReport
 import app.songyan.ime.packages.EngineFeatureReport.Availability
+import app.songyan.ime.packages.EngineFeatureSettings
+import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
 import app.songyan.ime.storage.SourceIds
 import app.songyan.ime.userconfig.UserConfigEditor
@@ -289,6 +291,11 @@ class UserConfigDeployTest {
     fun patchFailuresPreserveTheFilenameAndOriginalError() =
         runTest {
             importPackage()
+            EngineFeatureStore(storage).write(
+                EngineFeatureSettings(
+                    grammar = mapOf("rime_ice" to EngineFeatureSettings.GrammarChoice(model = null)),
+                ),
+            )
             val active = publisher.readActive()!!
             runner.compiledYaml["rime_ice.schema.yaml"] =
                 File("../core/rime/src/main/assets/rime/builtin/songyan_quanpin.schema.yaml")

@@ -38,7 +38,7 @@ class SettingsSearchTest {
 
     @Test
     fun theSectionAndTheKeywordsAreSearchedToo() {
-        assertEquals(listOf("模糊音", "错键纠正"), titles("联想"))
+        assertEquals(listOf("按键音"), titles("输入选项").drop(1))
         assertEquals(listOf("输入选项"), titles("按键反馈"))
     }
 

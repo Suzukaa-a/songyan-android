@@ -90,9 +90,9 @@ fun InputOptionsScreen(
     keyFeedback: KeyFeedbackSettings,
     onKeyFeedbackChanged: (KeyFeedbackSettings) -> Unit,
     onBack: (() -> Unit)?,
-    onOpenFeatures: () -> Unit = {},
     onOpenToolbar: () -> Unit = {},
     onOpenShuangpinHints: () -> Unit = {},
+    isSongyanPinyinActive: Boolean = false,
     engineOptions: EngineOptionsUiState = EngineOptionsUiState(),
     onEngineOptionChanged: (String, Boolean) -> Unit = { _, _ -> },
     system: SystemFeedbackState = rememberSystemFeedbackState(),
@@ -132,17 +132,14 @@ fun InputOptionsScreen(
                 onSideMargin = onSideMarginChanged,
             )
             SettingsRow(
-                title = stringResource(R.string.features_title),
-                subtitle = stringResource(R.string.features_entry_body),
-                onClick = onOpenFeatures,
-            )
-            SettingsRow(
                 title = stringResource(R.string.shuangpin_title),
                 subtitle = stringResource(R.string.shuangpin_footer),
                 onClick = onOpenShuangpinHints,
             )
 
-            EngineOptionsSection(engineOptions, onEngineOptionChanged)
+            if (!isSongyanPinyinActive) {
+                EngineOptionsSection(engineOptions, onEngineOptionChanged)
+            }
 
             SectionHeader(stringResource(R.string.options_reading_section))
             Column(modifier = Modifier.selectableGroup()) {

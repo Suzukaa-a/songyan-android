@@ -63,6 +63,7 @@ import app.songyan.ime.keyboard.support.SettingsTarget
 import app.songyan.ime.layout.KeyboardCompositionKey
 import app.songyan.ime.layout.LayoutInput
 import app.songyan.ime.layout.compositionKey
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.platform.SystemAction
 import app.songyan.ime.settings.platform.openInputMethodSettings
@@ -726,7 +727,12 @@ private fun NavGraphBuilder.settingsGraph(
             LaunchedEffect(optionsSchema) { engineOptionsModel.show(optionsSchema) }
             // Back from the features page or another app: the stored choices may have moved on.
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { engineOptionsModel.reload() }
+            val isSongyanPinyinActive =
+                state.value.sources
+                    .firstOrNull { it.inUse }
+                    ?.let { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) } == true
             InputOptionsScreen(
+                isSongyanPinyinActive = isSongyanPinyinActive,
                 engineOptions = engineOptions,
                 onEngineOptionChanged = engineOptionsModel::set,
                 keyFeedback = state.value.keyFeedback,
@@ -753,7 +759,6 @@ private fun NavGraphBuilder.settingsGraph(
                 onSideMarginChanged = viewModel::setSideMarginPerMille,
                 onReadingPlacementChanged = viewModel::setReadingPlacement,
                 onBack = topBack(navController),
-                onOpenFeatures = { navController.navigate(SettingsRoutes.FEATURES) },
                 onOpenToolbar = { navController.navigate(SettingsRoutes.TOOLBAR) },
                 onOpenShuangpinHints = { navController.navigate(SettingsRoutes.SHUANGPIN) },
             )

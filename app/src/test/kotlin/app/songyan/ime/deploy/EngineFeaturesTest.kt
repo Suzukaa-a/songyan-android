@@ -85,28 +85,47 @@ class EngineFeaturesTest {
         ).schemas.getValue(id)
 
     @Test
-    fun typoCorrectionIsOnByDefaultAndFuzzyPinyinFollowsTheChosenPairs() =
+    fun typoCorrectionAppliesToSongyanPinyinAndLeavesThirdPartySchemesUntouched() =
         runBlocking {
-            val (dirs, engine) = setUp()
+            // Non-Songyan scheme receives no typo, fuzzy, or legacy prediction patch.
+            val (thirdPartyDirs, thirdPartyEngine) = setUp()
+            val thirdPartyChanged =
+                features(thirdPartyDirs, EngineFeatureSettings(fuzzyPinyin = mapOf(id to listOf("z-zh"))))
+                    .apply(thirdPartyEngine)
+            assertTrue(thirdPartyChanged.isEmpty())
+            assertFalse(File(thirdPartyDirs.work, "$id.custom.yaml").exists())
+            val thirdPartyReport = report(thirdPartyDirs)
+            assertEquals(Availability.UNSUPPORTED, thirdPartyReport.typoCorrection)
+            assertEquals(Availability.UNSUPPORTED, thirdPartyReport.fuzzyPinyin)
+            assertEquals(Availability.UNSUPPORTED, thirdPartyReport.prediction)
 
+            // Songyan Pinyin gets typo correction on by default.
+            val spSource = temp.newFolder("sp_source")
+            val spWork = temp.newFolder("sp_work")
+            val spEngine = FakeEngine(spWork)
+            val spId = "songyan_pinyin"
+            val spSchema = schemaText.replace("schema_id: $id", "schema_id: $spId")
+            File(spSource, "$spId.schema.yaml").writeText(spSchema)
+            File(spEngine.compiledDir, "$spId.schema.yaml").writeText(spSchema)
             val changed =
-                features(dirs, EngineFeatureSettings(fuzzyPinyin = mapOf(id to listOf("z-zh", "unknown"))))
-                    .apply(engine)
-
-            assertEquals(setOf(id), changed)
-            assertEquals(listOf(File(dirs.source, "$id.schema.yaml")), engine.deployed)
-            val custom = File(dirs.work, "$id.custom.yaml").readText()
+                EngineFeatures(
+                    EngineFeatureSettings(),
+                    spSource,
+                    spWork,
+                    listOf(spId),
+                    predictionDatabase = false,
+                    grammarModels = emptySet(),
+                ).apply(spEngine)
+            assertEquals(setOf(spId), changed)
+            val custom = File(spWork, "$spId.custom.yaml").readText()
             assertTrue(custom, custom.contains("# Rx: songyan:typo-correction: {"))
             assertTrue(custom, custom.contains("translator/enable_correction: true"))
-            assertTrue(custom, custom.contains("# Rx: songyan:fuzzy-pinyin: {"))
-            assertTrue(custom, custom.contains("\"fuzz/^zh/z/\""))
-            val report = report(dirs)
-            assertEquals(Availability.AVAILABLE, report.typoCorrection)
-            assertEquals(Availability.AVAILABLE, report.fuzzyPinyin)
-            assertEquals(Availability.AVAILABLE, report.prediction)
-            // The fake engine compiles nothing, so the report shows what the build really does.
-            assertFalse(report.typoCorrectionOn)
-            assertTrue(report.fuzzyPairs.isEmpty())
+            val spReport =
+                requireNotNull(
+                    EngineFeatureReport.decode(File(spEngine.compiledDir, EngineFeatureReport.FILE_NAME).readText()),
+                ).schemas.getValue(spId)
+            assertEquals(Availability.AVAILABLE, spReport.typoCorrection)
+            assertFalse(spReport.typoCorrectionOn)
         }
 
     @Test
@@ -125,32 +144,40 @@ class EngineFeaturesTest {
     fun thePackagesOwnCustomFileIsKeptAndWhatItSetsIsLeftToIt() =
         runBlocking {
             val own = "patch:\n  translator/enable_correction: false\n  menu/page_size: 7\n"
-            val (dirs, engine) = setUp(packageCustom = own)
+            val (dirs, engine) = setUp()
+            val spId = "songyan_pinyin"
+            val spSchema = schemaText.replace("schema_id: $id", "schema_id: $spId")
+            File(dirs.source, "$spId.schema.yaml").writeText(spSchema)
+            File(engine.compiledDir, "$spId.schema.yaml").writeText(spSchema)
+            File(dirs.source, "$spId.custom.yaml").writeText(own)
 
-            features(dirs, EngineFeatureSettings(fuzzyPinyin = mapOf(id to listOf("n-l")))).apply(engine)
+            EngineFeatures(
+                EngineFeatureSettings(typoCorrection = true),
+                dirs.source,
+                dirs.work,
+                listOf(spId),
+                predictionDatabase = false,
+                grammarModels = emptySet(),
+            ).apply(engine)
 
-            val custom = File(dirs.work, "$id.custom.yaml").readText()
-            assertTrue(custom, custom.contains("menu/page_size: 7"))
-            assertFalse(custom, custom.contains("# Rx: songyan:typo-correction: {"))
-            assertTrue(custom, custom.contains("\"fuzz/^n/l/\""))
-            assertEquals(Availability.SCHEME, report(dirs).typoCorrection)
-            assertEquals(own, File(dirs.source, "$id.custom.yaml").readText())
+            val spReport =
+                requireNotNull(
+                    EngineFeatureReport.decode(File(dirs.engine.compiledDir, EngineFeatureReport.FILE_NAME).readText()),
+                ).schemas.getValue(spId)
+            assertEquals(Availability.SCHEME, spReport.typoCorrection)
+            assertEquals(own, File(dirs.source, "$spId.custom.yaml").readText())
         }
 
     @Test
-    fun predictionNeedsTheDatabaseAndASchemeThatAlreadyFuzzesKeepsItsOwnRules() =
+    fun thirdPartySchemesNeverReceiveLegacyPredictionOrFuzzyPatches() =
         runBlocking {
-            val fuzzed = schemaText.replace("  algebra: []\n", "  algebra:\n    - fuzz/^ch/c/\n")
-            val (dirs, engine) = setUp(compiled = fuzzed)
+            val (dirs, engine) = setUp()
 
-            features(dirs, EngineFeatureSettings(typoCorrection = false), database = false).apply(engine)
+            features(dirs, EngineFeatureSettings(typoCorrection = true, prediction = true), database = true)
+                .apply(engine)
+
             assertTrue(engine.deployed.isEmpty())
-
-            features(dirs, EngineFeatureSettings(typoCorrection = false), database = true).apply(engine)
-            val custom = File(dirs.work, "$id.custom.yaml").readText()
-            assertTrue(custom, custom.contains("engine/processors/@before 0: predictor"))
-            assertTrue(custom, custom.contains("predictor/db: songyan-predict.db"))
-            assertEquals(Availability.SCHEME, report(dirs).fuzzyPinyin)
+            assertFalse(File(dirs.work, "$id.custom.yaml").exists())
         }
 
     @Test
@@ -248,17 +275,22 @@ class EngineFeaturesTest {
     fun removingTheUsersModelPatchLeavesTheAppsGeneratedBlocksAvailable() =
         runBlocking {
             val (dirs, engine) = setUp()
+            val model = "songyan_gram_2m.sygr"
+            val settings =
+                EngineFeatureSettings(
+                    grammar = mapOf(id to EngineFeatureSettings.GrammarChoice(model = model)),
+                )
             val custom = File(dirs.work, "$id.custom.yaml")
             custom.writeText("patch:\n  grammar/language: upstream\n")
-            features(dirs, EngineFeatureSettings()).apply(engine)
+            features(dirs, settings, grammarModels = setOf(model)).apply(engine)
             assertEquals(Availability.SCHEME, report(dirs).grammar)
 
             custom.delete()
-            features(dirs, EngineFeatureSettings()).apply(engine)
+            features(dirs, settings, grammarModels = setOf(model)).apply(engine)
             assertEquals(Availability.AVAILABLE, report(dirs).grammar)
             assertTrue(custom.isFile)
 
-            features(dirs, EngineFeatureSettings()).apply(engine)
+            features(dirs, settings, grammarModels = setOf(model)).apply(engine)
             assertEquals(Availability.AVAILABLE, report(dirs).grammar)
         }
 
@@ -341,9 +373,16 @@ class EngineFeaturesTest {
     @Test
     fun aPatchedInputMethodLibrimeRefusesFailsTheDeployment() {
         val (dirs, engine) = setUp()
+        val model = "songyan_gram_2m.sygr"
+        val settings =
+            EngineFeatureSettings(
+                grammar = mapOf(id to EngineFeatureSettings.GrammarChoice(model = model)),
+            )
         engine.compiles = false
         val failure =
-            runCatching { runBlocking { features(dirs, EngineFeatureSettings()).apply(engine) } }.exceptionOrNull()
+            runCatching {
+                runBlocking { features(dirs, settings, grammarModels = setOf(model)).apply(engine) }
+            }.exceptionOrNull()
         assertTrue(failure is DeployException)
     }
 

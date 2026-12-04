@@ -109,7 +109,13 @@ internal class EngineFeatures(
 
         var typo = Availability.UNSUPPORTED
         var typoTarget: TypoCorrection.Target? = null
-        val typoEligibility = TypoCorrection.eligibility(compiled, id)
+        // Typo correction is managed exclusively for Songyan Pinyin; third-party recipes are never patched.
+        val typoEligibility =
+            if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
+                TypoCorrection.eligibility(compiled, id)
+            } else {
+                null
+            }
         if (typoEligibility is TypoCorrection.Eligibility.Eligible) {
             typoTarget = typoEligibility.target
             if (TypoCorrection.userOwnsSetting(packageCustom, REFERENCE)) {
@@ -128,31 +134,11 @@ internal class EngineFeatures(
             }
         }
 
-        var fuzzy = Availability.UNSUPPORTED
-        var fuzzyRules = emptyList<String>()
-        val fuzzyTarget = FuzzyPinyin.eligibility(compiled, id).target
-        if (fuzzyTarget != null) {
-            val algebra = FuzzyPinyin.compiledAlgebra(compiled, id)
-            fuzzy =
-                when {
-                    FuzzyPinyin.userOwnsSetting(packageCustom, REFERENCE) -> Availability.SCHEME
-                    algebra == null || algebra.any(::isFuzzyRule) -> Availability.SCHEME
-                    !isFullPinyin(id, engine) -> Availability.UNSUPPORTED
-                    else -> Availability.AVAILABLE
-                }
-            val pairs = settings.fuzzyPairs(id)
-            // Songyan Pinyin applies its 11 fuzzy presets via songyan_app_settings.yaml without touching *.custom.yaml.
-            val songyanHandlesFuzzy =
-                isSongyanPinyinPackage &&
-                    SongyanPinyinScheme.isKnownSchema(id) &&
-                    settings.songyanPinyin.normalizedFuzzyPairs.isNotEmpty()
-            if (fuzzy == Availability.AVAILABLE && pairs.isNotEmpty() && !songyanHandlesFuzzy) {
-                fuzzyRules = FuzzyPinyin.rules(pairs).orEmpty()
-                recipes += FuzzyPinyin.make(mapOf(id to pairs), listOf(fuzzyTarget))
-            }
-        }
+        // Generic fuzzy pinyin and legacy predict.db patches are retired; Songyan Pinyin manages
+        // fuzzy pairs and neural prediction natively in songyan_app_settings.yaml.
+        val fuzzy = Availability.UNSUPPORTED
+        val fuzzyRules = emptyList<String>()
 
-        // Lua goes before prediction: its block assigns whole engine lists, prediction inserts into them.
         var lua = Availability.UNSUPPORTED
         val luaState = LuaComponents.state(compiled, id)
         if (luaState != null && luaState.components.isNotEmpty()) {
@@ -168,20 +154,7 @@ internal class EngineFeatures(
             }
         }
 
-        val prediction =
-            when (val eligibility = Prediction.eligibility(compiled, id)) {
-                is Prediction.Eligibility.Eligible ->
-                    if (Prediction.userOwnsSetting(packageCustom, REFERENCE)) {
-                        Availability.SCHEME
-                    } else {
-                        if (settings.prediction && predictionDatabase) {
-                            recipes += Prediction.make(enabling = listOf(eligibility.target))
-                        }
-                        Availability.AVAILABLE
-                    }
-                Prediction.Eligibility.SourceManaged -> Availability.SCHEME
-                else -> Availability.UNSUPPORTED
-            }
+        val prediction = Availability.UNSUPPORTED
 
         var grammar = Availability.UNSUPPORTED
         val binding =
@@ -299,19 +272,6 @@ internal class EngineFeatures(
      */
     private fun customFile(id: String): File? =
         File(workDir, "$id.custom.yaml").takeIf { it.isFile } ?: File(sourceDir, "$id.custom.yaml").takeIf { it.isFile }
-
-    private suspend fun isFullPinyin(
-        id: String,
-        engine: DeployedEngine,
-    ): Boolean {
-        // A pinyin syllable inventory is small; a code inventory past the fold budget is not pinyin.
-        val bytes = engine.sourceProjection(id)?.takeIf { it.size <= CompactSchemaAdapter.FOLD_PROJECTION_BYTES }
-        val projection = bytes?.let(CompactSchemaAdapter.SourceProjection::decode) ?: return false
-        return CompactSchemaAdapter.isCanonicalPinyinDomainAllowingBenignExtras(projection.syllables.map { it.token })
-    }
-
-    private fun isFuzzyRule(rule: String): Boolean =
-        rule.startsWith("fuzz/") || (rule.startsWith("derive/") && rule.endsWith("/fuzz/"))
 
     /**
      * Whether the custom file, outside our own managed blocks (which a choice writes there), picks

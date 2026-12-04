@@ -3,8 +3,8 @@
   "id" : "builtin-bamboo",
   "keycap" : {
     "borderWidth" : 0,
-    "cornerRadius" : 6,
-    "shadow" : "none"
+    "cornerRadius" : 8,
+    "shadow" : "subtle"
   },
   "name" : "青竹",
   "spacing" : {

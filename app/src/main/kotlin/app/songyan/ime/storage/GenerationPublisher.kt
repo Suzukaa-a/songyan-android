@@ -94,15 +94,14 @@ class GenerationPublisher(
             }
             if (extraResources.isNotEmpty()) syncDirectory(File(temp, RESOURCES))
             val prebuilt = File(resourcesDir, BUILD)
-            val shared: ((File, File, File?) -> Unit)? =
-                if (prebuilt.listFiles().orEmpty().any { it.isFile && PrebuiltResourceStore.isBin(it.name) }) {
-                    PrebuiltResourceStore(storage).let { store ->
-                        { work: File, destination: File, input: File? ->
-                            store.publish(resourcesDir, input, work, destination, generation, sourceId, revision)
-                        }
+            // Deduplicate compiled .table.bin / .reverse.bin / .prism.bin across generations via
+            // symlinks into PrebuiltResourceStore (Android SELinux denies hard-links, so without
+            // this every retained/leased generation duplicates hundreds of MB of compiled tables).
+            val shared: ((File, File, File?) -> Unit) =
+                PrebuiltResourceStore(storage).let { store ->
+                    { work: File, destination: File, input: File? ->
+                        store.publish(resourcesDir, input, work, destination, generation, sourceId, revision)
                     }
-                } else {
-                    null
                 }
             copyBuild(compiledDir, prebuilt, File(temp, BUILD), files, shared)
             val record =

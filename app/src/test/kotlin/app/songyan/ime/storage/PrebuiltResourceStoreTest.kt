@@ -111,4 +111,44 @@ class PrebuiltResourceStoreTest {
         assertEquals("new", table(third).readText())
         assertTrue(publisher.isComplete(third))
     }
+
+    @Test
+    fun compiledTablesWithoutPrebuiltSourceAreDeduplicatedAcrossGenerations() {
+        val source =
+            storage.sourceDir("scheme-songyan-pinyin").also { dir ->
+                dir.mkdirs()
+                File(dir, "default.yaml").writeText("schema_list:\n  - schema: songyan_pinyin\n")
+                File(dir, "songyan_pinyin.schema.yaml").writeText("schema:\n  schema_id: songyan_pinyin\n")
+                SourceCatalog.write(
+                    dir,
+                    SourceManifest(
+                        "scheme-songyan-pinyin",
+                        SourceKind.SCHEME,
+                        "松烟拼音",
+                        listOf(SourceScheme("songyan_pinyin", "松烟拼音")),
+                        "r1",
+                    ),
+                )
+            }
+        val work1 =
+            Files.createTempDirectory(files.toPath(), "work1").toFile().also { dir ->
+                File(dir, "default.yaml").writeText("compiled: true\n")
+                File(dir, "songyan_pinyin.schema.yaml").writeText("schema:\n  schema_id: songyan_pinyin\n")
+                File(dir, "songyan_base.table.bin").writeText("big-table-bytes")
+            }
+        val first = publisher.publish(source, work1, "scheme-songyan-pinyin", "songyan_pinyin", "r1")
+        GenerationLease(storage).hold(listOf(first.generation))
+        val work2 =
+            Files.createTempDirectory(files.toPath(), "work2").toFile().also { dir ->
+                File(dir, "default.yaml").writeText("compiled: true\n")
+                File(dir, "songyan_pinyin.schema.yaml").writeText("schema:\n  schema_id: songyan_pinyin\n")
+                File(dir, "songyan_base.table.bin").writeText("big-table-bytes")
+            }
+        val second = publisher.publish(source, work2, "scheme-songyan-pinyin", "songyan_pinyin", "r2")
+        val firstBin = File(storage.generationDir(first.generation), "build/songyan_base.table.bin")
+        val secondBin = File(storage.generationDir(second.generation), "build/songyan_base.table.bin")
+        assertTrue(Files.isSameFile(firstBin.toPath(), secondBin.toPath()))
+        assertTrue(publisher.isComplete(first))
+        assertTrue(publisher.isComplete(second))
+    }
 }

@@ -33,8 +33,8 @@
     "id" : "system-default",
     "keycap" : {
       "borderWidth" : 0,
-      "cornerRadius" : 6,
-      "shadow" : "none"
+      "cornerRadius" : 8,
+      "shadow" : "subtle"
     },
     "name" : "系统默认",
     "spacing" : {
@@ -51,30 +51,30 @@
     "variants" : {
       "dark" : {
         "colors" : {
-          "accent" : "#4C65A6",
-          "accentText" : "#F0F5FC",
-          "border" : "#808080",
-          "control" : "#363940",
-          "key" : "#44474E",
-          "panel" : "#25272C",
-          "pressed" : "#5A626F",
-          "secondaryText" : "#BDC3CD",
-          "selected" : "#3B536F",
-          "text" : "#F4F5F7"
+          "accent" : "#0A74E6",
+          "accentText" : "#FFFFFF",
+          "border" : "#4A4D55",
+          "control" : "#3B3D43",
+          "key" : "#585A60",
+          "panel" : "#222326",
+          "pressed" : "#6E717A",
+          "secondaryText" : "#FFFFFF",
+          "selected" : "#2B496E",
+          "text" : "#F7F8FA"
         }
       },
       "light" : {
         "colors" : {
-          "accent" : "#44598F",
+          "accent" : "#006CE6",
           "accentText" : "#FFFFFF",
           "border" : "#777777",
-          "control" : "#CBD0D8",
+          "control" : "#C3C8D1",
           "key" : "#FFFFFF",
-          "panel" : "#DFE2E7",
-          "pressed" : "#BEC8D6",
-          "secondaryText" : "#505863",
-          "selected" : "#CCDBEE",
-          "text" : "#252930"
+          "panel" : "#DFE2E8",
+          "pressed" : "#CDD3DD",
+          "secondaryText" : "#5E6570",
+          "selected" : "#D2E4FA",
+          "text" : "#1C1E21"
         }
       }
     }

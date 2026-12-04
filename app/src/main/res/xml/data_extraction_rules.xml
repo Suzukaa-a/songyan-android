@@ -45,6 +45,7 @@
         <include domain="file" path="datastore" />
         <include domain="sharedpref" path="quick_insert.xml" />
         <exclude domain="file" path="rime/sources/songyan-builtin" />
+        <exclude domain="file" path="rime/sources/.compiled/generation" />
         <exclude domain="file" path="rime/features/features.lock" />
         <exclude domain="file" path="content/clipboard.json" />
         <exclude domain="file" path="content/.lock" />

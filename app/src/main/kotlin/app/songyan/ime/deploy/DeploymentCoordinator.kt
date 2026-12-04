@@ -18,6 +18,7 @@ import app.songyan.ime.storage.BuiltinSchemes
 import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
 import app.songyan.ime.storage.InputSchemeSetup
+import app.songyan.ime.storage.PrebuiltResourceStore
 import app.songyan.ime.storage.PublicationRecord
 import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SourceIds
@@ -298,6 +299,7 @@ class DeploymentCoordinator(
                 moveDirectory(sourceDir, File(trashed, TRASH_TREE))
                 val stacked = storage.stackedDictionaryDir(sourceId)
                 if (stacked.isDirectory) moveDirectory(stacked, File(trashed, TRASH_STACKED))
+                storage.trashDir.setLastModified(System.currentTimeMillis())
             } else {
                 if (sourceDir.exists() && !sourceDir.deleteRecursively()) {
                     throw DeployException("cannot delete source directory: $sourceDir")
@@ -305,6 +307,7 @@ class DeploymentCoordinator(
                 // A stacked dictionary belongs to its package; without the package nothing can use it.
                 storage.stackedDictionaryDir(sourceId).deleteRecursively()
             }
+            PrebuiltResourceStore(storage).prune()
             active
         }
 
@@ -858,7 +861,13 @@ class DeploymentCoordinator(
                 .mapNotNull { it.model }
                 .distinct()) {
                 val stored = featureStore.grammarModel(settings, name) ?: continue
-                files += File(workDir, name).also { linkFile(stored, it) }
+                // .sygr models are mmap'd directly from EngineFeatureStore at runtime by
+                // ImeEngineRuntime; staging them into workDir/versions would duplicate ~187 MB
+                // per generation because Android SELinux denies hard-links. Only .gram models
+                // (read by librime-octagram from shared_data_dir) need to live inside resources/.
+                if (!name.endsWith(".sygr")) {
+                    files += File(workDir, name).also { linkFile(stored, it) }
+                }
                 models += name
             }
             LinkedFeatures(settings, files, database != null, models)
@@ -1115,6 +1124,7 @@ class DeploymentCoordinator(
         val dir = storage.trashDir
         if (dir.isDirectory && System.currentTimeMillis() - dir.lastModified() > TRASH_KEEP_MS) {
             dir.deleteRecursively()
+            PrebuiltResourceStore(storage).prune()
         }
     }
 
@@ -1164,7 +1174,7 @@ class DeploymentCoordinator(
         private const val TRASH_STACKED = "stacked"
 
         /** How long a deleted source stays restorable before its files are given back. */
-        private const val TRASH_KEEP_MS = 7L * 24 * 60 * 60 * 1000
+        private const val TRASH_KEEP_MS = 24L * 60 * 60 * 1000
 
         /** Above the scheme package caps (2000 entries, 256 MB sources, 1 GB models) plus supplements. */
         private const val MAX_STAGED_FILES = 8192

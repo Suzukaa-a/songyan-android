@@ -1,7 +1,9 @@
 package app.songyan.ime.deploy
 
 import app.songyan.ime.deploy.DeployFixtures.dictionary
+import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.storage.BuiltinSchemes
+import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
 import app.songyan.ime.storage.LearningData
 import app.songyan.ime.storage.SourceCatalog
@@ -135,7 +137,7 @@ class SourceTrashTest {
         runTest {
             val scheme = importScheme("r1")
             delete(scheme)
-            storage.trashDir.setLastModified(System.currentTimeMillis() - 8L * 24 * 60 * 60 * 1000)
+            storage.trashDir.setLastModified(System.currentTimeMillis() - 25L * 60 * 60 * 1000)
 
             pipeline.run(DeployRequest("b1", DeployMode.BUILTIN))
 
@@ -184,5 +186,52 @@ class SourceTrashTest {
                 channel.lock().use { assertNull(declaredInputMethodsWhileIdle(storage)) }
             }
             assertTrue("rime_ice" in declaredInputMethodsWhileIdle(storage)!!)
+        }
+
+    @Test
+    fun sygrGrammarModelIsNotDuplicatedIntoPublishedGenerationResources() =
+        runTest {
+            val sygrName = "songyan-gram-12m.sygr"
+            val sygrFile =
+                storage.grammarModelFile(sygrName).also {
+                    it.parentFile.mkdirs()
+                    it.writeText("SYGR-fake-payload")
+                }
+            val gramName = "wanxiang-lts.gram"
+            val gramFile =
+                storage.grammarModelFile(gramName).also {
+                    it.parentFile.mkdirs()
+                    it.writeText("GRAM-fake-payload")
+                }
+            val featureStore = EngineFeatureStore(storage)
+            featureStore.lock {
+                featureStore.write(
+                    EngineFeatureSettings(
+                        grammarModels =
+                            listOf(
+                                EngineFeatureSettings.StoredFile(sygrName, sygrFile.length(), "a".repeat(64), "12M"),
+                                EngineFeatureSettings.StoredFile(gramName, gramFile.length(), "b".repeat(64), "LTS"),
+                            ),
+                        grammar =
+                            mapOf(
+                                "rime_ice" to EngineFeatureSettings.GrammarChoice(model = sygrName),
+                                "other_scheme" to EngineFeatureSettings.GrammarChoice(model = gramName),
+                            ),
+                    ),
+                )
+            }
+
+            importScheme("sygr1", "rime_ice")
+            val active = publisher.readActive()!!
+            val resourcesDir = File(storage.generationDir(active.generation), "resources")
+
+            assertFalse(
+                ".sygr must be mmap'd from EngineFeatureStore rather than copied per generation",
+                File(resourcesDir, sygrName).exists(),
+            )
+            assertTrue(
+                ".gram octagram models must still be staged into generation resources",
+                File(resourcesDir, gramName).isFile,
+            )
         }
 }

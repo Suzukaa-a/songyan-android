@@ -118,7 +118,7 @@ object SongyanPinyinPatchContract {
     const val SONGYAN_LM_30M_FILE = "songyan_lm_30m_q4.sylm"
     const val SONGYAN_LM_50M_FILE = "songyan_lm_50m_q4.sylm"
 
-    const val SONGYAN_GRAM_12M_BYTES = 175_000_000L
+    const val SONGYAN_GRAM_12M_BYTES = 187_000_000L
     const val SONGYAN_LM_18M_BYTES = 11_000_000L
     const val SONGYAN_LM_30M_BYTES = 18_000_000L
     const val SONGYAN_LM_50M_BYTES = 29_000_000L

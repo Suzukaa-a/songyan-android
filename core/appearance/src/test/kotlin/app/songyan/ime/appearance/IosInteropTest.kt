@@ -109,7 +109,9 @@ class IosInteropTest {
     fun aSharedBuiltInPaintsTheSameColoursAsTheIosOne() {
         val shared = files(AppearanceDocument.FILE_EXTENSION).map { AppearanceDocument.decodeImported(it.readText()) }
         for (ios in shared) {
-            val android = AppearancePresets.ALL_BUILT_IN.firstOrNull { it.id == ios.id } ?: continue
+            // `system-default` is platform-native (iOS and Android each use their own native palette
+            // and keycap elevation); only the named cross-platform presets share identical colours.
+            val android = AppearancePresets.BUILT_IN.firstOrNull { it.id == ios.id } ?: continue
             for (dark in listOf(false, true)) {
                 // The Android built-ins carry the numbers the Android keyboard draws (radius, gaps, sizes,
                 // font), so only the colours are compared.

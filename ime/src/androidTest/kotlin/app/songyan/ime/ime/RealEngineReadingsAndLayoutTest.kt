@@ -494,7 +494,8 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
 
             assertEquals(marginPx + freePx * 0.25f, keyAreaLeft(), 1.5f)
             // The first key of the top row starts at the key area's edge, not at the screen edge.
-            assertEquals(keyAreaLeft(), host.keyRect("q").left.toFloat(), 16f * density)
+            // keyRect is in KeyboardView-local coordinates; add frame.left for host-surface coordinates.
+            assertEquals(keyAreaLeft(), frameBounds.first + host.keyRect("q").left.toFloat(), 16f * density)
 
             host.main2 { host.preferences.widePosition.value = 100 }
             host.awaitIdle()

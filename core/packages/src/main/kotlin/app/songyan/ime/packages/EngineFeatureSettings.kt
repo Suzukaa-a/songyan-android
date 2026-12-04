@@ -16,8 +16,8 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class EngineFeatureSettings(
     @SerialName("version") val version: Int = VERSION,
-    /** Typo correction on every input method that supports it; on unless the user turned it off. */
-    @SerialName("typoCorrection") val typoCorrection: Boolean = true,
+    /** Retired: librime `enable_correction` hurts sentence accuracy and latency; kept off for JSON compatibility. */
+    @SerialName("typoCorrection") val typoCorrection: Boolean = false,
     /** Next-word prediction once a database is imported. */
     @SerialName("prediction") val prediction: Boolean = true,
     /** The imported prediction database, or null when there is none. */

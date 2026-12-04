@@ -85,7 +85,7 @@ class EngineFeaturesTest {
         ).schemas.getValue(id)
 
     @Test
-    fun typoCorrectionAppliesToSongyanPinyinAndLeavesThirdPartySchemesUntouched() =
+    fun typoCorrectionAndGenericFuzzyAreRetiredForAllSchemes() =
         runBlocking {
             // Non-Songyan scheme receives no typo, fuzzy, or legacy prediction patch.
             val (thirdPartyDirs, thirdPartyEngine) = setUp()
@@ -99,7 +99,7 @@ class EngineFeaturesTest {
             assertEquals(Availability.UNSUPPORTED, thirdPartyReport.fuzzyPinyin)
             assertEquals(Availability.UNSUPPORTED, thirdPartyReport.prediction)
 
-            // Songyan Pinyin gets typo correction on by default.
+            // Songyan Pinyin also never receives librime enable_correction patches.
             val spSource = temp.newFolder("sp_source")
             val spWork = temp.newFolder("sp_work")
             val spEngine = FakeEngine(spWork)
@@ -109,22 +109,20 @@ class EngineFeaturesTest {
             File(spEngine.compiledDir, "$spId.schema.yaml").writeText(spSchema)
             val changed =
                 EngineFeatures(
-                    EngineFeatureSettings(),
+                    EngineFeatureSettings(typoCorrection = true),
                     spSource,
                     spWork,
                     listOf(spId),
                     predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(spEngine)
-            assertEquals(setOf(spId), changed)
-            val custom = File(spWork, "$spId.custom.yaml").readText()
-            assertTrue(custom, custom.contains("# Rx: songyan:typo-correction: {"))
-            assertTrue(custom, custom.contains("translator/enable_correction: true"))
+            assertTrue(changed.isEmpty())
+            assertFalse(File(spWork, "$spId.custom.yaml").exists())
             val spReport =
                 requireNotNull(
                     EngineFeatureReport.decode(File(spEngine.compiledDir, EngineFeatureReport.FILE_NAME).readText()),
                 ).schemas.getValue(spId)
-            assertEquals(Availability.AVAILABLE, spReport.typoCorrection)
+            assertEquals(Availability.UNSUPPORTED, spReport.typoCorrection)
             assertFalse(spReport.typoCorrectionOn)
         }
 
@@ -164,7 +162,8 @@ class EngineFeaturesTest {
                 requireNotNull(
                     EngineFeatureReport.decode(File(dirs.engine.compiledDir, EngineFeatureReport.FILE_NAME).readText()),
                 ).schemas.getValue(spId)
-            assertEquals(Availability.SCHEME, spReport.typoCorrection)
+            assertEquals(Availability.UNSUPPORTED, spReport.typoCorrection)
+            assertFalse(spReport.typoCorrectionOn)
             assertEquals(own, File(dirs.source, "$spId.custom.yaml").readText())
         }
 

@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.FuzzyPair
@@ -195,17 +194,14 @@ private fun SongyanPinyinSettingsBody(
     val draft = state.draft
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
-    // 0. 4-tier on-device model performance slider + LM prediction & typo correction toggles
+    // 0. 4-tier on-device model performance slider + LM prediction toggle
     PerformanceTierSection(
         activeTier = state.activeTier,
         pendingTier = state.pendingTierDownload?.tier,
         neuralPrediction = state.saved.neuralPrediction,
-        typoCorrection = state.typoCorrection,
-        typoCorrectionOn = state.typoCorrectionOn,
         enabled = editable,
         onSelectTier = viewModel::selectPerformanceTier,
         onToggleNeuralPrediction = viewModel::setNeuralPrediction,
-        onToggleTypoCorrection = viewModel::setTypoCorrection,
     )
 
     // 1. Simplified / Traditional output
@@ -396,12 +392,9 @@ private fun PerformanceTierSection(
     activeTier: PerformanceTier,
     pendingTier: PerformanceTier?,
     neuralPrediction: Boolean,
-    typoCorrection: Availability,
-    typoCorrectionOn: Boolean,
     enabled: Boolean,
     onSelectTier: (PerformanceTier) -> Unit,
     onToggleNeuralPrediction: (Boolean) -> Unit,
-    onToggleTypoCorrection: (Boolean) -> Unit,
 ) {
     // Keep thumb synchronized with activeTier whenever a confirmation dialog is dismissed or a save finishes.
     var sliderValue by remember(activeTier, pendingTier) {
@@ -486,20 +479,6 @@ private fun PerformanceTierSection(
         onCheckedChange = onToggleNeuralPrediction,
         enabled = enabled && activeTier != PerformanceTier.OFF,
     )
-    if (typoCorrection != Availability.UNSUPPORTED) {
-        SwitchRow(
-            title = stringResource(R.string.features_typo_title),
-            subtitle =
-                if (typoCorrection == Availability.SCHEME) {
-                    stringResource(R.string.songyan_pinyin_user_managed)
-                } else {
-                    stringResource(R.string.features_typo_body)
-                },
-            checked = typoCorrectionOn,
-            onCheckedChange = onToggleTypoCorrection,
-            enabled = enabled && typoCorrection == Availability.AVAILABLE,
-        )
-    }
 }
 
 @Composable

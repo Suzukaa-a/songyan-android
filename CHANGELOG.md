@@ -13,7 +13,7 @@
 
 ### 改进
 
-- 将「错键纠正」收拢至「松烟拼音设置」并仅对松烟拼音生效，移除「输入选项」中通用的「纠错与联想」入口（不再向第三方方案注入模糊音、纠错或旧版 `predict.db` 配置），正在使用松烟拼音时也不再重复显示简繁等方案开关。
+- 彻底移除「错键纠正」开关并停止向输入方案注入邻键纠错配置，避免误抢准确输入的首选候选并显著降低打字延迟；同时移除「输入选项」中通用的「纠错与联想」入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
 - 大幅降低输入方案与语法模型的本地存储占用：多版本间共享已编译词库、不再在保存设置时重复复制语法模型，并更快清理已删除方案的回收空间，同时缩短保存等待时间。
 - 重构「我的键盘」与「添加键盘」交互：主列表合并展示已添加键盘，不再为未添加的输入方式留空分组和重复的「添加键盘」按钮；点击单一「添加键盘」入口可按输入方式一次多选添加多个布局。
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，均衡与激进档采用同步置信度门控生成，候选显示后不再突然跳变，连续输入长句时的首选准确率更高。
@@ -48,7 +48,7 @@
 
 ### Improved
 
-- Moved Typo correction into Songyan Pinyin settings (scoped strictly to Songyan Pinyin), removed the generic "Corrections and suggestions" entry from Input options (third-party schemes are no longer patched with fuzzy pinyin, typo correction, or legacy `predict.db` rules), and hid duplicate schema switches while Songyan Pinyin is active.
+- Retired the Typo correction toggle and stopped applying adjacent-key correction so accurate inputs are never hijacked and typing latency drops; also removed the generic "Corrections and suggestions" entry from Input options and hid duplicate schema switches while Songyan Pinyin is active.
 - Significantly reduced local storage usage and save wait times by deduplicating compiled dictionaries across versions, referencing `.sygr` grammar models directly without duplicating them on each save, and reclaiming deleted input scheme trash sooner.
 - Streamlined My Keyboards and Add Keyboard UX: My Keyboards now displays a clean unified list of added keyboards without empty input-method sections or repeated "Add keyboard" buttons, paired with a single multi-select dialog grouped by input method.
 - Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, using synchronous confidence-gated generation on Balanced and Aggressive tiers so top candidates never jump after appearing.

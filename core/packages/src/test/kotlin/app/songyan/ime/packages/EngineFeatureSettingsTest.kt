@@ -1,6 +1,7 @@
 package app.songyan.ime.packages
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +10,7 @@ class EngineFeatureSettingsTest {
     @Test
     fun defaultsMatchTheIosApp() {
         val settings = EngineFeatureSettings()
-        assertTrue("typo correction is on by default", settings.typoCorrection)
+        assertFalse("typo correction is retired and off by default", settings.typoCorrection)
         assertTrue("prediction is on once a database exists", settings.prediction)
         assertNull(settings.predictionDatabase)
         assertTrue(settings.fuzzyPinyin.isEmpty())

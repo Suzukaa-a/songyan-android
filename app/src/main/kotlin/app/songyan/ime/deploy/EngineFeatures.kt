@@ -107,35 +107,11 @@ internal class EngineFeatures(
         val packageCustom = customFile(id)?.readBytes()
         val recipes = ArrayList<DeclarativeRecipe>()
 
-        var typo = Availability.UNSUPPORTED
-        var typoTarget: TypoCorrection.Target? = null
-        // Typo correction is managed exclusively for Songyan Pinyin; third-party recipes are never patched.
-        val typoEligibility =
-            if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
-                TypoCorrection.eligibility(compiled, id)
-            } else {
-                null
-            }
-        if (typoEligibility is TypoCorrection.Eligibility.Eligible) {
-            typoTarget = typoEligibility.target
-            if (TypoCorrection.userOwnsSetting(packageCustom, REFERENCE)) {
-                typo = Availability.SCHEME
-            } else {
-                typo = Availability.AVAILABLE
-                val current = TypoCorrection.compiledValue(compiled, typoEligibility.target) ?: false
-                if (current != settings.typoCorrection) {
-                    recipes +=
-                        if (settings.typoCorrection) {
-                            TypoCorrection.make(enabling = listOf(typoEligibility.target))
-                        } else {
-                            TypoCorrection.make(enabling = emptyList(), disabling = listOf(typoEligibility.target))
-                        }
-                }
-            }
-        }
-
-        // Generic fuzzy pinyin and legacy predict.db patches are retired; Songyan Pinyin manages
-        // fuzzy pairs and neural prediction natively in songyan_app_settings.yaml.
+        // Typo correction (librime `enable_correction`), generic fuzzy pinyin, and legacy
+        // predict.db patches are retired; Songyan Pinyin manages fuzzy pairs and neural
+        // prediction natively in songyan_app_settings.yaml without hijacking exact inputs.
+        val typo = Availability.UNSUPPORTED
+        val typoTarget: TypoCorrection.Target? = null
         val fuzzy = Availability.UNSUPPORTED
         val fuzzyRules = emptyList<String>()
 

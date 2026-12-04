@@ -398,7 +398,7 @@ class SongyanPinyinSettingsTest {
             listOf("songyan_gram_12m.sygr", "songyan_lm_18m_q4.sylm"),
             light.requiredFiles().map { it.fileName },
         )
-        assertFalse(light.tier3Enabled)
+        assertTrue(light.tier3Enabled)
         assertFalse(light.tier3OnDemand)
 
         val balance = SongyanPinyinSettings.PerformanceTier.BALANCE
@@ -442,7 +442,7 @@ class SongyanPinyinSettingsTest {
             SongyanPinyinPatch.renderSettingsYaml(
                 SongyanPinyinSettings(performanceTier = SongyanPinyinSettings.PerformanceTier.LIGHT),
             )
-        assertTrue(lightYaml, lightYaml.contains("  tier3: false\n"))
+        assertTrue(lightYaml, lightYaml.contains("  tier3: true\n"))
         assertTrue(lightYaml, lightYaml.contains("  tier3_on_demand: false\n"))
     }
 

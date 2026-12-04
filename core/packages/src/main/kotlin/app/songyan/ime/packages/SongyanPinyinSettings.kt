@@ -192,7 +192,7 @@ data class SongyanPinyinSettings(
             grammarApproxBytes = SongyanPinyinPatchContract.SONGYAN_GRAM_12M_BYTES,
             neuralFileName = SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE,
             neuralApproxBytes = SongyanPinyinPatchContract.SONGYAN_LM_18M_BYTES,
-            tier3Enabled = false,
+            tier3Enabled = true,
             tier3OnDemand = false,
         ),
 

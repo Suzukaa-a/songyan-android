@@ -225,4 +225,48 @@ class WideSurfaceTest {
             }
         }
     }
+
+    @Test
+    fun outerShellMarginMatchesInnerPlanWithoutDoubleMarginOrUndoingSplit() {
+        val split = LayoutSplitConfiguration()
+        for (fullSurface in listOf(640.0, 700.0, 1024.0)) {
+            val outerMargin = WideSurface.sideMargin(fullSurface, 75, 600.0)
+            val innerSurface = fullSurface - 2 * outerMargin
+            // Split activation judged on fullSurface stays active even if innerSurface < 600 dp.
+            val resolvedSplit = split.resolvedForWidth(fullSurface, 600.0)
+            assertNotNull("split stays active at $fullSurface", resolvedSplit)
+            val splitPlan =
+                WideSurface.plan(
+                    innerSurface,
+                    resolvedSplit,
+                    KeyboardContentDock.CENTER,
+                    capDp = CAP,
+                    automaticAboveDp = 600.0,
+                    sideMarginPerMille = 0,
+                )
+            assertEquals(innerSurface, splitPlan.contentWidth, 1e-9)
+            assertEquals(0.0, splitPlan.leadingInset, 1e-9)
+
+            // Unsplit capped keyboard docked at 25% produces identical window coordinates.
+            val combined =
+                WideSurface.plan(
+                    fullSurface,
+                    null,
+                    KeyboardContentDock.of(25),
+                    capDp = CAP,
+                    sideMarginPerMille = 75,
+                    marginAboveDp = 600.0,
+                )
+            val layered =
+                WideSurface.plan(
+                    innerSurface,
+                    null,
+                    KeyboardContentDock.of(25),
+                    capDp = CAP,
+                    sideMarginPerMille = 0,
+                )
+            assertEquals(combined.contentWidth, layered.contentWidth, 1e-9)
+            assertEquals(combined.leadingInset, outerMargin + layered.leadingInset, 1e-9)
+        }
+    }
 }

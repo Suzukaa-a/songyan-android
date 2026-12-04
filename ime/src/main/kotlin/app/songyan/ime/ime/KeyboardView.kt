@@ -155,7 +155,7 @@ class KeyboardView(
             relayout()
         }
 
-    /** The key area width (dp) above which the side margin shows. */
+    /** The key area width (dp) above which the side margin shows when laid out standalone. */
     var marginWidthDp: Int = KeyboardGeometry.SPLIT_WIDTH_DEFAULT_DP
         set(value) {
             if (field == value) return
@@ -163,12 +163,24 @@ class KeyboardView(
             relayout()
         }
 
-    /** The blank margin on each side of a large surface, in per mille of its width; the candidate bar and toolbar keep the full width. */
+    /** The blank margin on each side when laid out standalone without [OneHandShell] margins. */
     var sideMarginPerMille: Int = KeyboardGeometry.SIDE_MARGIN_DEFAULT_PER_MILLE
         set(value) {
             if (field == value) return
             field = value
             relayout()
+        }
+
+    /**
+     * Symmetric side margin (dp) already applied outside this view by [OneHandShell]. Added back
+     * when judging wide-surface split and 9-key side-candidate thresholds so a global margin never
+     * undoes them, while avoiding a second margin inside this view.
+     */
+    internal var appliedOuterSideMarginDp: Double = 0.0
+        set(value) {
+            if (field == value) return
+            field = value
+            if (width > 0) relayout()
         }
 
     /** Whether pages split into two halves on a wide surface. */

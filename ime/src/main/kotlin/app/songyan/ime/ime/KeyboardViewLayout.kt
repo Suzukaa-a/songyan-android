@@ -179,25 +179,30 @@ internal class ContentFrame(
     val width: Float,
 )
 
+/** The full surface width (dp) before [OneHandShell]'s global side margins were subtracted. */
+internal fun KeyboardView.fullSurfaceWidthDp(): Double = width / density.toDouble() + 2 * appliedOuterSideMarginDp
+
 /**
  * The key area of a view [width] px wide. Only tablets (and unfolded foldables) cap and dock the
  * layouts that stop growing ([WideSurface.contentCapDp]): a phone turned sideways has no room to
  * waste, and a centred narrow keyboard there reads as a floating slab. A split keyboard takes the whole width, its halves kept within reach by the gutter.
- * The user's side margin applies only when the surface is wider than the margin width. In one-handed
- * mode this view is already the narrowed column, so the margin comes off that column and the minimum
- * key area still holds.
+ * When [OneHandShell] already applies the global side margin outside this view
+ * ([KeyboardView.appliedOuterSideMarginDp] > 0), split activation is still judged on the full
+ * pre-margin width while this view skips applying a second margin.
  */
 internal fun KeyboardView.contentFrame(split: LayoutSplitConfiguration?): ContentFrame {
     val surfaceDp = width / density.toDouble()
+    val fullSurfaceDp = fullSurfaceWidthDp()
     val tablet = resources.configuration.smallestScreenWidthDp >= WideSurface.PHONE_MAXIMUM_DP
+    val resolvedSplit = split?.resolvedForWidth(fullSurfaceDp, splitWidthDp.toDouble())
     val plan =
         WideSurface.plan(
             surfaceDp,
-            split,
+            resolvedSplit,
             dock,
             capDp = if (tablet) wideContentCapDp else Double.POSITIVE_INFINITY,
             automaticAboveDp = splitWidthDp.toDouble(),
-            sideMarginPerMille = sideMarginPerMille,
+            sideMarginPerMille = if (appliedOuterSideMarginDp > 0.0) 0 else sideMarginPerMille,
             marginAboveDp = marginWidthDp.toDouble(),
         )
     return ContentFrame(plan.leadingInset.toFloat() * density, plan.contentWidth.toFloat() * density)
@@ -223,11 +228,12 @@ internal fun KeyboardView.scaledKeyGapVertical(split: LayoutSplitConfiguration?)
 
 /**
  * The split that applies to the page being drawn at the current width, or null for an unsplit keyboard.
- * Judged on the full surface width, as [contentFrame] judges it. The returned copy is resolved so the
- * row solvers, which see a narrower inner width, do not apply the default threshold a second time.
+ * Judged on the full pre-margin surface width, as [contentFrame] judges it. The returned copy is
+ * resolved so the row solvers, which see a narrower inner width, do not apply the default threshold
+ * a second time.
  */
 internal fun KeyboardView.activeSplit(): LayoutSplitConfiguration? {
-    val surfaceDp = width / density.toDouble()
+    val surfaceDp = fullSurfaceWidthDp()
     return WideSurface
         .effectiveSplit(layout?.split, splitMode)
         ?.resolvedForWidth(surfaceDp, splitWidthDp.toDouble())
@@ -517,11 +523,17 @@ internal fun KeyboardView.rebuildWithRails(
  * iOS keyboard's rule), or null where the room is short or the user turned them off.
  */
 internal fun KeyboardView.nineKeySidePlan(): NineKeySideCandidatePlan? {
-    val surfaceDp = width / density.toDouble()
-    if (surfaceDp <= WideSurface.PHONE_MAXIMUM_DP) return null
-    val margin = WideSurface.sideMargin(surfaceDp, sideMarginPerMille, marginWidthDp.toDouble())
+    val fullSurfaceDp = fullSurfaceWidthDp()
+    if (fullSurfaceDp <= WideSurface.PHONE_MAXIMUM_DP) return null
+    val innerDp =
+        if (appliedOuterSideMarginDp > 0.0) {
+            width / density.toDouble()
+        } else {
+            val margin = WideSurface.sideMargin(fullSurfaceDp, sideMarginPerMille, marginWidthDp.toDouble())
+            fullSurfaceDp - 2 * margin
+        }
     return NineKeySideCandidatePolicy.plan(
-        surfaceDp - 2 * margin,
+        innerDp,
         KeyboardWideContentPolicy.PHONE_NINE_MAXIMUM_CONTENT_WIDTH,
         nineKeyCandidateSide,
         middleGapPercent,
@@ -531,7 +543,12 @@ internal fun KeyboardView.nineKeySidePlan(): NineKeySideCandidatePlan? {
 /** The narrowed 9-key keyboard docked away from its side candidates. */
 private fun KeyboardView.sideFrame(plan: NineKeySideCandidatePlan): ContentFrame {
     val (leading, keys) =
-        WideSurface.nineKeySideKeypad(width / density.toDouble(), plan, sideMarginPerMille, marginWidthDp.toDouble())
+        WideSurface.nineKeySideKeypad(
+            width / density.toDouble(),
+            plan,
+            if (appliedOuterSideMarginDp > 0.0) 0 else sideMarginPerMille,
+            marginWidthDp.toDouble(),
+        )
     return ContentFrame(leading.toFloat() * density, keys.toFloat() * density)
 }
 

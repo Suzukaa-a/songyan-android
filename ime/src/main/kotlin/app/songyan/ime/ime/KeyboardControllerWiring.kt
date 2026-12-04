@@ -67,6 +67,9 @@ internal fun KeyboardController.wireViews() {
     }
     shell.onRestore = { scope.launch { preferences?.setOneHand(KeyboardOneHandMode.OFF.wire) } }
     shell.onWidthChanged = { syncToolbar() }
+    // Global wide-screen side margins are owned by OneHandShell so the bar, keys and panels align.
+    keyboard.sideMarginPerMille = 0
+    shell.onSideMarginApplied = { keyboard.appliedOuterSideMarginDp = it }
     keyboard.onAction = { action ->
         candidates.dismissPopup()
         enqueueKey(action)

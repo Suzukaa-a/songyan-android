@@ -11,10 +11,12 @@ import android.widget.LinearLayout
 import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.layout.KeyboardSurfaceWidth
+import kotlin.math.roundToInt
 
 /**
  * The keyboard's outer frame: the content column plus, in one-handed mode, a gutter on the free
- * side with the two controls that leave the mode.
+ * side with the two controls that leave the mode. On wide surfaces it also applies the user's
+ * symmetric side margins to the whole content column (bar, keys, switcher menu and panels).
  *
  * Only the laid-out width of the content shrinks (no scale transform), so every key keeps its real
  * touch geometry. The width plan comes from [KeyboardOneHandLayoutPolicy], which switches itself off
@@ -42,6 +44,33 @@ internal class OneHandShell(
             requestLayout()
         }
 
+    /** The surface width (dp) above which the global side margins show. */
+    var marginWidthDp: Int = KeyboardGeometry.SPLIT_WIDTH_DEFAULT_DP
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /** The blank margin kept on each side of a large surface, in per mille of its width. */
+    var sideMarginPerMille: Int = KeyboardGeometry.SIDE_MARGIN_DEFAULT_PER_MILLE
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /** Side margin currently applied to each edge of [content] in px. */
+    var appliedSideMarginPx: Int = 0
+        private set
+
+    /** Side margin currently applied to each edge of [content] in dp. */
+    val appliedSideMarginDp: Double
+        get() = appliedSideMarginPx / density.toDouble()
+
+    /** Called when [appliedSideMarginPx] changes during measure, before children lay out. */
+    var onSideMarginApplied: (Double) -> Unit = {}
+
     /** Called after a width change, once laid out; whether narrowing is possible may have changed. */
     var onWidthChanged: () -> Unit = {}
 
@@ -68,7 +97,8 @@ internal class OneHandShell(
         widthSpec: Int,
         heightSpec: Int,
     ) {
-        val plan = planFor(MeasureSpec.getSize(widthSpec))
+        val totalWidthPx = MeasureSpec.getSize(widthSpec)
+        val plan = planFor(totalWidthPx)
         if (plan.active) {
             val params = gutter.layoutParams as LayoutParams
             params.width = (plan.gutterWidth * density).toInt()
@@ -82,6 +112,19 @@ internal class OneHandShell(
             }
         } else {
             gutter.visibility = GONE
+        }
+        val columnWidthDp = if (plan.active) plan.contentWidth else totalWidthPx / density.toDouble()
+        val marginDp = WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
+        val marginPx = (marginDp * density).roundToInt()
+        val contentParams = content.layoutParams as LayoutParams
+        if (contentParams.leftMargin != marginPx || contentParams.rightMargin != marginPx) {
+            contentParams.leftMargin = marginPx
+            contentParams.rightMargin = marginPx
+            content.layoutParams = contentParams
+        }
+        if (appliedSideMarginPx != marginPx) {
+            appliedSideMarginPx = marginPx
+            onSideMarginApplied(appliedSideMarginDp)
         }
         super.onMeasure(widthSpec, heightSpec)
     }

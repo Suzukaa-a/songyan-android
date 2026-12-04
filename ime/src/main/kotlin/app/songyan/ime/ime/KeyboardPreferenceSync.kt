@@ -174,7 +174,7 @@ internal fun KeyboardController.observePreferences() {
     scope.launch { source.widePosition.collect { keyboard.dock = KeyboardContentDock.of(it) } }
     scope.launch { source.splitMode.collect { keyboard.splitMode = SplitMode.resolve(it) } }
     scope.launch { source.splitWidthDp.collect { keyboard.splitWidthDp = KeyboardGeometry.clampSplitWidthDp(it) } }
-    scope.launch { source.marginWidthDp.collect { keyboard.marginWidthDp = KeyboardGeometry.clampSplitWidthDp(it) } }
+    scope.launch { source.marginWidthDp.collect { shell.marginWidthDp = KeyboardGeometry.clampSplitWidthDp(it) } }
     scope.launch { source.middleGapPercent.collect { keyboard.middleGapPercent = it } }
     scope.launch {
         source.nineKeyCandidateSide.collect {
@@ -185,7 +185,7 @@ internal fun KeyboardController.observePreferences() {
     }
     scope.launch {
         source.sideMarginPerMille.collect {
-            keyboard.sideMarginPerMille =
+            shell.sideMarginPerMille =
                 KeyboardGeometry.clampSideMarginPerMille(it)
         }
     }
@@ -291,10 +291,10 @@ internal suspend fun KeyboardController.readPreferences() {
                 .resolve(it)
     }
     runCatching { source.marginWidthDp.first() }.getOrNull()?.let {
-        keyboard.marginWidthDp = KeyboardGeometry.clampSplitWidthDp(it)
+        shell.marginWidthDp = KeyboardGeometry.clampSplitWidthDp(it)
     }
     runCatching { source.sideMarginPerMille.first() }.getOrNull()?.let {
-        keyboard.sideMarginPerMille = KeyboardGeometry.clampSideMarginPerMille(it)
+        shell.sideMarginPerMille = KeyboardGeometry.clampSideMarginPerMille(it)
     }
     runCatching { source.readingPlacement.first() }.getOrNull()?.let { readingPlacement = ReadingPlacement.resolve(it) }
     runCatching { source.shuangpinHints.first() }.getOrNull()?.let { shuangpinHints = it }

@@ -13,6 +13,7 @@
 
 ### 改进
 
+- 「大屏两侧留白」现作用于整个键盘区域（包含候选栏、工具栏、剪贴板面板、符号与表情面板、工具面板和键盘切换菜单），不再只缩进按键本身，视觉对齐更一致。
 - 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量、均衡与激进档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
 - 彻底移除「错键纠正」开关并停止向输入方案注入邻键纠错配置，避免误抢准确输入的首选候选并显著降低打字延迟；同时移除「输入选项」中通用的「纠错与联想」入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
 - 大幅降低输入方案与语法模型的本地存储占用：多版本间共享已编译词库、不再在保存设置时重复复制语法模型，并更快清理已删除方案的回收空间，同时缩短保存等待时间。
@@ -49,6 +50,7 @@
 
 ### Improved
 
+- "Side margins on large screens" now applies globally across the entire keyboard frame (candidate bar, toolbar, clipboard panel, emoji & symbol panel, tool panel, and keyboard switcher menu), not only the key grid.
 - Upgraded on-device language model (`.sylm`) accuracy and typing speed across Light, Balanced, and Aggressive tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
 - Retired the Typo correction toggle and stopped applying adjacent-key correction so accurate inputs are never hijacked and typing latency drops; also removed the generic "Corrections and suggestions" entry from Input options and hid duplicate schema switches while Songyan Pinyin is active.
 - Significantly reduced local storage usage and save wait times by deduplicating compiled dictionaries across versions, referencing `.sygr` grammar models directly without duplicating them on each save, and reclaiming deleted input scheme trash sooner.

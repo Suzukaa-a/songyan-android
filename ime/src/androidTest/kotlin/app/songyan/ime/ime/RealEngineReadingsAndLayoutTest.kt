@@ -465,15 +465,15 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
             val cap = WideSurface.contentCapDp(KeyboardLayoutKind.MERGED14)
             host.main2 { host.find(KeyboardView::class.java).wideContentCapDp = cap }
             host.awaitIdle()
-            // The large-screen side margin comes off both sides first; the position shares what is left.
+            // The large-screen side margin comes off the shell (bar, keys and panels alike); position shares what is left.
             val marginPx =
                 host.main2 {
-                    val view = host.find(KeyboardView::class.java)
+                    val shell = host.controller.shell
                     WideSurface
                         .sideMargin(
                             2400.0 / density,
-                            view.sideMarginPerMille,
-                            view.splitWidthDp.toDouble(),
+                            shell.sideMarginPerMille,
+                            shell.marginWidthDp.toDouble(),
                         ).toFloat() *
                         density
                 }
@@ -482,8 +482,15 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
             fun keyAreaLeft(): Float =
                 host.main2 {
                     val view = host.find(KeyboardView::class.java)
-                    view.contentFrame(null).left
+                    host.controller.shell.appliedSideMarginPx + view.contentFrame(null).left
                 }
+
+            val frameBounds =
+                host.main2 {
+                    host.controller.frame.left to host.controller.frame.width
+                }
+            assertEquals(marginPx, frameBounds.first.toFloat(), 1.5f)
+            assertEquals(2400f - 2 * marginPx, frameBounds.second.toFloat(), 2.5f)
 
             assertEquals(marginPx + freePx * 0.25f, keyAreaLeft(), 1.5f)
             // The first key of the top row starts at the key area's edge, not at the screen edge.

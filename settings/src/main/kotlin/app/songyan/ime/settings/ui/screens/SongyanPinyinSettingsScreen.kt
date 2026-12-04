@@ -296,6 +296,19 @@ private fun SongyanPinyinSettingsBody(
         onCheckedChange = viewModel::setEmojiEnabled,
         enabled = editable && !emojiOwned,
     )
+    val cantoneseOwned = FeatureGroup.CANTONESE_LEXICON in state.userOwned
+    SwitchRow(
+        title = stringResource(R.string.songyan_pinyin_cantonese_title),
+        subtitle =
+            when {
+                cantoneseOwned -> userManagedText
+                !state.cantoneseLexiconSupported -> stringResource(R.string.songyan_pinyin_cantonese_update_required)
+                else -> stringResource(R.string.songyan_pinyin_cantonese_body)
+            },
+        checked = state.cantoneseLexiconSupported && draft.cantoneseLexicon,
+        onCheckedChange = viewModel::setCantoneseLexicon,
+        enabled = editable && !cantoneseOwned && state.cantoneseLexiconSupported,
+    )
 
     // 4. Punctuation & Quick triggers
     SectionHeader(stringResource(R.string.songyan_pinyin_punctuation_section))

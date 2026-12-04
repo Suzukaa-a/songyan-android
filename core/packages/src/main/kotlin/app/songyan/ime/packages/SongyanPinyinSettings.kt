@@ -97,6 +97,11 @@ object SongyanPinyinPatchContract {
     const val KEY_EN_INITIAL_QUALITY = "en_initial_quality"
     const val KEY_DATE_ENABLED = "date_enabled"
     const val KEY_FUZZY_ALGEBRA = "fuzzy_algebra"
+    const val KEY_TRANSLATOR_PATCH = "translator_patch"
+    const val KEY_DICTIONARY = "dictionary"
+
+    const val DICTIONARY_DEFAULT = "songyan_pinyin"
+    const val DICTIONARY_CANTONESE = "songyan_pinyin_yue"
 
     const val OPENCC_TW_STANDARD = "s2tw.json"
     const val OPENCC_TW_PHRASES = "s2twp.json"
@@ -143,6 +148,8 @@ data class SongyanPinyinSettings(
     @SerialName("quickDateTime") val quickDateTime: Boolean = true,
     @SerialName("performanceTier") val performanceTier: PerformanceTier = PerformanceTier.OFF,
     @SerialName("neuralPrediction") val neuralPrediction: Boolean = true,
+    /** Optional Cantonese lexicon expansion (`dicts/songyan_yue.dict.yaml`) via `songyan_pinyin_yue`. */
+    @SerialName("cantoneseLexicon") val cantoneseLexicon: Boolean = false,
 ) {
     /** One downloadable model artifact required by a [PerformanceTier]. */
     data class ModelFileSpec(
@@ -330,6 +337,7 @@ data class SongyanPinyinSettings(
         EMOJI,
         PUNCTUATION,
         QUICK_TRIGGERS,
+        CANTONESE_LEXICON,
     }
 
     /** One of the 11 frozen fuzzy-pinyin presets defined in `songyan_algebra.yaml`. */
@@ -501,6 +509,10 @@ object SongyanPinyinPatch {
                 key == "songyan_date" ||
                 key.startsWith("songyan_date/") ->
                 out += SongyanPinyinSettings.FeatureGroup.QUICK_TRIGGERS
+            key == SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH ||
+                key.startsWith("${SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH}/") ||
+                key == "translator/dictionary" ->
+                out += SongyanPinyinSettings.FeatureGroup.CANTONESE_LEXICON
         }
     }
 
@@ -574,6 +586,14 @@ object SongyanPinyinPatch {
         lines.add("  sentence_prior_weight: ${SongyanPinyinPatchContract.LM_SENTENCE_PRIOR_WEIGHT}")
         lines.add("  tier3: ${n.performanceTier.tier3Enabled}")
         lines.add("  tier3_on_demand: ${n.performanceTier.tier3OnDemand}")
+        if (n.cantoneseLexicon) {
+            lines.add("${SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH}:")
+            lines.add(
+                "  ${SongyanPinyinPatchContract.KEY_DICTIONARY}: ${SongyanPinyinPatchContract.DICTIONARY_CANTONESE}",
+            )
+        } else {
+            lines.add("${SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH}: {}")
+        }
         return lines.joinToString("\n") + "\n"
     }
 
@@ -616,6 +636,12 @@ object SongyanPinyinPatch {
                 .asStringList()
                 .orEmpty()
         val fuzzyIds = fuzzyPatchList.mapNotNull { SongyanPinyinSettings.FuzzyPair.byPatchRef(it)?.id }
+        val cantoneseLexicon =
+            (
+                root[SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH]
+                    .asStringMap()
+                    ?.get(SongyanPinyinPatchContract.KEY_DICTIONARY) as? String
+            ) == SongyanPinyinPatchContract.DICTIONARY_CANTONESE
         return SongyanPinyinSettings(
             fuzzyPairs = fuzzyIds,
             scriptMode = scriptMode,
@@ -626,6 +652,7 @@ object SongyanPinyinPatch {
             punctuationMode = punctuationMode,
             pairedPunctuationStyle = pairedStyle,
             quickDateTime = quickDateTime,
+            cantoneseLexicon = cantoneseLexicon,
         ).normalized()
     }
 

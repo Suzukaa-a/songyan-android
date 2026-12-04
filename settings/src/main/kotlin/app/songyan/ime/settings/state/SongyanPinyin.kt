@@ -13,6 +13,8 @@ data class SongyanPinyinSnapshot(
     val installedGrammarFiles: Set<String> = emptySet(),
     /** Canonical file names of locally installed neural language models present on disk. */
     val installedNeuralFiles: Set<String> = emptySet(),
+    /** Whether the installed `songyan-pinyin` package ships `songyan_pinyin_yue.dict.yaml`. */
+    val cantoneseLexiconSupported: Boolean = true,
 )
 
 /**

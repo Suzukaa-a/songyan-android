@@ -106,8 +106,10 @@ class SongyanPinyinSettingsTest {
                 punctuationMode = SongyanPinyinSettings.PunctuationMode.ENGLISH_HALF,
                 pairedPunctuationStyle = SongyanPinyinSettings.PairedPunctuationStyle.CORNER,
                 quickDateTime = false,
+                cantoneseLexicon = true,
             )
         val customYaml = SongyanPinyinPatch.renderSettingsYaml(custom)
+        assertTrue(customYaml, customYaml.contains("translator_patch:\n  dictionary: songyan_pinyin_yue\n"))
         assertTrue(customYaml, customYaml.contains("script_reset: 2\n"))
         assertTrue(customYaml, customYaml.contains("zh_tw_opencc_config: s2twp.json\n"))
         assertTrue(customYaml, customYaml.contains("full_shape_reset: 1\n"))
@@ -186,6 +188,7 @@ class SongyanPinyinSettingsTest {
               emoji/opencc_config: my_emoji.json
               punctuator/half_shape: {}
               songyan_date/enabled: false
+              translator/dictionary: custom_dict
               menu/page_size: 8
             """.trimIndent() + "\n"
 

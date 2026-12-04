@@ -466,6 +466,9 @@
     <string name="songyan_pinyin_english_body">輸入拼音時同時給出常用英文候選。</string>
     <string name="songyan_pinyin_emoji_title">表情與顏文字</string>
     <string name="songyan_pinyin_emoji_body">在候選裡顯示對應的表情和顏文字。</string>
+    <string name="songyan_pinyin_cantonese_title">粵語詞庫</string>
+    <string name="songyan_pinyin_cantonese_body">開啟後，用拼音或雙拼可輸入常見粵語字詞。</string>
+    <string name="songyan_pinyin_cantonese_update_required">更新松煙拼音後可開啟粵語詞庫。</string>
     <string name="songyan_pinyin_punctuation_section">標點與快捷輸入</string>
     <string name="songyan_pinyin_punct_chinese">中文標點</string>
     <string name="songyan_pinyin_punct_english">英文標點</string>

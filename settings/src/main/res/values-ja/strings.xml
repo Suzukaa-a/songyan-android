@@ -465,6 +465,9 @@
     <string name="songyan_pinyin_english_body">ピンイン入力中に一般的な英単語を候補に表示します。</string>
     <string name="songyan_pinyin_emoji_title">絵文字・顔文字</string>
     <string name="songyan_pinyin_emoji_body">対応する絵文字や顔文字を候補に表示します。</string>
+    <string name="songyan_pinyin_cantonese_title">広東語辞書</string>
+    <string name="songyan_pinyin_cantonese_body">有効にすると、ピンインや双拼でよく使う広東語を入力できます。</string>
+    <string name="songyan_pinyin_cantonese_update_required">松煙ピンインを更新すると広東語辞書を有効にできます。</string>
     <string name="songyan_pinyin_punctuation_section">句読点・ショートカット</string>
     <string name="songyan_pinyin_punct_chinese">中国語句読点</string>
     <string name="songyan_pinyin_punct_english">英語句読点</string>

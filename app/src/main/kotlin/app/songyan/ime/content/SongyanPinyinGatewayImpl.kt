@@ -10,6 +10,7 @@ import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SongyanPinyinPatch
+import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -71,11 +72,21 @@ internal class SongyanPinyinGatewayImpl(
                     .mapNotNull { it.displayName ?: it.name }
                     .toSet()
             val userOwned = detectUserOwnedFeatures(sourceId, schemaIds)
+            val yueSupported =
+                File(
+                    storage.sourceDir(sourceId),
+                    "${SongyanPinyinPatchContract.DICTIONARY_CANTONESE}.dict.yaml",
+                ).isFile
+            val loadedSettings =
+                all.songyanPinyin.normalized().let { current ->
+                    if (current.cantoneseLexicon && !yueSupported) current.copy(cantoneseLexicon = false) else current
+                }
             SongyanPinyinSnapshot(
-                settings = all.songyanPinyin.normalized(),
+                settings = loadedSettings,
                 userOwned = userOwned,
                 installedGrammarFiles = installedGrammar,
                 installedNeuralFiles = installedNeural,
+                cantoneseLexiconSupported = yueSupported,
             )
         }
 

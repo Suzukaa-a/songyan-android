@@ -45,6 +45,7 @@ data class SongyanPinyinUiState(
     val savedNotice: Boolean = false,
     val typoCorrection: Availability = Availability.UNSUPPORTED,
     val typoCorrectionOn: Boolean = false,
+    val cantoneseLexiconSupported: Boolean = false,
 ) {
     val activeTier: PerformanceTier get() = saved.performanceTier
 
@@ -110,6 +111,7 @@ class SongyanPinyinViewModel(
                         installedNeuralFiles = snapshot.installedNeuralFiles,
                         typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
                         typoCorrectionOn = featureSnapshot?.typoCorrectionOn == true,
+                        cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
                     )
             }
         }
@@ -367,6 +369,11 @@ class SongyanPinyinViewModel(
 
     fun setEmojiEnabled(enabled: Boolean) {
         updateDraft { it.copy(emojiEnabled = enabled) }
+    }
+
+    fun setCantoneseLexicon(enabled: Boolean) {
+        if (!mutable.value.cantoneseLexiconSupported && enabled) return
+        updateDraft { it.copy(cantoneseLexicon = enabled) }
     }
 
     fun setPunctuationMode(mode: SongyanPinyinSettings.PunctuationMode) {

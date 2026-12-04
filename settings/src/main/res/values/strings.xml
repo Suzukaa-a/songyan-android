@@ -466,6 +466,9 @@
     <string name="songyan_pinyin_english_body">Offer common English words alongside pinyin candidates.</string>
     <string name="songyan_pinyin_emoji_title">Emoji &amp; kaomoji</string>
     <string name="songyan_pinyin_emoji_body">Show matching emoji and kaomoji in candidates.</string>
+    <string name="songyan_pinyin_cantonese_title">Cantonese lexicon</string>
+    <string name="songyan_pinyin_cantonese_body">Type everyday Cantonese words and phrases with pinyin or double pinyin.</string>
+    <string name="songyan_pinyin_cantonese_update_required">Update Songyan Pinyin to enable the Cantonese lexicon.</string>
     <string name="songyan_pinyin_punctuation_section">Punctuation &amp; shortcuts</string>
     <string name="songyan_pinyin_punct_chinese">Chinese punctuation</string>
     <string name="songyan_pinyin_punct_english">English punctuation</string>

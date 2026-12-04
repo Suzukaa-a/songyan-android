@@ -7,6 +7,7 @@ import app.songyan.ime.packages.DictionaryStacking
 import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.packages.SchemePackageImportBuilder
 import app.songyan.ime.packages.SongyanPinyinPatch
+import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.SourceCatalog
@@ -85,8 +86,16 @@ internal class DeployOverlay(
         // hand-edited <schema_id>.custom.yaml files are never touched and always override on top.
         if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
             workDir.mkdirs()
+            val yueAvailable =
+                File(sourceDir, "${SongyanPinyinPatchContract.DICTIONARY_CANTONESE}.dict.yaml").isFile
+            val effectiveSettings =
+                if (features.songyanPinyin.cantoneseLexicon && !yueAvailable) {
+                    features.songyanPinyin.copy(cantoneseLexicon = false)
+                } else {
+                    features.songyanPinyin
+                }
             File(workDir, SongyanPinyinScheme.SETTINGS_FILE_NAME).also {
-                it.writeText(SongyanPinyinPatch.renderSettingsYaml(features.songyanPinyin), Charsets.UTF_8)
+                it.writeText(SongyanPinyinPatch.renderSettingsYaml(effectiveSettings), Charsets.UTF_8)
                 CompiledReuse.stampConfigTime(it)
             }
         }

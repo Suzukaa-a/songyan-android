@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 「添加输入方案」与初次引导的推荐列表首位新增「松烟拼音」，点按即可下载安装。
 - 安装松烟拼音后，在输入方案详情页新增专属「松烟拼音设置」页面：提供四档智能模型性能滑块（关闭 / 轻量 / 均衡 / 激进）与独立的「上屏联想预测」开关（切换时先检查本地已有模型，仅在缺少文件时弹窗确认并按需下载），同时隐藏通用的「语法与语言模型」页面避免混淆；并可直接调整简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 剪贴板快捷粘贴新增支持图片、动图、视频等富媒体内容：在支持图片输入的聊天或编辑框中，候选栏工具区会显示快捷粘贴胶囊，点按即可直接发送或插入。
@@ -37,6 +38,7 @@
 
 ### New
 
+- Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Pinned Songyan Pinyin (松烟拼音) at the top of the recommended input schemes in onboarding and Add input scheme.
 - Added a dedicated Songyan Pinyin settings screen on the input scheme detail page (shown only for Songyan Pinyin) featuring a 4-tier smart model performance slider (Off / Light / Balanced / Aggressive) and an independent Next-word prediction toggle (reusing locally installed files and asking before downloading missing models) while hiding the generic Grammar & Language Models pages to avoid confusion, alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Clipboard quick-paste chips now also support rich media (images, GIFs, and videos) in editors that accept media content via `commitContent`.

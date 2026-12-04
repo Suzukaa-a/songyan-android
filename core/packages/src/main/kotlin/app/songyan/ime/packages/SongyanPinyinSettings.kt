@@ -103,7 +103,7 @@ object SongyanPinyinPatchContract {
 
     const val EN_TAG_ENABLED = "abc"
     const val EN_TAG_DISABLED = "songyan_en_disabled"
-    const val EN_INITIAL_QUALITY_DEFAULT = -0.5
+    const val EN_INITIAL_QUALITY_DEFAULT = 1.1
 
     const val FUZZY_EMPTY_INCLUDE = "songyan_algebra:/fuzzy_empty"
 

@@ -13,10 +13,12 @@
 ### 改进
 
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，均衡与激进档采用同步置信度门控生成，候选显示后不再突然跳变，连续输入长句时的首选准确率更高。
-- 正在使用松烟拼音时，设置首页「键盘」分区新增「松烟拼音设置」直达入口，无需层层进入方案详情。
+- 正在使用松烟拼音时，设置首页「键盘」分区与设置搜索新增「松烟拼音设置」直达入口，「松烟拼音设置」顶栏新增快捷「保存」按钮。
 
 ### 修复
 
+- 修复中英混输默认权重，搭配新版松烟拼音（v1.0.1）时输入英文单词不再被纠错中文挤到后面。
+- 修复实体键盘操作并经过非输入框界面后，再进入中文输入框会停留在英文模式的问题。
 - 下载松烟拼音等滚动更新方案完成后会立即切到「正在导入…」，不再在下载进度末尾停留直到部署完成。
 - 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
 - 键盘内切换菜单与布局页不再把松烟拼音的「松烟双拼·小鹤」误显示为「内置小鹤双拼」。
@@ -39,10 +41,12 @@
 ### Improved
 
 - Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, using synchronous confidence-gated generation on Balanced and Aggressive tiers so top candidates never jump after appearing.
-- When Songyan Pinyin is in use, the home screen now shows a direct "Songyan Pinyin settings" entry under Keyboard instead of requiring navigation through Input schemes.
+- When Songyan Pinyin is in use, the home screen and Settings search now include a direct "Songyan Pinyin settings" entry, and the Songyan Pinyin settings screen adds a top-bar Save button.
 
 ### Fixed
 
+- Aligned Songyan Pinyin's mixed-English default weight (`1.1`) so English words surface cleanly alongside Songyan Pinyin v1.0.1 even with typo correction enabled.
+- Fixed an issue where pressing a hardware key and passing through a non-editor window could leave subsequent Chinese editors stuck in ASCII/English mode.
 - Rolling-release downloads such as Songyan Pinyin now switch immediately from "Downloading…" to "Importing…" once the archive finishes downloading.
 - Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
 - The in-keyboard switcher and layout pages no longer mislabel Songyan Pinyin's Xiaohe input method as the built-in Xiaohe Shuangpin.

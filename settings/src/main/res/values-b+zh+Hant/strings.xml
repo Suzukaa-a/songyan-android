@@ -83,7 +83,7 @@
     <string name="schemes_status_in_use">使用中</string>
     <string name="schemes_status_not_in_use">未使用</string>
     <string name="schemes_empty_title">還沒有可用的輸入方案</string>
-    <string name="schemes_empty_body">內建方案會在第一次準備完成後出現。</string>
+    <string name="schemes_empty_body">輕觸「新增輸入方案」下載或匯入新的輸入方案。</string>
 
     <!-- My keyboards -->
     <string name="keyboards_current_none">還沒有可用的鍵盤。</string>
@@ -476,7 +476,7 @@
     <string name="songyan_pinyin_full_shape_title">預設全形</string>
     <string name="songyan_pinyin_full_shape_body">預設以全形方式輸出字母和數字。</string>
     <string name="songyan_pinyin_quick_datetime_title">日期、時間與星期快輸</string>
-    <string name="songyan_pinyin_quick_datetime_body">輸入快捷詞即可插入當前日期、時間或星期。</string>
+    <string name="songyan_pinyin_quick_datetime_body">輸入 rq、sj、xq 或 date、time、week 快速插入當前日期、時間或星期。</string>
     <string name="songyan_pinyin_models_body">為松煙拼音選擇語法模型和語言模型。</string>
     <string name="songyan_pinyin_coexistence_note">這些設定會獨立儲存，不會改動你手寫的自訂配置。</string>
     <string name="songyan_pinyin_reset">恢復預設</string>

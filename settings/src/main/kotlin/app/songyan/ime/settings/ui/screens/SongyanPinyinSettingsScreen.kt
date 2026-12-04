@@ -96,6 +96,16 @@ fun SongyanPinyinSettingsScreen(
         title = stringResource(R.string.songyan_pinyin_title),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        actions = {
+            if (state.available && !state.loading) {
+                TextButton(
+                    onClick = viewModel::save,
+                    enabled = !state.saving && state.hasUnsavedChanges,
+                ) {
+                    Text(stringResource(R.string.features_save))
+                }
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier =
@@ -496,7 +506,7 @@ private fun TierDownloadConfirmDialog(
                 Text(stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel))
                 for (spec in pending.missingFiles) {
                     Text(
-                        text = "• ${modelSpecLabel(spec)} (${downloadSizeLabel(spec.approxBytes)})",
+                        text = "• ${modelSpecLabel(spec)} · ${downloadSizeLabel(spec.approxBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

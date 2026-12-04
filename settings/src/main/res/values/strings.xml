@@ -83,7 +83,7 @@
     <string name="schemes_status_in_use">In Use</string>
     <string name="schemes_status_not_in_use">Not in Use</string>
     <string name="schemes_empty_title">No Input Schemes Available</string>
-    <string name="schemes_empty_body">Built-in schemes will appear once initial setup is complete.</string>
+    <string name="schemes_empty_body">Tap \"Add Input Scheme\" to download or import an input scheme.</string>
 
     <!-- My keyboards -->
     <string name="keyboards_current_none">No keyboards available yet.</string>
@@ -476,7 +476,7 @@
     <string name="songyan_pinyin_full_shape_title">Full-width characters</string>
     <string name="songyan_pinyin_full_shape_body">Use full-width letters and digits by default.</string>
     <string name="songyan_pinyin_quick_datetime_title">Date, time &amp; weekday shortcuts</string>
-    <string name="songyan_pinyin_quick_datetime_body">Type shortcuts to insert the current date, time, or weekday.</string>
+    <string name="songyan_pinyin_quick_datetime_body">Type rq, sj, xq, or date, time, week to insert the current date, time, or weekday.</string>
     <string name="songyan_pinyin_models_body">Choose grammar and language models for Songyan Pinyin.</string>
     <string name="songyan_pinyin_coexistence_note">These settings are stored separately and leave your hand-edited custom files untouched.</string>
     <string name="songyan_pinyin_reset">Reset to defaults</string>

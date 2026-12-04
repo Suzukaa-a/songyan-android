@@ -53,6 +53,7 @@ import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineStatus
 import app.songyan.ime.settings.state.displayPercent
 import app.songyan.ime.settings.state.hasProgress
+import app.songyan.ime.settings.ui.SearchResult
 import app.songyan.ime.settings.ui.SettingsRoutes
 import app.songyan.ime.settings.ui.SettingsSearch
 import app.songyan.ime.settings.ui.SettingsUiState
@@ -106,10 +107,32 @@ fun HomeScreen(
     val activeIsSongyanPinyin = activeSongyanPinyinSource != null
     val context = LocalContext.current
     val searchIndex = remember(context) { SettingsSearch.resolve(context) }
+    val songyanSearchTitle = stringResource(R.string.songyan_pinyin_title)
+    val songyanSearchSection = stringResource(R.string.section_keyboard)
+    val songyanSearchKeywords = stringResource(R.string.songyan_pinyin_entry_subtitle)
     var query by queryState
     val found =
-        remember(query, searchIndex, activeIsSongyanPinyin) {
-            SettingsSearch.filter(searchIndex, query).filterNot {
+        remember(
+            query,
+            searchIndex,
+            activeSongyanPinyinSource,
+            songyanSearchTitle,
+            songyanSearchSection,
+            songyanSearchKeywords,
+        ) {
+            val effectiveIndex =
+                if (activeSongyanPinyinSource != null) {
+                    searchIndex +
+                        SearchResult(
+                            route = SettingsRoutes.songyanPinyin(activeSongyanPinyinSource.id),
+                            title = songyanSearchTitle,
+                            section = songyanSearchSection,
+                            keywords = songyanSearchKeywords,
+                        )
+                } else {
+                    searchIndex
+                }
+            SettingsSearch.filter(effectiveIndex, query).filterNot {
                 activeIsSongyanPinyin && it.route == SettingsRoutes.MODELS
             }
         }

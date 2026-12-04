@@ -553,6 +553,7 @@ private fun NavGraphBuilder.settingsGraph(
                 list = list,
                 onUse = viewModel::useKeyboard,
                 onAdd = viewModel::addKeyboard,
+                onAddAll = viewModel::addKeyboards,
                 onRemove = viewModel::removeKeyboard,
                 otherSources = state.value.otherSources,
                 onOpenLayouts = { navController.navigate(SettingsRoutes.LAYOUTS) },

@@ -278,9 +278,12 @@
     <string name="page_editor_category_recent">Recently used symbols</string>
     <string name="page_editor_category_recent_body">The keyboard lists the symbols you typed last here.</string>
     <!-- Keyboard menu -->
-    <string name="keyboards_body">Press and hold the language switch key to open the keyboard menu and switch between these keyboards.</string>
+    <string name="keyboards_body">Tap a keyboard to switch to it immediately, or press and hold the language switch key on the keyboard.</string>
+    <string name="keyboards_added_section">Added keyboards</string>
     <string name="keyboards_add">Add keyboard</string>
     <string name="keyboards_add_title">Add a keyboard for %1$s</string>
+    <string name="keyboards_add_confirm">Add</string>
+    <string name="keyboards_add_confirm_count">Add (%1$d)</string>
     <string name="keyboards_remove">Remove %1$s</string>
     <string name="keyboards_missing_codes">This keyboard has no %1$s key, so some things can\'t be typed</string>
     <string name="keyboards_already_added">Added</string>

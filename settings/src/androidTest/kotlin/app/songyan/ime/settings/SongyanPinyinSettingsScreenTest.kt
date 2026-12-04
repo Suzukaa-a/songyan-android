@@ -85,7 +85,6 @@ class SongyanPinyinSettingsScreenTest {
                     sourceId = "songyan-pinyin",
                     schemaIds = listOf("songyan_pinyin"),
                     sourceInUse = true,
-                    onOpenModels = null,
                     onBack = {},
                     viewModel = viewModel(factory = factory(gateway)),
                 )

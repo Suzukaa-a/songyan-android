@@ -277,9 +277,12 @@
     <string name="page_editor_category_recent">最近使った記号</string>
     <string name="page_editor_category_recent_body">最近入力した記号がここに並びます。</string>
     <!-- キーボードメニュー -->
-    <string name="keyboards_body">言語切り替えキーを長押しするとキーボードメニューが開き、これらのキーボードを切り替えられます。</string>
+    <string name="keyboards_body">タップしてすぐ切り替えられます。キーボードの言語切り替えキー長押しでも切り替えられます。</string>
+    <string name="keyboards_added_section">追加済みのキーボード</string>
     <string name="keyboards_add">キーボードを追加</string>
     <string name="keyboards_add_title">「%1$s」にキーボードを追加</string>
+    <string name="keyboards_add_confirm">追加</string>
+    <string name="keyboards_add_confirm_count">追加 (%1$d)</string>
     <string name="keyboards_remove">「%1$s」を削除</string>
     <string name="keyboards_missing_codes">%1$s キーがないため、入力できないものがあります</string>
     <string name="keyboards_already_added">追加済み</string>

@@ -12,6 +12,7 @@
 
 ### 改进
 
+- 重构「我的键盘」与「添加键盘」交互：主列表合并展示已添加键盘，不再为未添加的输入方式留空分组和重复的「添加键盘」按钮；点击单一「添加键盘」入口可按输入方式一次多选添加多个布局。
 - 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，均衡与激进档采用同步置信度门控生成，候选显示后不再突然跳变，连续输入长句时的首选准确率更高。
 - 正在使用松烟拼音时，设置首页「键盘」分区与设置搜索新增「松烟拼音设置」直达入口，「松烟拼音设置」顶栏新增快捷「保存」按钮。
 
@@ -41,6 +42,7 @@
 
 ### Improved
 
+- Streamlined My Keyboards and Add Keyboard UX: My Keyboards now displays a clean unified list of added keyboards without empty input-method sections or repeated "Add keyboard" buttons, paired with a single multi-select dialog grouped by input method.
 - Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, using synchronous confidence-gated generation on Balanced and Aggressive tiers so top candidates never jump after appearing.
 - When Songyan Pinyin is in use, the home screen and Settings search now include a direct "Songyan Pinyin settings" entry, and the Songyan Pinyin settings screen adds a top-bar Save button.
 

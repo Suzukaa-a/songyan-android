@@ -149,6 +149,7 @@ class KeyboardsScreenTest {
         compose.onNodeWithText(str(R.string.keyboards_add)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.keyboards_add_title, "全拼")).assertExists()
         compose.onNodeWithText("我的布局").performClick()
+        compose.onNodeWithText(str(R.string.keyboards_add_confirm_count, 1)).performClick()
         compose.waitForIdle()
         assertEquals(setOf("quanpin"), stored.schemes)
         assertEquals("quanpin:qwerty26#my-26", stored.keyboards.last().id)
@@ -180,13 +181,13 @@ class KeyboardsScreenTest {
     fun anInputMethodWithoutKeyboardsCanGetOneBack() {
         stored = UserKeyboards.Stored(schemes = setOf("bopomofo_tw"))
         show(listOf(pinyin, zhuyin), k("quanpin:qwerty26"))
-        // The input method without keyboards is the last group: its row is the last 添加键盘.
+        // Single unified Add keyboard row opens the multi-method dialog containing 注音.
         compose
-            .onAllNodesWithText(str(R.string.keyboards_add))
-            .onLast()
+            .onNodeWithText(str(R.string.keyboards_add))
             .performScrollTo()
             .performClick()
         compose.onNodeWithText(str(R.string.layout_name_zhuyin41)).performClick()
+        compose.onNodeWithText(str(R.string.keyboards_add_confirm_count, 1)).performClick()
         compose.waitForIdle()
         assertEquals(listOf("bopomofo_tw:qwerty26#zhuyin41"), stored.keyboards.map { it.id })
     }

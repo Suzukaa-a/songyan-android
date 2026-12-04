@@ -582,11 +582,29 @@ class SettingsViewModel(
         keyboard: PublishedKeyboard,
         layout: LayoutDefinition? = null,
     ) {
+        addKeyboards(listOf(keyboard to layout))
+    }
+
+    /** Adds one or more keyboards atomically in a single preferences update. */
+    fun addKeyboards(items: List<Pair<PublishedKeyboard, LayoutDefinition?>>) {
+        if (items.isEmpty()) return
         viewModelScope.launch {
-            if (layout != null && layoutLibrary.registry.value?.layout(layout.id) == null) {
-                layoutLibrary.edit { it.install(layout.encoded()) }
+            for ((_, layout) in items) {
+                if (layout != null && layoutLibrary.registry.value?.layout(layout.id) == null) {
+                    layoutLibrary.edit { it.install(layout.encoded()) }
+                }
             }
-            storeAdded(keyboard)
+            val list = uiState.value.keyboardList ?: return@launch
+            var updated = list.stored
+            var changed = false
+            for ((keyboard, _) in items) {
+                val listed = UserKeyboards.effective(updated, listOf(keyboard.schemaID), list.legacy)
+                if (listed.none { it.id == keyboard.id }) {
+                    updated = UserKeyboards.adding(keyboard, updated, list.legacy)
+                    changed = true
+                }
+            }
+            if (changed) preferences.setMyKeyboards(updated)
         }
     }
 

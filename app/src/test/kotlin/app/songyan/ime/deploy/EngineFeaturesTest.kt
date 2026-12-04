@@ -474,7 +474,7 @@ class EngineFeaturesTest {
 
             val spCustom = File(dirs.work, "songyan_pinyin.custom.yaml").readText()
             assertTrue(spCustom, spCustom.contains("songyan_lm/tier3: true"))
-            assertTrue(spCustom, spCustom.contains("songyan_lm/tier3_on_demand: true"))
+            assertTrue(spCustom, spCustom.contains("songyan_lm/tier3_on_demand: false"))
 
             val otherCustom = File(dirs.work, "$id.custom.yaml").readText()
             assertFalse(otherCustom, otherCustom.contains("songyan_lm/tier3"))

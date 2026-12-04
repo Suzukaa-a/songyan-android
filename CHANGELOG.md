@@ -21,6 +21,7 @@
 
 ### 修复
 
+- 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题。
 - 修复「松烟拼音设置」中简繁输出、标点与配对符号选项在英文等较长文案下换行断词、按钮高度不齐的问题。
 - 修复复制图片后在微信、笔记、浏览器等未声明富媒体类型的输入框，或剪贴板带 `image/*` / `text/uri-list` / 混合 HTML 类型时，工具栏不显示图片快捷粘贴胶囊的问题。
 - 修复中英混输默认权重，搭配新版松烟拼音（v1.0.1）时输入英文单词不再被纠错中文挤到后面。
@@ -55,6 +56,7 @@
 
 ### Fixed
 
+- Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters.
 - Fixed mid-word wrapping and uneven button heights in the Simplified & Traditional, punctuation, and quote-style selectors on Songyan Pinyin settings under longer localized labels such as English.
 - Fixed image quick-paste chips not appearing after copying an image in apps that do not declare rich-media MIME types (such as WeChat, Notes, or browsers) or when the clipboard uses `image/*`, `text/uri-list`, or hybrid HTML+image clips.
 - Aligned Songyan Pinyin's mixed-English default weight (`1.1`) so English words surface cleanly alongside Songyan Pinyin v1.0.1 even with typo correction enabled.

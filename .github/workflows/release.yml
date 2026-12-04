@@ -32,6 +32,7 @@ jobs:
       full: ${{ steps.version.outputs.full }}
       code: ${{ steps.version.outputs.code }}
       section: ${{ steps.version.outputs.section }}
+      previous_tag: ${{ steps.version.outputs.previous_tag }}
       tag: ${{ steps.version.outputs.tag }}
       files: ${{ steps.version.outputs.files }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -57,17 +58,25 @@ jobs:
             base="${release#v}"
             full="${base} (${code})" tag="v${base}-${code}" files="${base}-${code}" prerelease=true
             section=未发布
+            previous_tag="$(git describe --tags --abbrev=0 --match "v${base}-*" HEAD^ 2>/dev/null || true)"
           else
             [[ "${REF}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] \
               || { echo "::error::tag ${REF} is not vX.Y.Z"; exit 1; }
             full="${REF#v}" tag="${REF}" files="${REF#v}" prerelease=false section="${REF#v}"
+            previous_tag=""
           fi
-          scripts/changelog-section.sh "${section}" >/dev/null \
-            || { echo "::error::CHANGELOG.md has no notes under \"## ${section}\""; exit 1; }
+          if [[ -n "${previous_tag}" ]]; then
+            scripts/changelog-section.sh --since "${previous_tag}" "${section}" >/dev/null \
+              || { echo "::error::CHANGELOG.md has no new notes under \"## ${section}\" since ${previous_tag}"; exit 1; }
+          else
+            scripts/changelog-section.sh "${section}" >/dev/null \
+              || { echo "::error::CHANGELOG.md has no notes under \"## ${section}\""; exit 1; }
+          fi
           {
             echo "full=${full}"
             echo "code=${code}"
             echo "section=${section}"
+            echo "previous_tag=${previous_tag}"
             echo "tag=${tag}"
             echo "files=${files}"
             echo "prerelease=${prerelease}"
@@ -136,12 +145,14 @@ jobs:
       VERSION_CODE: ${{ needs.validate.outputs.code }}
       TAG: ${{ needs.validate.outputs.tag }}
       SECTION: ${{ needs.validate.outputs.section }}
+      PREVIOUS_TAG: ${{ needs.validate.outputs.previous_tag }}
       FILES: ${{ needs.validate.outputs.files }}
       PRERELEASE: ${{ needs.validate.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -198,7 +209,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # A pre-release has no pushed tag: the release creates it on the commit that was built.
         run: |
-          flags=(--title "松烟 ${VERSION}" --notes "$(scripts/changelog-section.sh "${SECTION}")")
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            notes="$(scripts/changelog-section.sh --since "${PREVIOUS_TAG}" "${SECTION}")"
+          else
+            notes="$(scripts/changelog-section.sh "${SECTION}")"
+          fi
+          flags=(--title "松烟 ${VERSION}" --notes "${notes}")
           if [[ "${PRERELEASE}" == true ]]; then
             flags+=(--prerelease --target "${GITHUB_SHA}")
           else

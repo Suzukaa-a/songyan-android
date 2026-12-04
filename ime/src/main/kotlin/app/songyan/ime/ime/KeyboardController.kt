@@ -1081,7 +1081,11 @@ class KeyboardController(
         val changed = value != policy
         if (value.privateInput || value.suppressesLearning || value.ascii) cancelTier3PauseTrigger()
         if (changed && windowShown) {
-            copiedChipSource?.onInputStarted(value.privateInput, value.contentMimeTypes)
+            copiedChipSource?.onInputStarted(
+                privateInput = value.privateInput,
+                acceptedMediaMimeTypes = value.contentMimeTypes,
+                allowMedia = value.allowsRichMediaChip,
+            )
         }
         policy = value
         // A password field must not echo what is typed, not even as a magnified preview.
@@ -1266,7 +1270,11 @@ class KeyboardController(
      */
     fun onWindowShown() {
         windowShown = true
-        copiedChipSource?.onInputStarted(policy.privateInput, policy.contentMimeTypes)
+        copiedChipSource?.onInputStarted(
+            privateInput = policy.privateInput,
+            acceptedMediaMimeTypes = policy.contentMimeTypes,
+            allowMedia = policy.allowsRichMediaChip,
+        )
         syncBand()
         // Another package's engine may have arrived while the keyboard was closed.
         if (announceWhenReady && ready) {

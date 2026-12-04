@@ -830,7 +830,16 @@ class SongyanInputMethodService : InputMethodService() {
                 preferences,
                 quickContentDataSource = panelDataSource,
                 quickInsert = quickInsertHost,
-                copiedChipSource = CopiedChipSource(getSystemService(android.content.ClipboardManager::class.java)),
+                copiedChipSource =
+                    CopiedChipSource(
+                        clipboard = getSystemService(android.content.ClipboardManager::class.java),
+                        scope = scope,
+                        resolveUriMime = { uriString ->
+                            withContext(Dispatchers.IO) {
+                                runCatching { contentResolver.getType(android.net.Uri.parse(uriString)) }.getOrNull()
+                            }
+                        },
+                    ),
                 toolBridge = toolBridge,
                 toolExecutor = toolExecutor,
                 voiceInputHost = voiceInputHost,

@@ -8,8 +8,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
+import app.songyan.ime.ime.ClipMediaMime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -40,22 +42,37 @@ internal class RichMediaCommitter(
         mimeType: String,
         description: String,
     ) {
-        val sourceUri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return
-        if (!sourceUri.scheme.equals("content", ignoreCase = true)) return
+        val icNow = currentConnection() ?: return
         val expectedEditor = currentEditorInfo() ?: return
+        val sourceUri = runCatching { Uri.parse(uriString) }.getOrNull()
+        val hasContentUri = sourceUri != null && sourceUri.scheme.equals("content", ignoreCase = true)
+        val editorMimes = EditorInfoCompat.getContentMimeTypes(expectedEditor).toList()
+        val editorAcceptsRichMedia =
+            editorMimes.isNotEmpty() &&
+                (mimeType.isBlank() || editorMimes.any { ClipMediaMime.matches(mimeType, it) })
+        if (!hasContentUri || !editorAcceptsRichMedia) {
+            // Editors that omit `contentMimeTypes` (e.g. WeChat, QQ, Notes, many WebViews) or clips
+            // without a `content://` URI still handle images through the standard paste menu action.
+            runCatching { icNow.performContextMenuAction(android.R.id.paste) }
+            return
+        }
         scope.launch {
-            val cachedUri =
+            val resolvedMime =
                 withContext(Dispatchers.IO) {
-                    stageClipboardMedia(sourceUri, mimeType)
+                    resolveConcreteMime(sourceUri, mimeType)
+                }
+            val stagedUri =
+                withContext(Dispatchers.IO) {
+                    stageClipboardMedia(sourceUri, resolvedMime)
                 }
             val ic = currentConnection() ?: return@launch
             val editorInfo = currentEditorInfo() ?: return@launch
             if (editorInfo.packageName != expectedEditor.packageName) return@launch
-            val contentUri = cachedUri ?: sourceUri
+            val contentUri = stagedUri ?: sourceUri
             val info =
                 InputContentInfoCompat(
                     contentUri,
-                    ClipDescription(description.ifBlank { mimeType }, arrayOf(mimeType)),
+                    ClipDescription(description.ifBlank { resolvedMime }, arrayOf(resolvedMime)),
                     null,
                 )
             val committed =
@@ -71,6 +88,21 @@ internal class RichMediaCommitter(
             if (!committed) {
                 runCatching { ic.performContextMenuAction(android.R.id.paste) }
             }
+        }
+    }
+
+    private fun resolveConcreteMime(
+        sourceUri: Uri,
+        declaredMime: String,
+    ): String {
+        val clean = declaredMime.trim().lowercase()
+        if (clean.isNotEmpty() && !clean.endsWith("/*")) return clean
+        val resolved = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()?.trim()?.lowercase()
+        if (!resolved.isNullOrEmpty() && !resolved.endsWith("/*")) return resolved
+        return when {
+            clean.startsWith("video/") -> "video/mp4"
+            clean.startsWith("audio/") -> "audio/mpeg"
+            else -> "image/png"
         }
     }
 

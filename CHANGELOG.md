@@ -17,6 +17,7 @@
 
 ### 修复
 
+- 修复复制图片后在微信、笔记、浏览器等未声明富媒体类型的输入框，或剪贴板带 `image/*` / `text/uri-list` / 混合 HTML 类型时，工具栏不显示图片快捷粘贴胶囊的问题。
 - 修复中英混输默认权重，搭配新版松烟拼音（v1.0.1）时输入英文单词不再被纠错中文挤到后面。
 - 修复实体键盘操作并经过非输入框界面后，再进入中文输入框会停留在英文模式的问题。
 - 下载松烟拼音等滚动更新方案完成后会立即切到「正在导入…」，不再在下载进度末尾停留直到部署完成。
@@ -45,6 +46,7 @@
 
 ### Fixed
 
+- Fixed image quick-paste chips not appearing after copying an image in apps that do not declare rich-media MIME types (such as WeChat, Notes, or browsers) or when the clipboard uses `image/*`, `text/uri-list`, or hybrid HTML+image clips.
 - Aligned Songyan Pinyin's mixed-English default weight (`1.1`) so English words surface cleanly alongside Songyan Pinyin v1.0.1 even with typo correction enabled.
 - Fixed an issue where pressing a hardware key and passing through a non-editor window could leave subsequent Chinese editors stuck in ASCII/English mode.
 - Rolling-release downloads such as Songyan Pinyin now switch immediately from "Downloading…" to "Importing…" once the archive finishes downloading.

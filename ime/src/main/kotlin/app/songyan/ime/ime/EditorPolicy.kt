@@ -125,6 +125,13 @@ data class EditorPolicy(
     val suppressesPrediction: Boolean get() = privateInput || noSuggestions
 
     /**
+     * Normal text editors (including chat apps such as WeChat/QQ that handle pasted images via
+     * `android.R.id.paste` without declaring `contentMimeTypes`) may offer a rich-media paste chip;
+     * password, private, numeric, URL, and email fields never do.
+     */
+    val allowsRichMediaChip: Boolean get() = !privateInput && !numeric && !ascii && fieldKind == FieldKind.TEXT
+
+    /**
      * The engine must stop writing learning data for this editor. Suppressing learning is a
      * privacy/behaviour switch: a no-suggestions editor keeps Chinese composition either way.
      */

@@ -236,10 +236,10 @@ class ToolbarChipTest {
         assertTrue(g.chipRight <= g.dismissLeft)
     }
 
-    // Rich-media clipboard chips (Android commitContent).
+    // Rich-media clipboard chips (Android commitContent + paste fallback).
 
     @Test
-    fun richMediaClipIsOfferedOnlyWhenEditorAcceptsMatchingMimeType() {
+    fun richMediaClipIsOfferedInNormalTextEditorsEvenWithoutContentMimeTypes() {
         val p = policy()
         val imageClip =
             ClipObservation(
@@ -249,24 +249,90 @@ class ToolbarChipTest {
                 timestamp = 1_000L,
                 mediaMimeTypes = listOf("image/png"),
             )
-        // Plain-text editor declares no contentMimeTypes -> must not read or reject.
+        // Non-media field (URL/email/numeric: mediaAllowed = false) must not read or reject.
         assertFalse(p.shouldRead(imageClip, now = 2_000L))
-        // Switching to a chat app that accepts image/* within TTL immediately offers the chip.
-        p.setAcceptedMediaMimeTypes(listOf("image/*"))
+        // Switching to a normal text editor (even without contentMimeTypes, e.g. WeChat/Notes) offers the chip.
+        p.setMediaAllowed(true)
         assertTrue(p.shouldRead(imageClip, now = 3_000L))
         val chip = p.offerMedia(imageClip, "content://media/external/images/media/42", "image/png", now = 3_000L)
         assertNotNull(chip)
         assertEquals(ToolbarChipKind.MEDIA, chip?.kind)
         assertEquals("content://media/external/images/media/42", chip?.mediaUri)
         assertEquals("image/png", chip?.mediaMimeType)
-        // Leaving to a plain-text editor drops the active media chip.
-        p.setAcceptedMediaMimeTypes(emptyList())
+        // Leaving to a URL/numeric field drops the active media chip.
+        p.setMediaAllowed(false)
         assertNull(p.current(now = 4_000L))
     }
 
     @Test
-    fun richMediaClipRespectsPrivateFieldSensitiveFlagAndContentScheme() {
-        val p = policy().also { it.setAcceptedMediaMimeTypes(listOf("image/gif", "image/png")) }
+    fun hybridImageAndHtmlClipIsNotPoisonedByVisitingNonMediaFieldFirst() {
+        val p = policy()
+        val chromeCopyImage =
+            ClipObservation(
+                available = true,
+                textMimeType = true,
+                sensitive = false,
+                timestamp = 1_000L,
+                mediaMimeTypes = listOf("image/png"),
+            )
+        // Visiting a URL bar first: textMimeType is true, plain text is null -> must not poison rejected.
+        assertTrue(p.shouldRead(chromeCopyImage, now = 1_500L))
+        assertNull(p.offer(chromeCopyImage, null, now = 1_500L))
+        // Moving to a chat editor immediately offers the image chip.
+        p.setMediaAllowed(true)
+        assertTrue(p.shouldRead(chromeCopyImage, now = 2_000L))
+        val chip =
+            p.offerMedia(
+                chromeCopyImage,
+                "content://com.android.chrome.FileProvider/images/1.png",
+                "image/png",
+                now = 2_000L,
+            )
+        assertNotNull(chip)
+        assertEquals(ToolbarChipKind.MEDIA, chip?.kind)
+    }
+
+    @Test
+    fun uriListImageClipAndExplicitWildcardMediaAreSupported() {
+        val p = policy().also { it.setMediaAllowed(true) }
+        val uriListClip =
+            ClipObservation(
+                available = true,
+                textMimeType = false,
+                sensitive = false,
+                timestamp = 1_000L,
+                hasUriList = true,
+            )
+        assertTrue(p.shouldRead(uriListClip, now = 1_500L))
+        // uri-list requires a content:// URI to confirm rich media.
+        assertNull(p.offerMedia(uriListClip, "file:///sdcard/a.png", "image/png", now = 1_500L))
+        val freshUriList = uriListClip.copy(timestamp = 2_000L)
+        assertTrue(p.shouldRead(freshUriList, now = 2_500L))
+        val chip = p.offerMedia(freshUriList, "content://media/external/images/media/99", "image/*", now = 2_500L)
+        assertNotNull(chip)
+        assertEquals("image/*", chip?.mediaMimeType)
+        // Explicit image/* clip without a content:// URI still offers paste-fallback chip.
+        val noUriImage =
+            ClipObservation(
+                available = true,
+                textMimeType = false,
+                sensitive = false,
+                timestamp = 3_000L,
+                mediaMimeTypes = listOf("image/*"),
+            )
+        assertTrue(p.shouldRead(noUriImage, now = 3_500L))
+        val fallbackChip = p.offerMedia(noUriImage, null, "image/*", now = 3_500L)
+        assertNotNull(fallbackChip)
+        assertNull(fallbackChip?.mediaUri)
+    }
+
+    @Test
+    fun richMediaClipRespectsPrivateFieldAndSensitiveFlag() {
+        val p =
+            policy().also {
+                it.setMediaAllowed(true)
+                it.setAcceptedMediaMimeTypes(listOf("image/gif", "image/png"))
+            }
         val sensitiveImg =
             ClipObservation(
                 available = true,
@@ -278,20 +344,25 @@ class ToolbarChipTest {
         assertFalse(p.shouldRead(sensitiveImg, now = 2_000L))
         val normalImg = sensitiveImg.copy(sensitive = false, timestamp = 2_000L)
         assertTrue(p.shouldRead(normalImg, now = 2_500L))
-        // Non-content:// URIs are refused.
-        assertNull(p.offerMedia(normalImg, "file:///sdcard/a.gif", "image/gif", now = 2_500L))
         // Private field suppresses media chips completely.
         p.setAllowed(false)
         assertFalse(p.shouldRead(normalImg.copy(timestamp = 3_000L), now = 3_500L))
     }
 
     @Test
-    fun mimeMatcherSupportsExactSubtypeWildcardAndGlobalWildcard() {
+    fun mimeMatcherSupportsBidirectionalWildcardsJpgAliasAndUriInference() {
         assertTrue(ClipMediaMime.matches("image/png", "image/png"))
         assertTrue(ClipMediaMime.matches("IMAGE/WEBP", "image/*"))
+        assertTrue(ClipMediaMime.matches("image/*", "image/png"))
+        assertTrue(ClipMediaMime.matches("image/jpg", "image/jpeg"))
         assertTrue(ClipMediaMime.matches("video/mp4", "*/*"))
         assertFalse(ClipMediaMime.matches("video/mp4", "image/*"))
         assertFalse(ClipMediaMime.isRichMedia("text/plain"))
         assertEquals("image/gif", ClipMediaMime.firstAccepted(listOf("image/gif"), listOf("image/*")))
+        assertEquals("image/*", ClipMediaMime.firstAccepted(listOf("image/*"), listOf("image/png", "image/jpeg")))
+        assertEquals("image/png", ClipMediaMime.inferFromUri("content://com.example.provider/cache/shot.PNG"))
+        assertEquals("image/*", ClipMediaMime.inferFromUri("content://media/external/images/media/123"))
+        assertNull(ClipMediaMime.inferFromUri("content://com.example.provider/docs/report.pdf"))
+        assertNull(ClipMediaMime.inferFromUri("file:///sdcard/shot.png"))
     }
 }

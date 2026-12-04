@@ -87,7 +87,7 @@ internal suspend fun KeyboardController.applyEditorMode(active: InputSession) {
         active.setOption("ascii_mode", true)
     } else {
         active.setMode(mode)
-        if (mode == InputMode.CHINESE) {
+        if (mode == InputMode.CHINESE && active.snapshot.isAsciiMode) {
             // Clear any prior hardware-typing ASCII switch (e.g. from a TYPE_NULL window) so
             // returning to a normal Chinese editor never stays trapped in ASCII mode.
             active.setOption("ascii_mode", false)

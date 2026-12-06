@@ -40,6 +40,20 @@ class EditorSelectionTest {
     @Test
     fun unknownSelectionNeverClaimsAnUpdateIsExpected() {
         assertFalse(EditorSelection().isExpected(0, 0, 1, 1))
+        assertFalse(EditorSelection().isExpectedAfterUnknownEdit(0, 0, 1, 1))
+    }
+
+    @Test
+    fun firstCommitFromUnknownSelectionMatchesItsOwnDelta() {
+        val selection = EditorSelection()
+        selection.afterUpdate(listOf("h"), "", wasComposing = false)
+        assertTrue(selection.isExpectedAfterUnknownEdit(0, 0, 1, 1))
+        // An unrelated jump after a 1-char commit is still external.
+        assertFalse(selection.isExpectedAfterUnknownEdit(0, 0, 5, 5))
+        // Adopting the reported caret makes subsequent reports use normal known-selection tracking.
+        selection.moved(1, 1)
+        assertTrue(selection.known)
+        assertFalse(selection.isExpectedAfterUnknownEdit(1, 1, 2, 2))
     }
 
     @Test

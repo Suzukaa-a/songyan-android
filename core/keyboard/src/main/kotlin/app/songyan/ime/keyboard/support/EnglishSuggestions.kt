@@ -16,14 +16,17 @@ class EnglishWordTracker(
     var previous: String? = null
         private set
 
-    fun note(text: String) {
+    fun note(
+        text: String,
+        learn: Boolean = true,
+    ) {
         for (character in text) {
             when {
                 character.isAsciiLetter() || (character == '\'' || character == '’') && word.isNotEmpty() ->
                     word += character
                 character == ' ' -> {
                     if (word.isEmpty()) continue
-                    previous?.let { nextWords.learn(it, word) }
+                    if (learn) previous?.let { nextWords.learn(it, word) }
                     previous = word
                     word = ""
                 }

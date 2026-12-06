@@ -617,9 +617,21 @@ class KeyboardController(
      */
     private var keyEpoch = 0
 
+    val isComposing: Boolean
+        get() = session?.snapshot?.isComposing == true
+
     /** Presses queued but not yet started; follow-up work for an older state yields to them. */
     internal var queuedPresses = 0
         private set
+
+    /** Held-key repeat steps (e.g. rapid backspace) queued but not yet started. */
+    internal var queuedRepeats = 0
+        private set
+
+    private fun syncPendingKeyCount() {
+        val pending = (queuedPresses + queuedRepeats).coerceAtLeast(0)
+        session?.takeIf { ready }?.engine?.setPendingKeyCount(pending)
+    }
 
     /** Debounced job for on-demand Tier-3 candidate refinement after a short typing pause. */
     private var tier3PauseJob: Job? = null
@@ -642,7 +654,7 @@ class KeyboardController(
         cancelTier3PauseTrigger()
         if (retired || !ready) return
         if (policy.privateInput || policy.suppressesLearning || policy.ascii) return
-        if (queuedPresses > 0 || pendingHardwareKeys > 0) return
+        if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return
         val active = session ?: return
         if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
         if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
@@ -654,12 +666,12 @@ class KeyboardController(
             scope.launch {
                 delay(tier3PauseDelayMs)
                 if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) return@launch
-                if (queuedPresses > 0 || pendingHardwareKeys > 0) return@launch
+                if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return@launch
                 enqueue {
                     if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) {
                         return@enqueue
                     }
-                    if (queuedPresses > 0 || pendingHardwareKeys > 0) return@enqueue
+                    if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return@enqueue
                     if (policy.privateInput || policy.suppressesLearning || policy.ascii) return@enqueue
                     val current = session.takeIf { ready } ?: return@enqueue
                     if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
@@ -867,16 +879,19 @@ class KeyboardController(
         cancelTier3PauseTrigger()
         val epoch = keyEpoch
         queuedPresses++
-        operations.trySend(
-            ANY_GENERATION to {
-                queuedPresses--
-                // Reuse the existing fast-typing queue gate: while follow-up presses are already
-                // queued behind this one, skip synchronous Tier-3 generation and restore it once
-                // the burst settles on the final queued press.
-                session?.takeIf { ready }?.engine?.setTier3BurstSuppressed(queuedPresses > 0)
-                runOrHold(backspace, epoch, press)
-            },
-        )
+        syncPendingKeyCount()
+        val sent =
+            operations.trySend(
+                ANY_GENERATION to {
+                    queuedPresses--
+                    syncPendingKeyCount()
+                    runOrHold(backspace, epoch, press)
+                },
+            )
+        if (sent.isFailure) {
+            queuedPresses--
+            syncPendingKeyCount()
+        }
     }
 
     /**
@@ -892,10 +907,17 @@ class KeyboardController(
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
         val epoch = keyEpoch
+        queuedRepeats++
+        syncPendingKeyCount()
         val stepOp: suspend () -> Unit = {
+            queuedRepeats--
+            syncPendingKeyCount()
             if (!retired && ready && epoch == keyEpoch && stillHeld()) step()
         }
-        operations.trySend(ANY_GENERATION to stepOp)
+        if (operations.trySend(ANY_GENERATION to stepOp).isFailure) {
+            queuedRepeats--
+            syncPendingKeyCount()
+        }
     }
 
     /** Hardware key downs whose composing or engine-consumed press was swallowed; their release is too. */
@@ -1060,6 +1082,7 @@ class KeyboardController(
         pendingHardwareKeys = 0
         swallowedHardwareDowns.clear()
         enqueue { kana12Reset() }
+        session?.engine?.setPendingKeyCount(0)
         session?.engine?.releaseWordCompletions()
         englishQueryJob?.cancel()
         englishQueryJob = null
@@ -1252,6 +1275,7 @@ class KeyboardController(
         candidates.abandonLoad()
         ready = false
         resetEnglishWord()
+        session?.engine?.setPendingKeyCount(0)
         session?.engine?.releaseWordCompletions()
         callbacks.preedit("", InputLanguage.ZH_HANS)
         closeKeyboardMenu()
@@ -1533,6 +1557,7 @@ class KeyboardController(
         copiedChipSource?.stop()
         feedback.close()
         generation++
+        session?.engine?.setPendingKeyCount(0)
         session?.retire()
         operations.close()
         scope.cancel()

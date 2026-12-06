@@ -340,4 +340,18 @@ class EditorSwipeSelectTest {
         assertEquals("the caret goes back instead", 6, fake.start)
         assertEquals(6, fake.end)
     }
+
+    @Test
+    fun firstCommitWithUnknownInitialSelectionDoesNotReportExternalMove() {
+        val fake = FakeEditor("")
+        val editor = EditorConnection { fake.connection }
+        // Editors such as WebView or custom fields may pass -1 for initialSelStart/End.
+        editor.selection.reset(EditorSelection.UNKNOWN, EditorSelection.UNKNOWN)
+        editor.selection.afterUpdate(listOf("h"), "", wasComposing = false)
+        editor.onUpdateSelection(0, 0, 1, 1, -1, -1)
+        assertFalse(editor.selectionMovedExternally)
+        assertTrue(editor.selection.known)
+        assertEquals(1, editor.selection.start)
+        assertEquals(1, editor.selection.end)
+    }
 }

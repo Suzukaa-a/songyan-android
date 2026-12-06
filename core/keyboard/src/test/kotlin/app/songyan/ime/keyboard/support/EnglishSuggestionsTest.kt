@@ -47,6 +47,15 @@ class EnglishSuggestionsTest {
     }
 
     @Test
+    fun learnDisabledTracksWordContextWithoutLearningPairs() {
+        val model = EnglishNextWordModel()
+        val t = tracker(model)
+        t.note("zebra crossing ", learn = false)
+        assertEquals("crossing", t.previous)
+        assertEquals(emptyList<String>(), model.predictions("zebra"))
+    }
+
+    @Test
     fun backspaceTrimsTheWordThenLosesTheContext() {
         val t = tracker()
         t.note("hi th")

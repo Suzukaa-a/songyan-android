@@ -1148,9 +1148,18 @@ class SongyanInputMethodService : InputMethodService() {
         if (movedAway) controller?.discardComposition()
         if (editor.selectionMovedExternally) controller?.onSelectionMovedExternally()
         controller?.onEditorSelectionChanged(newSelStart, newSelEnd)
-        if (!policy.privateInput && candidatesStart == -1 && candidatesEnd == -1 && newSelStart == newSelEnd) {
-            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
-            runtime?.setNeuralContext(beforeCursor)
+        if (!policy.privateInput &&
+            candidatesStart == -1 &&
+            candidatesEnd == -1 &&
+            newSelStart == newSelEnd &&
+            controller?.isComposing != true
+        ) {
+            // Preserve Rime's commit-tracked context within the same field when a host editor
+            // (e.g. WebView/Flutter/custom Compose field) returns null from getTextBeforeCursor.
+            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString()
+            if (beforeCursor != null) {
+                runtime?.setNeuralContext(beforeCursor)
+            }
         }
         updateAutomaticCaps()
     }

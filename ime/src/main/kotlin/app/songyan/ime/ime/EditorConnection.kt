@@ -357,7 +357,12 @@ class EditorConnection(
         candidatesStart: Int,
         candidatesEnd: Int,
     ): Boolean {
-        val expected = selection.isExpected(oldStart, oldEnd, newStart, newEnd) || isSwipeEcho(newStart, newEnd)
+        val adoptedUnknown = selection.isExpectedAfterUnknownEdit(oldStart, oldEnd, newStart, newEnd)
+        val expected =
+            adoptedUnknown ||
+                selection.isExpected(oldStart, oldEnd, newStart, newEnd) ||
+                isSwipeEcho(newStart, newEnd)
+        if (adoptedUnknown) selection.moved(newStart, newEnd)
         selectionMovedExternally = !expected
         swipeEchoSettled(newStart, newEnd)
         // Whoever moved the cursor may also have changed the text before it.

@@ -228,10 +228,10 @@ interface EngineBackend {
     val supportsOnDemandTier3: Boolean get() = false
 
     /**
-     * Suppresses synchronous Tier-3 candidate generation while follow-up presses are already queued
-     * in a fast-typing burst, restoring the schema's own Tier-3 setting once the burst settles.
+     * Lock-free atomic hint telling the native LM how many follow-up keys or delete repeats are
+     * queued behind the current operation so mid-burst steps skip neural reranking immediately.
      */
-    suspend fun setTier3BurstSuppressed(suppressed: Boolean) {}
+    fun setPendingKeyCount(count: Int) {}
 
     /**
      * Composition display request: when it returns true and a composition is active, the snapshot

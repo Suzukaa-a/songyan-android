@@ -13,6 +13,7 @@
 
 ### 改进
 
+- 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
 - 「大屏两侧留白」现作用于整个键盘区域（包含候选栏、工具栏、剪贴板面板、符号与表情面板、工具面板和键盘切换菜单），不再只缩进按键本身，视觉对齐更一致。
 - 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量、均衡与激进档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
 - 彻底移除「错键纠正」开关并停止向输入方案注入邻键纠错配置，避免误抢准确输入的首选候选并显著降低打字延迟；同时移除「输入选项」中通用的「纠错与联想」入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
@@ -23,6 +24,8 @@
 
 ### 修复
 
+- 修复英文模式下在聊天框、搜索框或切换输入框后无法显示英文词库补全，以及部分输入框首字母丢失补全的问题（密码框与关闭个性化学习的输入框仍保持不显示且不学习）。
+- 修复中文输入完整英文单词时可能被误纠错为汉字、多音节错键无法修复，以及部分输入框隐藏光标前文本时清空语言模型上下文的问题。
 - 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题。
 - 修复「松烟拼音设置」中简繁输出、标点与配对符号选项在英文等较长文案下换行断词、按钮高度不齐的问题。
 - 修复复制图片后在微信、笔记、浏览器等未声明富媒体类型的输入框，或剪贴板带 `image/*` / `text/uri-list` / 混合 HTML 类型时，工具栏不显示图片快捷粘贴胶囊的问题。
@@ -50,6 +53,7 @@
 
 ### Improved
 
+- Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
 - "Side margins on large screens" now applies globally across the entire keyboard frame (candidate bar, toolbar, clipboard panel, emoji & symbol panel, tool panel, and keyboard switcher menu), not only the key grid.
 - Upgraded on-device language model (`.sylm`) accuracy and typing speed across Light, Balanced, and Aggressive tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
 - Retired the Typo correction toggle and stopped applying adjacent-key correction so accurate inputs are never hijacked and typing latency drops; also removed the generic "Corrections and suggestions" entry from Input options and hid duplicate schema switches while Songyan Pinyin is active.
@@ -60,6 +64,8 @@
 
 ### Fixed
 
+- Fixed English-mode dictionary suggestions failing to appear in chat/search fields, after switching editors, or losing the first letter in editors with unknown initial selection (password and no-personalized-learning fields still hide suggestions and never learn).
+- Fixed exact English words occasionally being miscorrected into Chinese during mixed input, multi-syllable typo repair misses, and editors that hide text before the cursor clearing language model context.
 - Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters.
 - Fixed mid-word wrapping and uneven button heights in the Simplified & Traditional, punctuation, and quote-style selectors on Songyan Pinyin settings under longer localized labels such as English.
 - Fixed image quick-paste chips not appearing after copying an image in apps that do not declare rich-media MIME types (such as WeChat, Notes, or browsers) or when the clipboard uses `image/*`, `text/uri-list`, or hybrid HTML+image clips.

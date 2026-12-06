@@ -958,6 +958,14 @@ class RimeEngine private constructor(
         }
     }
 
+    /**
+     * Lock-free atomic hint telling SongyanLM how many follow-up keys are queued behind the
+     * current operation so mid-burst keys skip neural reranking without waiting on the engine thread.
+     */
+    fun setNeuralPendingKeys(count: Int) {
+        RimeNative.nativeLmSetPendingKeys(count.coerceAtLeast(0))
+    }
+
     suspend fun setNeuralContext(textBeforeCursor: String) {
         dispatcher.onEngine {
             RimeNative.nativeLmSetContext(textBeforeCursor)

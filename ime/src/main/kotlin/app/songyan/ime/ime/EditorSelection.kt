@@ -21,6 +21,13 @@ class EditorSelection {
     var composingLength = 0
         private set
 
+    /**
+     * UTF-16 length committed by the keyboard while the editor's initial selection was [UNKNOWN].
+     * Lets the editor's first selection report after that commit be recognized as our own edit
+     * instead of an external cursor jump that wipes the typed English word.
+     */
+    private var pendingUnknownDelta = 0
+
     /** Called when the keyboard commits, composes or deletes, i.e. edits the field itself. */
     var onKeyboardEdit: () -> Unit = {}
 
@@ -37,6 +44,7 @@ class EditorSelection {
         end = selectionEnd.coerceAtLeast(UNKNOWN)
         composingStart = UNKNOWN
         composingLength = 0
+        pendingUnknownDelta = 0
     }
 
     fun forget() = reset(UNKNOWN, UNKNOWN)
@@ -59,6 +67,16 @@ class EditorSelection {
                 known && !wasComposing -> minOf(start, end)
                 else -> UNKNOWN
             }
+        if (cursor < 0) {
+            pendingUnknownDelta =
+                if (!wasComposing && preedit.isEmpty() && commits.isNotEmpty()) {
+                    pendingUnknownDelta + commits.sumOf { it.length }
+                } else {
+                    0
+                }
+        } else {
+            pendingUnknownDelta = 0
+        }
         for (text in commits) {
             if (cursor >= 0) cursor += text.length
         }
@@ -81,6 +99,7 @@ class EditorSelection {
     ) {
         start = selectionStart
         end = selectionEnd
+        pendingUnknownDelta = 0
     }
 
     /** The editor reported where its composing region really is; that beats the keyboard's estimate. */
@@ -97,11 +116,32 @@ class EditorSelection {
     /** A collapsed cursor moved by [delta] UTF-16 units; unknown stays unknown. */
     fun shifted(delta: Int) {
         onKeyboardEdit()
-        if (!known) return
+        if (!known) {
+            pendingUnknownDelta = 0
+            return
+        }
         val cursor = (minOf(start, end) + delta).coerceAtLeast(0)
         start = cursor
         end = cursor
     }
+
+    /**
+     * Whether a selection report after an unknown initial selection matches the exact UTF-16 commit
+     * delta this keyboard just wrote (e.g. typing the first English letter in a field whose
+     * `EditorInfo.initialSelStart` was `-1`).
+     */
+    fun isExpectedAfterUnknownEdit(
+        oldStart: Int,
+        oldEnd: Int,
+        newStart: Int,
+        newEnd: Int,
+    ): Boolean =
+        !known &&
+            pendingUnknownDelta > 0 &&
+            oldStart >= 0 &&
+            oldEnd >= 0 &&
+            newStart == newEnd &&
+            newStart - minOf(oldStart, oldEnd) == pendingUnknownDelta
 
     /**
      * Whether a report is the late echo of the keyboard's own edits rather than the user moving the

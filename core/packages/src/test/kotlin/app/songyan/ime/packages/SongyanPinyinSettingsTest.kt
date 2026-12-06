@@ -80,7 +80,7 @@ class SongyanPinyinSettingsTest {
         )
         assertTrue(defaultsYaml, defaultsYaml.contains("emoji_reset: 0\n"))
         assertTrue(defaultsYaml, defaultsYaml.contains("en_tag: abc\n"))
-        assertTrue(defaultsYaml, defaultsYaml.contains("en_initial_quality: 1.1\n"))
+        assertTrue(defaultsYaml, defaultsYaml.contains("en_initial_quality: 1.2\n"))
         assertTrue(defaultsYaml, defaultsYaml.contains("date_enabled: true\n"))
         assertTrue(
             defaultsYaml,

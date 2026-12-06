@@ -20,13 +20,34 @@ private const val COMPLETION_DEBOUNCE_MS = 30L
 /** A prefix every English dictionary answers; used to see whether the scheme mounts one at all. */
 private const val PROBE_PREFIX = "th"
 
-/** Suggestions are an English-mode feature and never appear where the editor asked for none. */
+/**
+ * Read-only English dictionary completions are active in English mode (both front-end English and
+ * Rime `ascii_mode`), except in truly private fields (passwords and
+ * `IME_FLAG_NO_PERSONALIZED_LEARNING`). Fields that only pass `TYPE_TEXT_FLAG_NO_SUGGESTIONS`
+ * (common in chat and search boxes to hide spellcheck underlines) still get static dictionary
+ * completions, while learning and personalized predictions stay suppressed.
+ */
+internal fun englishSuggestionsAllowed(
+    mode: InputMode,
+    isAsciiMode: Boolean,
+    policy: EditorPolicy,
+    privateDirectInput: Boolean,
+    panelSearching: Boolean,
+): Boolean =
+    (mode == InputMode.ENGLISH || isAsciiMode) &&
+        !policy.privateInput &&
+        !privateDirectInput &&
+        !panelSearching
+
 internal fun KeyboardController.englishSuggestionsActive(active: InputSession?): Boolean =
     active != null &&
-        active.mode == InputMode.ENGLISH &&
-        !policy.suppressesPrediction &&
-        !privateDirectInput &&
-        panelSearch == null
+        englishSuggestionsAllowed(
+            mode = active.mode,
+            isAsciiMode = active.snapshot.isAsciiMode,
+            policy = policy,
+            privateDirectInput = privateDirectInput,
+            panelSearching = panelSearch != null,
+        )
 
 /**
  * What the suggestion row shows for [snapshot]: the engine's own predictions right after an engine
@@ -38,7 +59,12 @@ internal fun KeyboardController.englishSuggestionRow(
     snapshot: EngineSnapshot,
 ): EnglishSuggestionRow? {
     if (!englishSuggestionsActive(active) || snapshot.isComposing) return null
-    val slots = ABCSuggestionSlots.enginePredictions(snapshot, EnglishSuggestionShaping.LIMIT)
+    val slots =
+        if (policy.suppressesPrediction) {
+            emptyList()
+        } else {
+            ABCSuggestionSlots.enginePredictions(snapshot, EnglishSuggestionShaping.LIMIT)
+        }
     if (slots.isNotEmpty()) {
         val cands = slots.map { (index, text) -> Candidate(index = index, text = text) }
         return EnglishSuggestionRow(snapshot.copy(candidates = cands), fromEngine = true)
@@ -79,19 +105,21 @@ internal fun KeyboardController.probeEnglishSuggestions(active: InputSession) {
                     EnglishSuggestionShaping.englishWords(words.orEmpty()).size >= 2
                 }
             } catch (error: CancellationException) {
+                if (englishProbeSource == source) englishProbeSource = null
                 throw error
             } catch (error: Exception) {
                 if (englishProbeSource == source) englishProbeSource = null
                 return@launch
             }
-        enqueue {
-            if (session?.engine !== backend || session?.selectedSchemaID != source) {
-                if (englishProbeSource == source) englishProbeSource = null
-                return@enqueue
-            }
-            englishWordSchemaId = chosen
-            scheduleEnglishSuggestions()
+        // Apply directly on the controller's main-thread scope instead of the generation-gated
+        // operation queue: an editor restart while the probe is in flight must not drop the
+        // completion result and leave englishProbeSource wedged with a null englishWordSchemaId.
+        if (retired || session?.engine !== backend || session?.selectedSchemaID != source) {
+            if (englishProbeSource == source) englishProbeSource = null
+            return@launch
         }
+        englishWordSchemaId = chosen
+        scheduleEnglishSuggestions()
     }
 }
 
@@ -102,7 +130,7 @@ internal fun KeyboardController.noteCommitForEnglishWord(text: String) {
         resetEnglishWord()
         return
     }
-    englishWords.note(text)
+    englishWords.note(text, learn = !policy.suppressesLearning)
     scheduleEnglishSuggestions()
 }
 
@@ -128,6 +156,7 @@ internal fun KeyboardController.noteBackspaceForEnglishWord() {
 
 /** Next-word guesses, capitalized when the host armed a capital for the position (sentence start). */
 private fun KeyboardController.nextWordSuggestions(active: InputSession): List<String> {
+    if (policy.suppressesPrediction) return emptyList()
     val previous = englishWords.previous ?: return emptyList()
     val capital = active.shiftState.isActive
     return englishNextWords.predictions(previous, EnglishSuggestionShaping.LIMIT).map {
@@ -168,20 +197,19 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
                 } catch (error: Exception) {
                     null
                 }
-            enqueue {
-                if (session?.engine !== backend ||
-                    englishDocumentGeneration != generation ||
-                    englishWords.word != word
-                ) {
-                    return@enqueue
-                }
-                val shaped =
-                    EnglishSuggestionShaping.shape(
-                        EnglishSuggestionShaping.englishWords(words.orEmpty()),
-                        word,
-                    )
-                setEnglishSuggestions(shaped)
+            if (retired ||
+                session?.engine !== backend ||
+                englishDocumentGeneration != generation ||
+                englishWords.word != word
+            ) {
+                return@launch
             }
+            val shaped =
+                EnglishSuggestionShaping.shape(
+                    EnglishSuggestionShaping.englishWords(words.orEmpty()),
+                    word,
+                )
+            setEnglishSuggestions(shaped)
         }
 }
 

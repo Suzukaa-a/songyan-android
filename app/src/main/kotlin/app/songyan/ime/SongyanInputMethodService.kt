@@ -134,7 +134,10 @@ private const val KEYBOARD_REFRESH_TIMEOUT_MS = 15_000L
 
 class SongyanInputMethodService : InputMethodService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + LogAndContinue)
-    private val editor = EditorConnection { currentInputConnection }
+    private val editor =
+        EditorConnection { currentInputConnection }.also {
+            it.onAfterEditorMutation = { syncNeuralContextAfterDelete() }
+        }
     private val viewOwners by lazy { ImeViewOwners() }
 
     /** Scratch for [onComputeInsets], which runs on every traversal of the keyboard window. */
@@ -1242,6 +1245,19 @@ class SongyanInputMethodService : InputMethodService() {
     private fun cancelNeuralContextSync() {
         neuralContextSyncJob?.cancel()
         neuralContextSyncJob = null
+    }
+
+    /**
+     * Immediately reads the post-delete context before the next keystroke starts a composition,
+     * so deleting a committed word never leaves the deleted suffix in SongyanLM's context.
+     */
+    private fun syncNeuralContextAfterDelete() {
+        if (policy.privateInput || controller?.isComposing == true) return
+        cancelNeuralContextSync()
+        val beforeCursor = currentInputConnection?.getTextBeforeCursor(NEURAL_CONTEXT_WINDOW, 0)?.toString()
+        if (beforeCursor != null) {
+            runtime?.setNeuralContext(beforeCursor)
+        }
     }
 
     /**

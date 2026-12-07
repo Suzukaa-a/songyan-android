@@ -321,16 +321,21 @@ fun PagesScreen(
             for (kind in KeyboardPageKind.entries) {
                 SectionHeader(stringResource(pageKindLabel(kind)))
                 current.pages.filter { it.kind == kind }.forEach { page ->
-                    val preset = isPresetPage(page)
+                    val presetPage = presetPageById(page.id)
+                    val preset = presetPage != null
+                    val edited = preset && page != presetPage
+                    val canEdit = page.isEditablePage
                     val usage = keyboardUsage(current.keyboardsUsingPage(page.id), inputMethodNames, current, families)
                     val pageName = pageDisplayName(page).text()
                     ListItem(
+                        modifier = if (canEdit) Modifier.clickable { onEdit(page.id) } else Modifier,
                         headlineContent = { Text(pageName) },
                         supportingContent = {
                             val note =
                                 stringResource(
                                     when {
                                         !page.isEditablePage && !preset -> R.string.pages_note_fixed
+                                        edited -> R.string.layouts_note_edited
                                         preset -> R.string.pages_note_builtin
                                         else -> R.string.pages_note_mine
                                     },
@@ -340,12 +345,14 @@ fun PagesScreen(
                         trailingContent = {
                             PageMenu(
                                 name = pageName,
-                                canEdit = !preset && page.isEditablePage,
+                                canEdit = canEdit,
                                 canCopy = page.symbolPresentation != KeyboardSymbolPresentation.AUTOMATIC,
+                                canReset = edited,
                                 canDelete = !preset,
                                 onUse = { onUse(page.id) },
                                 onEdit = { onEdit(page.id) },
                                 onCopy = { viewModel.duplicatePage(page.id, pageName + copySuffix) },
+                                onReset = { viewModel.resetPage(page.id) },
                                 onDelete = { deleting = page },
                             )
                         },
@@ -412,9 +419,9 @@ private fun keyboardUsage(
     }
 }
 
-private fun isPresetPage(page: KeyboardPageDefinition): Boolean =
+private fun presetPageById(id: String): KeyboardPageDefinition? =
     app.songyan.ime.layout.KeyboardPagePresets.all
-        .any { it.id == page.id }
+        .firstOrNull { it.id == id }
 
 internal fun pageKindLabel(kind: KeyboardPageKind): Int =
     when (kind) {
@@ -428,10 +435,12 @@ private fun PageMenu(
     name: String,
     canEdit: Boolean,
     canCopy: Boolean,
+    canReset: Boolean,
     canDelete: Boolean,
     onUse: () -> Unit,
     onEdit: () -> Unit,
     onCopy: () -> Unit,
+    onReset: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -443,6 +452,7 @@ private fun PageMenu(
             MenuItem(R.string.layouts_action_use, onUse) { open = false }
             if (canEdit) MenuItem(R.string.layouts_action_edit, onEdit) { open = false }
             if (canCopy) MenuItem(R.string.layouts_action_copy, onCopy) { open = false }
+            if (canReset) MenuItem(R.string.layouts_action_restore, onReset) { open = false }
             if (canDelete) MenuItem(R.string.layouts_action_delete, onDelete) { open = false }
         }
     }

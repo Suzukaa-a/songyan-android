@@ -97,7 +97,6 @@ class SongyanPinyinSettingsTest {
 
         val custom =
             SongyanPinyinSettings(
-                fuzzyPairs = listOf("uan-uang", "z-zh", "r-l"),
                 scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_TW,
                 taiwanPhrases = true,
                 fullShape = true,
@@ -120,14 +119,7 @@ class SongyanPinyinSettingsTest {
         assertTrue(customYaml, customYaml.contains("date_enabled: false\n"))
         assertTrue(
             customYaml,
-            customYaml.contains(
-                "fuzzy_algebra:\n" +
-                    "  __include: songyan_algebra:/fuzzy_empty\n" +
-                    "  __patch:\n" +
-                    "    - songyan_algebra:/patch_fuzzy_zh_z\n" +
-                    "    - songyan_algebra:/patch_fuzzy_r_l\n" +
-                    "    - songyan_algebra:/patch_fuzzy_uan_uang\n",
-            ),
+            customYaml.contains("fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"),
         )
         assertEquals(custom.normalized(), SongyanPinyinPatch.parseSettingsYaml(customYaml))
 
@@ -148,7 +140,6 @@ class SongyanPinyinSettingsTest {
             )
         val settings =
             SongyanPinyinSettings(
-                fuzzyPairs = listOf("z-zh", "ian-iang"),
                 scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK,
                 englishMixed = false,
                 emojiEnabled = true,
@@ -368,19 +359,10 @@ class SongyanPinyinSettingsTest {
     }
 
     @Test
-    fun jsonRoundTripNormalizesFuzzyPairOrderAndCoversAllElevenPairs() {
-        val raw = SongyanPinyinSettings(fuzzyPairs = listOf("uan-uang", "unknown-pair", "z-zh", "z-zh"))
-        val decoded = SongyanPinyinSettings.decode(raw.encode())
-        assertEquals(listOf("z-zh", "uan-uang"), decoded.fuzzyPairs)
-        assertNotNull(SongyanPinyinSettings.FuzzyPair.byId("ian-iang"))
-        assertEquals(11, SongyanPinyinSettings.FuzzyPair.ALL.size)
-        assertEquals(
-            11,
-            SongyanPinyinSettings.FuzzyPair.ALL
-                .map { it.patchRef }
-                .toSet()
-                .size,
-        )
+    fun legacyJsonWithFuzzyPairsDecodesCleanly() {
+        val legacyJson = """{"fuzzyPairs":["z-zh","uan-uang"],"englishMixed":false}"""
+        val decoded = SongyanPinyinSettings.decode(legacyJson)
+        assertFalse(decoded.englishMixed)
     }
 
     @Test

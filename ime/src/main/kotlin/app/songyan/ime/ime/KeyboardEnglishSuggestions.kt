@@ -146,7 +146,7 @@ internal fun KeyboardController.noteCommitForEnglishWord(
 internal fun KeyboardController.resetEnglishWord() {
     doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
     lastGlideEnglishCommit = null
-    lastGlideComposing = false
+    lastGlideStrokeLengths.clear()
     englishDocumentGeneration++
     englishWords.reset()
     englishQueryJob?.cancel()

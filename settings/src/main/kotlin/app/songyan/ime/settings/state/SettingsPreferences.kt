@@ -236,6 +236,35 @@ interface SettingsPreferences {
 
         val KEY_HEIGHTS = listOf("compact", "standard", "tall")
         const val DEFAULT_KEY_HEIGHT = "standard"
+        const val KEY_HEIGHT_MIN_PERCENT = 80
+        const val KEY_HEIGHT_MAX_PERCENT = 125
+        const val KEY_HEIGHT_DEFAULT_PERCENT = 100
+
+        fun isValidKeyHeight(value: String): Boolean {
+            if (value in KEY_HEIGHTS) return true
+            val pct = value.toIntOrNull() ?: return false
+            return pct in KEY_HEIGHT_MIN_PERCENT..KEY_HEIGHT_MAX_PERCENT
+        }
+
+        fun keyHeightPercent(value: String): Int =
+            when (value) {
+                "compact" -> 93
+                "standard" -> KEY_HEIGHT_DEFAULT_PERCENT
+                "tall" -> 107
+                else ->
+                    (value.toIntOrNull() ?: KEY_HEIGHT_DEFAULT_PERCENT).coerceIn(
+                        KEY_HEIGHT_MIN_PERCENT,
+                        KEY_HEIGHT_MAX_PERCENT,
+                    )
+            }
+
+        fun keyHeightWire(percent: Int): String {
+            val clamped = percent.coerceIn(KEY_HEIGHT_MIN_PERCENT, KEY_HEIGHT_MAX_PERCENT)
+            return when (clamped) {
+                KEY_HEIGHT_DEFAULT_PERCENT -> DEFAULT_KEY_HEIGHT
+                else -> clamped.toString()
+            }
+        }
 
         const val BOTTOM_GAP_MAX_DP = 48
         const val BOTTOM_GAP_STEP_DP = 4
@@ -465,7 +494,7 @@ class InMemorySettingsPreferences(
     }
 
     override suspend fun setKeyHeight(value: String) {
-        require(value in SettingsPreferences.KEY_HEIGHTS) { "unknown key height: $value" }
+        require(SettingsPreferences.isValidKeyHeight(value)) { "unknown key height: $value" }
         height.value = value
     }
 

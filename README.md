@@ -1,135 +1,101 @@
+<div align="center">
+
 # Songyan for Android (松烟)
+
+**A customizable RIME keyboard for Android.**
 
 [![CI](https://github.com/Suzukaa-a/songyan-android/actions/workflows/ci.yml/badge.svg)](https://github.com/Suzukaa-a/songyan-android/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Suzukaa-a/songyan-android?include_prereleases)](https://github.com/Suzukaa-a/songyan-android/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md)
 
-An Android keyboard built on the [RIME](https://rime.im) input method engine. Design every key and every page yourself. Use any RIME input scheme directly on 9, 14, or 18 keys. Keyboard layout and appearance files work interchangeably with [Songyan for iOS](https://github.com/Suzukaa-a/songyan-ios).
+<br>
+
+<img src=".github/screenshots/appearances.png" width="760" alt="Songyan for Android appearances">
+
+</div>
+
+## Overview
+
+| Area | What's included |
+| --- | --- |
+| **Engine & Schemes** | Built on [RIME](https://rime.im). One-tap install for **Songyan Pinyin** (Full Pinyin, Xiaohe, Ziranma, Microsoft Double Pinyin) plus any third-party RIME scheme (rime-ice, wanxiang, Zhuyin, Cangjie, Quick, Jyutping, Japanese, Lua scripts, `custom.yaml`). |
+| **On-Device Models** | Local CPU inference for `.sygr` grammar models and `.sylm` language models (whole-sentence reranking, typo recovery, next-word prediction). Also supports `.gram` models. |
+| **Key Folding** | Automatically folds any 26-key RIME scheme onto **9, 14, or 18 keys** with shared dictionaries and user learning. |
+| **Layout & Theme Editor** | Edit every key, built-in page (including live 123 numpad preview), 9/14/18-key code grouping, split cut points, toolbar, Material You dynamic color, and real-time draggable keyboard height. JSON layout and theme files are shared with [Songyan for iOS](https://github.com/Suzukaa-a/songyan-ios). |
+| **Typing & Extensions** | 26-key glide typing (Songyan Pinyin), local English word memory, rich-media clipboard history (images/GIFs/videos), phrases, emoji, JavaScript scripts, voice scripts, and third-party app extensions. |
+
+## Songyan Pinyin & On-Device Models
+
+**Songyan Pinyin** sits at the top of onboarding and the recommended scheme list for one-tap installation.
+
+- **Model tiers:** Downloadable on demand in **Songyan Pinyin Settings** (**Off / Light / Balance / Aggressive**) with a separate **Next-word prediction** toggle. Custom `.sygr`, `.gram`, and `.sylm` files can also be imported from local storage or URLs.
+- **Scheme options:** Simplified / Traditional (standard, Taiwan, Hong Kong), Cantonese lexicon toggle, mixed Chinese-English input, emoji & kaomoji, punctuation styles, and date/time shortcuts. Settings are written to `songyan_app_settings.yaml`, leaving hand-edited `*.custom.yaml` untouched.
+- **User dictionary:** Export, back up, and merge learned RIME user dictionaries across updates.
+
+## Layouts, Folding & Customization
+
+<p align="center">
+  <img src=".github/screenshots/keyboard-9.png" width="250" alt="9-key layout">
+  &nbsp;
+  <img src=".github/screenshots/keyboard-18.png" width="250" alt="18-key layout">
+  &nbsp;
+  <img src=".github/screenshots/layout-editor.png" width="250" alt="Layout editor">
+</p>
+
+- **Direct editing & full preview:** Edit built-in layouts and pages directly (with one-tap reset to defaults). The 123 numpad editor previews the full grid, side rails, and bottom row together — tap any key in the preview to edit it.
+- **Custom multi-key codes:** Define which letters share each key on 9, 14, and 18-key layouts directly in the editor.
+- **Keyboard height & bottom gap:** Drag the preview handle or slider (`80%–125%`) in **Input Options** to adjust height continuously; quick-settings height changes resize the live keyboard immediately. Automatic bottom gap adapts to full-screen gesture navigation.
+- **Large & foldable screens:** Splits into two halves past your width threshold with configurable per-row cut points, center gap, alignment, side margins, key spacing, and font scaling. Phones include one-handed mode.
+
+<p align="center">
+  <img src=".github/screenshots/split-26.png" width="780" alt="Split 26-key layout on a large screen">
+</p>
+
+- **Appearances:** Material You wallpaper color extraction, built-in themes, or custom JSON themes from the [web theme editor](https://suzukaa-a.github.io/songyan-themes/), shared with iOS.
+
+## Typing, Clipboard & Extensions
+
+- **Glide typing:** Optional 26-key swipe input for Songyan Pinyin (Full Pinyin, Double Pinyin, and English).
+- **English memory:** Learns completed English words and English words committed in Chinese mode locally (disabled in password and `IME_FLAG_NO_PERSONALIZED_LEARNING` fields).
+- **Clipboard, phrases & emoji:** Opt-in clipboard history (10–200 items, including quick-paste for images, GIFs, and videos), phrases, symbol library, and emoji panel.
+- **Scripts, voice & extensions:** Add JavaScript snippets with preview and undo; bind a voice script to the microphone key; install standalone apps via **Settings → Extensions** for text tools, voice input, or custom panels.
 
 ## Install
 
-1. Download the APK from [Releases](https://github.com/Suzukaa-a/songyan-android/releases):
-   `universal` works on every phone, `arm64-v8a` is smaller and fits almost all recent ones.
-   Android 11 or later.
-2. Open Songyan. The guide walks you through picking an input scheme and turning the keyboard on
-   (Settings > System > Keyboard > On-screen keyboard; the path varies by phone).
+Requires **Android 11+**.
 
-## Highlights
-
-### Design your own keyboard
-
-<p align="center">
-  <img src=".github/screenshots/layout-editor.png" width="360" alt="Layout editor: the 26-key arrangement, with the selected key's label, corner hint, width and tap action below">
-</p>
-
-- Customize any key: its label, corner hint, width, tap action, long-press options, and swipe-input character.
-- Add, delete, or move keys; the bottom row and the side columns of the 9-key layout can also be adjusted.
-- Set where each row splits and how far apart the halves sit, independently for each keyboard layout.
-- Create your own 123, symbol, and ABC pages in the page library, then pair them with each keyboard.
-- Choose which input methods and keyboard layouts appear in the keyboard menu, which buttons sit on the toolbar, and the quick symbols for 9 keys.
-- Show double pinyin final hints on letter keys, and write hints yourself or import them from a link.
-- Export keyboard layouts and pages as files to share, or import files from others; they work on iOS too.
-
-### Any input scheme on 9 keys
-
-<p align="center">
-  <img src=".github/screenshots/keyboard-9.png" width="300" alt="rime-ice on 9 keys typing 你好世界">
-  <img src=".github/screenshots/keyboard-18.png" width="300" alt="rime-ice on 18 keys typing 中文输入法">
-</p>
-
-Songyan automatically generates 9, 14, and 18-key layouts from the input scheme you are already using, without needing extra schemes. Whether you use rime-ice, wanxiang, or a custom imported scheme, simply switch the keyboard layout and keep typing—with the same dictionary and learned words.
-
-### Large and foldable screens
-
-<p align="center">
-  <img src=".github/screenshots/split-26.png" width="820" alt="26 keys split into two halves on a large screen">
-</p>
-
-When the keyboard width exceeds your set threshold, it splits into two halves for comfortable two-thumb typing. You can adjust the split threshold width, middle spacing, key area alignment, and side margins. Key spacing and font size can also scale with the screen.
-
-### Appearance
-
-<p align="center">
-  <img src=".github/screenshots/appearances.png" width="820" alt="The same keyboard in the 暖纸, 青竹 and 墨夜 palettes">
-</p>
-
-Extract colors from your wallpaper, use built-in appearances, or create your own with the [appearance editor](https://suzukaa-a.github.io/songyan-themes/) and import the file directly. You can also customize the candidate bar style and reading display position. Appearance files work on both Android and iOS.
-
-### Add features to the keyboard
-
-- **Scripts:** Paste a JavaScript snippet to add custom features, such as polishing or translating text with your own AI model. Preview the result before confirming replacement or insertion.
-- **Voice input:** Choose a voice script, press the microphone button to speak, and let the script handle transcription.
-- **Extensions:** Install an app that supports Songyan to provide text tools, voice input, or dedicated panels.
-
-### What you type stays on your device
-
-The input method engine runs locally on your phone, and the keyboard itself does not connect to the internet. Scripts can only reach websites they declare, which are clearly listed for your confirmation before you add them.
-
-## All features
-
-- **Input schemes:** Any RIME input scheme, including Pinyin, Double Pinyin, Zhuyin, Cangjie, Quick, Cantonese, Japanese, and more. Add from the recommended list, or import from files, folders, or links. Nothing is downloaded until you confirm.
-- **Keyboard layouts:** 26, 14, 18, and 9 keys, plus Zhuyin, Cangjie, Japanese Romaji, and Kana layouts. Layouts are editable, and you can make your own number and symbol pages.
-- **Cursor:** Hold space and slide to move the cursor; slide during composing to move within the spelling.
-- **Phrases, clipboard history, emoji, and symbol library:** Use them directly in the keyboard.
-- **From RIME:** Simplified/Traditional conversion (including Taiwan and Hong Kong standards), fuzzy pinyin, typo correction, prediction, grammar models, Lua scripts, and `custom.yaml` configuration, toggled per input method in Settings; back up and merge learned words.
-- **Scripts:** Paste or import JavaScript code to add custom features to your keyboard. Results can be previewed before replacing or inserting, with undo support.
-- **Voice input:** Select a voice script, use the microphone button on the keyboard to record, and let the script handle transcription.
-- **Extensions:** After installing a Songyan-supported standalone app, enable it in Settings > Extensions to provide text tools, voice input, or custom panels.
-- Interface available in English, Simplified Chinese, Traditional Chinese, and Japanese.
+1. Download an APK from [GitHub Releases](https://github.com/Suzukaa-a/songyan-android/releases): `arm64-v8a` fits most modern devices; `universal` covers all supported ABIs.
+2. Open Songyan and follow the setup guide to pick an input scheme and enable the keyboard in **Settings → System → Keyboard → On-screen keyboard** (path varies by OEM).
 
 ## Privacy
 
-What you type stays on your device. The keyboard itself does not go online; the settings app
-connects only when you ask it to download or import something.
+The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally on device. The keyboard service makes no network requests; network access only happens when you download or import schemes, dictionaries, or models in Settings, or when you run a JavaScript script you added (restricted to declared hosts or addresses you enter). Password fields and `IME_FLAG_NO_PERSONALIZED_LEARNING` fields disable learning and clipboard capture.
 
 <details>
 <summary>Full privacy policy</summary>
 
-Songyan itself collects no personal data and sends nothing to its developers. The scripts you add
-are the exception: when one runs, it sends the text it works on to the sites it declares or the
-addresses you enter in its settings (plain http reaches only an address you entered on this device
-or your local network). Those requests go straight from your phone, not through Songyan's servers.
-Extensions are separate apps you install yourself, and the system shows you the permissions they
-use.
-
-- What you type stays on your device. The words it learns, your phrases, the clipboard history
-  (off until you turn it on), settings, layouts and appearances are stored in the app's private
-  storage.
-- The keyboard itself does not go online. The settings app connects to the internet only when you
-  ask it to: downloading an input scheme, dictionary or model, or importing from a link you enter.
-  Those requests go to the site that hosts the file (for example GitHub), which sees your IP
-  address as with any download; nothing about you or your typing is sent.
-- While a script runs, its requests go only to the sites that
-  script declares or the addresses you entered in its settings. Nothing else about you or your typing is sent.
-- Voice input records only while a take is running (you start and stop it with the microphone
-  button), and only if you have chosen a voice script. The temporary recording is handed to that
-  script and deleted after the run.
-- Password fields and fields that ask for no personalized learning are never learned from, and
-  the clipboard is not recorded in them.
-- Android backup, when you have it on, includes the learned words, phrases, settings, layouts,
-  appearances and your Rime configuration files, never the clipboard history. Backup is run by
-  the system and your Google account, not by Songyan.
-- Permissions: internet and network state for the downloads above and for the sites your scripts
-  reach; the microphone for voice input; a foreground service and notification while an input
-  scheme is being prepared; vibration for key feedback.
-- Uninstalling the app deletes all of its data. Questions: open an issue in this repository.
+- **Local storage:** Learned words, phrases, clipboard history (off by default), settings, layouts, appearances, and RIME configs live in app-private storage and are removed on uninstall.
+- **Network requests:** Downloads in Settings go directly to the file host (e.g. GitHub, Hugging Face). Scripts send only the text they operate on to declared hosts or addresses you configure (plain `http` is restricted to localhost / LAN).
+- **Voice input:** Records audio only while the microphone button is active with a voice script selected, hands the temporary file to that script, and deletes it afterward.
+- **Extensions:** Separate apps installed by you; Android manages their permissions.
+- **Android backup:** When enabled on the device, system backup includes learned words, phrases, settings, layouts, appearances, and RIME configs, excluding clipboard history.
+- **Permissions:** Internet / network state for user-initiated downloads and scripts; microphone for voice input; foreground service and notification while preparing a scheme; vibration for key haptics.
 
 </details>
 
-## Build from source
+## Build from Source
 
 ```bash
 ./gradlew assembleDebug                  # APK in app/build/outputs/apk/debug/
-scripts/install-debug.sh --enable-ime    # install on a connected device and turn the keyboard on
+scripts/install-debug.sh --enable-ime    # install on a connected device and enable Songyan
 ```
 
-Toolchain, checks and project rules are in [CONTRIBUTING.md](CONTRIBUTING.md); the module map is in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Report security problems as described in
-[SECURITY.md](SECURITY.md).
+- [CONTRIBUTING.md](CONTRIBUTING.md) — toolchain, checks, and rules
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module map and data flow
+- [SECURITY.md](SECURITY.md) — reporting security issues
 
 ## License
 
-[GPL-3.0-only](LICENSE). Third-party components and their licenses are listed in the app
-(Settings > About > Open Source Licenses).
+Copyright © 2026 Suzukaa-a. [GPL-3.0-only](LICENSE). Third-party licenses are listed under **Settings → About → Open Source Licenses**.

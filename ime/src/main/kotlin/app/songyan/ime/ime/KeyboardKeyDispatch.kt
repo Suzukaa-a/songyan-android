@@ -165,7 +165,7 @@ internal suspend fun KeyboardController.dispatch(
                 render()
             }
             LayoutActionKind.CLEAR_INPUT -> {
-                lastGlideComposing = false
+                lastGlideStrokeLengths.clear()
                 lastGlideEnglishCommit = null
                 active?.discardComposition()
             }
@@ -207,20 +207,26 @@ internal suspend fun KeyboardController.dispatch(
                 }
             }
             LayoutActionKind.ENTER -> {
-                lastGlideComposing = false
+                lastGlideStrokeLengths.clear()
                 lastGlideEnglishCommit = null
                 if (active?.snapshot?.isComposing ==
                     true
                 ) {
-                    active.tap(KeyAction.Enter)
+                    committingRawEnter = true
+                    try {
+                        active.tap(KeyAction.Enter)
+                    } finally {
+                        committingRawEnter = false
+                    }
                 } else {
+                    noteCommitForEnglishWord("\n")
                     active?.dismissPrediction()
                     if (!fieldStillCurrent()) return
                     callbacks.action()
                 }
             }
             LayoutActionKind.SPACE -> {
-                lastGlideComposing = false
+                lastGlideStrokeLengths.clear()
                 lastGlideEnglishCommit = null
                 if (active != null) {
                     typeSpace(active, spaceArmedAt)
@@ -229,7 +235,7 @@ internal suspend fun KeyboardController.dispatch(
                 }
             }
             LayoutActionKind.CODE -> {
-                lastGlideComposing = false
+                lastGlideStrokeLengths.clear()
                 lastGlideEnglishCommit = null
                 val text = action.value ?: return
                 // The merged pads' separator only splits a composition; idle, it types nothing.
@@ -250,7 +256,7 @@ internal suspend fun KeyboardController.dispatch(
                 }
             }
             LayoutActionKind.LITERAL -> {
-                lastGlideComposing = false
+                lastGlideStrokeLengths.clear()
                 lastGlideEnglishCommit = null
                 val text = action.literalValue(asciiMarksNow) ?: return
                 if (t9FirstKey &&

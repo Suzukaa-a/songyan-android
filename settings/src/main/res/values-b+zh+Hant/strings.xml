@@ -159,7 +159,7 @@
     <string name="options_delete_swipe_title">左滑刪除鍵選擇文字</string>
     <string name="options_delete_swipe_body">按住刪除鍵向左滑，選中要刪的文字，鬆手刪除。</string>
     <string name="options_glide_typing_title">滑行輸入</string>
-    <string name="options_glide_typing_body">在松煙拼音的 26 鍵佈局上連滑字母輸入全拼、雙拼或英文。開啟後將關閉「橫滑移動游標」，空格鍵仍可滑動移游標。</string>
+    <string name="options_glide_typing_body">在 26 鍵上連滑字母打字。開啟後會關閉「橫滑移動游標」。</string>
     <string name="search_keywords_glide">滑行 滑動 手勢 連續輸入 swipe glide</string>
     <string name="options_large_screen_title">大屏與拆分</string>
     <string name="options_large_screen_subtitle">平板與摺疊屏的鍵盤位置、拆分方式與兩側留白</string>
@@ -444,7 +444,7 @@
     <!-- Songyan Pinyin dedicated settings -->
     <string name="songyan_pinyin_entry_section">松煙拼音</string>
     <string name="songyan_pinyin_title">松煙拼音設定</string>
-    <string name="songyan_pinyin_entry_subtitle">智慧模型檔位、模糊音、簡繁與快捷輸入</string>
+    <string name="songyan_pinyin_entry_subtitle">智慧模型檔位、簡繁與快捷輸入</string>
     <string name="songyan_pinyin_unavailable">只有松煙拼音支援這裡的設定。</string>
     <string name="songyan_pinyin_perf_section">智慧模型</string>
     <string name="songyan_pinyin_perf_title">效能檔位</string>
@@ -467,11 +467,6 @@
     <string name="songyan_pinyin_script_tw">臺灣</string>
     <string name="songyan_pinyin_tw_phrases_title">轉換臺灣常用詞</string>
     <string name="songyan_pinyin_tw_phrases_body">除字形外，同時轉換為臺灣習慣用語。</string>
-    <string name="songyan_pinyin_fuzzy_section">模糊音</string>
-    <string name="songyan_pinyin_fuzzy_common">常用組合</string>
-    <string name="songyan_pinyin_fuzzy_clear">清空</string>
-    <string name="songyan_pinyin_fuzzy_initials">聲母</string>
-    <string name="songyan_pinyin_fuzzy_finals">韻母</string>
     <string name="songyan_pinyin_candidates_section">候選與混輸</string>
     <string name="songyan_pinyin_english_title">中英混輸</string>
     <string name="songyan_pinyin_english_body">輸入拼音時同時給出常用英文候選。</string>

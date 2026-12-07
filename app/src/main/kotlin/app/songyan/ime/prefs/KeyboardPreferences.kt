@@ -569,7 +569,8 @@ class KeyboardPreferences(
     }
 
     suspend fun setKeyHeight(value: String) {
-        require(value in KEY_HEIGHTS) { "unknown key height: $value" }
+        val valid = value in KEY_HEIGHTS || (value.toIntOrNull()?.let { it in 80..125 } == true)
+        require(valid) { "unknown key height: $value" }
         appContext.keyboardDataStore.edit { it[KEY_HEIGHT] = value }
     }
 

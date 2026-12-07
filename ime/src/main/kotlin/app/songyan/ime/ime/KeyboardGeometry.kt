@@ -3,22 +3,45 @@ package app.songyan.ime.ime
 import android.content.Context
 import android.content.res.Resources
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** The row pitch the user picks for the portrait keyboard; the wire value is what is stored. */
-enum class KeyHeight(
+data class KeyHeight(
     val wire: String,
     val pitchDp: Float,
 ) {
-    COMPACT("compact", 56f),
-    STANDARD("standard", 60f),
-    TALL("tall", 64f),
-    ;
+    /** Approximate percentage of [STANDARD] pitch (80..125). */
+    val percent: Int
+        get() = ((pitchDp / STANDARD_PITCH_DP) * 100f).roundToInt().coerceIn(MIN_PERCENT, MAX_PERCENT)
 
     companion object {
+        const val MIN_PERCENT = 80
+        const val MAX_PERCENT = 125
+        const val DEFAULT_PERCENT = 100
+        private const val STANDARD_PITCH_DP = 60f
+
+        val COMPACT = KeyHeight("compact", 56f)
+        val STANDARD = KeyHeight("standard", STANDARD_PITCH_DP)
+        val TALL = KeyHeight("tall", 64f)
         val DEFAULT = STANDARD
 
+        val entries: List<KeyHeight> = listOf(COMPACT, STANDARD, TALL)
+
+        fun fromPercent(percent: Int): KeyHeight {
+            val clamped = percent.coerceIn(MIN_PERCENT, MAX_PERCENT)
+            return when (clamped) {
+                DEFAULT_PERCENT -> STANDARD
+                else -> KeyHeight(clamped.toString(), STANDARD_PITCH_DP * clamped / 100f)
+            }
+        }
+
         /** Unknown or missing stored values resolve to the default. */
-        fun resolve(stored: String?): KeyHeight = entries.firstOrNull { it.wire == stored } ?: DEFAULT
+        fun resolve(stored: String?): KeyHeight {
+            if (stored == null) return DEFAULT
+            entries.firstOrNull { it.wire == stored }?.let { return it }
+            val pct = stored.toIntOrNull() ?: return DEFAULT
+            return fromPercent(pct)
+        }
     }
 }
 
@@ -44,6 +67,8 @@ object KeyboardGeometry {
     private const val FULL_SIZE_WINDOW_DP = 750f
     private const val AREA_MIN_DP = 200f
     private const val AREA_MAX_DP = 256f
+    private const val CUSTOM_AREA_MIN_DP = 184f
+    private const val CUSTOM_AREA_MAX_DP = 296f
 
     /** The least row pitch difference between two neighbouring presets on a portrait window. */
     private const val MIN_PITCH_STEP_DP = 1.5f
@@ -95,7 +120,9 @@ object KeyboardGeometry {
         val smallestOffset = (KeyHeight.COMPACT.pitchDp - KeyHeight.STANDARD.pitchDp) * rows
         val standard = maxOf(KeyHeight.STANDARD.pitchDp * rows * scale, AREA_MIN_DP - smallestOffset * offsetScale)
         val area = standard + (preset.pitchDp - KeyHeight.STANDARD.pitchDp) * rows * offsetScale
-        return area.coerceIn(AREA_MIN_DP, AREA_MAX_DP)
+        val minArea = minOf(AREA_MIN_DP, preset.pitchDp * rows).coerceAtLeast(CUSTOM_AREA_MIN_DP)
+        val maxArea = maxOf(AREA_MAX_DP, preset.pitchDp * rows).coerceAtMost(CUSTOM_AREA_MAX_DP)
+        return area.coerceIn(minArea, maxArea)
     }
 
     /**

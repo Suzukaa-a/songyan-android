@@ -338,6 +338,10 @@ fun PageEditorScreen(
                     onPreview = { previewAscii = it },
                 )
             }
+            val leadingKeys = current.railKeys(LayoutAuxiliaryArea.Position.LEADING)
+            val trailingKeys = current.railKeys(LayoutAuxiliaryArea.Position.TRAILING)
+            val useFullPreview =
+                leadingKeys.isNotEmpty() || trailingKeys.isNotEmpty() || current.bottomKeys.isNotEmpty()
             GridSections(
                 asciiPreview = if (current.choosesOpeningMarks) previewAscii else null,
                 rows = current.rows,
@@ -352,10 +356,31 @@ fun PageEditorScreen(
                 onSplit = { split -> viewModel.update { it.withSplit(split) } },
                 selectionToken = current.rail ?: current.selection,
                 spanKey = current.rail != null,
+                preview =
+                    if (useFullPreview) {
+                        {
+                            PageFullPreview(
+                                rows = current.rows,
+                                leading = leadingKeys,
+                                trailing = trailingKeys,
+                                leadingWidth = current.railWidth(LayoutAuxiliaryArea.Position.LEADING) ?: 0.2,
+                                trailingWidth = current.railWidth(LayoutAuxiliaryArea.Position.TRAILING) ?: 0.2,
+                                trailingSpansBottom = current.trailingSpansBottom,
+                                bottomKeys = current.bottomKeys,
+                                selection = current.selection,
+                                railSelection = current.rail,
+                                onSelect = { at -> viewModel.update { it.select(at) } },
+                                onSelectRail = { at -> viewModel.update { it.selectRail(at) } },
+                                asciiPreview = if (current.choosesOpeningMarks) previewAscii else null,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 beforeFields = {
                     PageRailSections(
-                        leading = current.railKeys(LayoutAuxiliaryArea.Position.LEADING),
-                        trailing = current.railKeys(LayoutAuxiliaryArea.Position.TRAILING),
+                        leading = leadingKeys,
+                        trailing = trailingKeys,
                         leadingWidth = current.railWidth(LayoutAuxiliaryArea.Position.LEADING),
                         trailingWidth = current.railWidth(LayoutAuxiliaryArea.Position.TRAILING),
                         trailingSpansBottom = current.trailingSpansBottom,

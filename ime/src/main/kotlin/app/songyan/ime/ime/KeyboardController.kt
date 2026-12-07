@@ -464,9 +464,9 @@ class KeyboardController(
 
     /** Glide typing user preference and undo/alternate state (cleared on subsequent keys/field end). */
     internal var glideTypingPref: Boolean = false
+    internal var committingRawEnter: Boolean = false
     internal var lastGlideEnglishCommit: LastGlideEnglishCommit? = null
-    internal var lastGlideComposing: Boolean = false
-    internal var lastGlideSyllableCount: Int = 0
+    internal val lastGlideStrokeLengths = ArrayDeque<Int>()
 
     /** Merges persisted English learning into memory without blocking the caller's thread. */
     fun loadEnglishMemory(snapshot: EnglishNextWordModel.Snapshot) {

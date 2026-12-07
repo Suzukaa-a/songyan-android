@@ -129,7 +129,7 @@ internal fun KeyboardController.handleGlideFinish(
             val top = cands.first()
             enqueue {
                 val current = session.takeIf { ready } ?: return@enqueue
-                applyPinyinGlideResult(current, top.text, top.syllableCount)
+                applyPinyinGlideResult(current, top.text)
             }
         }
     }
@@ -176,7 +176,7 @@ private suspend fun KeyboardController.applyEnglishGlideResult(
             hadLeadingSpace = needsLeadingSpace,
             alternates = alternates,
         )
-    lastGlideComposing = false
+    lastGlideStrokeLengths.clear()
     if (alternates.isNotEmpty() && !policy.suppressesPrediction) {
         englishSuggestions = alternates
         render()
@@ -188,50 +188,40 @@ private suspend fun KeyboardController.applyEnglishGlideResult(
 private suspend fun KeyboardController.applyPinyinGlideResult(
     active: InputSession,
     pinyin: String,
-    syllableCount: Int,
 ) {
     if (pinyin.isEmpty()) return
-    // Smart continuous Chinese gliding:
-    // - If the previous glided stroke was a single syllable (e.g. `zi` followed by `ji`), append
-    //   into the same Rime composition so whole-word / neural ranking can join them (`自己`).
-    // - If the previous stroke was already a multi-syllable word (e.g. `nihao` -> `zhongguo`),
-    //   auto-commit the previous word first for effortless continuous word-by-word gliding.
-    val appended: Boolean
-    if (active.snapshot.isComposing && lastGlideComposing) {
-        if (lastGlideSyllableCount == 1) {
-            appended = true
-        } else {
-            active.commitComposition()
-            appended = false
-        }
-    } else {
-        appended = false
+    // Always append into the open composition without auto-committing previous words, so the user
+    // controls when candidates commit and the engine can rank multi-word glided sentences.
+    if (!active.snapshot.isComposing) {
+        lastGlideStrokeLengths.clear()
     }
     lastGlideEnglishCommit = null
     for (ch in pinyin) {
         active.tap(KeyAction.Code(ch.toString()))
     }
-    lastGlideComposing = active.snapshot.isComposing
-    lastGlideSyllableCount =
-        if (!lastGlideComposing) {
-            0
-        } else if (appended) {
-            lastGlideSyllableCount + syllableCount
-        } else {
-            syllableCount
-        }
+    if (active.snapshot.isComposing) {
+        lastGlideStrokeLengths.addLast(pinyin.length)
+    } else {
+        lastGlideStrokeLengths.clear()
+    }
     render()
 }
 
 /**
  * Single-tap Backspace undo for glide typing:
- * - If a glided Chinese composition is open, discards the whole glided Pinyin sequence at once.
+ * - If a glided Chinese stroke is at the tail of the composition, deletes that stroke at once.
  * - If an English word was just glided, deletes the whole word (plus its automatic leading space).
  */
 internal suspend fun KeyboardController.tryUndoGlideOnBackspace(active: InputSession?): Boolean {
-    if (active != null && active.snapshot.isComposing && lastGlideComposing) {
-        lastGlideComposing = false
-        active.discardComposition()
+    if (active != null && active.snapshot.isComposing && lastGlideStrokeLengths.isNotEmpty()) {
+        val count = lastGlideStrokeLengths.removeLast()
+        repeat(count) {
+            if (!active.snapshot.isComposing) return@repeat
+            active.tap(KeyAction.Backspace)
+        }
+        if (!active.snapshot.isComposing) {
+            lastGlideStrokeLengths.clear()
+        }
         render()
         return true
     }

@@ -386,6 +386,7 @@ class QuickContentPanels(
     /** A day/night or font-scale change reaches the panels built so far too; they outlive one keyboard show. */
     fun refreshAppearance() {
         for (panel in initializedPanels) panel.refreshAppearance()
+        (host as? KeyboardPanelHost)?.refreshHeight()
     }
 
     /**

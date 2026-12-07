@@ -373,6 +373,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
                     }
                 }
             if (target != null && !(policy.suppressesPrediction && active.snapshot.isPrediction)) {
+                lastGlideStrokeLengths.clear()
                 selectingCandidate = true
                 try {
                     ImePerf.commitRunStart()

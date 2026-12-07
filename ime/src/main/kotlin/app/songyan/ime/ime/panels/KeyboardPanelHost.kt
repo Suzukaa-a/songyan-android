@@ -39,6 +39,18 @@ class KeyboardPanelHost(
 
     override val isShowing: Boolean get() = panel != null
 
+    /** Resizes the currently visible panel immediately when keyboard height changes in real time. */
+    fun refreshHeight() {
+        val visible = panel ?: return
+        val target = fallbackKeyHeight() + fallbackBarHeight()
+        val params = visible.layoutParams
+        if (params != null && params.height != target) {
+            params.height = target
+            visible.layoutParams = params
+            visible.requestLayout()
+        }
+    }
+
     /** The height the panel takes: the candidate bar and the key area. */
     private fun surfaceHeight(): Int {
         val barHeight =

@@ -401,7 +401,7 @@ class SettingsViewModel(
         }.stateIn(viewModelScope, SharingStarted.Eagerly, initialState)
 
     fun setKeyHeight(value: String) {
-        if (value !in SettingsPreferences.KEY_HEIGHTS) return
+        if (!SettingsPreferences.isValidKeyHeight(value)) return
         viewModelScope.launch { preferences.setKeyHeight(value) }
     }
 

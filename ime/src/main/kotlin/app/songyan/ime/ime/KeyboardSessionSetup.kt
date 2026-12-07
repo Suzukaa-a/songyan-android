@@ -28,7 +28,7 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
                         callbacks.commit(text, selectingCandidate)
                 if (delivered) {
                     deliveredCommits++
-                    noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate)
+                    noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate || committingRawEnter)
                 }
                 delivered
             }

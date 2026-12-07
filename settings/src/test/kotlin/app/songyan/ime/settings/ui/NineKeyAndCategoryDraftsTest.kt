@@ -140,9 +140,9 @@ class NineKeyAndCategoryDraftsTest {
     @Test
     fun aCategorizedPageIsEditedByItsCategoriesNotItsRows() {
         assertTrue(categorized().isCategorized)
-        // The built-in page carries none of its own, so there is nothing to edit until it is copied.
+        // The built-in categorized page is directly editable (PageEditorViewModel seeds its categories on open).
         assertFalse(PageDraft(KeyboardPagePresets.symbolsCategorized).isCategorized)
-        assertFalse(KeyboardPagePresets.symbolsCategorized.isEditablePage)
+        assertTrue(KeyboardPagePresets.symbolsCategorized.isEditablePage)
         assertTrue(categorized().page.isEditablePage)
         assertFalse(PageDraft(KeyboardPagePresets.numericAutomatic.duplicated("m", "m")).isCategorized)
     }

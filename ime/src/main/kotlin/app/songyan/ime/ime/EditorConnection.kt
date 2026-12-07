@@ -80,6 +80,9 @@ class EditorConnection(
     var selectionMovedExternally = false
         private set
 
+    /** Invoked right after committed text is deleted or replaced so the LM context stays in sync. */
+    var onAfterEditorMutation: (() -> Unit)? = null
+
     /**
      * The tail of the text before the cursor (composition included) as the keyboard last knew it, kept
      * in step with the keyboard's own edits so the automatic capital needs no editor round trip per
@@ -478,6 +481,7 @@ class EditorConnection(
             BackspaceTrace.record(BackspaceTrace.Event.EDITOR_SELECTION_REMOVED, composing)
             ic.commitText("", 1)
             selection.shifted(0)
+            onAfterEditorMutation?.invoke()
             return
         }
         val before = ic.getTextBeforeCursor(GRAPHEME_WINDOW, 0)?.toString()
@@ -500,6 +504,7 @@ class EditorConnection(
         seedText(before, selection.start.takeIf { selection.known && selection.start == selection.end })
         followText(units, "")
         selection.shifted(-units)
+        onAfterEditorMutation?.invoke()
     }
 
     /**
@@ -514,15 +519,18 @@ class EditorConnection(
         val ic = connection() ?: return false
         if (keyEventEditor || composing || expected.isEmpty()) return false
         ic.beginBatchEdit()
+        var replaced = false
         try {
             if (!ic.getSelectedText(0).isNullOrEmpty()) return false
             if (ic.getTextBeforeCursor(expected.length, 0)?.toString() != expected) return false
-            deleteBeforeCursor(expected.length)
+            deleteBeforeCursor(expected.length, notify = false)
             update("", listOf(replacement))
+            replaced = true
         } finally {
             ic.endBatchEdit()
         }
-        return true
+        if (replaced) onAfterEditorMutation?.invoke()
+        return replaced
     }
 
     /**
@@ -541,6 +549,7 @@ class EditorConnection(
             if (!ic.commitText(replacement, 1)) return false
             selection.forget()
             forgetText()
+            onAfterEditorMutation?.invoke()
             return true
         } finally {
             ic.endBatchEdit()
@@ -566,12 +575,16 @@ class EditorConnection(
             ic.getTextAfterCursor(after.length + 1, 0)?.toString() == after
 
     /** Deletes [units] UTF-16 units before the caret in one edit (a typed word replaced by a suggestion). */
-    fun deleteBeforeCursor(units: Int) {
+    fun deleteBeforeCursor(
+        units: Int,
+        notify: Boolean = true,
+    ) {
         val ic = connection() ?: return
         if (keyEventEditor || units <= 0) return
         ic.deleteSurroundingText(units, 0)
         followText(units, "")
         selection.shifted(-units)
+        if (notify) onAfterEditorMutation?.invoke()
     }
 
     /**
@@ -712,6 +725,7 @@ class EditorConnection(
         if (ic.setSelection(target, target)) {
             selection.moved(target, target)
             forgetText()
+            onAfterEditorMutation?.invoke()
         }
     }
 

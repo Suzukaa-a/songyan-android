@@ -4,11 +4,11 @@
 
 ### 新增
 
-- 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
+- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
 - 「常用语与剪贴板」支持自定义剪贴板历史「条目上限」（10–200 条，默认 20 条）。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 「添加输入方案」与初次引导的推荐列表首位新增「松烟拼音」，点按即可下载安装。
-- 安装松烟拼音后，在输入方案详情页新增专属「松烟拼音设置」页面：提供四档智能模型性能滑块（关闭 / 轻量 / 均衡 / 激进）与独立的「上屏联想预测」开关（切换时先检查本地已有模型，仅在缺少文件时弹窗确认并按需下载），同时隐藏通用的「语法与语言模型」页面避免混淆；并可直接调整简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
+- 安装松烟拼音后，在输入方案详情页新增「松烟拼音设置」页面：提供四档智能模型性能滑块（关闭 / 轻量 / 均衡 / 激进）与独立的「上屏联想预测」开关（切换时先检查本地已有模型，仅在缺少文件时弹窗确认并按需下载），同时隐藏通用的「语法与语言模型」页面避免混淆；并可直接调整简繁输出、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
 - 剪贴板快捷粘贴新增支持图片、动图、视频等富媒体内容：在支持图片输入的聊天或编辑框中，候选栏工具区会显示快捷粘贴胶囊，点按即可直接发送或插入。
 - 设置首页与搜索新增「语法与语言模型」独立入口，输入方案详情页收拢为单行入口：直接展示已安装模型与清晰名称，支持从本地文件或链接导入、选择与删除模型，支持顶部切换同方案的输入方式并一键应用到全部输入方式；「上屏联想预测」可单独关闭。
 - 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「点按时」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
@@ -53,11 +53,11 @@
 
 ### New
 
-- Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Swipe across keys to move cursor", while spacebar cursor drag stays available.
+- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
 - Added a customizable "History limit" (10–200 items, default 20) for clipboard history in Phrases and clipboard.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Pinned Songyan Pinyin (松烟拼音) at the top of the recommended input schemes in onboarding and Add input scheme.
-- Added a dedicated Songyan Pinyin settings screen on the input scheme detail page (shown only for Songyan Pinyin) featuring a 4-tier smart model performance slider (Off / Light / Balanced / Aggressive) and an independent Next-word prediction toggle (reusing locally installed files and asking before downloading missing models) while hiding the generic Grammar & Language Models pages to avoid confusion, alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
+- Added a dedicated Songyan Pinyin settings screen on the input scheme detail page (shown only for Songyan Pinyin) featuring a 4-tier smart model performance slider (Off / Light / Balanced / Aggressive) and an independent Next-word prediction toggle (reusing locally installed files and asking before downloading missing models) while hiding the generic Grammar & Language Models pages to avoid confusion, alongside Simplified/Traditional output, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
 - Clipboard quick-paste chips now also support rich media (images, GIFs, and videos) in editors that accept media content via `commitContent`.
 - Settings home and search now have a top-level Grammar & Language Models page (replacing the repetitive per-method list on input scheme pages): installed models appear inline with readable names, users can import models from local files or links, switch input methods via top chips, apply choices to all methods at once, and toggle Next-word prediction independently.
 - In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.

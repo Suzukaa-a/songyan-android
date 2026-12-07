@@ -93,7 +93,8 @@ fun KeyGrid(
     asciiPreview: Boolean? = null,
 ) {
     // One key width for every row, as on the keyboard: rows are measured in the widest row's units.
-    val widest = rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } } ?: 1.0
+    val widest =
+        rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } }?.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) ?: 1.0
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -122,6 +123,250 @@ fun KeyGrid(
                     }
                     if (margin > 0.01f) Spacer(Modifier.weight(margin).height(KEY_HEIGHT))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Complete visual preview for a page with side rails and/or a bottom row (such as the 123 numpad):
+ * left rail, center grid, right rail, and bottom row drawn together so tapping any key selects it.
+ */
+@Composable
+fun PageFullPreview(
+    rows: List<LayoutRow>,
+    leading: List<LayoutKey>,
+    trailing: List<LayoutKey>,
+    leadingWidth: Double,
+    trailingWidth: Double,
+    trailingSpansBottom: Boolean,
+    bottomKeys: List<LayoutKey>,
+    selection: KeySelection?,
+    railSelection: RailSelection?,
+    onSelect: (KeySelection) -> Unit,
+    onSelectRail: (RailSelection) -> Unit,
+    modifier: Modifier = Modifier,
+    asciiPreview: Boolean? = null,
+) {
+    val gridRows = rows.size.coerceAtLeast(1)
+    val gridHeight = KEY_HEIGHT * gridRows + 6.dp * (gridRows - 1)
+    val hasBottom = bottomKeys.isNotEmpty()
+    val fullHeight = if (hasBottom) gridHeight + 6.dp + KEY_HEIGHT else gridHeight
+    val leftWeight = if (leading.isNotEmpty()) leadingWidth.toFloat().coerceIn(0.15f, 0.35f) else 0f
+    val rightWeight = if (trailing.isNotEmpty()) trailingWidth.toFloat().coerceIn(0.15f, 0.35f) else 0f
+    val centerWeight = (1f - leftWeight - rightWeight).coerceAtLeast(0.3f)
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.padding(horizontal = 12.dp).fillMaxWidth(),
+    ) {
+        if (trailingSpansBottom && trailing.isNotEmpty() && hasBottom) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(leftWeight + centerWeight),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(gridHeight),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (leading.isNotEmpty()) {
+                            RailPreviewColumn(
+                                keys = leading,
+                                position = LayoutAuxiliaryArea.Position.LEADING,
+                                railSelection = railSelection,
+                                onSelectRail = onSelectRail,
+                                asciiPreview = asciiPreview,
+                                modifier = Modifier.weight(leftWeight).fillMaxSize(),
+                            )
+                        }
+                        CenterGridPreview(
+                            rows = rows,
+                            selection = if (railSelection == null) selection else null,
+                            onSelect = onSelect,
+                            asciiPreview = asciiPreview,
+                            modifier = Modifier.weight(centerWeight).fillMaxSize(),
+                        )
+                    }
+                    BottomRowPreview(
+                        keys = bottomKeys,
+                        asciiPreview = asciiPreview,
+                        modifier = Modifier.fillMaxWidth().height(KEY_HEIGHT),
+                    )
+                }
+                RailPreviewColumn(
+                    keys = trailing,
+                    position = LayoutAuxiliaryArea.Position.TRAILING,
+                    railSelection = railSelection,
+                    onSelectRail = onSelectRail,
+                    asciiPreview = asciiPreview,
+                    modifier = Modifier.weight(rightWeight).height(fullHeight),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(gridHeight),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (leading.isNotEmpty()) {
+                        RailPreviewColumn(
+                            keys = leading,
+                            position = LayoutAuxiliaryArea.Position.LEADING,
+                            railSelection = railSelection,
+                            onSelectRail = onSelectRail,
+                            asciiPreview = asciiPreview,
+                            modifier = Modifier.weight(leftWeight).fillMaxSize(),
+                        )
+                    }
+                    CenterGridPreview(
+                        rows = rows,
+                        selection = if (railSelection == null) selection else null,
+                        onSelect = onSelect,
+                        asciiPreview = asciiPreview,
+                        modifier = Modifier.weight(centerWeight).fillMaxSize(),
+                    )
+                    if (trailing.isNotEmpty()) {
+                        RailPreviewColumn(
+                            keys = trailing,
+                            position = LayoutAuxiliaryArea.Position.TRAILING,
+                            railSelection = railSelection,
+                            onSelectRail = onSelectRail,
+                            asciiPreview = asciiPreview,
+                            modifier = Modifier.weight(rightWeight).fillMaxSize(),
+                        )
+                    }
+                }
+                if (hasBottom) {
+                    BottomRowPreview(
+                        keys = bottomKeys,
+                        asciiPreview = asciiPreview,
+                        modifier = Modifier.fillMaxWidth().height(KEY_HEIGHT),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CenterGridPreview(
+    rows: List<LayoutRow>,
+    selection: KeySelection?,
+    onSelect: (KeySelection) -> Unit,
+    asciiPreview: Boolean?,
+    modifier: Modifier,
+) {
+    val widest =
+        rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } }?.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) ?: 1.0
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEachIndexed { rowIndex, row ->
+            val rowWeight = row.keys.sumOf { it.widthWeight.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) }.toFloat()
+            val room = widest.toFloat()
+            val scale = if (rowWeight > room && rowWeight > 0f) room / rowWeight else 1f
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                row.keys.forEachIndexed { keyIndex, key ->
+                    val weight = key.widthWeight.toFloat().coerceAtLeast(MIN_KEY_WEIGHT) * scale
+                    val at = KeySelection(rowIndex, keyIndex)
+                    KeyCap(
+                        key = key,
+                        face = previewFace(key, asciiPreview),
+                        at = at,
+                        selected = at == selection,
+                        onSelect = onSelect,
+                        modifier = Modifier.weight(weight).fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailPreviewColumn(
+    keys: List<LayoutKey>,
+    position: LayoutAuxiliaryArea.Position,
+    railSelection: RailSelection?,
+    onSelectRail: (RailSelection) -> Unit,
+    asciiPreview: Boolean?,
+    modifier: Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        keys.forEachIndexed { index, key ->
+            val selected = railSelection == RailSelection(position, index)
+            val face = previewFace(key, asciiPreview)
+            val control = key.action.type in CONTROL_KINDS
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color =
+                    when {
+                        selected -> MaterialTheme.colorScheme.primaryContainer
+                        control -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        else -> MaterialTheme.colorScheme.surfaceBright
+                    },
+                border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                shadowElevation = if (selected) 0.dp else 1.dp,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(key.widthWeight.toFloat().coerceAtLeast(MIN_KEY_WEIGHT))
+                        .selectable(
+                            selected = selected,
+                            onClick = { onSelectRail(RailSelection(position, index)) },
+                        ),
+            ) {
+                Text(
+                    text = face,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.padding(horizontal = 2.dp).fillMaxSize().wrapContentSize(Alignment.Center),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomRowPreview(
+    keys: List<LayoutKey>,
+    asciiPreview: Boolean?,
+    modifier: Modifier,
+) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (key in keys) {
+            val control = key.action.type in CONTROL_KINDS
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color =
+                    if (control) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.surfaceBright
+                    },
+                shadowElevation = 1.dp,
+                modifier =
+                    Modifier
+                        .weight(key.widthWeight.toFloat().coerceAtLeast(MIN_KEY_WEIGHT))
+                        .fillMaxSize(),
+            ) {
+                Text(
+                    text = previewFace(key, asciiPreview),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.padding(horizontal = 2.dp).fillMaxSize().wrapContentSize(Alignment.Center),
+                )
             }
         }
     }

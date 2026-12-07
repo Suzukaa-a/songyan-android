@@ -45,7 +45,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
-import app.songyan.ime.packages.SongyanPinyinSettings.FuzzyPair
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
 import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
@@ -237,43 +236,7 @@ private fun SongyanPinyinSettingsBody(
         }
     }
 
-    // 2. Fuzzy pinyin
-    SectionHeader(stringResource(R.string.songyan_pinyin_fuzzy_section))
-    val fuzzyOwned = FeatureGroup.FUZZY_PINYIN in state.userOwned
-    if (fuzzyOwned) {
-        SupportingNote(userManagedText)
-    } else {
-        val selectedPairs = draft.normalizedFuzzyPairs
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextButton(onClick = viewModel::applyCommonFuzzyPreset, enabled = editable) {
-                Text(stringResource(R.string.songyan_pinyin_fuzzy_common))
-            }
-            if (selectedPairs.isNotEmpty()) {
-                TextButton(onClick = viewModel::clearFuzzyPairs, enabled = editable) {
-                    Text(stringResource(R.string.songyan_pinyin_fuzzy_clear))
-                }
-            }
-        }
-        FuzzyChipGroup(
-            title = stringResource(R.string.songyan_pinyin_fuzzy_initials),
-            pairs = FuzzyPair.ALL.filter { it.isInitial },
-            selected = selectedPairs,
-            enabled = editable,
-            onToggle = viewModel::toggleFuzzyPair,
-        )
-        FuzzyChipGroup(
-            title = stringResource(R.string.songyan_pinyin_fuzzy_finals),
-            pairs = FuzzyPair.ALL.filter { !it.isInitial },
-            selected = selectedPairs,
-            enabled = editable,
-            onToggle = viewModel::toggleFuzzyPair,
-        )
-    }
-
-    // 3. Mixed English & Emoji
+    // 2. Mixed English & Emoji
     SectionHeader(stringResource(R.string.songyan_pinyin_candidates_section))
     val englishOwned = FeatureGroup.ENGLISH_MIXED in state.userOwned
     SwitchRow(
@@ -587,37 +550,6 @@ private fun <T> SingleChoiceChipGroup(
                         null
                     },
                 label = { Text(label(option), maxLines = 1) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FuzzyChipGroup(
-    title: String,
-    pairs: List<FuzzyPair>,
-    selected: Set<String>,
-    enabled: Boolean,
-    onToggle: (String) -> Unit,
-) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (pair in pairs) {
-            FilterChip(
-                selected = pair.id in selected,
-                onClick = { onToggle(pair.id) },
-                enabled = enabled,
-                label = { Text(pair.label) },
             )
         }
     }

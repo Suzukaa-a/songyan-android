@@ -128,8 +128,6 @@ class SongyanPinyinViewModelTest {
             assertFalse(vm.uiState.value.draft.emojiEnabled)
             assertEquals(setOf(FeatureGroup.QUICK_TRIGGERS), vm.uiState.value.userOwned)
 
-            vm.toggleFuzzyPair("uan-uang")
-            vm.toggleFuzzyPair("z-zh")
             vm.setScriptMode(ScriptMode.TRADITIONAL_TW)
             vm.setTaiwanPhrases(true)
             vm.setFullShape(true)
@@ -146,7 +144,6 @@ class SongyanPinyinViewModelTest {
             assertEquals(1, gateway.saved.size)
             val (sourceId, persisted) = gateway.saved.single()
             assertEquals("songyan-pinyin", sourceId)
-            assertEquals(listOf("z-zh", "uan-uang"), persisted.fuzzyPairs)
             assertEquals(ScriptMode.TRADITIONAL_TW, persisted.scriptMode)
             assertTrue(persisted.taiwanPhrases)
             assertTrue(persisted.fullShape)
@@ -157,27 +154,6 @@ class SongyanPinyinViewModelTest {
             assertFalse(vm.uiState.value.hasUnsavedChanges)
             assertTrue(vm.uiState.value.savedNotice)
             assertNull(vm.uiState.value.failure)
-        }
-
-    @Test
-    fun commonFuzzyPresetAndClearUpdateDraftCleanly() =
-        runTest(dispatcher) {
-            val vm = SongyanPinyinViewModel(FakeGateway())
-            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
-            advanceUntilIdle()
-
-            vm.applyCommonFuzzyPreset()
-            assertEquals(
-                listOf("z-zh", "c-ch", "s-sh", "an-ang", "en-eng", "in-ing"),
-                vm.uiState.value.draft.fuzzyPairs,
-            )
-
-            vm.clearFuzzyPairs()
-            assertTrue(
-                vm.uiState.value.draft.fuzzyPairs
-                    .isEmpty(),
-            )
-            assertFalse(vm.uiState.value.hasUnsavedChanges)
         }
 
     @Test
@@ -202,7 +178,7 @@ class SongyanPinyinViewModelTest {
     @Test
     fun resetDraftToDefaultsRestoresDefaultValuesAndCanBeSaved() =
         runTest(dispatcher) {
-            val custom = SongyanPinyinSettings(fuzzyPairs = listOf("r-l"), englishMixed = false)
+            val custom = SongyanPinyinSettings(englishMixed = false)
             val gateway = FakeGateway(snapshot = SongyanPinyinSnapshot(settings = custom))
             val vm = SongyanPinyinViewModel(gateway)
             vm.load("songyan-pinyin", listOf("songyan_pinyin"))

@@ -146,6 +146,14 @@ class LayoutLibraryViewModel(
 
     fun deletePage(id: String) = edit { it.withoutPage(id) }
 
+    fun resetPage(id: String) =
+        edit { registry ->
+            val preset =
+                app.songyan.ime.layout.KeyboardPagePresets.all
+                    .firstOrNull { it.id == id } ?: return@edit registry
+            registry.withPage(preset)
+        }
+
     /** Saves the pairing of one keyboard: its main layout and its 123, symbol and ABC pages. */
     fun saveComposition(
         key: KeyboardCompositionKey,
@@ -366,7 +374,17 @@ class PageEditorViewModel(
         viewModelScope.launch {
             val restored = storage?.restore { it.readPageDraft() }
             val registry = source.registry.first { it != null }
-            mutableDraft.value = restored ?: registry?.page(pageId)?.let { PageDraft(it) }
+            mutableDraft.value =
+                restored
+                    ?: registry?.page(pageId)?.let { page ->
+                        val seeded =
+                            if (page.isCategorized && page.categories == null) {
+                                page.withCategories(source.symbolPageCategories())
+                            } else {
+                                page
+                            }
+                        PageDraft(seeded)
+                    }
         }
     }
 
@@ -480,7 +498,7 @@ val KeyboardPageDefinition.isCategorizedWithCategories: Boolean
  * categorized symbol page once it carries categories of its own (the built-in one is copied first).
  */
 val KeyboardPageDefinition.isEditablePage: Boolean
-    get() = !resolvesAtRuntime && (symbolPresentation != KeyboardSymbolPresentation.CATEGORIZED || categories != null)
+    get() = !resolvesAtRuntime
 
 private val KeyboardPageDefinition.isCategorized: Boolean
     get() = symbolPresentation == KeyboardSymbolPresentation.CATEGORIZED

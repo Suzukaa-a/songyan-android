@@ -394,7 +394,6 @@ class EngineFeaturesTest {
                     typoCorrection = false,
                     songyanPinyin =
                         SongyanPinyinSettings(
-                            fuzzyPairs = listOf("z-zh", "r-l"),
                             englishMixed = false,
                         ),
                 )
@@ -429,7 +428,6 @@ class EngineFeaturesTest {
                     typoCorrection = false,
                     songyanPinyin =
                         SongyanPinyinSettings(
-                            fuzzyPairs = listOf("z-zh", "ian-iang"),
                             scriptMode = SongyanPinyinSettings.ScriptMode.TRADITIONAL_HK,
                             englishMixed = false,
                             emojiEnabled = true,
@@ -459,7 +457,10 @@ class EngineFeaturesTest {
             assertTrue(rendered, rendered.contains("script_reset: 3"))
             assertTrue(rendered, rendered.contains("en_tag: songyan_en_disabled"))
             assertTrue(rendered, rendered.contains("emoji_reset: 1"))
-            assertTrue(rendered, rendered.contains("songyan_algebra:/patch_fuzzy_ian_iang"))
+            assertTrue(
+                rendered,
+                rendered.contains("fuzzy_algebra:\n  __include: songyan_algebra:/fuzzy_empty\n  __patch: []\n"),
+            )
             // Hand-edited .custom.yaml is preserved byte-for-byte; no # Rx: songyan-pinyin-settings block is injected.
             assertEquals(userHandWritten, File(work, "songyan_pinyin.custom.yaml").readText())
             assertFalse(File(work, "songyan_flypy.custom.yaml").exists())

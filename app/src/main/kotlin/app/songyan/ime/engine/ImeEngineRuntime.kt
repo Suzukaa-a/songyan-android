@@ -133,7 +133,6 @@ class ImeEngineRuntime(
     private var swapDeferred = false
     private var swapWhileShownOnce = false
     private var neuralContextJob: Job? = null
-    private var lastNeuralContext: String? = null
 
     val isRunning: Boolean get() = handle != null
 
@@ -164,8 +163,9 @@ class ImeEngineRuntime(
 
     fun setNeuralContext(textBeforeCursor: String) {
         val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
-        if (textBeforeCursor == lastNeuralContext) return
-        lastNeuralContext = textBeforeCursor
+        // Do not cache-skip on the Kotlin side: C++ OnCommitFromNotifier advances st.context_utf8
+        // directly, so deleting a just-committed word can restore a previously synced prefix.
+        // C++ sylm_rime_set_context deduplicates against the authoritative st.context_utf8.
         neuralContextJob?.cancel()
         neuralContextJob =
             scope.launch(ioDispatcher) { runCatching { rimeBackend.setNeuralContext(textBeforeCursor) } }
@@ -174,7 +174,6 @@ class ImeEngineRuntime(
     fun trimNeuralMemory() {
         neuralContextJob?.cancel()
         neuralContextJob = null
-        lastNeuralContext = null
         val rimeBackend = handle?.backend as? app.songyan.ime.rime.RimeEngineBackend ?: return
         scope.launch(ioDispatcher) { runCatching { rimeBackend.trimNeuralMemory() } }
     }
@@ -374,10 +373,8 @@ class ImeEngineRuntime(
                             neural to sygr
                         }
                     if (neuralFile != null) {
-                        lastNeuralContext = null
                         runCatching { rimeBackend.loadNeuralModel(neuralFile) }
                     } else {
-                        lastNeuralContext = null
                         runCatching { rimeBackend.unloadNeuralModel() }
                     }
                     // Strict mutual exclusion with octagram: load .sygr only when this schema

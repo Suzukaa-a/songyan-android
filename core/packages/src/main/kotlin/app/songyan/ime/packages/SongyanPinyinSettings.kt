@@ -135,7 +135,6 @@ object SongyanPinyinPatchContract {
  */
 @Serializable
 data class SongyanPinyinSettings(
-    @SerialName("fuzzyPairs") val fuzzyPairs: List<String> = emptyList(),
     @SerialName("scriptMode") val scriptMode: ScriptMode = ScriptMode.SIMPLIFIED,
     @SerialName("taiwanPhrases") val taiwanPhrases: Boolean = false,
     @SerialName("fullShape") val fullShape: Boolean = false,
@@ -331,57 +330,12 @@ data class SongyanPinyinSettings(
 
     /** Independent feature groups for read-only `.custom.yaml` override awareness in the UI. */
     enum class FeatureGroup {
-        FUZZY_PINYIN,
         SCRIPT_MODE,
         ENGLISH_MIXED,
         EMOJI,
         PUNCTUATION,
         QUICK_TRIGGERS,
         CANTONESE_LEXICON,
-    }
-
-    /** One of the 11 frozen fuzzy-pinyin presets defined in `songyan_algebra.yaml`. */
-    data class FuzzyPair(
-        val id: String,
-        val label: String,
-        val isInitial: Boolean,
-        val patchRef: String,
-    ) {
-        companion object {
-            val Z_ZH = FuzzyPair("z-zh", "z／zh", true, "songyan_algebra:/patch_fuzzy_zh_z")
-            val C_CH = FuzzyPair("c-ch", "c／ch", true, "songyan_algebra:/patch_fuzzy_ch_c")
-            val S_SH = FuzzyPair("s-sh", "s／sh", true, "songyan_algebra:/patch_fuzzy_sh_s")
-            val N_L = FuzzyPair("n-l", "n／l", true, "songyan_algebra:/patch_fuzzy_n_l")
-            val R_L = FuzzyPair("r-l", "r／l", true, "songyan_algebra:/patch_fuzzy_r_l")
-            val F_H = FuzzyPair("f-h", "f／h", true, "songyan_algebra:/patch_fuzzy_f_h")
-            val AN_ANG = FuzzyPair("an-ang", "an／ang", false, "songyan_algebra:/patch_fuzzy_an_ang")
-            val EN_ENG = FuzzyPair("en-eng", "en／eng", false, "songyan_algebra:/patch_fuzzy_en_eng")
-            val IN_ING = FuzzyPair("in-ing", "in／ing", false, "songyan_algebra:/patch_fuzzy_in_ing")
-            val IAN_IANG = FuzzyPair("ian-iang", "ian／iang", false, "songyan_algebra:/patch_fuzzy_ian_iang")
-            val UAN_UANG = FuzzyPair("uan-uang", "uan／uang", false, "songyan_algebra:/patch_fuzzy_uan_uang")
-
-            val ALL: List<FuzzyPair> =
-                listOf(
-                    Z_ZH,
-                    C_CH,
-                    S_SH,
-                    N_L,
-                    R_L,
-                    F_H,
-                    AN_ANG,
-                    EN_ENG,
-                    IN_ING,
-                    IAN_IANG,
-                    UAN_UANG,
-                )
-
-            /** Frequently confused southern-accent preset offered as a one-tap chip helper. */
-            val COMMON_IDS: Set<String> = setOf("z-zh", "c-ch", "s-sh", "an-ang", "en-eng", "in-ing")
-
-            fun byId(id: String): FuzzyPair? = ALL.firstOrNull { it.id == id }
-
-            fun byPatchRef(ref: String): FuzzyPair? = ALL.firstOrNull { it.patchRef == ref }
-        }
     }
 
     val zhTwOpenccConfig: String
@@ -392,15 +346,7 @@ data class SongyanPinyinSettings(
                 SongyanPinyinPatchContract.OPENCC_TW_STANDARD
             }
 
-    /** Normalized copy with deduplicated, canonical-order fuzzy pair IDs. */
-    fun normalized(): SongyanPinyinSettings {
-        val valid = fuzzyPairs.toSet()
-        val ordered = FuzzyPair.ALL.map { it.id }.filter { it in valid }
-        return if (ordered == fuzzyPairs) this else copy(fuzzyPairs = ordered)
-    }
-
-    val normalizedFuzzyPairs: Set<String>
-        get() = fuzzyPairs.filter { FuzzyPair.byId(it) != null }.toSet()
+    fun normalized(): SongyanPinyinSettings = this
 
     val isDefault: Boolean
         get() = normalized() == DEFAULT
@@ -437,14 +383,6 @@ data class SongyanPinyinSettings(
  *    before `<schema_id>.custom.yaml` so user hand-edited rules always take precedence.
  */
 object SongyanPinyinPatch {
-    /** Ordered `songyan_algebra:/patch_fuzzy_*` references for [pairIds]; unknown IDs are ignored. */
-    fun fuzzyPatchRefs(pairIds: Collection<String>): List<String> {
-        val chosen = pairIds.toSet()
-        return SongyanPinyinSettings.FuzzyPair.ALL
-            .filter { it.id in chosen }
-            .map { it.patchRef }
-    }
-
     /**
      * Read-only inspection of a user's `<schema_id>.custom.yaml` to detect which feature groups
      * the user explicitly overrides. Because `librime` always applies `.custom.yaml` after
@@ -465,14 +403,8 @@ object SongyanPinyinPatch {
         content: String,
         out: MutableSet<SongyanPinyinSettings.FeatureGroup>,
     ) {
-        if (FuzzyPinyin.touchesAlgebraKey(content)) {
-            out += SongyanPinyinSettings.FeatureGroup.FUZZY_PINYIN
-        }
         val key = extractYamlKey(content) ?: return
         when {
-            key == SongyanPinyinPatchContract.KEY_FUZZY_ALGEBRA ||
-                key.startsWith("${SongyanPinyinPatchContract.KEY_FUZZY_ALGEBRA}/") ->
-                out += SongyanPinyinSettings.FeatureGroup.FUZZY_PINYIN
             key == SongyanPinyinPatchContract.KEY_SCRIPT_RESET ||
                 key == SongyanPinyinPatchContract.KEY_ZH_TW_OPENCC ||
                 key == "switches/@0/reset" ||
@@ -543,7 +475,6 @@ object SongyanPinyinPatch {
      */
     fun renderSettingsYaml(settings: SongyanPinyinSettings): String {
         val n = settings.normalized()
-        val fuzzyRefs = fuzzyPatchRefs(n.fuzzyPairs)
         val lines = mutableListOf<String>()
         lines.add("# Songyan Pinyin App-Managed Settings — Schema Settings Contract v1")
         lines.add("# Managed by Songyan app. Hand-edited <schema_id>.custom.yaml files are never modified.")
@@ -570,14 +501,7 @@ object SongyanPinyinPatch {
         lines.add("${SongyanPinyinPatchContract.KEY_DATE_ENABLED}: ${n.quickDateTime}")
         lines.add("${SongyanPinyinPatchContract.KEY_FUZZY_ALGEBRA}:")
         lines.add("  __include: ${SongyanPinyinPatchContract.FUZZY_EMPTY_INCLUDE}")
-        if (fuzzyRefs.isEmpty()) {
-            lines.add("  __patch: []")
-        } else {
-            lines.add("  __patch:")
-            for (ref in fuzzyRefs) {
-                lines.add("    - $ref")
-            }
-        }
+        lines.add("  __patch: []")
         lines.add("songyan_grammar:")
         lines.add("  edge_penalty: ${SongyanPinyinPatchContract.GRAMMAR_EDGE_PENALTY}")
         lines.add("  no_model_edge_penalty: ${SongyanPinyinPatchContract.GRAMMAR_NO_MODEL_EDGE_PENALTY}")
@@ -629,13 +553,6 @@ object SongyanPinyinPatch {
             (root[SongyanPinyinPatchContract.KEY_EN_TAG] as? String) !=
                 SongyanPinyinPatchContract.EN_TAG_DISABLED
         val quickDateTime = root[SongyanPinyinPatchContract.KEY_DATE_ENABLED] as? Boolean ?: true
-        val fuzzyPatchList =
-            root[SongyanPinyinPatchContract.KEY_FUZZY_ALGEBRA]
-                .asStringMap()
-                ?.get("__patch")
-                .asStringList()
-                .orEmpty()
-        val fuzzyIds = fuzzyPatchList.mapNotNull { SongyanPinyinSettings.FuzzyPair.byPatchRef(it)?.id }
         val cantoneseLexicon =
             (
                 root[SongyanPinyinPatchContract.KEY_TRANSLATOR_PATCH]
@@ -643,7 +560,6 @@ object SongyanPinyinPatch {
                     ?.get(SongyanPinyinPatchContract.KEY_DICTIONARY) as? String
             ) == SongyanPinyinPatchContract.DICTIONARY_CANTONESE
         return SongyanPinyinSettings(
-            fuzzyPairs = fuzzyIds,
             scriptMode = scriptMode,
             taiwanPhrases = taiwanPhrases,
             fullShape = fullShape,

@@ -332,25 +332,6 @@ class SongyanPinyinViewModel(
         }
     }
 
-    fun toggleFuzzyPair(pairId: String) {
-        if (SongyanPinyinSettings.FuzzyPair.byId(pairId) == null) return
-        updateDraft { current ->
-            val next = current.fuzzyPairs.toMutableSet()
-            if (!next.add(pairId)) next.remove(pairId)
-            current.copy(fuzzyPairs = next.toList()).normalized()
-        }
-    }
-
-    fun applyCommonFuzzyPreset() {
-        updateDraft { current ->
-            current.copy(fuzzyPairs = SongyanPinyinSettings.FuzzyPair.COMMON_IDS.toList()).normalized()
-        }
-    }
-
-    fun clearFuzzyPairs() {
-        updateDraft { current -> current.copy(fuzzyPairs = emptyList()) }
-    }
-
     fun setScriptMode(mode: SongyanPinyinSettings.ScriptMode) {
         updateDraft { it.copy(scriptMode = mode) }
     }

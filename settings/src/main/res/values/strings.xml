@@ -159,7 +159,7 @@
     <string name="options_delete_swipe_title">Swipe left on Delete to select</string>
     <string name="options_delete_swipe_body">Hold Delete and slide left to select the text to remove, then lift to delete it.</string>
     <string name="options_glide_typing_title">Glide typing</string>
-    <string name="options_glide_typing_body">Slide across letters to type in Songyan Pinyin (full pinyin, double pinyin, and English) on 26-key layouts. Turning this on turns off sliding anywhere to move the cursor (the space bar still moves it).</string>
+    <string name="options_glide_typing_body">Slide across letters on 26-key layouts. Turns off cursor swipe.</string>
     <string name="search_keywords_glide">swipe slide gesture glide</string>
     <string name="options_large_screen_title">Large screens &amp; split</string>
     <string name="options_large_screen_subtitle">Position, split keyboard, and side margins on tablets and foldables</string>
@@ -444,7 +444,7 @@
     <!-- Songyan Pinyin dedicated settings -->
     <string name="songyan_pinyin_entry_section">Songyan Pinyin</string>
     <string name="songyan_pinyin_title">Songyan Pinyin settings</string>
-    <string name="songyan_pinyin_entry_subtitle">Smart model tier, fuzzy pinyin, script conversion and shortcuts</string>
+    <string name="songyan_pinyin_entry_subtitle">Smart model tier, script conversion and shortcuts</string>
     <string name="songyan_pinyin_unavailable">These settings are only available for Songyan Pinyin.</string>
     <string name="songyan_pinyin_perf_section">Smart model</string>
     <string name="songyan_pinyin_perf_title">Performance tier</string>
@@ -467,11 +467,6 @@
     <string name="songyan_pinyin_script_tw">Taiwan</string>
     <string name="songyan_pinyin_tw_phrases_title">Taiwan regional phrasing</string>
     <string name="songyan_pinyin_tw_phrases_body">Convert vocabulary to common Taiwan usage in addition to characters.</string>
-    <string name="songyan_pinyin_fuzzy_section">Fuzzy pinyin</string>
-    <string name="songyan_pinyin_fuzzy_common">Common pairs</string>
-    <string name="songyan_pinyin_fuzzy_clear">Clear</string>
-    <string name="songyan_pinyin_fuzzy_initials">Initials</string>
-    <string name="songyan_pinyin_fuzzy_finals">Finals</string>
     <string name="songyan_pinyin_candidates_section">Candidates</string>
     <string name="songyan_pinyin_english_title">Mixed English input</string>
     <string name="songyan_pinyin_english_body">Offer common English words alongside pinyin candidates.</string>

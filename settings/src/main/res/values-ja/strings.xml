@@ -158,7 +158,7 @@
     <string name="options_delete_swipe_title">削除キーを左へスライドして選択</string>
     <string name="options_delete_swipe_body">削除キーを押したまま左へスライドすると、消す文字を選択できます。指を離すと削除します。</string>
     <string name="options_glide_typing_title">スライド入力</string>
-    <string name="options_glide_typing_body">松煙拼音の26キー配列で文字をなぞって全拼・双拼・英語を入力します。オンにすると「スライドでカーソルを移動」はオフになります（スペースキーでの移動は使えます）。</string>
+    <string name="options_glide_typing_body">26キー上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。</string>
     <string name="search_keywords_glide">スライド なぞり ジェスチャー swipe glide</string>
     <string name="options_large_screen_title">大画面と分割</string>
     <string name="options_large_screen_subtitle">タブレット・折りたたみ端末での位置・分割・左右の余白</string>
@@ -443,7 +443,7 @@
     <!-- Songyan Pinyin dedicated settings -->
     <string name="songyan_pinyin_entry_section">松煙ピンイン</string>
     <string name="songyan_pinyin_title">松煙ピンイン設定</string>
-    <string name="songyan_pinyin_entry_subtitle">スマートモデル・あいまい音・簡繁変換・ショートカット</string>
+    <string name="songyan_pinyin_entry_subtitle">スマートモデル・簡繁変換・ショートカット</string>
     <string name="songyan_pinyin_unavailable">この設定は松煙ピンインでのみ利用できます。</string>
     <string name="songyan_pinyin_perf_section">スマートモデル</string>
     <string name="songyan_pinyin_perf_title">パフォーマンス段階</string>
@@ -466,11 +466,6 @@
     <string name="songyan_pinyin_script_tw">台湾正体</string>
     <string name="songyan_pinyin_tw_phrases_title">台湾の語彙に変換</string>
     <string name="songyan_pinyin_tw_phrases_body">字形に加えて台湾で一般的な語彙にも変換します。</string>
-    <string name="songyan_pinyin_fuzzy_section">あいまい音</string>
-    <string name="songyan_pinyin_fuzzy_common">よく使う組み合わせ</string>
-    <string name="songyan_pinyin_fuzzy_clear">クリア</string>
-    <string name="songyan_pinyin_fuzzy_initials">子音（声母）</string>
-    <string name="songyan_pinyin_fuzzy_finals">母音（韻母）</string>
     <string name="songyan_pinyin_candidates_section">候補と英字混在</string>
     <string name="songyan_pinyin_english_title">英字混在入力</string>
     <string name="songyan_pinyin_english_body">ピンイン入力中に一般的な英単語を候補に表示します。</string>

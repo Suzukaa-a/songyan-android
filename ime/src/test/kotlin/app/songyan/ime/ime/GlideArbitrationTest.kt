@@ -1,0 +1,199 @@
+package app.songyan.ime.ime
+
+import app.songyan.ime.keyboard.glide.SongyanGlideProfile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GlideArbitrationTest {
+    @Test
+    fun crossesIntoNeighborLetterEngagesGlideImmediately() {
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = true,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 18f,
+                dyDp = 4f,
+            ),
+        )
+    }
+
+    @Test
+    fun shortPureVerticalFlickYieldsToKeyFlickWhenEnabled() {
+        assertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = true,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 2f,
+                dyDp = -18f,
+            ),
+        )
+        // Top-row upward flick (no letter key above) stays flick even with long vertical travel.
+        assertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = false,
+                enteredSecondLetter = false,
+                flickEnabled = true,
+                flickArmed = true,
+                flickVoid = false,
+                dxDp = 4f,
+                dyDp = -64f,
+            ),
+        )
+        // Short straight-up flick on a middle-row key stays flick when user lifts without turning.
+        assertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                enteredSecondLetter = false,
+                flickEnabled = true,
+                flickArmed = true,
+                flickVoid = false,
+                dxDp = 3f,
+                dyDp = -32f,
+            ),
+        )
+    }
+
+    @Test
+    fun verticalGlidePromotesPastFlickArmedAndIgnoresFlickVoid() {
+        // Downward drag opposite to keyFlick=UP (e.g. e -> d -> i -> t) is never blocked by flickVoid.
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = true,
+                flickArmed = false,
+                flickVoid = true,
+                dxDp = 1f,
+                dyDp = 26f,
+            ),
+        )
+        // Continuing from l -> o -> v promotes a transiently armed vertical flick into glide.
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                enteredSecondLetter = true,
+                flickEnabled = true,
+                flickArmed = true,
+                flickVoid = false,
+                dxDp = 8f,
+                dyDp = -38f,
+            ),
+        )
+        // Turning sideways after moving up onto a neighbor promotes flickArmed into glide.
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                enteredSecondLetter = false,
+                flickEnabled = true,
+                flickArmed = true,
+                flickVoid = false,
+                dxDp = 22f,
+                dyDp = -30f,
+            ),
+        )
+    }
+
+    @Test
+    fun glideProfileGateMatchesOnlySongyanPinyinSchemasAndPackage() {
+        assertEquals(SongyanGlideProfile.QUANPIN, SongyanGlideProfile.fromSchemaId("songyan_pinyin"))
+        assertEquals(SongyanGlideProfile.FLYPY, SongyanGlideProfile.fromSchemaId("songyan_flypy"))
+        assertEquals(SongyanGlideProfile.ZIRANMA, SongyanGlideProfile.fromSchemaId("songyan_double_pinyin"))
+        assertEquals(SongyanGlideProfile.MSPY, SongyanGlideProfile.fromSchemaId("songyan_mspy"))
+        assertNull(SongyanGlideProfile.fromSchemaId("songyan_quanpin"))
+        assertNull(SongyanGlideProfile.fromSchemaId("rime_ice"))
+        assertNull(SongyanGlideProfile.fromSchemaId("double_pinyin_flypy"))
+        assertNull(SongyanGlideProfile.fromSchemaId("wubi86"))
+        assertNull(SongyanGlideProfile.fromSchemaId("cangjie5"))
+        assertNull(SongyanGlideProfile.fromSchemaId("kagiroi"))
+
+        assertTrue(SongyanGlideProfile.isSongyanPinyinPackage(listOf("songyan_pinyin", "songyan_flypy")))
+        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(listOf("songyan_quanpin", "songyan_flypy")))
+        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(listOf("rime_ice")))
+    }
+
+    @Test
+    fun verticalCrossKeyWorksOnceTravelPassesFlickZoneOrFlickOff() {
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = true,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 2f,
+                dyDp = 32f,
+            ),
+        )
+        assertTrue(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = false,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 0f,
+                dyDp = -18f,
+            ),
+        )
+    }
+
+    @Test
+    fun nonLetterOrDisabledNeverStartsGlide() {
+        assertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled = false,
+                startedOnLetter = true,
+                enteredDifferentLetter = true,
+                flickEnabled = false,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 40f,
+                dyDp = 0f,
+            ),
+        )
+        assertFalse(
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = false,
+                enteredDifferentLetter = true,
+                flickEnabled = false,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 40f,
+                dyDp = 0f,
+            ),
+        )
+    }
+
+    @Test
+    fun autoSpacePolicyInsertsSpaceAfterWordOrClosingPunctuationOnly() {
+        assertTrue(shouldAutoSpaceBeforeGlide('a'))
+        assertTrue(shouldAutoSpaceBeforeGlide('.'))
+        assertTrue(shouldAutoSpaceBeforeGlide(','))
+        assertFalse(shouldAutoSpaceBeforeGlide(' '))
+        assertFalse(shouldAutoSpaceBeforeGlide('\n'))
+        assertFalse(shouldAutoSpaceBeforeGlide('('))
+    }
+}

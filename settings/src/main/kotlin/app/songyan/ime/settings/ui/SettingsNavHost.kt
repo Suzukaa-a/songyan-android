@@ -90,6 +90,7 @@ import app.songyan.ime.settings.ui.screens.GrammarModelCardInput
 import app.songyan.ime.settings.ui.screens.HomeScreen
 import app.songyan.ime.settings.ui.screens.InputOptionsScreen
 import app.songyan.ime.settings.ui.screens.KeyboardsScreen
+import app.songyan.ime.settings.ui.screens.LargeScreenOptionsScreen
 import app.songyan.ime.settings.ui.screens.LayoutEditorScreen
 import app.songyan.ime.settings.ui.screens.LayoutsScreen
 import app.songyan.ime.settings.ui.screens.LearningBackupScreen
@@ -168,6 +169,7 @@ object SettingsRoutes {
     const val KEYBOARDS = "keyboards"
     const val APPEARANCE = "appearance"
     const val OPTIONS = "options"
+    const val LARGE_SCREEN = "largeScreen"
     const val FEATURES = "features"
     const val CANDIDATE_BAR = "candidateBar"
     const val FONTS = "fonts"
@@ -203,7 +205,7 @@ object SettingsRoutes {
     fun topLevelOf(route: String?): String? =
         when (route) {
             null, HOME -> null
-            FEATURES, CANDIDATE_BAR, TOOLBAR, SHUANGPIN -> OPTIONS
+            FEATURES, CANDIDATE_BAR, TOOLBAR, SHUANGPIN, LARGE_SCREEN -> OPTIONS
             FONTS -> APPEARANCE
             LAYOUTS,
             LAYOUT_EDITOR,
@@ -253,6 +255,7 @@ object SettingsRoutes {
     fun of(target: SettingsTarget): String =
         when (target) {
             SettingsTarget.HOME -> HOME
+            SettingsTarget.ADD_SCHEME -> ADD_SCHEME
             SettingsTarget.QUICK_CONTENT -> quickContent()
             SettingsTarget.ADD_PHRASE -> quickContent(addPhrase = true)
         }
@@ -297,6 +300,7 @@ private fun NavGraphBuilder.settingsGraph(
     versionName: String?,
     navController: NavHostController,
     homeQuery: MutableState<String>,
+    pendingHighlight: MutableState<String?>,
     scriptsViewModel: ScriptsViewModel,
 ) {
     composable(SettingsRoutes.HOME) {
@@ -311,6 +315,10 @@ private fun NavGraphBuilder.settingsGraph(
             HomeScreen(
                 state = state.value,
                 onOpen = { route -> navController.navigate(route) },
+                onOpenSearchResult = { result ->
+                    pendingHighlight.value = result.anchor
+                    navController.navigate(result.route)
+                },
                 onRetryImeStatus = viewModel::refresh,
                 onCancelImport = { kind -> cancelImport(viewModel, kind) },
                 onRetryImport = { kind -> retryImport(viewModel, kind) },
@@ -723,10 +731,23 @@ private fun NavGraphBuilder.settingsGraph(
         } else {
             val engineOptionsModel: EngineOptionsViewModel = viewModel(factory = EngineOptionsViewModel.Factory())
             val engineOptions by engineOptionsModel.uiState.collectAsStateWithLifecycle()
+            val shuangpinModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory())
+            val shuangpinState by shuangpinModel.uiState.collectAsStateWithLifecycle()
             val optionsSchema = state.value.inUseSchemeId
             LaunchedEffect(optionsSchema) { engineOptionsModel.show(optionsSchema) }
             // Back from the features page or another app: the stored choices may have moved on.
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { engineOptionsModel.reload() }
+            val shuangpinSummary =
+                if (!shuangpinState.loaded) {
+                    null
+                } else if (!shuangpinState.snapshot.enabled) {
+                    stringResource(R.string.shuangpin_status_off)
+                } else {
+                    val presetName =
+                        shuangpinState.snapshot.preset(shuangpinState.snapshot.selectedPresetId)?.name
+                            ?: stringResource(R.string.shuangpin_title)
+                    stringResource(R.string.shuangpin_status_on, presetName)
+                }
             val isSongyanPinyinActive =
                 state.value.sources
                     .firstOrNull { it.inUse }
@@ -743,24 +764,40 @@ private fun NavGraphBuilder.settingsGraph(
                 onLongPressDelayChanged = viewModel::setLongPressDelayMs,
                 onOneHandChanged = viewModel::setOneHand,
                 onOneHandWidthChanged = viewModel::setOneHandWidthPercent,
+                onOpenLargeScreen = { navController.navigate(SettingsRoutes.LARGE_SCREEN) },
                 onCursorSwipeAnywhereChanged = viewModel::setCursorSwipeAnywhere,
+                onGlideTypingChanged = viewModel::setGlideTyping,
                 onKeyPreviewChanged = viewModel::setKeyPreview,
                 onKeyFlickDirection = viewModel::setKeyFlickDirection,
                 onDoubleSpacePeriodChanged = viewModel::setDoubleSpacePeriod,
                 onDeleteSwipeChanged = viewModel::setDeleteSwipe,
                 onReleaseHapticChanged = viewModel::setReleaseHaptic,
-                onWidePositionChanged = viewModel::setWidePosition,
-                onWidePositionCustomChanged = viewModel::setWidePositionCustom,
-                onSplitModeChanged = viewModel::setSplitMode,
-                onSplitWidthChanged = viewModel::setSplitWidthDp,
-                onMarginWidthChanged = viewModel::setMarginWidthDp,
-                onMiddleGapChanged = viewModel::setMiddleGapPercent,
-                onNineKeyCandidateSideChanged = viewModel::setNineKeyCandidateSide,
-                onSideMarginChanged = viewModel::setSideMarginPerMille,
                 onReadingPlacementChanged = viewModel::setReadingPlacement,
                 onBack = topBack(navController),
                 onOpenToolbar = { navController.navigate(SettingsRoutes.TOOLBAR) },
                 onOpenShuangpinHints = { navController.navigate(SettingsRoutes.SHUANGPIN) },
+                shuangpinHintSubtitle = shuangpinSummary,
+                highlightKey = pendingHighlight.value,
+                onHighlightConsumed = { pendingHighlight.value = null },
+            )
+        }
+    }
+
+    composable(SettingsRoutes.LARGE_SCREEN) {
+        if (!state.value.preferencesLoaded) {
+            LoadingScreen(stringResource(R.string.options_large_screen_title), { navController.popBackStack() })
+        } else {
+            LargeScreenOptionsScreen(
+                state = state.value.keyboardFeel,
+                onWidePosition = viewModel::setWidePosition,
+                onWidePositionCustom = viewModel::setWidePositionCustom,
+                onSplitMode = viewModel::setSplitMode,
+                onSplitWidth = viewModel::setSplitWidthDp,
+                onMarginWidth = viewModel::setMarginWidthDp,
+                onMiddleGap = viewModel::setMiddleGapPercent,
+                onNineKeyCandidateSide = viewModel::setNineKeyCandidateSide,
+                onSideMargin = viewModel::setSideMarginPerMille,
+                onBack = { navController.popBackStack() },
             )
         }
     }
@@ -988,7 +1025,11 @@ private fun SettingsEffects(
         if (target != null) {
             val navigate = {
                 navController.popBackStack(SettingsRoutes.HOME, inclusive = false)
-                if (target != SettingsTarget.HOME) navController.navigate(SettingsRoutes.of(target))
+                when (target) {
+                    SettingsTarget.HOME -> Unit
+                    SettingsTarget.ADD_SCHEME -> navController.openAddScheme()
+                    else -> navController.navigate(SettingsRoutes.of(target))
+                }
                 Unit
             }
             if (editorNavigation != null) editorNavigation.request(navigate) else navigate()
@@ -1088,6 +1129,7 @@ private fun SettingsPanes(
     val editorNavigation = LocalEditorNavigationGuard.current
     // Home is drawn in a different place in each layout, so its search text lives here, above both.
     val homeQuery = rememberSaveable { mutableStateOf("") }
+    val pendingHighlight = rememberSaveable { mutableStateOf<String?>(null) }
     val entry by navController.currentBackStackEntryAsState()
     val selected = SettingsRoutes.topLevelOf(entry?.destination?.route)
     // The scripts pages share one view model, and an import asks for the confirmation page by
@@ -1126,6 +1168,16 @@ private fun SettingsPanes(
                             onOpen = { route ->
                                 val navigate = {
                                     navController.navigate(route) {
+                                        popUpTo(SettingsRoutes.HOME)
+                                        launchSingleTop = true
+                                    }
+                                }
+                                if (editorNavigation != null) editorNavigation.request(navigate) else navigate()
+                            },
+                            onOpenSearchResult = { result ->
+                                pendingHighlight.value = result.anchor
+                                val navigate = {
+                                    navController.navigate(result.route) {
                                         popUpTo(SettingsRoutes.HOME)
                                         launchSingleTop = true
                                     }
@@ -1197,7 +1249,15 @@ private fun SettingsPanes(
                             }
                         },
                     ) {
-                        settingsGraph(viewModel, state, versionName, navController, homeQuery, scriptsViewModel)
+                        settingsGraph(
+                            viewModel,
+                            state,
+                            versionName,
+                            navController,
+                            homeQuery,
+                            pendingHighlight,
+                            scriptsViewModel,
+                        )
                     }
                 }
             },

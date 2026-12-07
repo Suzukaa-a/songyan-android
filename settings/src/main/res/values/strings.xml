@@ -158,6 +158,15 @@
     <string name="options_double_space_body">After an English word, tap space twice to type a period and a space.</string>
     <string name="options_delete_swipe_title">Swipe left on Delete to select</string>
     <string name="options_delete_swipe_body">Hold Delete and slide left to select the text to remove, then lift to delete it.</string>
+    <string name="options_glide_typing_title">Glide typing</string>
+    <string name="options_glide_typing_body">Slide across letters to type in Songyan Pinyin (full pinyin, double pinyin, and English) on 26-key layouts. Turning this on turns off sliding anywhere to move the cursor (the space bar still moves it).</string>
+    <string name="search_keywords_glide">swipe slide gesture glide</string>
+    <string name="options_large_screen_title">Large screens &amp; split</string>
+    <string name="options_large_screen_subtitle">Position, split keyboard, and side margins on tablets and foldables</string>
+    <string name="options_toolbar_section">Toolbar</string>
+    <string name="shuangpin_status_off">Off</string>
+    <string name="shuangpin_status_on">On · %1$s</string>
+    <string name="install_picker_more_methods">More input methods (%1$d)</string>
     <string name="options_cursor_swipe_title">Slide to move the cursor</string>
     <string name="options_cursor_swipe_body">When you aren\'t typing, drag left or right on the keyboard to move the cursor.</string>
     <string name="options_key_preview_title">Key preview</string>
@@ -167,6 +176,8 @@
     <string name="options_long_press_title">Long-press delay</string>
     <string name="options_long_press_value">%1$d ms</string>
     <string name="options_bottom_gap_title">Bottom gap</string>
+    <string name="options_bottom_gap_auto">Auto</string>
+    <string name="options_bottom_gap_auto_body">Automatically match the system navigation bar</string>
     <string name="options_bottom_gap_none">None</string>
     <string name="options_bottom_gap_value">%1$d dp</string>
     <string name="schemes_methods_section">Input methods</string>

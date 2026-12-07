@@ -347,10 +347,16 @@ class KeyboardPagesTest {
         val email = letters.copy(englishDirectInput = true, languageSwitch = false, field = FieldKind.EMAIL)
         assertEquals(listOf("@", "_", "."), marks(email))
         val url = letters.copy(englishDirectInput = true, field = FieldKind.URL)
-        assertEquals(listOf(":", "/"), marks(url))
-        assertEquals(listOf(":", "/"), marks(url.copy(englishDirectInput = false)))
+        assertEquals(listOf(".", "/"), marks(url))
+        assertEquals(listOf(".", "/"), marks(url.copy(englishDirectInput = false)))
+        val urlNoLangSwitch = url.copy(languageSwitch = false)
+        assertEquals(listOf(".", ":", "/"), marks(urlNoLangSwitch))
         val password = letters.copy(englishDirectInput = true, languageSwitch = false, field = FieldKind.PASSWORD)
         assertEquals(listOf("@", ",", "."), marks(password))
+        // Password fields have a dedicated digit row, so top letter keys drop redundant 1..0 hints.
+        val passwordRows = KeyboardPages.definition(null, password).rows
+        assertEquals("1", passwordRows[0].keys[0].label)
+        assertEquals(null, passwordRows[1].keys[0].secondaryLabel)
         // The URL field keeps its 中/英 key; an email field has none.
         assertTrue(
             KeyboardPages.definition(null, url).rows.last().keys.any {

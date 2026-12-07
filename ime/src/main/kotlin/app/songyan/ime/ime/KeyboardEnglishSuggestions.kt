@@ -124,9 +124,17 @@ internal fun KeyboardController.probeEnglishSuggestions(active: InputSession) {
 }
 
 /** A commit reached the editor: the word being typed or the finished word changes. */
-internal fun KeyboardController.noteCommitForEnglishWord(text: String) {
+internal fun KeyboardController.noteCommitForEnglishWord(
+    text: String,
+    explicitCandidate: Boolean = false,
+) {
     val active = session
     if (!englishSuggestionsActive(active)) {
+        // Guarded mixed-English learning in Chinese mode: only remember a pure English word when
+        // the user explicitly selected it as a candidate, never raw Enter-committed pinyin typos.
+        if (explicitCandidate && !policy.suppressesLearning && !privateDirectInput) {
+            englishNextWords.learnWord(text)
+        }
         resetEnglishWord()
         return
     }
@@ -137,6 +145,8 @@ internal fun KeyboardController.noteCommitForEnglishWord(text: String) {
 /** The caret moved, the document changed or the editor restarted: forget the word and its context. */
 internal fun KeyboardController.resetEnglishWord() {
     doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
+    lastGlideEnglishCommit = null
+    lastGlideComposing = false
     englishDocumentGeneration++
     englishWords.reset()
     englishQueryJob?.cancel()
@@ -178,9 +188,15 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
         setEnglishSuggestions(nextWordSuggestions(active))
         return
     }
+    val learnedMatches =
+        if (policy.suppressesPrediction) {
+            emptyList()
+        } else {
+            englishNextWords.wordMatches(word, EnglishSuggestionShaping.LIMIT)
+        }
     val schema = englishWordSchemaId
     if (schema == null) {
-        setEnglishSuggestions(emptyList())
+        setEnglishSuggestions(EnglishSuggestionShaping.shape(learnedMatches, word))
         return
     }
     val backend = active.engine
@@ -204,11 +220,8 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
             ) {
                 return@launch
             }
-            val shaped =
-                EnglishSuggestionShaping.shape(
-                    EnglishSuggestionShaping.englishWords(words.orEmpty()),
-                    word,
-                )
+            val combined = learnedMatches + EnglishSuggestionShaping.englishWords(words.orEmpty())
+            val shaped = EnglishSuggestionShaping.shape(combined, word)
             setEnglishSuggestions(shaped)
         }
 }
@@ -227,6 +240,7 @@ private fun KeyboardController.setEnglishSuggestions(value: List<String>) {
 internal suspend fun KeyboardController.selectEnglishSuggestion(text: String) {
     val active = session.takeIf { ready } ?: return
     if (text !in englishSuggestions || !englishSuggestionsActive(active)) return
+    if (tryReplaceGlideAlternate(active, text)) return
     val typed = englishWords.word
     if (typed.isEmpty()) {
         active.insertLiteral("$text ")

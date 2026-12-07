@@ -29,7 +29,7 @@ interface KeyboardPreferencesSource {
     val keyHeight: Flow<String> get() = flowOf(KeyHeight.DEFAULT.wire)
 
     /** Extra empty band below the keys in dp, [KeyboardGeometry.clampBottomGapDp] steps. */
-    val bottomGapDp: Flow<Int> get() = flowOf(0)
+    val bottomGapDp: Flow<Int?> get() = flowOf(null)
 
     /** Whether the keyboard draws the input-method switch key; off unless the user wants it. */
     val showSwitchKey: Flow<Boolean> get() = flowOf(false)
@@ -69,6 +69,7 @@ interface KeyboardPreferencesSource {
 
     /** Sliding sideways over the keys moves the cursor while nothing is being typed. */
     val cursorSwipeAnywhere: Flow<Boolean> get() = flowOf(false)
+    val glideTyping: Flow<Boolean> get() = flowOf(false)
 
     /** Wide boards widen the skin's key gaps with their columns. */
     val keyGapScaling: Flow<Boolean> get() = flowOf(true)

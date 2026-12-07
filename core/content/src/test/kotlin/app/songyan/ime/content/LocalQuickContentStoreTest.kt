@@ -334,4 +334,29 @@ class LocalQuickContentStoreTest {
         assertEquals(1, state.phrases.size)
         assertEquals(emptyList<String>(), state.clipboard)
     }
+
+    @Test
+    fun customClipboardLimitPersistsAllowsMoreEntriesAndTrimsWhenLowered() {
+        val url = directory()
+        val store = LocalQuickContentStore(url)
+        assertEquals(LocalQuickContentStore.DEFAULT_HISTORY_LIMIT, store.read().clipboardLimit)
+        store.setClipboardEnabled(true)
+        store.setClipboardLimit(50)
+        assertEquals(50, store.read().clipboardLimit)
+        for (index in 0 until 45) assertTrue(store.recordExplicitPaste("entry-$index"))
+        assertEquals(45, store.read().clipboard.size)
+        assertEquals("entry-44", store.read().clipboard.first())
+
+        // Lowering the limit trims oldest entries immediately while keeping newest ones.
+        val trimmed = store.setClipboardLimit(10)
+        assertEquals(10, trimmed.clipboardLimit)
+        assertEquals(10, trimmed.clipboard.size)
+        assertEquals("entry-44", trimmed.clipboard.first())
+        assertEquals("entry-35", trimmed.clipboard.last())
+
+        // Out-of-range and unaligned values snap to the supported range and step.
+        assertEquals(LocalQuickContentStore.MIN_HISTORY_LIMIT, store.setClipboardLimit(3).clipboardLimit)
+        assertEquals(LocalQuickContentStore.MAX_HISTORY_LIMIT, store.setClipboardLimit(999).clipboardLimit)
+        assertEquals(30, store.setClipboardLimit(37).clipboardLimit)
+    }
 }

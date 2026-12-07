@@ -22,17 +22,33 @@ class EnglishWordTracker(
     ) {
         for (character in text) {
             when {
-                character.isAsciiLetter() || (character == '\'' || character == '’') && word.isNotEmpty() ->
+                character.isAsciiLetter() ||
+                    (character == '\'' || character == '’' || character == '-') &&
+                    word.isNotEmpty() ->
                     word += character
                 character == ' ' -> {
                     if (word.isEmpty()) continue
-                    if (learn) previous?.let { nextWords.learn(it, word) }
+                    if (learn) {
+                        nextWords.learnWord(word)
+                        previous?.let { nextWords.learn(it, word) }
+                    }
                     previous = word
                     word = ""
+                }
+                character in WORD_BOUNDARY_PUNCTUATION -> {
+                    if (learn && word.isNotEmpty()) {
+                        nextWords.learnWord(word)
+                        previous?.let { nextWords.learn(it, word) }
+                    }
+                    reset()
                 }
                 else -> reset()
             }
         }
+    }
+
+    companion object {
+        private val WORD_BOUNDARY_PUNCTUATION = setOf('.', ',', '!', '?', ';', ':', '\n', ')', ']', '”', '"')
     }
 
     /** One character was deleted before the caret: it came off the word, or the context is lost. */

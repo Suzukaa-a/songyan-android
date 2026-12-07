@@ -119,9 +119,37 @@ object KeyboardGeometry {
     const val BOTTOM_GAP_MAX_DP = 48
     const val BOTTOM_GAP_STEP_DP = 4
 
+    /**
+     * System bottom inset below which a portrait phone lacks the standard AOSP IME chin (for
+     * example HyperOS, ColorOS or OriginOS full-screen gesture mode without a raised IME bar).
+     */
+    const val AUTO_BOTTOM_GAP_THRESHOLD_DP = 36f
+
+    /** Comfortable total bottom clearance (system inset + extra band) when the chin is missing. */
+    const val AUTO_BOTTOM_GAP_TARGET_DP = 44f
+
     /** Snaps a stored or typed value to the range and the step; anything else would draw an odd band. */
     fun clampBottomGapDp(value: Int): Int =
         (value.coerceIn(0, BOTTOM_GAP_MAX_DP) / BOTTOM_GAP_STEP_DP) * BOTTOM_GAP_STEP_DP
+
+    /**
+     * Automatic bottom band for portrait phones whose ROM omits the standard ~48 dp IME bottom bar.
+     *
+     * Returns 0 on short/landscape windows, before insets have been measured, or whenever the
+     * system already provides at least [AUTO_BOTTOM_GAP_THRESHOLD_DP] (standard AOSP/Pixel/Samsung
+     * gesture chin or 3-button navigation bar).
+     */
+    fun autoBottomGapDp(
+        systemBottomInsetDp: Float,
+        screenHeightDp: Int,
+    ): Int {
+        if (systemBottomInsetDp < 0f) return 0
+        if (screenHeightDp in 1..SHORT_WINDOW_DP) return 0
+        if (systemBottomInsetDp >= AUTO_BOTTOM_GAP_THRESHOLD_DP) return 0
+        val missing = (AUTO_BOTTOM_GAP_TARGET_DP - systemBottomInsetDp).coerceAtLeast(0f)
+        val stepped = kotlin.math.round(missing / BOTTOM_GAP_STEP_DP).toInt() * BOTTOM_GAP_STEP_DP
+        return clampBottomGapDp(stepped)
+    }
 
     /** The width (dp) above which the automatic split shows is chosen in this range and step. */
     const val SPLIT_WIDTH_MIN_DP = 400
@@ -173,9 +201,13 @@ object KeyboardGeometry {
     @Volatile
     var keyHeight: KeyHeight = KeyHeight.DEFAULT
 
-    /** The user's extra band below the keys (dp), 0 by default; see [bottomExtraDp]. */
+    /** The user's extra band below the keys (dp), or null for automatic OEM-chin compensation; see [autoBottomGapDp]. */
     @Volatile
-    var bottomGapDp: Int = 0
+    var bottomGapDp: Int? = null
+
+    /** Last measured bottom system bar inset in dp, or negative before the IME window receives insets. */
+    @Volatile
+    var systemBottomInsetDp: Float = -1f
 
     /** [tokens] with the row pitch that fits [context]'s window and the user's key height. */
     fun applyTo(
@@ -186,8 +218,9 @@ object KeyboardGeometry {
         val short = screenHeightDp in 1..SHORT_WINDOW_DP
         val base = if (short) tokens.forCompactWindow() else tokens
         val pitch = rowPitchDp(keyHeight, screenHeightDp, base.candidateBarHeightDp, base.keyAreaBottomGapDp)
+        val requestedBottomGap = bottomGapDp ?: autoBottomGapDp(systemBottomInsetDp, screenHeightDp)
         val extra =
-            bottomExtraDp(bottomGapDp, screenHeightDp, base.candidateBarHeightDp, pitch, base.keyAreaBottomGapDp)
+            bottomExtraDp(requestedBottomGap, screenHeightDp, base.candidateBarHeightDp, pitch, base.keyAreaBottomGapDp)
         return if (pitch == base.rowHeightDp && extra == base.keyAreaExtraBottomDp) {
             base
         } else {

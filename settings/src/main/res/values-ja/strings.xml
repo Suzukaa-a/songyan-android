@@ -157,6 +157,15 @@
     <string name="options_double_space_body">英単語のあとでスペースを 2 回タップすると、ピリオドとスペースを入力します。</string>
     <string name="options_delete_swipe_title">削除キーを左へスライドして選択</string>
     <string name="options_delete_swipe_body">削除キーを押したまま左へスライドすると、消す文字を選択できます。指を離すと削除します。</string>
+    <string name="options_glide_typing_title">スライド入力</string>
+    <string name="options_glide_typing_body">松煙拼音の26キー配列で文字をなぞって全拼・双拼・英語を入力します。オンにすると「スライドでカーソルを移動」はオフになります（スペースキーでの移動は使えます）。</string>
+    <string name="search_keywords_glide">スライド なぞり ジェスチャー swipe glide</string>
+    <string name="options_large_screen_title">大画面と分割</string>
+    <string name="options_large_screen_subtitle">タブレット・折りたたみ端末での位置・分割・左右の余白</string>
+    <string name="options_toolbar_section">ツールバー</string>
+    <string name="shuangpin_status_off">オフ</string>
+    <string name="shuangpin_status_on">オン · %1$s</string>
+    <string name="install_picker_more_methods">その他の入力方式（%1$d）</string>
     <string name="options_cursor_swipe_title">スライドでカーソルを移動</string>
     <string name="options_cursor_swipe_body">入力していないとき、キーボード上を左右にドラッグしてカーソルを移動します。</string>
     <string name="options_key_preview_title">キーのプレビュー</string>
@@ -166,6 +175,8 @@
     <string name="options_long_press_title">長押しの待ち時間</string>
     <string name="options_long_press_value">%1$d ミリ秒</string>
     <string name="options_bottom_gap_title">下部の余白</string>
+    <string name="options_bottom_gap_auto">自動</string>
+    <string name="options_bottom_gap_auto_body">システムのナビゲーションバーに合わせて自動調整</string>
     <string name="options_bottom_gap_none">なし</string>
     <string name="options_bottom_gap_value">%1$d dp</string>
     <string name="schemes_methods_section">入力方式</string>

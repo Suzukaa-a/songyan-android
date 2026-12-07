@@ -68,7 +68,11 @@ fun TryOutScreen(
 
             var kind by rememberSaveable { mutableStateOf(TryOutKind.Text) }
             TryOutKindPicker(selected = kind, onSelect = { kind = it })
-            TryOutField(onTyped = onTyped, kind = kind)
+            TryOutField(
+                onTyped = onTyped,
+                kind = kind,
+                autoFocus = !ime.readFailed && ime.enabled && ime.selected,
+            )
 
             Text(
                 text = stringResource(R.string.tryout_note),

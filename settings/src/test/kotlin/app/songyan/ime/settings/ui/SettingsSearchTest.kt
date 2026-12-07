@@ -53,6 +53,7 @@ class SettingsSearchTest {
             setOf(
                 SettingsRoutes.APPEARANCE,
                 SettingsRoutes.OPTIONS,
+                SettingsRoutes.LARGE_SCREEN,
                 SettingsRoutes.FEATURES,
                 SettingsRoutes.CANDIDATE_BAR,
                 SettingsRoutes.FONTS,

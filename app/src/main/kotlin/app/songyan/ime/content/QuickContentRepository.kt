@@ -80,6 +80,8 @@ class QuickContentRepository(
     suspend fun setClipboardEnabled(enabled: Boolean): QuickContentState =
         mutate { quickContent.setClipboardEnabled(enabled) }
 
+    suspend fun setClipboardLimit(limit: Int): QuickContentState = mutate { quickContent.setClipboardLimit(limit) }
+
     suspend fun clearClipboard(): QuickContentState = mutate { quickContent.clearClipboard() }
 
     suspend fun deleteClipboardEntry(text: String): QuickContentState = mutate { quickContent.deleteClipboard(text) }

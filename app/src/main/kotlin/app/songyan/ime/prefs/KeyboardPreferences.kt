@@ -159,6 +159,13 @@ class KeyboardPreferences(
             .map { it[KEY_CURSOR_SWIPE_ANYWHERE] ?: false }
             .distinctUntilChanged()
 
+    /** Glide / swipe typing across 26-key letter keys; mutually exclusive with [cursorSwipeAnywhere]. */
+    val glideTyping: Flow<Boolean> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_GLIDE_TYPING] ?: false }
+            .distinctUntilChanged()
+
     /** Days between automatic learning copies ([LearningSnapshotInterval]); 0 is off. */
     val learningSnapshotDays: Flow<Int> =
         appContext.keyboardDataStore.data
@@ -408,11 +415,11 @@ class KeyboardPreferences(
             .map { it[KEY_HEIGHT] ?: DEFAULT_KEY_HEIGHT }
             .distinctUntilChanged()
 
-    /** Extra empty band below the keys in dp ([BOTTOM_GAP_MAX_DP] at most, in [BOTTOM_GAP_STEP_DP] steps); 0 by default. */
-    val bottomGapDp: Flow<Int> =
+    /** Extra empty band below the keys in dp ([BOTTOM_GAP_MAX_DP] at most, in [BOTTOM_GAP_STEP_DP] steps); null is automatic. */
+    val bottomGapDp: Flow<Int?> =
         appContext.keyboardDataStore.data
             .orDefaultsOnIoError()
-            .map { clampBottomGap(it[KEY_BOTTOM_GAP] ?: 0) }
+            .map { prefs -> prefs[KEY_BOTTOM_GAP]?.let { clampBottomGap(it) } }
             .distinctUntilChanged()
 
     /** Whether the keyboard draws the input-method switch key; off by default, the system's own switcher is used. */
@@ -582,8 +589,11 @@ class KeyboardPreferences(
         appContext.keyboardDataStore.edit { it[KEY_SIDE_MARGIN] = clampSideMargin(value) }
     }
 
-    suspend fun setBottomGapDp(value: Int) {
-        appContext.keyboardDataStore.edit { it[KEY_BOTTOM_GAP] = clampBottomGap(value) }
+    /** Null removes the manual override so automatic OEM-chin compensation applies again. */
+    suspend fun setBottomGapDp(value: Int?) {
+        appContext.keyboardDataStore.edit {
+            if (value == null) it.remove(KEY_BOTTOM_GAP) else it[KEY_BOTTOM_GAP] = clampBottomGap(value)
+        }
     }
 
     suspend fun setShowSwitchKey(value: Boolean) {
@@ -602,7 +612,17 @@ class KeyboardPreferences(
     }
 
     suspend fun setCursorSwipeAnywhere(value: Boolean) {
-        appContext.keyboardDataStore.edit { it[KEY_CURSOR_SWIPE_ANYWHERE] = value }
+        appContext.keyboardDataStore.edit {
+            it[KEY_CURSOR_SWIPE_ANYWHERE] = value
+            if (value) it[KEY_GLIDE_TYPING] = false
+        }
+    }
+
+    suspend fun setGlideTyping(value: Boolean) {
+        appContext.keyboardDataStore.edit {
+            it[KEY_GLIDE_TYPING] = value
+            if (value) it[KEY_CURSOR_SWIPE_ANYWHERE] = false
+        }
     }
 
     suspend fun setKeyGapScaling(value: Boolean) {
@@ -907,6 +927,7 @@ class KeyboardPreferences(
         private val KEY_ONE_HAND = stringPreferencesKey("one_hand")
         private val KEY_ONE_HAND_WIDTH = intPreferencesKey("one_hand_width_percent")
         private val KEY_CURSOR_SWIPE_ANYWHERE = booleanPreferencesKey("cursor_swipe_anywhere")
+        private val KEY_GLIDE_TYPING = booleanPreferencesKey("glide_typing")
         private val KEY_KEY_GAP_SCALING = booleanPreferencesKey("key_gap_scaling")
         private val KEY_LEARNING_SNAPSHOT_DAYS = intPreferencesKey("learning_snapshot_days")
         private val KEY_ACTIVE_SCHEMA = stringPreferencesKey("active_schema_id")

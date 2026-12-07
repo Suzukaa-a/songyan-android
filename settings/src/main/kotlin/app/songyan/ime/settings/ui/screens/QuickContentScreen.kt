@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -34,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +67,7 @@ import app.songyan.ime.settings.ui.QuickContentViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.ImeDialog
 import app.songyan.ime.settings.ui.components.SectionHeader
+import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlinx.coroutines.launch
@@ -85,6 +89,7 @@ fun QuickContentScreen(
     var editorOpen by rememberSaveable { mutableStateOf(startWithAddPhrase) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmClearClipboard by rememberSaveable { mutableStateOf(false) }
+    var clipboardLimitOpen by rememberSaveable { mutableStateOf(false) }
     var clipboardPreview by rememberSaveable { mutableStateOf<String?>(null) }
     // The picked phrase file waits here for the user to confirm that it replaces the current phrases.
     var pendingPhraseImport by rememberSaveable { mutableStateOf<String?>(null) }
@@ -184,13 +189,20 @@ fun QuickContentScreen(
                     subtitle =
                         stringResource(
                             R.string.quick_content_clipboard_body,
-                            LocalQuickContentStore.MAXIMUM_HISTORY,
+                            state.clipboardLimit,
                         ),
                     checked = state.clipboardEnabled,
                     onCheckedChange = viewModel::setClipboardEnabled,
                 )
             }
             if (state.clipboardEnabled) {
+                item {
+                    SettingsRow(
+                        title = stringResource(R.string.quick_content_clipboard_limit_title),
+                        subtitle = stringResource(R.string.quick_content_clipboard_limit_value, state.clipboardLimit),
+                        onClick = { clipboardLimitOpen = true },
+                    )
+                }
                 if (state.clipboard.isEmpty()) {
                     item { InfoRow(stringResource(R.string.quick_content_clipboard_empty)) }
                 } else {
@@ -445,6 +457,17 @@ fun QuickContentScreen(
         )
     }
 
+    if (clipboardLimitOpen) {
+        ClipboardLimitDialog(
+            initial = state.clipboardLimit,
+            onConfirm = { limit ->
+                viewModel.setClipboardLimit(limit)
+                clipboardLimitOpen = false
+            },
+            onDismiss = { clipboardLimitOpen = false },
+        )
+    }
+
     if (confirmClearClipboard) {
         AlertDialog(
             onDismissRequest = { confirmClearClipboard = false },
@@ -473,6 +496,56 @@ fun QuickContentScreen(
 @Composable
 private fun InfoRow(title: String) {
     ListItem(headlineContent = { Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+}
+
+@Composable
+private fun ClipboardLimitDialog(
+    initial: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val min = LocalQuickContentStore.MIN_HISTORY_LIMIT
+    val max = LocalQuickContentStore.MAX_HISTORY_LIMIT
+    val step = LocalQuickContentStore.HISTORY_LIMIT_STEP
+    var value by rememberSaveable { mutableIntStateOf(LocalQuickContentStore.clampClipboardLimit(initial)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.quick_content_clipboard_limit_title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.quick_content_clipboard_limit_value, value),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Slider(
+                    value = value.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw - min) / step).let { kotlin.math.round(it).toInt() } * step + min
+                        value = snapped.coerceIn(min, max)
+                    },
+                    valueRange = min.toFloat()..max.toFloat(),
+                    steps = ((max - min) / step - 1).coerceAtLeast(0),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }) {
+                Text(stringResource(R.string.quick_content_save))
+            }
+        },
+        dismissButton = {
+            Row {
+                if (initial != LocalQuickContentStore.DEFAULT_HISTORY_LIMIT) {
+                    TextButton(onClick = { onConfirm(LocalQuickContentStore.DEFAULT_HISTORY_LIMIT) }) {
+                        Text(stringResource(R.string.quick_content_clipboard_limit_reset))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.quick_content_cancel))
+                }
+            }
+        },
+    )
 }
 
 @Composable

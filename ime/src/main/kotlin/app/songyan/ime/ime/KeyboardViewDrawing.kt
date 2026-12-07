@@ -51,8 +51,8 @@ internal fun KeyboardView.drawKeyLabel(
 }
 
 /**
- * The 中/英 key: both names always drawn, the current side in the text colour and the other at
- * 60%, so the key says where you are and what a tap does without changing its face.
+ * The 中/英 key: both names always drawn, the current side bold at full contrast and the other
+ * muted (~38%), so the active input language reads unmistakably at a glance.
  */
 internal fun KeyboardView.drawLanguageLabel(
     canvas: Canvas,
@@ -66,23 +66,31 @@ internal fun KeyboardView.drawLanguageLabel(
     val second = label.substring(slash + 1)
     val letters = faces.page == null
     val firstActive = if (letters) !faces.english else !faces.symbolMarksAscii
-    val dim = ColorUtils.setAlphaComponent(color, HINT_ALPHA)
+    val dim = ColorUtils.setAlphaComponent(color, 96)
     paint.style = Paint.Style.FILL
     paint.textAlign = Paint.Align.LEFT
     paint.textSize = labelSizes.getOrElse(index) { metrics.languageKeyTextSizeSp * textScale }
+    paint.isFakeBoldText = firstActive
     val firstWidth = paint.measureText(first)
+    paint.isFakeBoldText = false
     val slashWidth = paint.measureText("/")
-    val total = firstWidth + slashWidth + paint.measureText(second)
+    paint.isFakeBoldText = !firstActive
+    val secondWidth = paint.measureText(second)
+    val total = firstWidth + slashWidth + secondWidth
     var x = box.centerX() - total / 2
     val y = box.centerY() - (paint.ascent() + paint.descent()) / 2
+    paint.isFakeBoldText = firstActive
     paint.color = if (firstActive) color else dim
     canvas.drawText(first, x, y, paint)
     x += firstWidth
+    paint.isFakeBoldText = false
     paint.color = dim
     canvas.drawText("/", x, y, paint)
     x += slashWidth
+    paint.isFakeBoldText = !firstActive
     paint.color = if (firstActive) dim else color
     canvas.drawText(second, x, y, paint)
+    paint.isFakeBoldText = false
 }
 
 /** The role-defined label size before fitting: every key class has one predictable size. */
@@ -124,9 +132,11 @@ internal fun KeyboardView.drawHint(
 ) {
     val inset = metrics.secondaryLabelInsetDp * density
     paint.style = Paint.Style.FILL
-    paint.color = ColorUtils.setAlphaComponent(palette.muted, HINT_ALPHA)
+    val tinyPunct = hint.length == 1 && hint[0] in ",.'\"-`"
+    paint.color = ColorUtils.setAlphaComponent(palette.muted, if (tinyPunct) 210 else HINT_ALPHA)
     paint.textAlign = Paint.Align.RIGHT
-    paint.textSize = hintSizes.getOrElse(index) { metrics.keySecondaryLabelTextSizeSp * textScale }
+    val baseSize = hintSizes.getOrElse(index) { metrics.keySecondaryLabelTextSizeSp * textScale }
+    paint.textSize = if (tinyPunct) baseSize * 1.18f else baseSize
     val top = box.top + inset - paint.ascent()
     val cut = hintBreaks.getOrElse(index) { -1 }
     // The hint never paints outside its own keycap, whatever its length.

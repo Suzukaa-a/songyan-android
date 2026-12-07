@@ -265,6 +265,9 @@ class SettingsViewModel(
         collectPreference(preferences.cursorSwipeAnywhere) {
             copy(keyboardFeel = keyboardFeel.copy(cursorSwipeAnywhere = it))
         }
+        collectPreference(preferences.glideTyping) {
+            copy(keyboardFeel = keyboardFeel.copy(glideTyping = it))
+        }
         collectPreference(preferences.keyGapScaling) { copy(keyboardFeel = keyboardFeel.copy(keyGapScaling = it)) }
         collectPreference(preferences.learningSnapshotDays) {
             copy(keyboardFeel = keyboardFeel.copy(learningSnapshotDays = it))
@@ -402,9 +405,12 @@ class SettingsViewModel(
         viewModelScope.launch { preferences.setKeyHeight(value) }
     }
 
-    fun setBottomGapDp(value: Int) {
-        if (value !in 0..SettingsPreferences.BOTTOM_GAP_MAX_DP ||
-            value % SettingsPreferences.BOTTOM_GAP_STEP_DP != 0
+    fun setBottomGapDp(value: Int?) {
+        if (value != null &&
+            (
+                value !in 0..SettingsPreferences.BOTTOM_GAP_MAX_DP ||
+                    value % SettingsPreferences.BOTTOM_GAP_STEP_DP != 0
+            )
         ) {
             return
         }
@@ -504,6 +510,10 @@ class SettingsViewModel(
 
     fun setCursorSwipeAnywhere(value: Boolean) {
         viewModelScope.launch { preferences.setCursorSwipeAnywhere(value) }
+    }
+
+    fun setGlideTyping(value: Boolean) {
+        viewModelScope.launch { preferences.setGlideTyping(value) }
     }
 
     fun setKeyFlickDirection(value: String) {
@@ -664,7 +674,11 @@ class SettingsViewModel(
                     ?: chosen.first()
             preferences.setKeyboard(first.keyboard)
             appStateSource.refresh()
-            schemeImport.value = current.copy(keyboardsChosen = true)
+            val hasFollowUp =
+                current.offersLearning ||
+                    !current.info?.requiredModels.isNullOrEmpty() ||
+                    !current.info?.missingFeatures.isNullOrBlank()
+            schemeImport.value = if (hasFollowUp) current.copy(keyboardsChosen = true) else SchemeImportUiState.Idle
         }
     }
 

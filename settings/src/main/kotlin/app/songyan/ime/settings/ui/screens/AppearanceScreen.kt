@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.appearance.AppearanceDocument
@@ -133,6 +139,22 @@ fun AppearanceScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 16.dp),
         ) {
+            val dark = darkPreview(themeMode)
+            val previews = remember(dark) { builtInPalettePreviews(dark) }
+            val activePreview =
+                if (state.wallpaperSelected) {
+                    dynamicPreviewPalette(MaterialTheme.colorScheme)
+                } else {
+                    state.appearances.firstOrNull { state.isColourSelected(it.id) }?.let { previews[it.id] }
+                        ?: previews[AppearancePresets.SONGYAN_ID]
+                }
+            activePreview?.let {
+                AppearanceKeyboardPreviewCard(
+                    palette = it,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+
             SectionHeader(stringResource(R.string.appearance_section_theme))
             Column(modifier = Modifier.selectableGroup()) {
                 ThemeMode.entries.forEach { mode ->
@@ -155,8 +177,6 @@ fun AppearanceScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            val dark = darkPreview(themeMode)
-            val previews = remember(dark) { builtInPalettePreviews(dark) }
             Column(modifier = Modifier.selectableGroup()) {
                 if (state.dynamicColorAvailable) {
                     RadioRow(
@@ -180,6 +200,7 @@ fun AppearanceScreen(
                 }
             }
 
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             SwitchRow(
                 title = stringResource(R.string.appearance_key_gap_scaling_title),
                 subtitle = stringResource(R.string.appearance_key_gap_scaling_body),
@@ -193,8 +214,6 @@ fun AppearanceScreen(
                 subtitle = stringResource(R.string.candidate_bar_entry_subtitle),
                 onClick = onOpenCandidateBar,
             )
-
-            SectionHeader(stringResource(R.string.fonts_title))
             SettingsRow(
                 title = stringResource(R.string.fonts_title),
                 subtitle = stringResource(R.string.fonts_entry_subtitle),
@@ -331,6 +350,135 @@ private fun AppearanceMenu(
         }
     }
 }
+
+/** Live miniature keyboard showing the currently picked theme mode and colour scheme. */
+@Composable
+private fun AppearanceKeyboardPreviewCard(
+    palette: KeyboardPalette,
+    modifier: Modifier = Modifier,
+) {
+    val radius = palette.keyRadiusDp.coerceIn(4.0, 10.0).dp
+    val bg = Color(palette.background)
+    val keyBg = Color(palette.keySurface)
+    val ctrlBg = Color(palette.controlKey)
+    val textColor = Color(palette.text)
+    val mutedColor = Color(palette.mutedText)
+    val accentBg = Color(palette.accent)
+    val accentText = Color(palette.accentText)
+    val candBg = Color(palette.candidateBarBackground)
+    val candSelBg = Color(palette.candidateSelectedBackground)
+    val candSelText = Color(palette.candidateSelectedText)
+
+    val appName = stringResource(R.string.app_name_settings)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(bg)
+                .then(gradientOf(palette.backgroundFill)),
+    ) {
+        // Candidate strip
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(candBg)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(candSelBg)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(appName, color = candSelText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Text("Aa", color = textColor, fontSize = 12.sp)
+            Text("123", color = mutedColor, fontSize = 12.sp)
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PreviewKeyRow(listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"), keyBg, textColor, radius)
+            PreviewKeyRow(
+                listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
+                keyBg,
+                textColor,
+                radius,
+                horizontalPadding = 12.dp,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PreviewCap("123", ctrlBg, textColor, radius, Modifier.weight(1.4f))
+                PreviewCap("A/a", ctrlBg, textColor, radius, Modifier.weight(1.4f))
+                PreviewCap(appName, keyBg, mutedColor, radius, Modifier.weight(4.2f))
+                PreviewCap(".", keyBg, textColor, radius, Modifier.weight(1.0f))
+                PreviewCap("↵", accentBg, accentText, radius, Modifier.weight(2.0f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewKeyRow(
+    labels: List<String>,
+    fill: Color,
+    textColor: Color,
+    radius: androidx.compose.ui.unit.Dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEach { label ->
+            PreviewCap(label, fill, textColor, radius, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PreviewCap(
+    label: String,
+    fill: Color,
+    textColor: Color,
+    radius: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .height(26.dp)
+                .clip(RoundedCornerShape(radius))
+                .background(fill),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = label, color = textColor, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** Builds a preview palette reflecting the active Material dynamic colour scheme. */
+private fun dynamicPreviewPalette(scheme: androidx.compose.material3.ColorScheme): KeyboardPalette =
+    KeyboardPalette.of(AppearancePresets.androidDefault, dark = false).copy(
+        background = scheme.surfaceContainerLow.toArgb(),
+        keySurface = scheme.surfaceContainerLowest.toArgb(),
+        controlKey = scheme.surfaceContainerHigh.toArgb(),
+        text = scheme.onSurface.toArgb(),
+        mutedText = scheme.onSurfaceVariant.toArgb(),
+        accent = scheme.primary.toArgb(),
+        accentText = scheme.onPrimary.toArgb(),
+        candidateBarBackground = scheme.surfaceContainer.toArgb(),
+        candidateSelectedBackground = scheme.secondaryContainer.toArgb(),
+        candidateSelectedText = scheme.onSecondaryContainer.toArgb(),
+        backgroundFill = null,
+    )
 
 /** Three keycaps and the keyboard surface at a glance; decorative, the row text names the scheme. */
 @Composable

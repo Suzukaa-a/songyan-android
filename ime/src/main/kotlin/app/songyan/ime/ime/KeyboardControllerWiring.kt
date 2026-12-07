@@ -74,6 +74,10 @@ internal fun KeyboardController.wireViews() {
         candidates.dismissPopup()
         enqueueKey(action)
     }
+    keyboard.onGlideFinish = { points, keyCenters ->
+        candidates.dismissPopup()
+        handleGlideFinish(points, keyCenters)
+    }
     keyboard.onT9FirstKey = { action ->
         candidates.dismissPopup()
         enqueueKey(action, t9FirstKey = true)

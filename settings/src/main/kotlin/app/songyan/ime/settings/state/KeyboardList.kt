@@ -16,6 +16,7 @@ import app.songyan.ime.layout.LayoutFold
 import app.songyan.ime.layout.LayoutRegistry
 import app.songyan.ime.layout.LegacyKeyboards
 import app.songyan.ime.layout.UserKeyboards
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 
 /** One keyboard as 我的键盘 lists it: what it is and what its layout is called. */
@@ -319,11 +320,23 @@ fun installPicker(
             )
         }
     val defaults =
-        groups.mapNotNullTo(LinkedHashSet()) {
-            it.keyboards
-                .firstOrNull()
-                ?.keyboard
-                ?.id
+        if (SongyanPinyinScheme.isSongyanPinyin(groups.map { it.schemeId })) {
+            listOfNotNull(
+                groups.firstOrNull { it.schemeId == SongyanPinyinScheme.PRIMARY_SCHEMA_ID }
+                    ?: groups.firstOrNull(),
+            ).mapNotNullTo(LinkedHashSet()) {
+                it.keyboards
+                    .firstOrNull()
+                    ?.keyboard
+                    ?.id
+            }
+        } else {
+            groups.mapNotNullTo(LinkedHashSet()) {
+                it.keyboards
+                    .firstOrNull()
+                    ?.keyboard
+                    ?.id
+            }
         }
     return InstallPicker(groups, checked ?: defaults)
 }

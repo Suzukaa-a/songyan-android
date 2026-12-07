@@ -578,9 +578,9 @@ abstract class QuickContentPanelView(
         }
         if (actionLabel == null || button.isEmpty) return
         y += EMPTY_ACTION_GAP_DP * density
-        paint.color = palette.control
+        paint.color = palette.accent
         canvas.drawRoundRect(rectOf(button), metrics.keyRadiusDp * density, metrics.keyRadiusDp * density, paint)
-        paint.color = palette.text
+        paint.color = palette.accentText
         paint.textSize = EMPTY_ACTION_TEXT_SP * textScale
         canvas.drawText(
             actionLabel,
@@ -973,7 +973,7 @@ abstract class QuickContentPanelView(
         private const val BOTTOM_TEXT_SP = 16f
 
         /** A rail label never touches the pill's edge. */
-        private const val RAIL_LABEL_PADDING_DP = 4f
+        private const val RAIL_LABEL_PADDING_DP = 8f
 
         private const val RAIL_PILL_INSET_DP = 4f
 

@@ -19,11 +19,13 @@ internal object ToolbarActions {
         toolsAvailable: Boolean = false,
         voiceAvailable: Boolean = false,
         voiceUndoAvailable: Boolean = false,
+        passwordField: Boolean = false,
     ): List<ToolbarView.Action> {
         if (hidden) return emptyList()
         val chosen =
             layout.shown
                 .filter { it != ToolbarItem.ONE_HAND || oneHandAvailable }
+                .filterNot { passwordField && (it == ToolbarItem.EMOJI || it == ToolbarItem.CLIPBOARD) }
                 .map { ToolbarView.Action.valueOf(it.name) }
         // After a voice result the microphone slot offers to take it back; the two never show
         // together, and neither is a user-chosen toolbar item.

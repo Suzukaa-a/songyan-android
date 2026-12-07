@@ -65,6 +65,7 @@ internal fun KeyboardController.render() {
         callbacks.preedit(if (snapshot.isComposing) marked else "", language)
     }
     val english = englishInput
+    syncGlideAvailability()
     val currentPage = if (policy.numeric) KeyboardPageKind.NUMERIC else page
     val marksAscii = asciiMarksNow
     val catalog = KeyboardLayoutCatalog.snapshot.value
@@ -441,6 +442,7 @@ internal fun KeyboardController.syncToolbar() {
             toolsAvailable = toolPanel?.isAvailable() == true,
             voiceAvailable = voiceInput.available(),
             voiceUndoAvailable = voiceInput.undoAvailable(),
+            passwordField = policy.fieldKind == FieldKind.PASSWORD,
         )
     menu.setInputMethodOptions(options)
     menu.setToolbarShortcuts(shown = hideIdleToolbar, oneHandAvailable = oneHandAvailable, oneHand = oneHandMode)

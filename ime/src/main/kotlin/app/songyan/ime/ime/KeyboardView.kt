@@ -21,6 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.songyan.ime.candidate.KeyboardContentDock
 import app.songyan.ime.keyboard.engine.InputLanguage
+import app.songyan.ime.keyboard.glide.GlideKeyCenter
+import app.songyan.ime.keyboard.glide.GlidePoint
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
@@ -271,6 +273,20 @@ class KeyboardView(
 
     /** Sliding sideways over any key moves the cursor while nothing is being typed (a user choice). */
     var cursorSwipeAnywhere = false
+
+    /** Glide / swipe typing across 26-key letter keys (mutually exclusive with [cursorSwipeAnywhere]). */
+    var glideTypingEnabled = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) glideTrail.cancel()
+        }
+
+    /** Zero-GC comet-ribbon trail drawn over keys during and right after a glide gesture. */
+    internal val glideTrail = GlideTrail(density)
+
+    /** Completed glide trajectory and current letter key centers for geometric decoding. */
+    var onGlideFinish: (points: List<GlidePoint>, keyCenters: List<GlideKeyCenter>) -> Unit = { _, _ -> }
 
     /** Which vertical flick types the hint drawn on a character key; off leaves only taps and long presses. */
     var flickDirection = FlickDirection.UP
@@ -561,6 +577,15 @@ class KeyboardView(
         var deleteSwipe: Boolean = false,
         var deleteSwipeCount: Int = 0,
         var deleteSwipeAnchorX: Float = 0f,
+        /** ASCII letter of the starting key when eligible for glide typing; null otherwise. */
+        val glideStartLetter: Char? = null,
+        /** First non-start letter visited before glide engaged (preserves corners on flick override). */
+        var preGlideOtherLetter: Char? = null,
+        var preGlideMidX: Float = Float.NaN,
+        var preGlideMidY: Float = Float.NaN,
+        var preGlideMidAt: Long = 0L,
+        /** This press transitioned into a continuous glide typing gesture. */
+        var gliding: Boolean = false,
     ) {
         /** Re-points the pressed visual after a rebuild that only relabelled the same keys. */
         fun rebase(index: Int) {
@@ -989,6 +1014,9 @@ class KeyboardView(
         }
         drawKana12Preview(canvas)
         drawCursorCue(canvas)
+        if (glideTrail.draw(canvas, palette.accent, now, animationDirty)) {
+            animating = true
+        }
         if (animating) {
             val dirty = animationDirty
             postInvalidateOnAnimation(dirty.left, dirty.top, dirty.right, dirty.bottom)

@@ -210,18 +210,22 @@ fun SchemesScreen(
         if (result == SnackbarResult.ActionPerformed) onRestoreSource(deleted.sourceId)
     }
 
+    val noSchemesInstalled = sources.isEmpty() && schemes.isEmpty()
     SettingsScaffold(
         title = stringResource(R.string.row_schemes_title),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        // The page's main action, where Android users look for it; the list scrolls clear of it.
+        // Hide the FAB when the page already shows a prominent empty-state CTA or an active import card
+        // so it never overlaps buttons at the bottom of the screen.
         floatingActionButton = {
-            // The content overload: the icon-and-text one animates its label in a way that keeps
-            // it out of the button's merged semantics, so TalkBack read only "button".
-            ExtendedFloatingActionButton(onClick = onAddScheme) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Spacer(Modifier.width(12.dp))
-                Text(stringResource(R.string.schemes_add_title))
+            if (!noSchemesInstalled && importCard == null) {
+                // The content overload: the icon-and-text one animates its label in a way that keeps
+                // it out of the button's merged semantics, so TalkBack read only "button".
+                ExtendedFloatingActionButton(onClick = onAddScheme) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text(stringResource(R.string.schemes_add_title))
+                }
             }
         },
     ) { innerPadding ->
@@ -230,7 +234,7 @@ fun SchemesScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-            contentPadding = PaddingValues(bottom = 88.dp),
+            contentPadding = PaddingValues(bottom = if (noSchemesInstalled) 24.dp else 88.dp),
         ) {
             if (importCard != null) {
                 item(key = "import_card") {
@@ -266,11 +270,26 @@ fun SchemesScreen(
             item { SectionHeader(stringResource(R.string.schemes_methods_section)) }
             if (schemes.isEmpty()) {
                 item {
-                    StateMessage(
-                        title = stringResource(R.string.schemes_empty_title),
-                        body = stringResource(R.string.schemes_empty_body),
-                        icon = Icons.Outlined.Book,
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        StateMessage(
+                            title = stringResource(R.string.schemes_empty_title),
+                            body = stringResource(R.string.schemes_empty_body),
+                            icon = Icons.Outlined.Book,
+                        )
+                        if (noSchemesInstalled) {
+                            Button(
+                                onClick = onAddScheme,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.schemes_add_title))
+                            }
+                        }
+                    }
                 }
             } else {
                 items(schemes.size) { index ->
@@ -291,87 +310,89 @@ fun SchemesScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
-            item { SectionHeader(stringResource(R.string.schemes_dictionary_section)) }
-            if (importedDictionary != null) {
-                item(key = "imported_dictionary") {
-                    ImportedDictionaryRow(
-                        info = importedDictionary,
-                        enabled = !running && !schemeRunning,
-                        onRemove = {
-                            removeTarget = null
-                            confirmRemove = true
-                        },
-                    )
-                }
-            }
-            for (stacked in stackedDictionaries) {
-                item(key = "stacked_dictionary_" + stacked.targetSourceId) {
-                    ImportedDictionaryRow(
-                        info = stacked,
-                        enabled = !running && !schemeRunning,
-                        onRemove = {
-                            removeTarget = stacked.targetSourceId
-                            confirmRemove = true
-                        },
-                    )
-                }
-            }
-            if (!dictionaryImportAvailable) {
-                item { BodyText(stringResource(R.string.schemes_dictionary_unavailable)) }
-            } else {
-                item {
-                    // Stacked instead of side by side so long labels and font scale 1.3 never squeeze
-                    // a button below its text.
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Document providers disagree on the MIME type of a .dict.yaml file, so the
-                        // picker cannot filter more than "anything".
-                        Button(
-                            onClick = { startImport(IMPORT_FROM_FILE) },
+            if (!noSchemesInstalled) {
+                item { SectionHeader(stringResource(R.string.schemes_dictionary_section)) }
+                if (importedDictionary != null) {
+                    item(key = "imported_dictionary") {
+                        ImportedDictionaryRow(
+                            info = importedDictionary,
                             enabled = !running && !schemeRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.schemes_dictionary_import_file))
-                        }
-                        OutlinedButton(
-                            onClick = { startImport(IMPORT_FROM_URL) },
-                            enabled = !running && !schemeRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.schemes_dictionary_import_url))
-                        }
+                            onRemove = {
+                                removeTarget = null
+                                confirmRemove = true
+                            },
+                        )
                     }
                 }
-                item { BodyText(stringResource(R.string.schemes_dictionary_note)) }
-            }
-
-            if (rimeConfig.available) {
-                rimeConfigRows(
-                    state = rimeConfig,
-                    // One deploy at a time.
-                    busy = running || schemeRunning || sourceRunning,
-                    onOpen = {
-                        val opened =
-                            rimeConfigIntents().any { intent ->
-                                try {
-                                    context.startActivity(intent)
-                                    true
-                                } catch (_: ActivityNotFoundException) {
-                                    false
-                                }
+                for (stacked in stackedDictionaries) {
+                    item(key = "stacked_dictionary_" + stacked.targetSourceId) {
+                        ImportedDictionaryRow(
+                            info = stacked,
+                            enabled = !running && !schemeRunning,
+                            onRemove = {
+                                removeTarget = stacked.targetSourceId
+                                confirmRemove = true
+                            },
+                        )
+                    }
+                }
+                if (!dictionaryImportAvailable) {
+                    item { BodyText(stringResource(R.string.schemes_dictionary_unavailable)) }
+                } else {
+                    item {
+                        // Stacked instead of side by side so long labels and font scale 1.3 never squeeze
+                        // a button below its text.
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Document providers disagree on the MIME type of a .dict.yaml file, so the
+                            // picker cannot filter more than "anything".
+                            Button(
+                                onClick = { startImport(IMPORT_FROM_FILE) },
+                                enabled = !running && !schemeRunning,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.schemes_dictionary_import_file))
                             }
-                        if (!opened) onRimeConfigNoFilesApp()
-                    },
-                    onApply = onApplyRimeConfig,
-                    onEdit = { showRimeEditPicker = true },
-                    onNewScript = { showNewScript = true },
-                    onRestore = onRestoreRimeFile,
-                )
+                            OutlinedButton(
+                                onClick = { startImport(IMPORT_FROM_URL) },
+                                enabled = !running && !schemeRunning,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(R.string.schemes_dictionary_import_url))
+                            }
+                        }
+                    }
+                    item { BodyText(stringResource(R.string.schemes_dictionary_note)) }
+                }
+
+                if (rimeConfig.available) {
+                    rimeConfigRows(
+                        state = rimeConfig,
+                        // One deploy at a time.
+                        busy = running || schemeRunning || sourceRunning,
+                        onOpen = {
+                            val opened =
+                                rimeConfigIntents().any { intent ->
+                                    try {
+                                        context.startActivity(intent)
+                                        true
+                                    } catch (_: ActivityNotFoundException) {
+                                        false
+                                    }
+                                }
+                            if (!opened) onRimeConfigNoFilesApp()
+                        },
+                        onApply = onApplyRimeConfig,
+                        onEdit = { showRimeEditPicker = true },
+                        onNewScript = { showNewScript = true },
+                        onRestore = onRestoreRimeFile,
+                    )
+                }
             }
         }
     }

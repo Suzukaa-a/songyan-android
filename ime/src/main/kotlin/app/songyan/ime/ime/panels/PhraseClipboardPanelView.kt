@@ -106,7 +106,7 @@ class PhraseClipboardPanelView(
                 QuickRow(
                     label = dateRow.preview,
                     value = null,
-                    highlight = dateRow.selected,
+                    highlight = false,
                     action = { onInsertDateFormat(dateRow.format) },
                 )
         }

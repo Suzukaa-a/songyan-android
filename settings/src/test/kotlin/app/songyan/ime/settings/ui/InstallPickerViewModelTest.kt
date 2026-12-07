@@ -174,6 +174,44 @@ class InstallPickerViewModelTest {
             assertEquals("26+", registry.layout("auto.wubi86.keys26")?.name)
             assertNotNull(registry.layout("auto.stroke.strokes"))
             assertNull(viewModel.uiState.value.installPicker)
+            // With no learning offer or missing grammar models, confirming dismisses the banner cleanly.
+            assertEquals(SchemeImportUiState.Idle, viewModel.uiState.value.schemeImport)
+        }
+
+    @Test
+    fun songyanPinyinDefaultsToOnlyThePrimaryFullPinyinKeyboard() =
+        runTest(dispatcher) {
+            val spSchemes =
+                listOf(
+                    InstalledScheme("songyan_pinyin", "松烟拼音", all),
+                    InstalledScheme("songyan_flypy", "小鹤双拼", all),
+                    InstalledScheme("songyan_double_pinyin", "自然码双拼", all),
+                    InstalledScheme("songyan_mspy", "微软双拼", all),
+                )
+            val spInfo =
+                ImportedSchemeInfo(
+                    name = "松烟拼音",
+                    schemaIds = spSchemes.map { it.id },
+                    inUse = true,
+                    sourceId = "songyan-pinyin",
+                )
+            val viewModel =
+                SettingsViewModel(
+                    application = Application(),
+                    appStateSource =
+                        InMemorySettingsAppStateSource(
+                            SettingsAppState(schemes = spSchemes, inUseSchemeId = "songyan_pinyin"),
+                        ),
+                    imeStatusSource = ImeStatusSource { ImeStatus(enabled = true, selected = true) },
+                    preferences = preferences,
+                    schemeGateway = AvailableGateway(),
+                    layoutLibrary = library,
+                    ioDispatcher = dispatcher,
+                )
+            viewModel.runSchemeImport { SchemeImportResult.Success(spInfo) }
+            advanceUntilIdle()
+            val picker = requireNotNull(viewModel.uiState.value.installPicker)
+            assertEquals(setOf("songyan_pinyin:qwerty26#qwerty26"), picker.checked)
         }
 
     private class AvailableGateway : SchemeImportGateway {

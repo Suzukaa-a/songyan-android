@@ -11,6 +11,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,35 +69,33 @@ private fun rememberSystemFeedbackState(): SystemFeedbackState {
 fun InputOptionsScreen(
     keyboardFeel: KeyboardFeelState,
     onKeyHeightChanged: (String) -> Unit,
-    onBottomGapChanged: (Int) -> Unit = {},
+    onBottomGapChanged: (Int?) -> Unit = {},
     onLongPressDelayChanged: (Int?) -> Unit = {},
     onOneHandChanged: (String) -> Unit,
     onOneHandWidthChanged: (Int) -> Unit = {},
+    onOpenLargeScreen: () -> Unit = {},
     onCursorSwipeAnywhereChanged: (Boolean) -> Unit = {},
+    onGlideTypingChanged: (Boolean) -> Unit = {},
     onKeyPreviewChanged: (Boolean) -> Unit,
     onKeyFlickDirection: (String) -> Unit = {},
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
     onDeleteSwipeChanged: (Boolean) -> Unit = {},
     onReleaseHapticChanged: (Boolean) -> Unit,
-    onWidePositionChanged: (String) -> Unit = {},
-    onWidePositionCustomChanged: (Int) -> Unit = {},
-    onSplitModeChanged: (String) -> Unit = {},
-    onSplitWidthChanged: (Int) -> Unit = {},
-    onMarginWidthChanged: (Int) -> Unit = {},
-    onMiddleGapChanged: (Int) -> Unit = {},
-    onNineKeyCandidateSideChanged: (String) -> Unit = {},
-    onSideMarginChanged: (Int) -> Unit = {},
     onReadingPlacementChanged: (String) -> Unit = {},
     keyFeedback: KeyFeedbackSettings,
     onKeyFeedbackChanged: (KeyFeedbackSettings) -> Unit,
     onBack: (() -> Unit)?,
     onOpenToolbar: () -> Unit = {},
     onOpenShuangpinHints: () -> Unit = {},
+    shuangpinHintSubtitle: String? = null,
     isSongyanPinyinActive: Boolean = false,
     engineOptions: EngineOptionsUiState = EngineOptionsUiState(),
     onEngineOptionChanged: (String, Boolean) -> Unit = { _, _ -> },
     system: SystemFeedbackState = rememberSystemFeedbackState(),
+    highlightKey: String? = null,
+    onHighlightConsumed: () -> Unit = {},
 ) {
+    val scrollState = rememberScrollState()
     SettingsScaffold(
         title = stringResource(R.string.row_options_title),
         onBack = onBack,
@@ -106,7 +105,7 @@ fun InputOptionsScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(bottom = 16.dp),
         ) {
             KeyboardFeelSection(
@@ -116,29 +115,28 @@ fun InputOptionsScreen(
                 onLongPressDelay = onLongPressDelayChanged,
                 onOneHand = onOneHandChanged,
                 onOneHandWidth = onOneHandWidthChanged,
+                onOpenLargeScreen = onOpenLargeScreen,
                 onCursorSwipeAnywhere = onCursorSwipeAnywhereChanged,
+                showGlideTyping = isSongyanPinyinActive,
+                onGlideTyping = onGlideTypingChanged,
                 onKeyPreview = onKeyPreviewChanged,
                 onKeyFlickDirection = onKeyFlickDirection,
                 onDoubleSpacePeriod = onDoubleSpacePeriodChanged,
                 onDeleteSwipe = onDeleteSwipeChanged,
-                onReleaseHaptic = onReleaseHapticChanged,
-                onWidePosition = onWidePositionChanged,
-                onWidePositionCustom = onWidePositionCustomChanged,
-                onSplitMode = onSplitModeChanged,
-                onSplitWidth = onSplitWidthChanged,
-                onMarginWidth = onMarginWidthChanged,
-                onMiddleGap = onMiddleGapChanged,
-                onNineKeyCandidateSide = onNineKeyCandidateSideChanged,
-                onSideMargin = onSideMarginChanged,
+                scrollState = scrollState,
+                highlightKey = highlightKey,
+                onHighlightConsumed = onHighlightConsumed,
             )
             SettingsRow(
                 title = stringResource(R.string.shuangpin_title),
-                subtitle = stringResource(R.string.shuangpin_footer),
+                subtitle = shuangpinHintSubtitle ?: stringResource(R.string.shuangpin_footer),
                 onClick = onOpenShuangpinHints,
             )
 
             if (!isSongyanPinyinActive) {
-                EngineOptionsSection(engineOptions, onEngineOptionChanged)
+                HighlightableSection("engine_options", highlightKey, scrollState, onHighlightConsumed) {
+                    Column { EngineOptionsSection(engineOptions, onEngineOptionChanged) }
+                }
             }
 
             SectionHeader(stringResource(R.string.options_reading_section))
@@ -157,14 +155,28 @@ fun InputOptionsScreen(
                 )
             }
 
+            SectionHeader(stringResource(R.string.options_toolbar_section))
             SettingsRow(
                 title = stringResource(R.string.toolbar_title),
                 subtitle = stringResource(R.string.toolbar_entry_subtitle),
                 onClick = onOpenToolbar,
             )
 
-            SectionHeader(stringResource(R.string.options_feedback_section))
-            FeedbackControls(keyFeedback, onKeyFeedbackChanged, system)
+            HighlightableSection("feedback", highlightKey, scrollState, onHighlightConsumed) {
+                Column {
+                    SectionHeader(stringResource(R.string.options_feedback_section))
+                    FeedbackControls(
+                        value = keyFeedback,
+                        onChange = onKeyFeedbackChanged,
+                        system = system,
+                        releaseHaptic = keyboardFeel.releaseHaptic,
+                        onReleaseHapticChanged = onReleaseHapticChanged,
+                        scrollState = scrollState,
+                        highlightKey = highlightKey,
+                        onHighlightConsumed = onHighlightConsumed,
+                    )
+                }
+            }
         }
     }
 }
@@ -273,6 +285,11 @@ private fun FeedbackControls(
     value: KeyFeedbackSettings,
     onChange: (KeyFeedbackSettings) -> Unit,
     system: SystemFeedbackState,
+    releaseHaptic: Boolean,
+    onReleaseHapticChanged: (Boolean) -> Unit,
+    scrollState: androidx.compose.foundation.ScrollState,
+    highlightKey: String?,
+    onHighlightConsumed: () -> Unit,
 ) {
     val soundOn = value.playsSound(system.soundEnabled)
     val hapticsOn = value.vibrates(system.hapticsEnabled)
@@ -306,6 +323,15 @@ private fun FeedbackControls(
         enabled = hapticsOn,
         onChange = { onChange(value.copy(hapticStrength = it)) },
     )
+    HighlightableSection("release_haptic", highlightKey, scrollState, onHighlightConsumed) {
+        SwitchRow(
+            title = stringResource(R.string.options_release_haptic_title),
+            subtitle = stringResource(R.string.options_release_haptic_body),
+            checked = releaseHaptic,
+            enabled = hapticsOn,
+            onCheckedChange = onReleaseHapticChanged,
+        )
+    }
     if (value != KeyFeedbackSettings()) {
         TextButton(
             onClick = { onChange(KeyFeedbackSettings()) },
@@ -319,7 +345,7 @@ private fun FeedbackControls(
 /** Where a slider starts while its value still follows the system. */
 private const val FOLLOW_SYSTEM_POSITION = 0.6f
 
-/** A 0..1 slider; its summary says "follows system" until the user has moved it. */
+/** A 0..1 slider; its summary says "follows system" and its track stays muted until the user drags it. */
 @Composable
 private fun FeedbackSlider(
     title: String,
@@ -330,12 +356,23 @@ private fun FeedbackSlider(
     // Local while dragging; a stored change (including the one this drag causes) restarts from it.
     var position by remember(stored) { mutableFloatStateOf(stored ?: FOLLOW_SYSTEM_POSITION) }
     var moved by remember(stored) { mutableStateOf(false) }
+    val followingSystem = stored == null && !moved
+    val colors =
+        if (followingSystem) {
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+            SliderDefaults.colors(
+                thumbColor = muted,
+                activeTrackColor = muted,
+            )
+        } else {
+            SliderDefaults.colors()
+        }
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = {
             Column {
                 Text(
-                    if (stored == null && !moved) {
+                    if (followingSystem) {
                         stringResource(R.string.options_follow_system)
                     } else {
                         stringResource(R.string.options_percent, (position * 100).toInt())
@@ -349,6 +386,7 @@ private fun FeedbackSlider(
                     },
                     onValueChangeFinished = { onChange(position) },
                     enabled = enabled,
+                    colors = colors,
                 )
             }
         },

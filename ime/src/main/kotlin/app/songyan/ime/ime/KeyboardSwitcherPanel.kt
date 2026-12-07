@@ -665,7 +665,7 @@ internal class KeyboardSwitcherPanel(
             this.text = text
             textSize = 12f
             setTextColor(palette.muted)
-            setPadding(padding(2), padding(6), padding(2), 0)
+            setPadding(padding(2), padding(8), padding(2), padding(4))
             titles += this
         }
 

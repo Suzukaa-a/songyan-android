@@ -4,6 +4,8 @@
 
 ### 新增
 
+- 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
+- 「常用语与剪贴板」支持自定义剪贴板历史「条目上限」（10–200 条，默认 20 条）。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
 - 「添加输入方案」与初次引导的推荐列表首位新增「松烟拼音」，点按即可下载安装。
 - 安装松烟拼音后，在输入方案详情页新增专属「松烟拼音设置」页面：提供四档智能模型性能滑块（关闭 / 轻量 / 均衡 / 激进）与独立的「上屏联想预测」开关（切换时先检查本地已有模型，仅在缺少文件时弹窗确认并按需下载），同时隐藏通用的「语法与语言模型」页面避免混淆；并可直接调整简繁输出、11 组模糊音、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
@@ -13,6 +15,11 @@
 
 ### 改进
 
+- 「输入选项」中的「底部留白」默认改为「自动」：在未提供系统抬高栏的全面屏手势设备上自动补足舒适的底部高度，弹窗内可直接切换「自动」或手动高度，标准系统导航栏与横屏下保持紧凑。
+- 优化设置界面体验：「输入选项」将平板与折叠屏设置收拢至「大屏与拆分」子页，隐藏未开启时的单手宽度，合并「松开时振动」至「按键反馈」，在「双拼提示」行显示当前状态；「键盘外观」顶部新增实时配色预览；设置搜索支持自动定位并高亮目标项，按返回键先退出搜索；「试打」页自动聚焦弹出键盘；首次导入松烟拼音时默认仅勾选全拼 26 键并折叠双拼选项，点按「开始使用」后自动收起提示卡片。
+- 优化键盘与面板细节：增强语言切换键当前语言对比度并在英文模式空格键显示「English」；网址输入框保留常用「.」「/」键；密码输入框移除顶行重复数字提示并隐藏剪贴板与表情按钮；优化单手模式还原图标、快捷输入侧栏间距与剪贴板空状态按钮样式。
+- 英文模式下输入的完整单词以及中文模式下点选的英文词现在会本地记忆并在补全和滑动输入中优先出现，同时保持不记录密码框和关闭个性化学习的输入框。
+- 大幅提升端侧语言模型在手机 CPU 上的多线程与向量推理速度，且不增加额外内存占用。
 - 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
 - 「大屏两侧留白」现作用于整个键盘区域（包含候选栏、工具栏、剪贴板面板、符号与表情面板、工具面板和键盘切换菜单），不再只缩进按键本身，视觉对齐更一致。
 - 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量、均衡与激进档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
@@ -24,6 +31,8 @@
 
 ### 修复
 
+- 修复在 Telegram 等聊天软件中点按发送后，刚发出的文字在输入框内短暂滞留卡顿的问题。
+- 修复切换深浅色模式后重置英文输入状态、连续输入大写字母误触大写锁定，以及无输入方案时点按键盘「设置」未直达「添加输入方案」的问题。
 - 修复英文模式下在聊天框、搜索框或切换输入框后无法显示英文词库补全，以及部分输入框首字母丢失补全的问题（密码框与关闭个性化学习的输入框仍保持不显示且不学习）。
 - 修复中文输入完整英文单词时可能被误纠错为汉字、多音节错键无法修复，以及部分输入框隐藏光标前文本时清空语言模型上下文的问题。
 - 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题。
@@ -44,6 +53,8 @@
 
 ### New
 
+- Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Swipe across keys to move cursor", while spacebar cursor drag stays available.
+- Added a customizable "History limit" (10–200 items, default 20) for clipboard history in Phrases and clipboard.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
 - Pinned Songyan Pinyin (松烟拼音) at the top of the recommended input schemes in onboarding and Add input scheme.
 - Added a dedicated Songyan Pinyin settings screen on the input scheme detail page (shown only for Songyan Pinyin) featuring a 4-tier smart model performance slider (Off / Light / Balanced / Aggressive) and an independent Next-word prediction toggle (reusing locally installed files and asking before downloading missing models) while hiding the generic Grammar & Language Models pages to avoid confusion, alongside Simplified/Traditional output, 11 fuzzy pinyin pairs, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
@@ -53,6 +64,11 @@
 
 ### Improved
 
+- "Bottom gap" in Input options now defaults to "Auto": automatically adds comfortable clearance on full-screen gesture devices without a system IME bar, with an explicit Auto toggle inside the dialog, while staying compact on standard navigation bars and landscape.
+- Refined Settings UX: moved tablet and foldable layout options into a dedicated "Large screens & split" sub-page, hid one-hand width while off, grouped "Vibrate on release" under Key feedback, showed current status on "Shuangpin hints", added a live themed keyboard preview to Keyboard appearance, scrolled and highlighted search targets (with Back exiting search first), auto-focused the Try out field, and streamlined Songyan Pinyin import to pre-select only primary 26-key pinyin while dismissing the banner on "Start using".
+- Polished keyboard and panel visuals: boosted active half contrast on the language switch key, labeled Space "English" in English mode, surfaced "." and "/" beside Space in URL fields, removed redundant 1–0 corner hints and clipboard/emoji buttons in password fields, and refined the one-hand restore icon, Quick Insert rail spacing, and clipboard empty-state action button.
+- Completed words typed in English mode and English candidates explicitly selected in Chinese mode are now remembered locally and prioritized in completions and glide typing, while password and no-personalized-learning fields never learn.
+- Significantly accelerated on-device language model CPU inference through multi-threading and vector optimizations without increasing memory usage.
 - Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
 - "Side margins on large screens" now applies globally across the entire keyboard frame (candidate bar, toolbar, clipboard panel, emoji & symbol panel, tool panel, and keyboard switcher menu), not only the key grid.
 - Upgraded on-device language model (`.sylm`) accuracy and typing speed across Light, Balanced, and Aggressive tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
@@ -64,6 +80,8 @@
 
 ### Fixed
 
+- Fixed sent messages briefly lingering in the text field after tapping Send in chat apps such as Telegram.
+- Fixed toggling light/dark theme resetting English input mode, typing consecutive capitals accidentally triggering Caps Lock, and tapping Settings on the empty-keyboard banner not opening Add Input Scheme directly.
 - Fixed English-mode dictionary suggestions failing to appear in chat/search fields, after switching editors, or losing the first letter in editors with unknown initial selection (password and no-personalized-learning fields still hide suggestions and never learn).
 - Fixed exact English words occasionally being miscorrected into Chinese during mixed input, multi-syllable typo repair misses, and editors that hide text before the cursor clearing language model context.
 - Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters.

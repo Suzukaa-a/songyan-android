@@ -18,6 +18,7 @@ import app.songyan.ime.settings.state.EngineOptionSetting
 import app.songyan.ime.settings.ui.EngineOptionsUiState
 import app.songyan.ime.settings.ui.screens.InputOptionsScreen
 import app.songyan.ime.settings.ui.screens.KeyboardFeelState
+import app.songyan.ime.settings.ui.screens.LargeScreenOptionsScreen
 import app.songyan.ime.settings.ui.screens.SystemFeedbackState
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Assert.assertEquals
@@ -32,7 +33,7 @@ class InputOptionsScreenTest {
     private var feedback = KeyFeedbackSettings()
     private var placement = "row"
     private var longPress: Int? = null
-    private var bottomGap = -1
+    private var bottomGap: Int? = -1
     private var splitWidth = -1
     private var sideMargin = -1
     private var feel = KeyboardFeelState()
@@ -40,6 +41,8 @@ class InputOptionsScreenTest {
     private val engineChanges = mutableListOf<Pair<String, Boolean>>()
     private var doubleSpace: Boolean? = null
     private var deleteSwipe: Boolean? = null
+
+    private var largeScreenOpened = false
 
     private fun show(
         stored: KeyFeedbackSettings = KeyFeedbackSettings(),
@@ -54,8 +57,7 @@ class InputOptionsScreenTest {
                     keyboardFeel = feel.copy(readingPlacement = placement),
                     onLongPressDelayChanged = { longPress = it },
                     onBottomGapChanged = { bottomGap = it },
-                    onSplitWidthChanged = { splitWidth = it },
-                    onSideMarginChanged = { sideMargin = it },
+                    onOpenLargeScreen = { largeScreenOpened = true },
                     onReadingPlacementChanged = { placement = it },
                     onKeyHeightChanged = {},
                     onOneHandChanged = {},
@@ -67,6 +69,19 @@ class InputOptionsScreenTest {
                     onDoubleSpacePeriodChanged = { doubleSpace = it },
                     onDeleteSwipeChanged = { deleteSwipe = it },
                     system = system,
+                )
+            }
+        }
+    }
+
+    private fun showLargeScreen() {
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                LargeScreenOptionsScreen(
+                    state = feel,
+                    onSplitWidth = { splitWidth = it },
+                    onSideMargin = { sideMargin = it },
+                    onBack = {},
                 )
             }
         }
@@ -213,22 +228,48 @@ class InputOptionsScreenTest {
     }
 
     @Test
-    fun theBottomGapRowSaysNoneByDefaultAndTheDialogStoresTheChoice() {
+    fun theBottomGapRowSaysAutoByDefaultAndConfirmingKeepsAutoUntilSwitchedOff() {
         show()
-        // The side margin row says the same word; only the bottom gap row is meant here.
         compose
-            .onNode(hasText(str(R.string.options_bottom_gap_title)) and hasText(str(R.string.options_bottom_gap_none)))
+            .onNode(hasText(str(R.string.options_bottom_gap_title)) and hasText(str(R.string.options_bottom_gap_auto)))
             .performScrollTo()
             .assertExists()
         compose.onNodeWithText(str(R.string.options_bottom_gap_title)).performScrollTo().performClick()
+        // Confirming while Auto is checked preserves Auto instead of silently overwriting with 24 dp.
         compose.onNode(hasText(str(R.string.action_ok)) and hasAnyAncestor(isDialog())).performClick()
-        assertEquals(0, bottomGap)
+        assertEquals(null, bottomGap)
+
+        // Turning Auto off exposes the manual slider starting at 24 dp.
+        compose.onNodeWithText(str(R.string.options_bottom_gap_title)).performScrollTo().performClick()
+        compose.onNode(hasText(str(R.string.options_bottom_gap_auto)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(str(R.string.action_ok)) and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(24, bottomGap)
+    }
+
+    @Test
+    fun aManualBottomGapCanBeResetBackToAuto() {
+        feel = KeyboardFeelState(bottomGapDp = 16)
+        show()
+        compose.onNodeWithText(str(R.string.options_bottom_gap_value, 16)).performScrollTo().assertExists()
+        compose.onNodeWithText(str(R.string.options_bottom_gap_title)).performScrollTo().performClick()
+        compose.onNode(hasText(str(R.string.options_bottom_gap_auto)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(str(R.string.action_ok)) and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(null, bottomGap)
+    }
+
+    @Test
+    fun oneHandWidthHidesWhenOneHandIsOffAndLargeScreenSubpageOpens() {
+        feel = KeyboardFeelState(oneHand = "off")
+        show()
+        compose.onNodeWithText(str(R.string.options_one_hand_width_title)).assertDoesNotExist()
+        compose.onNodeWithText(str(R.string.options_large_screen_title)).performScrollTo().performClick()
+        assertEquals(true, largeScreenOpened)
     }
 
     @Test
     fun theSplitWidthRowShowsItsValueAndHidesWhenSplittingIsOff() {
         feel = KeyboardFeelState(splitMode = "layout", splitWidthDp = 840)
-        show()
+        showLargeScreen()
         compose
             .onNodeWithText(str(R.string.options_split_width_subtitle, 840))
             .performScrollTo()
@@ -242,20 +283,20 @@ class InputOptionsScreenTest {
     @Test
     fun theLargeScreenWidthStaysWhileSplittingIsOffBecauseTheMarginFollowsIt() {
         feel = KeyboardFeelState(splitMode = "off", splitWidthDp = 720)
-        show()
+        showLargeScreen()
         compose.onNodeWithText(str(R.string.options_split_width_subtitle, 720)).performScrollTo().assertExists()
     }
 
     @Test
     fun theSideMarginRowReadsFivePercentByDefault() {
-        show()
+        showLargeScreen()
         compose.onNodeWithText(str(R.string.options_side_margin_value, "5")).performScrollTo().assertExists()
     }
 
     @Test
     fun theSideMarginRowSaysNoneAtZero() {
         feel = KeyboardFeelState(sideMarginPerMille = 0)
-        show()
+        showLargeScreen()
         compose
             .onNode(
                 hasText(str(R.string.options_side_margin_title)) and hasText(str(R.string.options_side_margin_none)),
@@ -266,7 +307,7 @@ class InputOptionsScreenTest {
     @Test
     fun theSideMarginResetReturnsTheDefault() {
         feel = KeyboardFeelState(sideMarginPerMille = 40)
-        show()
+        showLargeScreen()
         compose.onNodeWithText(str(R.string.options_side_margin_title)).performScrollTo().performClick()
         compose.onNode(hasText(str(R.string.options_reset_default)) and hasAnyAncestor(isDialog())).performClick()
         assertEquals(50, sideMargin)

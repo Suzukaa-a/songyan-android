@@ -3,15 +3,32 @@ package app.songyan.ime.keyboard.support
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 
 /**
- * Next-word guesses for the ABC page after a finished word (`I've` -> been, got, never).
+ * Learned English single-word frequency + next-word bigrams for ABC and guarded mixed-English input.
  *
  * The engine's own post-commit prediction only works on engine commits, never on letters typed
- * directly on the ABC page, so the keyboard carries a small built-in table. It also remembers word
- * pairs typed during this process lifetime (those rank first). Nothing is written to disk.
+ * directly on the ABC page, so the keyboard carries a small built-in table alongside guarded user
+ * learning (words and word pairs). Callers persist snapshots asynchronously off the main thread.
  */
 class EnglishNextWordModel {
+    /** One learned English word with its preferred display casing and commit count. */
+    data class LearnedWord(
+        val display: String,
+        val count: Int,
+    )
+
+    /** Serializable snapshot of learned words and next-word bigrams. */
+    data class Snapshot(
+        val words: List<LearnedWord> = emptyList(),
+        val bigrams: Map<String, Map<String, Int>> = emptyMap(),
+    )
+
+    private val words = HashMap<String, LearnedWord>()
+    private val wordOrder = ArrayDeque<String>()
     private val learned = HashMap<String, MutableMap<String, Int>>()
     private val learnedOrder = ArrayDeque<String>()
+
+    /** Invoked after a mutation so the host can schedule an asynchronous disk save. */
+    var onChanged: (() -> Unit)? = null
 
     /** Up to [limit] continuations of [previous] (case-insensitive), learned ones first. */
     fun predictions(
@@ -25,9 +42,53 @@ class EnglishNextWordModel {
             learned[key]?.entries?.sortedWith(
                 compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key },
             )
-        typed?.forEach { (word, _) -> result += word }
+        typed?.forEach { (word, _) -> result += words[word]?.display ?: word }
         SEED[key]?.forEach { result += it }
         return result.take(limit)
+    }
+
+    /** Up to [limit] learned words starting with [prefix] (case-insensitive), ranked by exact match then frequency. */
+    fun wordMatches(
+        prefix: String,
+        limit: Int = 3,
+    ): List<String> {
+        val key = normalized(prefix)
+        if (key.isEmpty() || limit <= 0) return emptyList()
+        return words.entries
+            .asSequence()
+            .filter { (k, _) -> k.startsWith(key) }
+            .sortedWith(
+                compareByDescending<Map.Entry<String, LearnedWord>> { it.key == key }
+                    .thenByDescending { it.value.count }
+                    .thenBy { it.key.length }
+                    .thenBy { it.key },
+            ).map { it.value.display }
+            .take(limit)
+            .toList()
+    }
+
+    /** Records a guarded single English word (preserving intentional mixed casing like `HyperOS`). */
+    fun learnWord(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!isLearnableWord(trimmed)) return false
+        val key = normalized(trimmed)
+        if (key.isEmpty()) return false
+        val existing = words[key]
+        if (existing == null) {
+            wordOrder.addLast(key)
+            if (wordOrder.size > WORD_CAPACITY) {
+                words.remove(wordOrder.removeFirst())
+            }
+            words[key] = LearnedWord(display = preferredDisplay(null, trimmed), count = 1)
+        } else {
+            words[key] =
+                LearnedWord(
+                    display = preferredDisplay(existing.display, trimmed),
+                    count = (existing.count + 1).coerceAtMost(MAX_COUNT),
+                )
+        }
+        onChanged?.invoke()
+        return true
     }
 
     /** Remembers that the user typed [next] right after [previous]. */
@@ -37,19 +98,123 @@ class EnglishNextWordModel {
     ) {
         val key = normalized(previous)
         val value = normalized(next)
-        if (key.isEmpty() || value.isEmpty() || value.length > 24) return
+        if (key.isEmpty() || value.isEmpty() || value.length > MAX_BIGRAM_LENGTH) return
         if (learned[key] == null) {
             learnedOrder.addLast(key)
             if (learnedOrder.size > LEARNED_CAPACITY) {
                 learned.remove(learnedOrder.removeFirst())
             }
         }
-        learned.getOrPut(key) { HashMap() }.merge(value, 1, Int::plus)
+        val followers = learned.getOrPut(key) { HashMap() }
+        val updated = ((followers[value] ?: 0) + 1).coerceAtMost(MAX_COUNT)
+        followers[value] = updated
+        onChanged?.invoke()
+    }
+
+    /** Produces an immutable snapshot for off-thread persistence. */
+    fun snapshot(): Snapshot {
+        val orderedWords = wordOrder.mapNotNull { words[it] }
+        val orderedBigrams = LinkedHashMap<String, Map<String, Int>>(learnedOrder.size)
+        for (key in learnedOrder) {
+            val map = learned[key] ?: continue
+            if (map.isNotEmpty()) orderedBigrams[key] = HashMap(map)
+        }
+        return Snapshot(words = orderedWords, bigrams = orderedBigrams)
+    }
+
+    /** Merges a persisted snapshot into memory without discarding words learned during startup. */
+    fun load(snapshot: Snapshot) {
+        for (entry in snapshot.words.takeLast(WORD_CAPACITY)) {
+            if (!isLearnableWord(entry.display) || entry.count <= 0) continue
+            val key = normalized(entry.display)
+            if (key.isEmpty()) continue
+            val existing = words[key]
+            if (existing == null) {
+                wordOrder.addLast(key)
+                if (wordOrder.size > WORD_CAPACITY) {
+                    words.remove(wordOrder.removeFirst())
+                }
+                words[key] = LearnedWord(entry.display, entry.count.coerceAtMost(MAX_COUNT))
+            } else {
+                words[key] =
+                    LearnedWord(
+                        display = preferredDisplay(entry.display, existing.display),
+                        count = (existing.count + entry.count).coerceAtMost(MAX_COUNT),
+                    )
+            }
+        }
+        for ((prev, nexts) in snapshot.bigrams) {
+            val key = normalized(prev)
+            if (key.isEmpty() || key.length > MAX_WORD_LENGTH) continue
+            if (learned[key] == null) {
+                learnedOrder.addLast(key)
+                if (learnedOrder.size > LEARNED_CAPACITY) {
+                    learned.remove(learnedOrder.removeFirst())
+                }
+            }
+            val map = learned.getOrPut(key) { HashMap() }
+            for ((next, count) in nexts) {
+                val nKey = normalized(next)
+                if (nKey.isEmpty() || nKey.length > MAX_WORD_LENGTH || count <= 0) continue
+                map[nKey] = ((map[nKey] ?: 0) + count).coerceAtMost(MAX_COUNT)
+            }
+        }
+    }
+
+    private fun preferredDisplay(
+        existing: String?,
+        incoming: String,
+    ): String {
+        val hasInternalUpper = incoming.drop(1).any { it.isUpperCase() }
+        val isAllUpper = incoming.length > 1 && incoming.all { !it.isLetter() || it.isUpperCase() }
+        if (existing == null) {
+            // Preserve acronyms (`AI`, `SDK`) and mixed-case brands (`HyperOS`, `iPhone`), but
+            // normalize sentence-initial capitals (`Hello` -> `hello`) so mid-sentence matches stay natural.
+            val sentenceInitialOnly =
+                incoming.first().isUpperCase() && incoming.drop(1).all { !it.isLetter() || it.isLowerCase() }
+            return if (sentenceInitialOnly) incoming.lowercase() else incoming
+        }
+        val existingHasInternalUpper = existing.drop(1).any { it.isUpperCase() }
+        if (hasInternalUpper && !isAllUpper) return incoming
+        if (existingHasInternalUpper) return existing
+        if (isAllUpper && incoming.length <= 6) return incoming
+        return existing
     }
 
     companion object {
+        /** Learned single English words kept, oldest dropped first. */
+        const val WORD_CAPACITY = 2048
+
         /** Learned pairs kept, oldest dropped first. */
         const val LEARNED_CAPACITY = 512
+
+        const val MIN_WORD_LENGTH = 2
+        const val MAX_WORD_LENGTH = 32
+        private const val MAX_BIGRAM_LENGTH = 24
+        private const val MAX_COUNT = 100_000
+
+        /**
+         * Guardrail for English word learning: ASCII letters with optional inner apostrophe or
+         * hyphen, 2..32 chars, at least 2 letters, no digits or symbols (never learns passwords,
+         * codes, or half-typed stray punctuation).
+         */
+        fun isLearnableWord(word: String): Boolean {
+            if (word.length !in MIN_WORD_LENGTH..MAX_WORD_LENGTH) return false
+            val first = word.first()
+            val last = word.last()
+            if (!isAsciiLetter(first) || !isAsciiLetter(last)) return false
+            var letters = 0
+            for (ch in word) {
+                when {
+                    isAsciiLetter(ch) -> letters++
+                    ch == '\'' || ch == '’' || ch == '-' -> {}
+                    else -> return false
+                }
+            }
+            return letters >= 2
+        }
+
+        private fun isAsciiLetter(ch: Char): Boolean = ch in 'a'..'z' || ch in 'A'..'Z'
 
         /** Lowercased with typographic apostrophes folded, so `I’ve` and `i've` match. */
         fun normalized(word: String): String =

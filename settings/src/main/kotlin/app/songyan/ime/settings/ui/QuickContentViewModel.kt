@@ -28,6 +28,7 @@ import java.util.UUID
 data class QuickContentUiState(
     val loading: Boolean = true,
     val clipboardEnabled: Boolean = false,
+    val clipboardLimit: Int = LocalQuickContentStore.DEFAULT_HISTORY_LIMIT,
     val clipboard: List<String> = emptyList(),
     val phrases: List<CommonPhrase> = emptyList(),
     val symbolItemCount: Int = 0,
@@ -260,6 +261,17 @@ class QuickContentViewModel(
         }
     }
 
+    fun setClipboardLimit(limit: Int) {
+        viewModelScope.launch {
+            try {
+                apply(io { stores.quickContent.setClipboardLimit(limit) })
+                notifyContentChanged()
+            } catch (error: ContentException) {
+                report(error)
+            }
+        }
+    }
+
     fun clearClipboard() {
         viewModelScope.launch {
             try {
@@ -418,6 +430,7 @@ class QuickContentViewModel(
         mutableState.value.copy(
             loading = false,
             clipboardEnabled = content.clipboardEnabled,
+            clipboardLimit = content.clipboardLimit,
             clipboard = content.clipboard,
             phrases = content.phrases,
             error = null,

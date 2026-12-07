@@ -100,4 +100,21 @@ class ToolbarActionsTest {
         assertEquals(false, a.SWITCH_INPUT_METHOD.chosen)
         assertEquals(false, a.VOICE_INPUT.chosen)
     }
+
+    @Test
+    fun passwordFieldsOmitClipboardAndEmojiFromToolbar() {
+        val actions =
+            ToolbarActions.assemble(
+                layout = ToolbarLayout.DEFAULT,
+                hidden = false,
+                switcher = false,
+                oneHandAvailable = true,
+                passwordField = true,
+            )
+        assertEquals(false, a.CLIPBOARD in actions)
+        assertEquals(false, a.EMOJI in actions)
+        assertEquals(true, a.EDIT in actions)
+        assertEquals(true, a.SETTINGS in actions)
+        assertEquals(a.HIDE, actions.last())
+    }
 }

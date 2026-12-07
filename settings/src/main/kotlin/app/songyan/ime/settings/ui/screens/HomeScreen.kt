@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,8 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -94,6 +97,8 @@ fun HomeScreen(
      * between them would otherwise drop what the user typed.
      */
     queryState: MutableState<String> = rememberSaveable { mutableStateOf("") },
+    /** Opens a search result (preserving its in-page anchor); defaults to opening its route. */
+    onOpenSearchResult: (SearchResult) -> Unit = { onOpen(it.route) },
 ) {
     val importCard = importCardOf(state.dictionaryImport, state.schemeImport)
     // Taller lines need room under the last row: at a larger system font the row's second line
@@ -106,11 +111,22 @@ fun HomeScreen(
             ?.takeIf { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) }
     val activeIsSongyanPinyin = activeSongyanPinyinSource != null
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val searchIndex = remember(context) { SettingsSearch.resolve(context) }
     val songyanSearchTitle = stringResource(R.string.songyan_pinyin_title)
     val songyanSearchSection = stringResource(R.string.section_keyboard)
     val songyanSearchKeywords = stringResource(R.string.songyan_pinyin_entry_subtitle)
+    val glideSearchTitle = stringResource(R.string.options_glide_typing_title)
+    val glideSearchSection = stringResource(R.string.row_options_title)
+    val glideSearchKeywords =
+        stringResource(R.string.options_glide_typing_body) + " " + stringResource(R.string.search_keywords_glide)
     var query by queryState
+    var searchFocused by remember { mutableStateOf(false) }
+    // Pressing Back while searching exits search rather than closing the whole settings app.
+    BackHandler(enabled = query.isNotBlank() || searchFocused) {
+        query = ""
+        focusManager.clearFocus()
+    }
     val found =
         remember(
             query,
@@ -119,6 +135,9 @@ fun HomeScreen(
             songyanSearchTitle,
             songyanSearchSection,
             songyanSearchKeywords,
+            glideSearchTitle,
+            glideSearchSection,
+            glideSearchKeywords,
         ) {
             val effectiveIndex =
                 if (activeSongyanPinyinSource != null) {
@@ -128,6 +147,13 @@ fun HomeScreen(
                             title = songyanSearchTitle,
                             section = songyanSearchSection,
                             keywords = songyanSearchKeywords,
+                        ) +
+                        SearchResult(
+                            route = SettingsRoutes.OPTIONS,
+                            title = glideSearchTitle,
+                            section = glideSearchSection,
+                            keywords = glideSearchKeywords,
+                            anchor = "glide_typing",
                         )
                 } else {
                     searchIndex
@@ -151,6 +177,7 @@ fun HomeScreen(
                 SettingsSearchField(
                     query = query,
                     onQueryChange = { query = it },
+                    onFocusChanged = { searchFocused = it },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
@@ -169,7 +196,7 @@ fun HomeScreen(
                         SettingsRow(
                             title = result.title,
                             subtitle = result.section,
-                            onClick = { onOpen(result.route) },
+                            onClick = { onOpenSearchResult(result) },
                         )
                     }
                 }
@@ -332,6 +359,7 @@ fun HomeScreen(
 private fun SettingsSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OutlinedTextField(
@@ -349,7 +377,7 @@ private fun SettingsSearchField(
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onFocusChanged { onFocusChanged(it.isFocused) },
     )
 }
 

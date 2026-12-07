@@ -16,7 +16,9 @@ import app.songyan.ime.ime.KeyboardView.Companion.PREVIEW_GROW_DP
 import app.songyan.ime.ime.KeyboardView.Companion.PREVIEW_MAX_CHARS
 import app.songyan.ime.ime.KeyboardView.Companion.TOUCH_SLOP_DP
 import app.songyan.ime.ime.KeyboardView.Press
+import app.songyan.ime.keyboard.glide.GlideKeyCenter
 import app.songyan.ime.layout.KeyboardCursorDragPolicy
+import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutOption
@@ -56,6 +58,9 @@ internal fun KeyboardView.activate(snapshot: KeyPressSnapshot) {
             return
         }
         lastShift = now
+    } else {
+        // An intervening key press breaks any Shift double-tap sequence (e.g. fast "Shift+O Shift+S").
+        lastShift = 0
     }
     if (snapshot.t9FirstKey) onT9FirstKey(action) else onAction(action)
 }
@@ -75,6 +80,12 @@ internal fun KeyboardView.handleDown(
     rollOver()
     ImePerf.keyDown()
     val pointerId = event.getPointerId(pointerIndex)
+    val startLetter =
+        if (glideTypingEnabled && isGlideSurfaceEligible() && !touchExploring && popupKey < 0 && pointers.size() == 0) {
+            glideLetterOfSlot(slot)
+        } else {
+            null
+        }
     val press =
         Press(
             pointerId = pointerId,
@@ -85,6 +96,7 @@ internal fun KeyboardView.handleDown(
             key = slot,
             lastX = x,
             cursorDragBlocked = interactionClaimed,
+            glideStartLetter = startLetter,
         )
     val codes = press.snapshot.swipeCodes
     if (codes != null && codes.size > 1) press.tracker = LetterSwipeTracker(codes.size)
@@ -187,6 +199,15 @@ internal fun KeyboardView.fromLayer(bounds: KeyBounds): KeyBounds =
 internal fun KeyboardView.rollOver() {
     for (i in pointers.size() - 1 downTo 0) {
         val press = pointers.valueAt(i)
+        if (press.gliding) {
+            // A second finger landing while gliding finishes the swiped word immediately so rapid
+            // "glide word -> tap space/punctuation" flows seamlessly without dropping either input.
+            finishGlide(press)
+            fadeOut(press, SystemClock.uptimeMillis())
+            pointers.removeAt(i)
+            invalidateKey(press.key)
+            continue
+        }
         if (press.deleteSwipe) {
             // A second finger ends the swipe without deleting: the selection is given back.
             BackspaceTrace.record(BackspaceTrace.Event.TOUCH_SWIPE_CANCELLED)
@@ -405,6 +426,11 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
         val press = pointers.get(event.getPointerId(i)) ?: continue
         val x = event.getX(i)
         val y = event.getY(i)
+        if (press.gliding) {
+            glideTrail.add(x, y, SystemClock.uptimeMillis())
+            invalidate()
+            continue
+        }
         if (!cursorDragIdle() || popupKey >= 0 || press.held) press.cursorDragBlocked = true
         // A kana press follows its own cross preview; no other gesture route sees it.
         if (trackKana12Flick(press, x, y)) continue
@@ -447,7 +473,24 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
                     // Off Delete before the hold began: no repeat. The DOWN's delete stands.
                     if (press.snapshot.isBackspace) BackspaceTrace.record(BackspaceTrace.Event.TOUCH_LEFT_KEY)
                 }
-                if (startsCursorSwipe(press, x, y)) {
+                if (startsGlide(press, x, y)) {
+                    press.gliding = true
+                    press.moved = true
+                    press.flickArmed = false
+                    press.flickVoid = false
+                    press.cursorDragBlocked = true
+                    press.task?.let { timers.removeCallbacks(it) }
+                    popupLayer?.hidePreview(0)
+                    endFlick(press.key)
+                    invalidateKey(press.key)
+                    val now = SystemClock.uptimeMillis()
+                    glideTrail.begin(press.startX, press.startY, press.startedAt)
+                    if (!press.preGlideMidX.isNaN() && !press.preGlideMidY.isNaN()) {
+                        glideTrail.add(press.preGlideMidX, press.preGlideMidY, press.preGlideMidAt)
+                    }
+                    glideTrail.add(x, y, now)
+                    invalidate()
+                } else if (startsCursorSwipe(press, x, y)) {
                     // Taking over must suppress the key's release and preview for the rest of the drag.
                     press.task?.let { timers.removeCallbacks(it) }
                     popupLayer?.hidePreview(0)
@@ -539,7 +582,16 @@ internal fun KeyboardView.startsCursorSwipe(
     x: Float,
     y: Float,
 ): Boolean {
-    if (press.cursorEntered || press.held || press.flickArmed || press.flickVoid || popupKey >= 0) return false
+    if (glideTypingEnabled ||
+        press.gliding ||
+        press.cursorEntered ||
+        press.held ||
+        press.flickArmed ||
+        press.flickVoid ||
+        popupKey >= 0
+    ) {
+        return false
+    }
     return KeyboardCursorDragPolicy.starts(
         settingOn = cursorSwipeAnywhere,
         isComposing = typing(),
@@ -811,6 +863,10 @@ internal fun KeyboardView.handleUp(
         val y = event.getY(pointerIndex)
         val now = SystemClock.uptimeMillis()
         when {
+            press.gliding -> {
+                glideTrail.add(x, y, now)
+                finishGlide(press)
+            }
             // The selection the swipe made goes in one edit; the key itself adds nothing.
             press.deleteSwipe -> onDeleteSwipeEnd(true)
             // An overlay appearing after takeover must not turn the consumed release into a key or alternate.
@@ -937,6 +993,7 @@ internal fun KeyboardView.cancelTouches() {
         }
     }
     pointers.clear()
+    glideTrail.cancel()
     railPressedItem = -1
     clearPopup()
     flickMorph.clear()
@@ -960,4 +1017,100 @@ internal fun KeyboardView.fadeOut(
     }
     // The cross preview belongs to the press: the area it covered is repainted once it is gone.
     if (isKana12FlickPress(press)) invalidateKana12Cross(press)
+}
+
+/**
+ * Glide typing is active on 26-key letter pages, including the 26-key English page reached from
+ * a 9-key layout (never 9-key Chinese, kana-12, or 123/symbol pages).
+ */
+internal fun KeyboardView.isGlideSurfaceEligible(): Boolean =
+    kana12 == null &&
+        (faces.page == null || faces.page == KeyboardPageKind.ENGLISH) &&
+        (!faces.phone || faces.english)
+
+/** Returns the lowercase glide key (`a`..`z` or `;` for MSPY `ing`) for [slot], else null. */
+internal fun KeyboardView.glideLetterOfSlot(slot: Int): Char? {
+    if (slot !in keys.indices || slot in railIndices) return null
+    val action = keys[slot].action
+    if (action.type != LayoutActionKind.CODE && action.type != LayoutActionKind.LITERAL) return null
+    val value = action.value ?: return null
+    if (value.length != 1) return null
+    val ch = value[0].lowercaseChar()
+    return ch.takeIf { it in 'a'..'z' || it == ';' }
+}
+
+internal fun KeyboardView.startsGlide(
+    press: Press,
+    x: Float,
+    y: Float,
+): Boolean {
+    if (!glideTypingEnabled || press.gliding || press.held || press.cursorEntered || popupKey >= 0 || touchExploring) {
+        return false
+    }
+    val startLetter = press.glideStartLetter ?: return false
+    val currentSlot = KeyGeometry.hitCorrected(hitBounds, x, y, height.toFloat())
+    val currentLetter = if (currentSlot >= 0) glideLetterOfSlot(currentSlot) else null
+    val enteredDifferentLetter = currentLetter != null && currentLetter != startLetter
+    var enteredSecondLetter = false
+    if (enteredDifferentLetter) {
+        val letter = currentLetter
+        val firstOther = press.preGlideOtherLetter
+        if (firstOther == null) {
+            press.preGlideOtherLetter = letter
+            press.preGlideMidX = x
+            press.preGlideMidY = y
+            press.preGlideMidAt = SystemClock.uptimeMillis()
+        } else if (letter == firstOther) {
+            // Keep tracking the deepest point inside the first neighbor so a subsequent turn
+            // preserves the vertex (e.g. the 'o' bend in l -> o -> v -> e).
+            press.preGlideMidX = x
+            press.preGlideMidY = y
+            press.preGlideMidAt = SystemClock.uptimeMillis()
+        } else {
+            enteredSecondLetter = true
+        }
+    }
+    val flickEnabled = flickDirection != FlickDirection.OFF && press.flickTarget != null
+    return GlideArbitration.shouldStart(
+        glideEnabled = glideTypingEnabled,
+        startedOnLetter = true,
+        enteredDifferentLetter = enteredDifferentLetter,
+        enteredSecondLetter = enteredSecondLetter,
+        flickEnabled = flickEnabled,
+        flickArmed = press.flickArmed,
+        flickVoid = press.flickVoid,
+        dxDp = (x - press.startX) / density,
+        dyDp = (y - press.startY) / density,
+    )
+}
+
+internal fun KeyboardView.finishGlide(press: Press) {
+    press.gliding = false
+    val points = glideTrail.finish()
+    if (points.size >= 2) {
+        val centers = buildGlideKeyCenters()
+        if (centers.size >= 20) {
+            onGlideFinish(points, centers)
+            onReleaseFeedback()
+        }
+    }
+    invalidate()
+}
+
+private fun KeyboardView.buildGlideKeyCenters(): List<GlideKeyCenter> {
+    val centers = ArrayList<GlideKeyCenter>(26)
+    for (i in keys.indices) {
+        val ch = glideLetterOfSlot(i) ?: continue
+        val box = bounds.getOrNull(i) ?: continue
+        centers.add(
+            GlideKeyCenter(
+                ch = ch,
+                x = (box.left + box.right) * 0.5f,
+                y = (box.top + box.bottom) * 0.5f,
+                width = (box.right - box.left).coerceAtLeast(1f),
+                height = (box.bottom - box.top).coerceAtLeast(1f),
+            ),
+        )
+    }
+    return centers
 }

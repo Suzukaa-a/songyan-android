@@ -48,6 +48,7 @@ data class QuickContentState(
     val version: Int = 1,
     val phrases: List<CommonPhrase> = emptyList(),
     val clipboardEnabled: Boolean = false,
+    val clipboardLimit: Int = LocalQuickContentStore.DEFAULT_HISTORY_LIMIT,
     val clipboard: List<String> = emptyList(),
 )
 
@@ -96,6 +97,17 @@ class LocalQuickContentStore(
             state.copy(clipboardEnabled = enabled, clipboard = if (enabled) state.clipboard else emptyList())
         }
 
+    /** Updates how many clipboard entries are kept, trimming the oldest entries when lowered. */
+    fun setClipboardLimit(limit: Int): QuickContentState {
+        val clamped = clampClipboardLimit(limit)
+        return mutate { state ->
+            state.copy(
+                clipboardLimit = clamped,
+                clipboard = state.clipboard.take(clamped),
+            )
+        }
+    }
+
     /**
      * Records an explicit user paste. Returns false when history is disabled; oversized text is
      * rejected whole instead of truncated, so the caller should consult [canRecord] first and not
@@ -108,7 +120,7 @@ class LocalQuickContentStore(
             val state = load()
             if (!state.clipboardEnabled) return@locked false
             validateText(text)
-            save(state.copy(clipboard = insertFront(state.clipboard, text)))
+            save(state.copy(clipboard = insertFront(state.clipboard, text, state.clipboardLimit)))
             true
         }
     }
@@ -196,10 +208,11 @@ class LocalQuickContentStore(
     private fun insertFront(
         entries: List<String>,
         text: String,
+        limit: Int,
     ): List<String> {
         val updated = entries.filter { it != text }.toMutableList()
         updated.add(0, text)
-        return updated.take(MAXIMUM_HISTORY)
+        return updated.take(limit)
     }
 
     private fun mutate(body: (QuickContentState) -> QuickContentState): QuickContentState =
@@ -218,14 +231,26 @@ class LocalQuickContentStore(
         val phrases =
             decodePhrases(source["phrases"] ?: throw ContentException(ContentErrorCode.INVALID_VALUE, "$.phrases"))
         val enabled = ContentJson.requireBoolean(source, "clipboardEnabled", "$")
+        val limit =
+            if (source.containsKey("clipboardLimit")) {
+                ContentJson.requireInt(source, "clipboardLimit", "$")
+            } else {
+                DEFAULT_HISTORY_LIMIT
+            }
         val legacy =
             decodeStringArray(
                 source["clipboard"] ?: throw ContentException(ContentErrorCode.INVALID_VALUE, "$.clipboard"),
                 "$.clipboard",
             )
-        val clipboard = if (enabled) loadClipboard(legacy) else emptyList()
+        val clipboard = if (enabled) loadClipboard(legacy, limit) else emptyList()
         val state =
-            QuickContentState(version = version, phrases = phrases, clipboardEnabled = enabled, clipboard = clipboard)
+            QuickContentState(
+                version = version,
+                phrases = phrases,
+                clipboardEnabled = enabled,
+                clipboardLimit = limit,
+                clipboard = clipboard,
+            )
         validate(state)
         return state
     }
@@ -235,15 +260,20 @@ class LocalQuickContentStore(
      * save moves it. History is disposable: an unreadable file is an empty history, never a failure
      * that would take the phrases down with it.
      */
-    private fun loadClipboard(legacy: List<String>): List<String> {
-        if (!Files.exists(clipboardFile)) return legacy
+    private fun loadClipboard(
+        legacy: List<String>,
+        limit: Int,
+    ): List<String> {
+        val effectiveLimit = limit.coerceIn(MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT)
+        if (!Files.exists(clipboardFile)) return legacy.take(effectiveLimit)
         return try {
-            val bytes = BoundedFile.read(clipboardFile, MAXIMUM_FILE_BYTES)
+            val bytes = BoundedFile.read(clipboardFile, MAXIMUM_CLIPBOARD_FILE_BYTES)
             val source = ContentJson.parseObject(ContentJson.parse(ContentJson.decodeText(bytes)))
             val entries = decodeStringArray(source["clipboard"] ?: return emptyList(), "$.clipboard")
-            if (entries.size > MAXIMUM_HISTORY || entries.distinct().size != entries.size) return emptyList()
-            entries.forEach { validateText(it) }
-            entries
+            if (entries.size > MAX_HISTORY_LIMIT || entries.distinct().size != entries.size) return emptyList()
+            val trimmed = entries.take(effectiveLimit)
+            trimmed.forEach { validateText(it) }
+            trimmed
         } catch (error: ContentException) {
             emptyList()
         }
@@ -252,17 +282,16 @@ class LocalQuickContentStore(
     private fun save(state: QuickContentState) {
         validate(state)
         // History first: a crash in between leaves the phrases as they were and an at worst newer history.
-        val historyBytes =
-            ContentJson.pretty
-                .encodeToString(
-                    JsonElement.serializer(),
-                    buildJsonObject {
-                        put("version", state.version)
-                        put("clipboard", buildJsonArray { state.clipboard.forEach { add(JsonPrimitive(it)) } })
-                    },
-                ).toByteArray(Charsets.UTF_8)
-        if (historyBytes.size > MAXIMUM_FILE_BYTES) throw ContentException(ContentErrorCode.OVERSIZE, "$.clipboard")
-        if (state.clipboard.isNotEmpty()) {
+        val clipboardToSave = state.clipboard.toMutableList()
+        var historyBytes = encodeClipboardBytes(state.version, clipboardToSave)
+        while (historyBytes.size > MAXIMUM_CLIPBOARD_FILE_BYTES && clipboardToSave.size > 1) {
+            clipboardToSave.removeAt(clipboardToSave.lastIndex)
+            historyBytes = encodeClipboardBytes(state.version, clipboardToSave)
+        }
+        if (historyBytes.size > MAXIMUM_CLIPBOARD_FILE_BYTES) {
+            throw ContentException(ContentErrorCode.OVERSIZE, "$.clipboard")
+        }
+        if (clipboardToSave.isNotEmpty()) {
             BoundedFile.writeAtomically(clipboardFile, historyBytes)
             restrictPermissions(clipboardFile)
         } else {
@@ -279,6 +308,19 @@ class LocalQuickContentStore(
         restrictPermissions(contentFile)
     }
 
+    private fun encodeClipboardBytes(
+        version: Int,
+        entries: List<String>,
+    ): ByteArray =
+        ContentJson.pretty
+            .encodeToString(
+                JsonElement.serializer(),
+                buildJsonObject {
+                    put("version", version)
+                    put("clipboard", buildJsonArray { entries.forEach { add(JsonPrimitive(it)) } })
+                },
+            ).toByteArray(Charsets.UTF_8)
+
     private fun encodeState(state: QuickContentState): JsonObject =
         buildJsonObject {
             put("version", state.version)
@@ -287,6 +329,7 @@ class LocalQuickContentStore(
                 buildJsonArray { state.phrases.forEach { add(encodePhrase(it)) } },
             )
             put("clipboardEnabled", state.clipboardEnabled)
+            put("clipboardLimit", state.clipboardLimit)
             // Kept (empty) so the file stays readable by older versions; the history is in clipboard.json.
             put("clipboard", buildJsonArray { })
         }
@@ -351,7 +394,8 @@ class LocalQuickContentStore(
 
     private fun validate(state: QuickContentState) {
         requireField(state.version == 1, "$.version")
-        requireField(state.clipboard.size <= MAXIMUM_HISTORY, "$.clipboard")
+        requireField(state.clipboardLimit in MIN_HISTORY_LIMIT..MAX_HISTORY_LIMIT, "$.clipboardLimit")
+        requireField(state.clipboard.size <= state.clipboardLimit, "$.clipboard")
         requireField(state.clipboard.distinct().size == state.clipboard.size, "$.clipboard")
         requireField(state.clipboardEnabled || state.clipboard.isEmpty(), "$.clipboard")
         validatePhrases(state.phrases)
@@ -439,8 +483,14 @@ class LocalQuickContentStore(
         /** Phrase budget. */
         const val MAXIMUM_PHRASES: Int = 100
 
-        /** Clipboard history budget. */
-        const val MAXIMUM_HISTORY: Int = 20
+        /** Clipboard history entry limit range, step and default. */
+        const val MIN_HISTORY_LIMIT: Int = 10
+        const val DEFAULT_HISTORY_LIMIT: Int = 20
+        const val MAX_HISTORY_LIMIT: Int = 200
+        const val HISTORY_LIMIT_STEP: Int = 10
+
+        /** Default clipboard history budget kept as an alias for older callers. */
+        const val MAXIMUM_HISTORY: Int = DEFAULT_HISTORY_LIMIT
 
         /** Byte budget of one phrase or clipboard entry (bytes, not characters). */
         const val MAXIMUM_TEXT_BYTES: Int = 4096
@@ -450,6 +500,13 @@ class LocalQuickContentStore(
 
         /** Byte budget of the whole state file and of an imported phrase archive. */
         const val MAXIMUM_FILE_BYTES: Int = 1024 * 1024
+
+        /** Byte budget of `clipboard.json`, sized for up to [MAX_HISTORY_LIMIT] entries. */
+        const val MAXIMUM_CLIPBOARD_FILE_BYTES: Int = 2 * 1024 * 1024
+
+        /** Snaps a requested clipboard limit to the allowed range and step. */
+        fun clampClipboardLimit(value: Int): Int =
+            (value.coerceIn(MIN_HISTORY_LIMIT, MAX_HISTORY_LIMIT) / HISTORY_LIMIT_STEP) * HISTORY_LIMIT_STEP
 
         /** Whether history could hold [text] at all; callers skip what fails instead of erroring. */
         fun canRecord(text: String): Boolean {

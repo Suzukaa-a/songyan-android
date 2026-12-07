@@ -8,6 +8,7 @@ enum class SettingsTarget(
     val id: String,
 ) {
     HOME("home"),
+    ADD_SCHEME("add_scheme"),
     QUICK_CONTENT("quick_content"),
 
     /** The phrases page with the "add phrase" dialog already open. */

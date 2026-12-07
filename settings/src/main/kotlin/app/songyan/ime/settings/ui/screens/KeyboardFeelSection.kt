@@ -1,8 +1,18 @@
 package app.songyan.ime.settings.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -10,6 +20,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,12 +41,14 @@ import app.songyan.ime.settings.state.SettingsPreferences
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
+import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
+import kotlinx.coroutines.delay
 
 /** What the keyboard-feel rows show; read from the same preferences the keyboard reads. */
 data class KeyboardFeelState(
     val keyHeight: String = SettingsPreferences.DEFAULT_KEY_HEIGHT,
-    val bottomGapDp: Int = 0,
+    val bottomGapDp: Int? = null,
     val longPressDelayMs: Int? = null,
     val showSwitchKey: Boolean = false,
     val keyPreview: Boolean = true,
@@ -46,6 +60,7 @@ data class KeyboardFeelState(
     val oneHand: String = "off",
     val oneHandWidthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT,
     val cursorSwipeAnywhere: Boolean = false,
+    val glideTyping: Boolean = false,
     val keyGapScaling: Boolean = true,
     /** Days between automatic learning copies; 0 is off. */
     val learningSnapshotDays: Int = SettingsPreferences.LEARNING_SNAPSHOT_DEFAULT_DAYS,
@@ -60,21 +75,219 @@ data class KeyboardFeelState(
     val readingPlacement: String = SettingsPreferences.DEFAULT_READING_PLACEMENT,
 )
 
-/** Key height, one-handed mode, key preview and release vibration: the keyboard's physical feel. */
+/** Key height, bottom gap, one-handed mode, flick, and key feel on phone-first screens. */
 @Composable
 fun KeyboardFeelSection(
     state: KeyboardFeelState,
     onKeyHeight: (String) -> Unit,
-    onBottomGap: (Int) -> Unit = {},
+    onBottomGap: (Int?) -> Unit = {},
     onLongPressDelay: (Int?) -> Unit = {},
     onOneHand: (String) -> Unit,
     onOneHandWidth: (Int) -> Unit = {},
+    onOpenLargeScreen: () -> Unit = {},
     onCursorSwipeAnywhere: (Boolean) -> Unit = {},
+    showGlideTyping: Boolean = false,
+    onGlideTyping: (Boolean) -> Unit = {},
     onKeyPreview: (Boolean) -> Unit,
     onKeyFlickDirection: (String) -> Unit = {},
     onDoubleSpacePeriod: (Boolean) -> Unit = {},
     onDeleteSwipe: (Boolean) -> Unit = {},
-    onReleaseHaptic: (Boolean) -> Unit,
+    scrollState: ScrollState? = null,
+    highlightKey: String? = null,
+    onHighlightConsumed: () -> Unit = {},
+) {
+    var oneHandWidthOpen by rememberSaveable { mutableStateOf(false) }
+    if (oneHandWidthOpen) {
+        ValueSliderDialog(
+            title = stringResource(R.string.options_one_hand_width_title),
+            range =
+                KeyboardOneHandLayoutPolicy.MINIMUM_WIDTH_PERCENT..KeyboardOneHandLayoutPolicy.MAXIMUM_WIDTH_PERCENT,
+            step = 1,
+            initial = state.oneHandWidthPercent,
+            label = { stringResource(R.string.options_one_hand_width_value, it) },
+            onConfirm = onOneHandWidth,
+            onDismiss = { oneHandWidthOpen = false },
+            resetLabel =
+                stringResource(R.string.options_reset_default).takeIf {
+                    state.oneHandWidthPercent != KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
+                },
+            onReset = { onOneHandWidth(KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT) },
+        )
+    }
+    var bottomGapOpen by rememberSaveable { mutableStateOf(false) }
+    var longPressOpen by rememberSaveable { mutableStateOf(false) }
+    if (bottomGapOpen) {
+        BottomGapDialog(
+            stored = state.bottomGapDp,
+            onConfirm = onBottomGap,
+            onDismiss = { bottomGapOpen = false },
+        )
+    }
+    if (longPressOpen) {
+        ValueSliderDialog(
+            title = stringResource(R.string.options_long_press_title),
+            range = SettingsPreferences.LONG_PRESS_MIN_MS..SettingsPreferences.LONG_PRESS_MAX_MS,
+            step = SettingsPreferences.LONG_PRESS_STEP_MS,
+            initial = state.longPressDelayMs ?: DEFAULT_LONG_PRESS_START_MS,
+            label = { stringResource(R.string.options_long_press_value, it) },
+            onConfirm = { onLongPressDelay(it) },
+            onDismiss = { longPressOpen = false },
+            resetLabel = stringResource(R.string.options_follow_system).takeIf { state.longPressDelayMs != null },
+            onReset = { onLongPressDelay(null) },
+        )
+    }
+    Column {
+        HighlightableSection("key_height", highlightKey, scrollState, onHighlightConsumed) {
+            Column {
+                SectionHeader(stringResource(R.string.options_key_height_section))
+                for (height in SettingsPreferences.KEY_HEIGHTS) {
+                    RadioRow(
+                        title =
+                            stringResource(
+                                when (height) {
+                                    "compact" -> R.string.options_key_height_compact
+                                    "tall" -> R.string.options_key_height_tall
+                                    else -> R.string.options_key_height_standard
+                                },
+                            ),
+                        selected = state.keyHeight == height,
+                        onClick = { onKeyHeight(height) },
+                    )
+                }
+            }
+        }
+
+        HighlightableSection("bottom_gap", highlightKey, scrollState, onHighlightConsumed) {
+            SettingsRow(
+                title = stringResource(R.string.options_bottom_gap_title),
+                subtitle =
+                    when (val gap = state.bottomGapDp) {
+                        null -> stringResource(R.string.options_bottom_gap_auto)
+                        0 -> stringResource(R.string.options_bottom_gap_none)
+                        else -> stringResource(R.string.options_bottom_gap_value, gap)
+                    },
+                onClick = { bottomGapOpen = true },
+            )
+        }
+
+        HighlightableSection("one_hand", highlightKey, scrollState, onHighlightConsumed) {
+            Column {
+                SectionHeader(stringResource(R.string.options_one_hand_section))
+                for (mode in SettingsPreferences.ONE_HAND_MODES) {
+                    RadioRow(
+                        title =
+                            stringResource(
+                                when (mode) {
+                                    "left" -> R.string.options_one_hand_left
+                                    "right" -> R.string.options_one_hand_right
+                                    else -> R.string.options_one_hand_off
+                                },
+                            ),
+                        selected = state.oneHand == mode,
+                        onClick = { onOneHand(mode) },
+                    )
+                }
+                if (state.oneHand != "off") {
+                    SettingsRow(
+                        title = stringResource(R.string.options_one_hand_width_title),
+                        subtitle = stringResource(R.string.options_one_hand_width_value, state.oneHandWidthPercent),
+                        onClick = { oneHandWidthOpen = true },
+                    )
+                }
+            }
+        }
+
+        SettingsRow(
+            title = stringResource(R.string.options_large_screen_title),
+            subtitle = stringResource(R.string.options_large_screen_subtitle),
+            onClick = onOpenLargeScreen,
+        )
+
+        HighlightableSection("key_flick", highlightKey, scrollState, onHighlightConsumed) {
+            Column {
+                SectionHeader(stringResource(R.string.options_key_flick_title))
+                Text(
+                    text = stringResource(R.string.options_key_flick_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                for (direction in SettingsPreferences.FLICK_DIRECTIONS) {
+                    RadioRow(
+                        title =
+                            stringResource(
+                                when (direction) {
+                                    "up" -> R.string.options_key_flick_up
+                                    "down" -> R.string.options_key_flick_down
+                                    else -> R.string.options_key_flick_off
+                                },
+                            ),
+                        selected = state.keyFlickDirection == direction,
+                        onClick = { onKeyFlickDirection(direction) },
+                    )
+                }
+            }
+        }
+
+        SectionHeader(stringResource(R.string.options_key_feel_section))
+        HighlightableSection("long_press", highlightKey, scrollState, onHighlightConsumed) {
+            SettingsRow(
+                title = stringResource(R.string.options_long_press_title),
+                subtitle =
+                    state.longPressDelayMs?.let { stringResource(R.string.options_long_press_value, it) }
+                        ?: stringResource(R.string.options_follow_system),
+                onClick = { longPressOpen = true },
+            )
+        }
+        HighlightableSection("double_space", highlightKey, scrollState, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_double_space_title),
+                subtitle = stringResource(R.string.options_double_space_body),
+                checked = state.doubleSpacePeriod,
+                onCheckedChange = onDoubleSpacePeriod,
+            )
+        }
+        HighlightableSection("delete_swipe", highlightKey, scrollState, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_delete_swipe_title),
+                subtitle = stringResource(R.string.options_delete_swipe_body),
+                checked = state.deleteSwipe,
+                onCheckedChange = onDeleteSwipe,
+            )
+        }
+        if (showGlideTyping) {
+            HighlightableSection("glide_typing", highlightKey, scrollState, onHighlightConsumed) {
+                SwitchRow(
+                    title = stringResource(R.string.options_glide_typing_title),
+                    subtitle = stringResource(R.string.options_glide_typing_body),
+                    checked = state.glideTyping,
+                    onCheckedChange = onGlideTyping,
+                )
+            }
+        }
+        HighlightableSection("cursor_swipe", highlightKey, scrollState, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_cursor_swipe_title),
+                subtitle = stringResource(R.string.options_cursor_swipe_body),
+                checked = state.cursorSwipeAnywhere,
+                onCheckedChange = onCursorSwipeAnywhere,
+            )
+        }
+        HighlightableSection("key_preview", highlightKey, scrollState, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_key_preview_title),
+                subtitle = stringResource(R.string.options_key_preview_body),
+                checked = state.keyPreview,
+                onCheckedChange = onKeyPreview,
+            )
+        }
+    }
+}
+
+/** Dedicated sub-page for tablet / foldable keyboard positioning, splitting, and side margins. */
+@Composable
+fun LargeScreenOptionsScreen(
+    state: KeyboardFeelState,
     onWidePosition: (String) -> Unit = {},
     onWidePositionCustom: (Int) -> Unit = {},
     onSplitMode: (String) -> Unit = {},
@@ -83,6 +296,7 @@ fun KeyboardFeelSection(
     onMiddleGap: (Int) -> Unit = {},
     onNineKeyCandidateSide: (String) -> Unit = {},
     onSideMargin: (Int) -> Unit = {},
+    onBack: (() -> Unit)?,
 ) {
     var splitWidthOpen by rememberSaveable { mutableStateOf(false) }
     var marginWidthOpen by rememberSaveable { mutableStateOf(false) }
@@ -144,273 +358,228 @@ fun KeyboardFeelSection(
             onDismiss = { sideMarginOpen = false },
             resetLabel =
                 stringResource(R.string.options_reset_default).takeIf {
-                    state.sideMarginPerMille !=
-                        SettingsPreferences.SIDE_MARGIN_DEFAULT_PER_MILLE
+                    state.sideMarginPerMille != SettingsPreferences.SIDE_MARGIN_DEFAULT_PER_MILLE
                 },
             onReset = { onSideMargin(SettingsPreferences.SIDE_MARGIN_DEFAULT_PER_MILLE) },
         )
     }
-    var oneHandWidthOpen by rememberSaveable { mutableStateOf(false) }
-    if (oneHandWidthOpen) {
-        ValueSliderDialog(
-            title = stringResource(R.string.options_one_hand_width_title),
-            range =
-                KeyboardOneHandLayoutPolicy.MINIMUM_WIDTH_PERCENT..KeyboardOneHandLayoutPolicy.MAXIMUM_WIDTH_PERCENT,
-            step = 1,
-            initial = state.oneHandWidthPercent,
-            label = { stringResource(R.string.options_one_hand_width_value, it) },
-            onConfirm = onOneHandWidth,
-            onDismiss = { oneHandWidthOpen = false },
-            resetLabel =
-                stringResource(R.string.options_reset_default).takeIf {
-                    state.oneHandWidthPercent != KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
-                },
-            onReset = { onOneHandWidth(KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT) },
-        )
-    }
-    var bottomGapOpen by rememberSaveable { mutableStateOf(false) }
-    var longPressOpen by rememberSaveable { mutableStateOf(false) }
-    if (bottomGapOpen) {
-        ValueSliderDialog(
-            title = stringResource(R.string.options_bottom_gap_title),
-            range = 0..SettingsPreferences.BOTTOM_GAP_MAX_DP,
-            step = SettingsPreferences.BOTTOM_GAP_STEP_DP,
-            initial = state.bottomGapDp,
-            label = { stringResource(R.string.options_bottom_gap_value, it) },
-            onConfirm = onBottomGap,
-            onDismiss = { bottomGapOpen = false },
-            resetLabel = null,
-            onReset = {},
-        )
-    }
-    if (longPressOpen) {
-        ValueSliderDialog(
-            title = stringResource(R.string.options_long_press_title),
-            range = SettingsPreferences.LONG_PRESS_MIN_MS..SettingsPreferences.LONG_PRESS_MAX_MS,
-            step = SettingsPreferences.LONG_PRESS_STEP_MS,
-            initial = state.longPressDelayMs ?: DEFAULT_LONG_PRESS_START_MS,
-            label = { stringResource(R.string.options_long_press_value, it) },
-            onConfirm = { onLongPressDelay(it) },
-            onDismiss = { longPressOpen = false },
-            resetLabel = stringResource(R.string.options_follow_system).takeIf { state.longPressDelayMs != null },
-            onReset = { onLongPressDelay(null) },
-        )
-    }
-    Column {
-        SectionHeader(stringResource(R.string.options_key_height_section))
-        for (height in SettingsPreferences.KEY_HEIGHTS) {
-            RadioRow(
-                title =
-                    stringResource(
-                        when (height) {
-                            "compact" -> R.string.options_key_height_compact
-                            "tall" -> R.string.options_key_height_tall
-                            else -> R.string.options_key_height_standard
-                        },
-                    ),
-                selected = state.keyHeight == height,
-                onClick = { onKeyHeight(height) },
+    SettingsScaffold(
+        title = stringResource(R.string.options_large_screen_title),
+        onBack = onBack,
+    ) { innerPadding ->
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 16.dp),
+        ) {
+            SectionHeader(stringResource(R.string.options_wide_position_section))
+            Text(
+                text = stringResource(R.string.options_wide_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
-        }
+            for (position in SettingsPreferences.WIDE_POSITIONS) {
+                RadioRow(
+                    title =
+                        stringResource(
+                            when (position) {
+                                "left" -> R.string.options_wide_position_left
+                                "right" -> R.string.options_wide_position_right
+                                "custom" -> R.string.options_wide_position_custom
+                                else -> R.string.options_wide_position_center
+                            },
+                        ),
+                    subtitle =
+                        if (position == "custom") {
+                            stringResource(R.string.options_wide_position_value, state.widePositionCustom)
+                        } else {
+                            null
+                        },
+                    selected = state.widePosition == position,
+                    onClick = { onWidePosition(position) },
+                )
+            }
+            if (state.widePosition == "custom") {
+                WidePositionCustomControls(percent = state.widePositionCustom, onChange = onWidePositionCustom)
+            }
 
-        SettingsRow(
-            title = stringResource(R.string.options_bottom_gap_title),
-            subtitle =
-                if (state.bottomGapDp == 0) {
-                    stringResource(R.string.options_bottom_gap_none)
-                } else {
-                    stringResource(R.string.options_bottom_gap_value, state.bottomGapDp)
-                },
-            onClick = { bottomGapOpen = true },
-        )
+            SectionHeader(stringResource(R.string.options_nine_key_side_section))
+            Text(
+                text = stringResource(R.string.options_nine_key_side_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            for (side in listOf("left", "right", "off")) {
+                RadioRow(
+                    title =
+                        stringResource(
+                            when (side) {
+                                "left" -> R.string.options_nine_key_side_left
+                                "right" -> R.string.options_nine_key_side_right
+                                else -> R.string.options_nine_key_side_off
+                            },
+                        ),
+                    selected = state.nineKeyCandidateSide == side,
+                    onClick = { onNineKeyCandidateSide(side) },
+                )
+            }
 
-        SectionHeader(stringResource(R.string.options_one_hand_section))
-        for (mode in SettingsPreferences.ONE_HAND_MODES) {
-            RadioRow(
-                title =
-                    stringResource(
+            SectionHeader(stringResource(R.string.options_split_section))
+            for (mode in SettingsPreferences.SPLIT_MODES) {
+                RadioRow(
+                    title =
+                        stringResource(
+                            when (mode) {
+                                "on" -> R.string.options_split_on
+                                "off" -> R.string.options_split_off
+                                else -> R.string.options_split_layout
+                            },
+                        ),
+                    subtitle =
                         when (mode) {
-                            "left" -> R.string.options_one_hand_left
-                            "right" -> R.string.options_one_hand_right
-                            else -> R.string.options_one_hand_off
+                            "on" -> stringResource(R.string.options_split_on_body)
+                            "layout" -> stringResource(R.string.options_split_layout_body)
+                            else -> null
                         },
-                    ),
-                selected = state.oneHand == mode,
-                onClick = { onOneHand(mode) },
+                    selected = state.splitMode == mode,
+                    onClick = { onSplitMode(mode) },
+                )
+            }
+            SettingsRow(
+                title = stringResource(R.string.options_split_width_title),
+                subtitle = stringResource(R.string.options_split_width_subtitle, state.splitWidthDp),
+                onClick = { splitWidthOpen = true },
             )
-        }
-        SettingsRow(
-            title = stringResource(R.string.options_one_hand_width_title),
-            subtitle = stringResource(R.string.options_one_hand_width_value, state.oneHandWidthPercent),
-            onClick = { oneHandWidthOpen = true },
-        )
-
-        SectionHeader(stringResource(R.string.options_wide_position_section))
-        Text(
-            text = stringResource(R.string.options_wide_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        for (position in SettingsPreferences.WIDE_POSITIONS) {
-            RadioRow(
-                title =
-                    stringResource(
-                        when (position) {
-                            "left" -> R.string.options_wide_position_left
-                            "right" -> R.string.options_wide_position_right
-                            "custom" -> R.string.options_wide_position_custom
-                            else -> R.string.options_wide_position_center
-                        },
-                    ),
+            SettingsRow(
+                title = stringResource(R.string.options_margin_width_title),
+                subtitle = stringResource(R.string.options_margin_width_subtitle, state.marginWidthDp),
+                onClick = { marginWidthOpen = true },
+            )
+            SettingsRow(
+                title = stringResource(R.string.options_middle_gap_title),
+                subtitle = stringResource(R.string.options_middle_gap_subtitle, state.middleGapPercent * 10),
+                onClick = { middleGapOpen = true },
+            )
+            SettingsRow(
+                title = stringResource(R.string.options_side_margin_title),
                 subtitle =
-                    if (position == "custom") {
-                        stringResource(R.string.options_wide_position_value, state.widePositionCustom)
+                    if (state.sideMarginPerMille == 0) {
+                        stringResource(R.string.options_side_margin_none)
                     } else {
-                        null
+                        stringResource(R.string.options_side_margin_value, percentText(state.sideMarginPerMille))
                     },
-                selected = state.widePosition == position,
-                onClick = { onWidePosition(position) },
+                onClick = { sideMarginOpen = true },
             )
         }
-        if (state.widePosition == "custom") {
-            WidePositionCustomControls(percent = state.widePositionCustom, onChange = onWidePositionCustom)
-        }
+    }
+}
 
-        SectionHeader(stringResource(R.string.options_nine_key_side_section))
-        Text(
-            text = stringResource(R.string.options_nine_key_side_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        for (side in listOf("left", "right", "off")) {
-            RadioRow(
-                title =
-                    stringResource(
-                        when (side) {
-                            "left" -> R.string.options_nine_key_side_left
-                            "right" -> R.string.options_nine_key_side_right
-                            else -> R.string.options_nine_key_side_off
+/**
+ * Dialog for choosing automatic bottom-gap adaptation vs. a manual stepped dp value.
+ * Opening when set to Auto keeps Auto selected so confirming never silently overwrites it.
+ */
+@Composable
+private fun BottomGapDialog(
+    stored: Int?,
+    onConfirm: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val range = 0..SettingsPreferences.BOTTOM_GAP_MAX_DP
+    val step = SettingsPreferences.BOTTOM_GAP_STEP_DP
+    var autoMode by rememberSaveable(stored) { mutableStateOf(stored == null) }
+    var manualValue by rememberSaveable(stored) {
+        mutableIntStateOf((stored ?: DEFAULT_BOTTOM_GAP_START_DP).coerceIn(range))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.options_bottom_gap_title)) },
+        text = {
+            Column {
+                SwitchRow(
+                    title = stringResource(R.string.options_bottom_gap_auto),
+                    subtitle = stringResource(R.string.options_bottom_gap_auto_body),
+                    checked = autoMode,
+                    onCheckedChange = { autoMode = it },
+                )
+                if (!autoMode) {
+                    Text(
+                        text =
+                            if (manualValue == 0) {
+                                stringResource(R.string.options_bottom_gap_none)
+                            } else {
+                                stringResource(R.string.options_bottom_gap_value, manualValue)
+                            },
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                    Slider(
+                        value = manualValue.toFloat(),
+                        onValueChange = {
+                            manualValue =
+                                (Math.round((it - range.first) / step) * step + range.first).coerceIn(range)
                         },
-                    ),
-                selected = state.nineKeyCandidateSide == side,
-                onClick = { onNineKeyCandidateSide(side) },
-            )
-        }
+                        valueRange = range.first.toFloat()..range.last.toFloat(),
+                        steps = (range.last - range.first) / step - 1,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onConfirm(if (autoMode) null else manualValue)
+                onDismiss()
+            }) { Text(stringResource(R.string.action_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
 
-        SectionHeader(stringResource(R.string.options_split_section))
-        for (mode in SettingsPreferences.SPLIT_MODES) {
-            RadioRow(
-                title =
-                    stringResource(
-                        when (mode) {
-                            "on" -> R.string.options_split_on
-                            "off" -> R.string.options_split_off
-                            else -> R.string.options_split_layout
-                        },
-                    ),
-                subtitle =
-                    when (mode) {
-                        "on" -> stringResource(R.string.options_split_on_body)
-                        "layout" -> stringResource(R.string.options_split_layout_body)
-                        else -> null
-                    },
-                selected = state.splitMode == mode,
-                onClick = { onSplitMode(mode) },
-            )
+/** Scrolls this section into view and pulses a brief highlight when [highlightKey] matches [anchor]. */
+@Composable
+internal fun HighlightableSection(
+    anchor: String,
+    highlightKey: String?,
+    @Suppress("UNUSED_PARAMETER") scrollState: ScrollState?,
+    onConsumed: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val requester = remember { BringIntoViewRequester() }
+    var pulsing by remember { mutableStateOf(false) }
+    LaunchedEffect(highlightKey) {
+        if (highlightKey == anchor) {
+            requester.bringIntoView()
+            pulsing = true
+            delay(1100)
+            pulsing = false
+            onConsumed()
         }
-        SettingsRow(
-            title = stringResource(R.string.options_split_width_title),
-            subtitle = stringResource(R.string.options_split_width_subtitle, state.splitWidthDp),
-            onClick = { splitWidthOpen = true },
-        )
-        SettingsRow(
-            title = stringResource(R.string.options_margin_width_title),
-            subtitle = stringResource(R.string.options_margin_width_subtitle, state.marginWidthDp),
-            onClick = { marginWidthOpen = true },
-        )
-        SettingsRow(
-            title = stringResource(R.string.options_middle_gap_title),
-            subtitle = stringResource(R.string.options_middle_gap_subtitle, state.middleGapPercent * 10),
-            onClick = { middleGapOpen = true },
-        )
-        SettingsRow(
-            title = stringResource(R.string.options_side_margin_title),
-            subtitle =
-                if (state.sideMarginPerMille == 0) {
-                    stringResource(R.string.options_side_margin_none)
-                } else {
-                    stringResource(R.string.options_side_margin_value, percentText(state.sideMarginPerMille))
-                },
-            onClick = { sideMarginOpen = true },
-        )
-
-        SectionHeader(stringResource(R.string.options_key_flick_title))
-        Text(
-            text = stringResource(R.string.options_key_flick_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        for (direction in SettingsPreferences.FLICK_DIRECTIONS) {
-            RadioRow(
-                title =
-                    stringResource(
-                        when (direction) {
-                            "up" -> R.string.options_key_flick_up
-                            "down" -> R.string.options_key_flick_down
-                            else -> R.string.options_key_flick_off
-                        },
-                    ),
-                selected = state.keyFlickDirection == direction,
-                onClick = { onKeyFlickDirection(direction) },
-            )
-        }
-
-        SectionHeader(stringResource(R.string.options_key_feel_section))
-        SettingsRow(
-            title = stringResource(R.string.options_long_press_title),
-            subtitle =
-                state.longPressDelayMs?.let { stringResource(R.string.options_long_press_value, it) }
-                    ?: stringResource(R.string.options_follow_system),
-            onClick = { longPressOpen = true },
-        )
-        SwitchRow(
-            title = stringResource(R.string.options_double_space_title),
-            subtitle = stringResource(R.string.options_double_space_body),
-            checked = state.doubleSpacePeriod,
-            onCheckedChange = onDoubleSpacePeriod,
-        )
-        SwitchRow(
-            title = stringResource(R.string.options_delete_swipe_title),
-            subtitle = stringResource(R.string.options_delete_swipe_body),
-            checked = state.deleteSwipe,
-            onCheckedChange = onDeleteSwipe,
-        )
-        SwitchRow(
-            title = stringResource(R.string.options_cursor_swipe_title),
-            subtitle = stringResource(R.string.options_cursor_swipe_body),
-            checked = state.cursorSwipeAnywhere,
-            onCheckedChange = onCursorSwipeAnywhere,
-        )
-        SwitchRow(
-            title = stringResource(R.string.options_key_preview_title),
-            subtitle = stringResource(R.string.options_key_preview_body),
-            checked = state.keyPreview,
-            onCheckedChange = onKeyPreview,
-        )
-        SwitchRow(
-            title = stringResource(R.string.options_release_haptic_title),
-            subtitle = stringResource(R.string.options_release_haptic_body),
-            checked = state.releaseHaptic,
-            onCheckedChange = onReleaseHaptic,
-        )
+    }
+    val tint by animateColorAsState(
+        targetValue =
+            if (pulsing) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 350),
+        label = "searchHighlight",
+    )
+    Box(
+        modifier =
+            Modifier
+                .bringIntoViewRequester(requester)
+                .background(tint),
+    ) {
+        content()
     }
 }
 
 /** Where the long-press slider starts while the delay still follows the system; near the usual system value. */
 private const val DEFAULT_LONG_PRESS_START_MS = 400
+
+/** Where the bottom-gap slider starts while set to automatic; a comfortable chin height on gesture-only phones. */
+private const val DEFAULT_BOTTOM_GAP_START_DP = 24
 
 /**
  * A slider in a dialog for one stepped number. The value is applied on confirm, so a half-dragged

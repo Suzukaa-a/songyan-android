@@ -158,6 +158,15 @@
     <string name="options_double_space_body">输入英文单词后，连按两次空格会变成句号加空格。</string>
     <string name="options_delete_swipe_title">左滑删除键选择文字</string>
     <string name="options_delete_swipe_body">按住删除键向左滑，选中要删的文字，松手删除。</string>
+    <string name="options_glide_typing_title">滑行输入</string>
+    <string name="options_glide_typing_body">在松烟拼音的 26 键布局上连滑字母输入全拼、双拼或英文。开启后将关闭「横滑移动光标」，空格键仍可滑动移光标。</string>
+    <string name="search_keywords_glide">滑行 滑动 手势 连续输入 swipe glide</string>
+    <string name="options_large_screen_title">大屏与拆分</string>
+    <string name="options_large_screen_subtitle">平板与折叠屏的键盘位置、拆分方式与两侧留白</string>
+    <string name="options_toolbar_section">工具栏</string>
+    <string name="shuangpin_status_off">已关闭</string>
+    <string name="shuangpin_status_on">已开启 · %1$s</string>
+    <string name="install_picker_more_methods">更多输入方式（%1$d）</string>
     <string name="options_cursor_swipe_title">横滑移动光标</string>
     <string name="options_cursor_swipe_body">没在打字时，在键盘上左右拖动来移动光标。</string>
     <string name="options_key_preview_title">按键预览</string>
@@ -167,6 +176,8 @@
     <string name="options_long_press_title">长按延迟</string>
     <string name="options_long_press_value">%1$d 毫秒</string>
     <string name="options_bottom_gap_title">底部留白</string>
+    <string name="options_bottom_gap_auto">自动</string>
+    <string name="options_bottom_gap_auto_body">按系统导航栏高度自动适配</string>
     <string name="options_bottom_gap_none">无</string>
     <string name="options_bottom_gap_value">%1$d dp</string>
     <string name="schemes_methods_section">输入方式</string>

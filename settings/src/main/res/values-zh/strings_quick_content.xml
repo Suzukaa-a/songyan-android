@@ -9,6 +9,9 @@
     <string name="quick_content_clipboard_section">剪贴板历史</string>
     <string name="quick_content_clipboard_switch">记录剪贴板历史</string>
     <string name="quick_content_clipboard_body">复制的文字会保存在本机，最多 %1$d 条。密码不会被记录。</string>
+    <string name="quick_content_clipboard_limit_title">条目上限</string>
+    <string name="quick_content_clipboard_limit_value">最多 %1$d 条</string>
+    <string name="quick_content_clipboard_limit_reset">恢复默认</string>
     <string name="quick_content_clipboard_empty">还没有记录。</string>
     <string name="quick_content_clipboard_clear">清空历史</string>
     <string name="quick_content_clipboard_clear_title">清空剪贴板历史？</string>

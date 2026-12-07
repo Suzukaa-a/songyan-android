@@ -164,8 +164,20 @@ internal suspend fun KeyboardController.dispatch(
                 }
                 render()
             }
-            LayoutActionKind.CLEAR_INPUT -> active?.discardComposition()
-            LayoutActionKind.BACKSPACE ->
+            LayoutActionKind.CLEAR_INPUT -> {
+                lastGlideComposing = false
+                lastGlideEnglishCommit = null
+                active?.discardComposition()
+            }
+            LayoutActionKind.BACKSPACE -> {
+                if (tryUndoGlideOnBackspace(active)) {
+                    BackspaceTrace.record(
+                        BackspaceTrace.Event.EDITOR_DELETE,
+                        composing =
+                            active?.snapshot?.isComposing == true,
+                    )
+                    return
+                }
                 if (active?.snapshot?.isComposing ==
                     true
                 ) {
@@ -193,7 +205,10 @@ internal suspend fun KeyboardController.dispatch(
                     callbacks.delete()
                     noteBackspaceForEnglishWord()
                 }
-            LayoutActionKind.ENTER ->
+            }
+            LayoutActionKind.ENTER -> {
+                lastGlideComposing = false
+                lastGlideEnglishCommit = null
                 if (active?.snapshot?.isComposing ==
                     true
                 ) {
@@ -203,13 +218,19 @@ internal suspend fun KeyboardController.dispatch(
                     if (!fieldStillCurrent()) return
                     callbacks.action()
                 }
-            LayoutActionKind.SPACE ->
+            }
+            LayoutActionKind.SPACE -> {
+                lastGlideComposing = false
+                lastGlideEnglishCommit = null
                 if (active != null) {
                     typeSpace(active, spaceArmedAt)
                 } else {
                     callbacks.commit(" ", false)
                 }
+            }
             LayoutActionKind.CODE -> {
+                lastGlideComposing = false
+                lastGlideEnglishCommit = null
                 val text = action.value ?: return
                 // The merged pads' separator only splits a composition; idle, it types nothing.
                 if (page == null &&
@@ -229,6 +250,8 @@ internal suspend fun KeyboardController.dispatch(
                 }
             }
             LayoutActionKind.LITERAL -> {
+                lastGlideComposing = false
+                lastGlideEnglishCommit = null
                 val text = action.literalValue(asciiMarksNow) ?: return
                 if (t9FirstKey &&
                     layoutKind == KeyboardLayoutKind.PHONE9 &&

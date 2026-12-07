@@ -7,14 +7,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -195,43 +203,77 @@ fun ImportStatusContent(
     }
 }
 
-/** 选择键盘: every input method of the package with the layouts it can have, the default ticked. */
+/** 选择键盘: primary input method expanded, with unchecked secondary methods collapsed behind a toggle. */
 @Composable
 private fun InstallPickerContent(
     picker: InstallPicker,
     onToggle: (String) -> Unit,
 ) {
+    val primaryGroups = picker.groups.take(1)
+    val extraGroups = picker.groups.drop(1)
+    val anyExtraChecked = extraGroups.any { group -> group.keyboards.any { it.keyboard.id in picker.checked } }
+    var showMore by rememberSaveable(picker.groups.map { it.schemeId }) { mutableStateOf(anyExtraChecked) }
+
     Column(modifier = Modifier.padding(top = 12.dp, end = 8.dp)) {
         Text(stringResource(R.string.install_picker_title), style = MaterialTheme.typography.titleSmall)
-        for (group in picker.groups) {
-            Text(
-                text = group.schemeName.ifEmpty { group.schemeId },
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            for (row in group.keyboards) {
-                val checked = row.keyboard.id in picker.checked
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = checked,
-                                role = Role.Checkbox,
-                                onValueChange = { onToggle(row.keyboard.id) },
-                            ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = checked, onCheckedChange = null)
-                    Column(modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
-                        Text(row.layoutName.text(), style = MaterialTheme.typography.bodyMedium)
-                        if (row.missingCodes.isNotEmpty()) {
-                            Text(
-                                stringResource(R.string.keyboards_missing_codes, row.missingCodes.joinToString(" ")),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
+        for (group in primaryGroups) {
+            InstallPickerGroup(group = group, checkedIds = picker.checked, onToggle = onToggle)
+        }
+        if (extraGroups.isNotEmpty()) {
+            TextButton(
+                onClick = { showMore = !showMore },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.install_picker_more_methods, extraGroups.size),
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (showMore) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                )
+            }
+            if (showMore) {
+                for (group in extraGroups) {
+                    InstallPickerGroup(group = group, checkedIds = picker.checked, onToggle = onToggle)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstallPickerGroup(
+    group: app.songyan.ime.settings.state.KeyboardGroup,
+    checkedIds: Set<String>,
+    onToggle: (String) -> Unit,
+) {
+    Text(
+        text = group.schemeName.ifEmpty { group.schemeId },
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    for (row in group.keyboards) {
+        val checked = row.keyboard.id in checkedIds
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = checked,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggle(row.keyboard.id) },
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null)
+            Column(modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
+                Text(row.layoutName.text(), style = MaterialTheme.typography.bodyMedium)
+                if (row.missingCodes.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.keyboards_missing_codes, row.missingCodes.joinToString(" ")),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         }

@@ -510,13 +510,31 @@ internal object KeyboardPages {
                 config.englishDirectInput -> englishRows()
                 else -> drawnRows(chineseRows(config, main, footer), config)
             }
-        // A password field has no candidates to peek at, so its digits get a row of their own.
+        // A password field has no candidates to peek at, so its digits get a row of their own;
+        // strip redundant 1-0 corner hints from the top letter row so digits are not shown twice.
         val digitRows = if (config.field == FieldKind.PASSWORD) listOf(digitRow()) else emptyList()
+        val effectiveRows =
+            if (digitRows.isNotEmpty() && rows.isNotEmpty()) {
+                val strippedFirst =
+                    LayoutRow(
+                        rows.first().keys.map { key ->
+                            val hint = key.secondaryLabel
+                            if (hint != null && hint.length == 1 && hint[0] in '0'..'9') {
+                                key.copy(secondaryLabel = null)
+                            } else {
+                                key
+                            }
+                        },
+                    )
+                listOf(strippedFirst) + rows.drop(1)
+            } else {
+                rows
+            }
         val cuts =
             if (authoredEnglish != null) {
                 LayoutSplitConfiguration.resolving(authoredEnglish.split, main.split)
             } else {
-                handCuts(main, rows, digitRows.size) ?: main.split
+                handCuts(main, effectiveRows, digitRows.size) ?: main.split
             }
         val split = cuts?.let { pageSplit(it, main, config, authoredEnglish != null, digitRows, footer) }
         val definition =
@@ -524,7 +542,7 @@ internal object KeyboardPages {
                 id = if (authoredEnglish != null) authoredEnglish.id else "page.letters." + main.id,
                 name = "letters",
                 input = LayoutInput(builtinLayout = builtin(config.layout)),
-                rows = digitRows + rows + if (footer.isEmpty()) emptyList() else listOf(LayoutRow(footer)),
+                rows = digitRows + effectiveRows + if (footer.isEmpty()) emptyList() else listOf(LayoutRow(footer)),
                 split = split,
                 auxiliaryAreas = if (kanaBoard) main.auxiliaryAreas else null,
             )
@@ -752,8 +770,14 @@ internal object KeyboardPages {
     ): Pair<LayoutKey, LayoutKey> =
         when (config.field) {
             FieldKind.URL ->
-                FooterKeys.mark(":", listOf(".", "-", "_", "@")) to
-                    FooterKeys.mark("/", listOf(".", "?", "=", "&", "#"))
+                if (config.languageSwitch) {
+                    // 中/英 occupies besideMark, so keep `.` directly beside Space (with `:` on long press).
+                    FooterKeys.mark(".", listOf(":", "-", "_", "@")) to
+                        FooterKeys.mark("/", listOf(":", "?", "=", "&", "#"))
+                } else {
+                    FooterKeys.mark(":", listOf(".", "-", "_", "@")) to
+                        FooterKeys.mark("/", listOf(".", "?", "=", "&", "#"))
+                }
             FieldKind.EMAIL -> FooterKeys.mark("_", listOf("-", "+")) to FooterKeys.mark(".", listOf("-", "_"))
             FieldKind.PASSWORD -> FooterKeys.textMarks(config.inputLanguage, ascii = true)
             FieldKind.TEXT -> FooterKeys.textMarks(config.inputLanguage, ascii)

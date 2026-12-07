@@ -340,6 +340,14 @@ class InputSession(
         onUpdate?.invoke()
     }
 
+    /** Consumes a one-shot Shift (leaving Caps Lock untouched), e.g. after a glided English word. */
+    fun consumeOneShotShift() {
+        if (shiftState != ShiftState.ONCE) return
+        shiftState = ShiftState.OFF
+        shiftIsManual = false
+        onUpdate?.invoke()
+    }
+
     /**
      * Runs the drawn layouts on [folds] (see [KeyboardResourceSet.folds]). When the running layout's
      * companion changes with them, the engine moves to the new one, keeping the input method; a

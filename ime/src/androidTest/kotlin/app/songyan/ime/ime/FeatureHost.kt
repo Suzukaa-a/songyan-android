@@ -290,7 +290,7 @@ internal class FeatureHost(
     val colorModeFlow = MutableStateFlow("system")
     val hideToolbarFlow = MutableStateFlow(false)
     val toolbarLayoutFlow = MutableStateFlow("")
-    val bottomGapFlow = MutableStateFlow(0)
+    val bottomGapFlow = MutableStateFlow<Int?>(0)
     val longPressFlow = MutableStateFlow<Int?>(null)
     val switchKeyFlow = MutableStateFlow(false)
     val keyFlickFlow = MutableStateFlow(FlickDirection.UP.wire)

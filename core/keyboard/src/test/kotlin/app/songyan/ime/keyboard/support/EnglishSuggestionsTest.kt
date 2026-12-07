@@ -91,4 +91,29 @@ class EnglishSuggestionsTest {
             )
         assertEquals(listOf(0 to "a", 2 to "b", 4 to "c"), ABCSuggestionSlots.enginePredictions(snapshot, 3))
     }
+
+    @Test
+    fun learnsCustomEnglishWordsCasingAndPunctuationBoundaries() {
+        val model = EnglishNextWordModel()
+        val t = tracker(model)
+        t.note("emmmm ")
+        t.note("HyperOS.")
+        assertEquals(listOf("emmmm"), model.wordMatches("emm"))
+        assertEquals(listOf("HyperOS"), model.wordMatches("hyp"))
+        // Sentence-initial capitalization normalizes to lowercase so mid-sentence matches stay natural.
+        t.note("Songyan ")
+        assertEquals(listOf("songyan"), model.wordMatches("son"))
+        // Digits, single letters, and symbols are rejected by the guardrail.
+        assertEquals(false, model.learnWord("a"))
+        assertEquals(false, model.learnWord("pass123"))
+        assertEquals(false, model.learnWord("foo@bar"))
+    }
+
+    @Test
+    fun learnDisabledNeverRecordsSingleWordsEither() {
+        val model = EnglishNextWordModel()
+        val t = tracker(model)
+        t.note("secretword ", learn = false)
+        assertEquals(emptyList<String>(), model.wordMatches("sec"))
+    }
 }

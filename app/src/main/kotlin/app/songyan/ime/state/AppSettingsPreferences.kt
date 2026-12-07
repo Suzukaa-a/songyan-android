@@ -25,7 +25,7 @@ class AppSettingsPreferences(
     override val myKeyboards: Flow<UserKeyboards.Stored> = preferences.myKeyboards
 
     override val keyHeight: Flow<String> = preferences.keyHeight
-    override val bottomGapDp: Flow<Int> = preferences.bottomGapDp
+    override val bottomGapDp: Flow<Int?> = preferences.bottomGapDp
     override val longPressDelayMs: Flow<Int?> = preferences.longPressDelayMs
     override val showSwitchKey: Flow<Boolean> = preferences.showSwitchKey
     override val keyPreview: Flow<Boolean> = preferences.keyPreview
@@ -38,6 +38,7 @@ class AppSettingsPreferences(
     override val oneHand: Flow<String> = preferences.oneHand
     override val oneHandWidthPercent: Flow<Int> = preferences.oneHandWidthPercent
     override val cursorSwipeAnywhere: Flow<Boolean> = preferences.cursorSwipeAnywhere
+    override val glideTyping: Flow<Boolean> = preferences.glideTyping
     override val keyGapScaling: Flow<Boolean> = preferences.keyGapScaling
     override val learningSnapshotDays: Flow<Int> = preferences.learningSnapshotDays
 
@@ -88,7 +89,7 @@ class AppSettingsPreferences(
 
     override suspend fun setKeyHeight(value: String) = preferences.setKeyHeight(value)
 
-    override suspend fun setBottomGapDp(value: Int) = preferences.setBottomGapDp(value)
+    override suspend fun setBottomGapDp(value: Int?) = preferences.setBottomGapDp(value)
 
     override suspend fun setLongPressDelayMs(value: Int?) = preferences.setLongPressDelayMs(value)
 
@@ -113,6 +114,8 @@ class AppSettingsPreferences(
     override suspend fun setOneHandWidthPercent(value: Int) = preferences.setOneHandWidthPercent(value)
 
     override suspend fun setCursorSwipeAnywhere(value: Boolean) = preferences.setCursorSwipeAnywhere(value)
+
+    override suspend fun setGlideTyping(value: Boolean) = preferences.setGlideTyping(value)
 
     override suspend fun setKeyGapScaling(value: Boolean) = preferences.setKeyGapScaling(value)
 

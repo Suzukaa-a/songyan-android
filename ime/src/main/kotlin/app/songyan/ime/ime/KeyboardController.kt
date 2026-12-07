@@ -462,6 +462,25 @@ class KeyboardController(
     internal val englishWords = EnglishWordTracker(englishNextWords)
     internal var englishSuggestions = emptyList<String>()
 
+    /** Glide typing user preference and undo/alternate state (cleared on subsequent keys/field end). */
+    internal var glideTypingPref: Boolean = false
+    internal var lastGlideEnglishCommit: LastGlideEnglishCommit? = null
+    internal var lastGlideComposing: Boolean = false
+    internal var lastGlideSyllableCount: Int = 0
+
+    /** Merges persisted English learning into memory without blocking the caller's thread. */
+    fun loadEnglishMemory(snapshot: EnglishNextWordModel.Snapshot) {
+        englishNextWords.load(snapshot)
+    }
+
+    /** Returns an immutable snapshot of learned English words and bigrams for off-thread persistence. */
+    fun snapshotEnglishMemory(): EnglishNextWordModel.Snapshot = englishNextWords.snapshot()
+
+    /** Notifies the host whenever guarded English learning adds or updates an entry. */
+    fun setOnEnglishMemoryChanged(listener: (() -> Unit)?) {
+        englishNextWords.onChanged = listener
+    }
+
     /** The schema whose English translator answers completions; null until probed or when none does. */
     internal var englishWordSchemaId: String? = null
     internal var englishProbeSource: String? = null

@@ -54,6 +54,7 @@ fun TryOutField(
     onTyped: () -> Unit,
     modifier: Modifier = Modifier,
     kind: TryOutKind = TryOutKind.Text,
+    autoFocus: Boolean = false,
 ) {
     // The cursor is saved with the text: after a rotation the user carries on where they were typing.
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
@@ -66,8 +67,8 @@ fun TryOutField(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Read before the field attaches: its first focus callback reports "not focused".
     val refocus = remember { focused }
-    LaunchedEffect(Unit) {
-        if (refocus) focusRequester.requestFocus()
+    LaunchedEffect(autoFocus) {
+        if (refocus || autoFocus) focusRequester.requestFocus()
     }
     OutlinedCard(modifier = modifier.fillMaxWidth()) {
         BasicTextField(

@@ -29,8 +29,8 @@ interface SettingsPreferences {
     /** Portrait key row pitch: compact (52 dp), standard (56 dp) or tall (60 dp). */
     val keyHeight: Flow<String>
 
-    /** Extra empty band below the keys in dp, 0..[BOTTOM_GAP_MAX_DP] in [BOTTOM_GAP_STEP_DP] steps. */
-    val bottomGapDp: Flow<Int>
+    /** Extra empty band below the keys in dp, 0..[BOTTOM_GAP_MAX_DP] in [BOTTOM_GAP_STEP_DP] steps; null is automatic. */
+    val bottomGapDp: Flow<Int?>
 
     /** Key area width in dp above which the automatic split shows, in the [SPLIT_WIDTH_MIN_DP]..[SPLIT_WIDTH_MAX_DP] range. */
     val splitWidthDp: Flow<Int>
@@ -98,6 +98,11 @@ interface SettingsPreferences {
 
     suspend fun setCursorSwipeAnywhere(value: Boolean)
 
+    /** Glide typing across 26-key letter keys; mutually exclusive with [cursorSwipeAnywhere]. */
+    val glideTyping: Flow<Boolean>
+
+    suspend fun setGlideTyping(value: Boolean)
+
     /** Wide boards widen the skin's key gaps with their columns (on by default). */
     val keyGapScaling: Flow<Boolean>
 
@@ -152,7 +157,7 @@ interface SettingsPreferences {
 
     suspend fun setKeyHeight(value: String)
 
-    suspend fun setBottomGapDp(value: Int)
+    suspend fun setBottomGapDp(value: Int?)
 
     suspend fun setSplitWidthDp(value: Int)
 
@@ -305,7 +310,7 @@ class InMemorySettingsPreferences(
     private val deleteSwipeState = MutableStateFlow(false)
     private val hideToolbar = MutableStateFlow(false)
     private val release = MutableStateFlow(false)
-    private val bottomGap = MutableStateFlow(0)
+    private val bottomGap = MutableStateFlow<Int?>(null)
     private val splitWidth = MutableStateFlow(SettingsPreferences.SPLIT_WIDTH_DEFAULT_DP)
     private val marginWidth = MutableStateFlow(SettingsPreferences.SPLIT_WIDTH_DEFAULT_DP)
     private val sideMargin = MutableStateFlow(SettingsPreferences.SIDE_MARGIN_DEFAULT_PER_MILLE)
@@ -314,6 +319,7 @@ class InMemorySettingsPreferences(
     private val hand = MutableStateFlow("off")
     private val handWidth = MutableStateFlow(KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT)
     private val cursorSwipe = MutableStateFlow(false)
+    private val glide = MutableStateFlow(false)
 
     private val wide = MutableStateFlow("center")
     private val wideCustom = MutableStateFlow(SettingsPreferences.WIDE_POSITION_CENTER)
@@ -376,7 +382,7 @@ class InMemorySettingsPreferences(
     }
 
     override val keyHeight: Flow<String> = height.asStateFlow()
-    override val bottomGapDp: Flow<Int> = bottomGap.asStateFlow()
+    override val bottomGapDp: Flow<Int?> = bottomGap.asStateFlow()
     override val splitWidthDp: Flow<Int> = splitWidth.asStateFlow()
     override val marginWidthDp: Flow<Int> = marginWidth.asStateFlow()
     private val middleGap = MutableStateFlow(app.songyan.ime.layout.WideMiddleGap.DEFAULT_PERCENT)
@@ -429,6 +435,7 @@ class InMemorySettingsPreferences(
     override val oneHand: Flow<String> = hand.asStateFlow()
     override val oneHandWidthPercent: Flow<Int> = handWidth.asStateFlow()
     override val cursorSwipeAnywhere: Flow<Boolean> = cursorSwipe.asStateFlow()
+    override val glideTyping: Flow<Boolean> = glide.asStateFlow()
     private val snapshotDays = MutableStateFlow(SettingsPreferences.LEARNING_SNAPSHOT_DEFAULT_DAYS)
     override val learningSnapshotDays: Flow<Int> = snapshotDays.asStateFlow()
 
@@ -449,6 +456,12 @@ class InMemorySettingsPreferences(
 
     override suspend fun setCursorSwipeAnywhere(value: Boolean) {
         cursorSwipe.value = value
+        if (value) glide.value = false
+    }
+
+    override suspend fun setGlideTyping(value: Boolean) {
+        glide.value = value
+        if (value) cursorSwipe.value = false
     }
 
     override suspend fun setKeyHeight(value: String) {
@@ -456,11 +469,14 @@ class InMemorySettingsPreferences(
         height.value = value
     }
 
-    override suspend fun setBottomGapDp(value: Int) {
-        require(
-            value in 0..SettingsPreferences.BOTTOM_GAP_MAX_DP && value % SettingsPreferences.BOTTOM_GAP_STEP_DP == 0,
-        ) {
-            "bad bottom gap: $value"
+    override suspend fun setBottomGapDp(value: Int?) {
+        if (value != null) {
+            require(
+                value in 0..SettingsPreferences.BOTTOM_GAP_MAX_DP &&
+                    value % SettingsPreferences.BOTTOM_GAP_STEP_DP == 0,
+            ) {
+                "bad bottom gap: $value"
+            }
         }
         bottomGap.value = value
     }

@@ -9,6 +9,9 @@
     <string name="quick_content_clipboard_section">Clipboard history</string>
     <string name="quick_content_clipboard_switch">Record clipboard history</string>
     <string name="quick_content_clipboard_body">Copied text is stored on this device (up to %1$d). Passwords are never recorded.</string>
+    <string name="quick_content_clipboard_limit_title">History limit</string>
+    <string name="quick_content_clipboard_limit_value">Up to %1$d entries</string>
+    <string name="quick_content_clipboard_limit_reset">Reset to default</string>
     <string name="quick_content_clipboard_empty">Nothing recorded yet.</string>
     <string name="quick_content_clipboard_clear">Clear history</string>
     <string name="quick_content_clipboard_clear_title">Clear clipboard history?</string>

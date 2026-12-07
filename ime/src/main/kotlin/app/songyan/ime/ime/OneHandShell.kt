@@ -239,13 +239,20 @@ internal class OneHandShell(
                 path.lineTo(cx - half, cy + 4 * density)
                 path.lineTo(cx - half + tip, cy + 8 * density)
             } else {
-                // Two outward chevrons: the content grows back to full width.
-                path.moveTo(cx - half + tip, cy - 5 * density)
-                path.lineTo(cx - half, cy)
-                path.lineTo(cx - half + tip, cy + 5 * density)
-                path.moveTo(cx + half - tip, cy - 5 * density)
-                path.lineTo(cx + half, cy)
-                path.lineTo(cx + half - tip, cy + 5 * density)
+                // Diagonal expand icon (⤢): clearly communicates returning to full keyboard width
+                // without colliding visually with the `<>` Scripts icon.
+                val span = 6.5f * density
+                val arm = 4.5f * density
+                path.moveTo(cx - span, cy + span)
+                path.lineTo(cx + span, cy - span)
+                // Top-right arrowhead
+                path.moveTo(cx + span - arm, cy - span)
+                path.lineTo(cx + span, cy - span)
+                path.lineTo(cx + span, cy - span + arm)
+                // Bottom-left arrowhead
+                path.moveTo(cx - span + arm, cy + span)
+                path.lineTo(cx - span, cy + span)
+                path.lineTo(cx - span, cy + span - arm)
             }
             canvas.drawPath(path, paint)
         }

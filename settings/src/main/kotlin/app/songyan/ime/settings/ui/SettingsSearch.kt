@@ -12,6 +12,8 @@ data class SearchEntry(
     @StringRes val section: Int?,
     /** More words that should find the entry; shown nowhere. */
     @StringRes val keywords: Int? = null,
+    /** Optional in-page section anchor scrolled and briefly highlighted when opened from search. */
+    val anchor: String? = null,
 )
 
 /** An entry with its strings in the language the user sees. */
@@ -20,6 +22,7 @@ data class SearchResult(
     val title: String,
     val section: String?,
     val keywords: String = "",
+    val anchor: String? = null,
 )
 
 object SettingsSearch {
@@ -61,22 +64,100 @@ object SettingsSearch {
                 R.string.fonts_entry_subtitle,
             ),
             SearchEntry(SettingsRoutes.FONTS, R.string.fonts_import_title, R.string.fonts_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_key_height_section, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_bottom_gap_title, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_engine_section, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_one_hand_section, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_feedback_section, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_sound_title, R.string.row_options_title),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_key_height_section,
+                R.string.row_options_title,
+                anchor = "key_height",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_bottom_gap_title,
+                R.string.row_options_title,
+                anchor = "bottom_gap",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_engine_section,
+                R.string.row_options_title,
+                anchor = "engine_options",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_one_hand_section,
+                R.string.row_options_title,
+                anchor = "one_hand",
+            ),
+            SearchEntry(
+                SettingsRoutes.LARGE_SCREEN,
+                R.string.options_large_screen_title,
+                R.string.row_options_title,
+                R.string.options_large_screen_subtitle,
+            ),
+            SearchEntry(
+                SettingsRoutes.LARGE_SCREEN,
+                R.string.options_wide_position_section,
+                R.string.options_large_screen_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.LARGE_SCREEN,
+                R.string.options_split_section,
+                R.string.options_large_screen_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.LARGE_SCREEN,
+                R.string.options_nine_key_side_section,
+                R.string.options_large_screen_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_feedback_section,
+                R.string.row_options_title,
+                anchor = "feedback",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_sound_title,
+                R.string.row_options_title,
+                anchor = "feedback",
+            ),
             SearchEntry(
                 SettingsRoutes.OPTIONS,
                 R.string.options_haptics_title,
                 R.string.row_options_title,
                 R.string.search_keywords_haptics,
+                anchor = "feedback",
             ),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_key_flick_title, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_double_space_title, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_delete_swipe_title, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_long_press_title, R.string.row_options_title),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_key_flick_title,
+                R.string.row_options_title,
+                anchor = "key_flick",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_cursor_swipe_title,
+                R.string.row_options_title,
+                anchor = "cursor_swipe",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_double_space_title,
+                R.string.row_options_title,
+                anchor = "double_space",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_delete_swipe_title,
+                R.string.row_options_title,
+                anchor = "delete_swipe",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_long_press_title,
+                R.string.row_options_title,
+                anchor = "long_press",
+            ),
             SearchEntry(
                 SettingsRoutes.LAYOUTS,
                 R.string.layouts_title,
@@ -101,8 +182,18 @@ object SettingsSearch {
                 R.string.layouts_title,
                 R.string.search_keywords_switch_key,
             ),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_key_preview_title, R.string.row_options_title),
-            SearchEntry(SettingsRoutes.OPTIONS, R.string.options_release_haptic_title, R.string.row_options_title),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_key_preview_title,
+                R.string.row_options_title,
+                anchor = "key_preview",
+            ),
+            SearchEntry(
+                SettingsRoutes.OPTIONS,
+                R.string.options_release_haptic_title,
+                R.string.row_options_title,
+                anchor = "release_haptic",
+            ),
             SearchEntry(SettingsRoutes.SHUANGPIN, R.string.shuangpin_title, R.string.row_options_title),
             SearchEntry(SettingsRoutes.SHUANGPIN, R.string.shuangpin_switch, R.string.shuangpin_title),
             SearchEntry(
@@ -183,6 +274,11 @@ object SettingsSearch {
             ),
             SearchEntry(
                 SettingsRoutes.quickContent(),
+                R.string.quick_content_clipboard_limit_title,
+                R.string.row_quick_content_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.quickContent(),
                 R.string.quick_content_phrases_section,
                 R.string.row_quick_content_title,
             ),
@@ -233,6 +329,7 @@ object SettingsSearch {
                 title = context.getString(it.title),
                 section = it.section?.let(context::getString),
                 keywords = it.keywords?.let(context::getString).orEmpty(),
+                anchor = it.anchor,
             )
         }
 

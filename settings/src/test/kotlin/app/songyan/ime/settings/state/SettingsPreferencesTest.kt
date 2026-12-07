@@ -67,16 +67,18 @@ class SettingsPreferencesTest {
         }
 
     @Test
-    fun `the bottom gap defaults to none and the long press delay to the system`() =
+    fun `the bottom gap defaults to auto and the long press delay to the system`() =
         runTest {
             val preferences = InMemorySettingsPreferences()
-            assertEquals(0, preferences.bottomGapDp.first())
+            assertEquals(null, preferences.bottomGapDp.first())
             assertEquals(null, preferences.longPressDelayMs.first())
             preferences.setBottomGapDp(16)
             preferences.setLongPressDelayMs(300)
             assertEquals(16, preferences.bottomGapDp.first())
             assertEquals(300, preferences.longPressDelayMs.first())
+            preferences.setBottomGapDp(null)
             preferences.setLongPressDelayMs(null)
+            assertEquals(null, preferences.bottomGapDp.first())
             assertEquals(null, preferences.longPressDelayMs.first())
         }
 
@@ -186,5 +188,25 @@ class SettingsPreferencesTest {
             assertEquals(chosen, ToolbarLayout.parse(preferences.toolbarLayout.first()))
             preferences.setToolbarLayout(null)
             assertEquals(ToolbarLayout.DEFAULT, ToolbarLayout.parse(preferences.toolbarLayout.first()))
+        }
+
+    @Test
+    fun `glide typing and cursor swipe anywhere are mutually exclusive`() =
+        runTest {
+            val preferences = InMemorySettingsPreferences()
+            assertEquals(false, preferences.glideTyping.first())
+            assertEquals(false, preferences.cursorSwipeAnywhere.first())
+
+            preferences.setCursorSwipeAnywhere(true)
+            assertEquals(true, preferences.cursorSwipeAnywhere.first())
+            assertEquals(false, preferences.glideTyping.first())
+
+            preferences.setGlideTyping(true)
+            assertEquals(true, preferences.glideTyping.first())
+            assertEquals(false, preferences.cursorSwipeAnywhere.first())
+
+            preferences.setCursorSwipeAnywhere(true)
+            assertEquals(true, preferences.cursorSwipeAnywhere.first())
+            assertEquals(false, preferences.glideTyping.first())
         }
 }

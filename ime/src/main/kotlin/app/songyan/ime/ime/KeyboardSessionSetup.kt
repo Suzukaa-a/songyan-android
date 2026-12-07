@@ -28,7 +28,7 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
                         callbacks.commit(text, selectingCandidate)
                 if (delivered) {
                     deliveredCommits++
-                    noteCommitForEnglishWord(text)
+                    noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate)
                 }
                 delivered
             }
@@ -45,7 +45,7 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
         if (!keepComposition || !active.snapshot.isComposing) {
             check(active.discardComposition()) { "Engine composition could not be cleared" }
         }
-        applyEditorMode(active)
+        applyEditorMode(active, preserveUserMode = keepComposition)
         active.setAutomaticShift(automaticShift)
         applyPreferences(active)
         // Also applies the saved scheme switches, so a change made in the settings app reaches this editor.
@@ -77,10 +77,21 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
  * input; a no-suggestions editor (search fields) suppresses learning and prediction but keeps
  * composing.
  */
-internal suspend fun KeyboardController.applyEditorMode(active: InputSession) {
+internal suspend fun KeyboardController.applyEditorMode(
+    active: InputSession,
+    preserveUserMode: Boolean = false,
+) {
     val protection = active.setLearningEnabled(!policy.suppressesLearning)
     privateDirectInput = policy.directInputRequired(protection == InputSession.LearningProtection.ENFORCED)
-    val mode = policy.modeFor(privateDirectInput)
+    val defaultMode = policy.modeFor(privateDirectInput)
+    // Preserve an explicit English/Chinese toggle when the same editor restarts across a
+    // configuration change (e.g. toggling system dark/light mode).
+    val mode =
+        if (preserveUserMode && !policy.ascii && !privateDirectInput && active.mode == InputMode.ENGLISH) {
+            InputMode.ENGLISH
+        } else {
+            defaultMode
+        }
     if (hardwareTyping && mode == InputMode.ENGLISH && !policy.ascii && !privateDirectInput) {
         // The front-end English mode has no hardware switch key; Rime's own ASCII mode does.
         active.setMode(InputMode.CHINESE)

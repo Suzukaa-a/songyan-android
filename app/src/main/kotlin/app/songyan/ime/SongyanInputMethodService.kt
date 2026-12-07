@@ -36,6 +36,7 @@ import app.songyan.ime.appearance.AppearanceRepository
 import app.songyan.ime.audio.VoiceInputHostImpl
 import app.songyan.ime.audio.VoiceRecorder
 import app.songyan.ime.content.ClipboardHistoryRecorder
+import app.songyan.ime.content.EnglishMemoryStore
 import app.songyan.ime.content.QuickContentEvents
 import app.songyan.ime.content.QuickContentRepository
 import app.songyan.ime.content.QuickInsertCore
@@ -51,6 +52,8 @@ import app.songyan.ime.deploy.DeploymentStarter
 import app.songyan.ime.engine.EngineRuntimeState
 import app.songyan.ime.engine.EngineStartGuard
 import app.songyan.ime.engine.ImeEngineRuntime
+import app.songyan.ime.engine.NeuralContextAction
+import app.songyan.ime.engine.NeuralContextSyncPolicy
 import app.songyan.ime.engine.ProcessExits
 import app.songyan.ime.engine.SystemInputMethods
 import app.songyan.ime.engine.engineNoticeFor
@@ -107,6 +110,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** How long a first deployment may take before the engine notice offers the settings path. */
 private const val SETTINGS_ACTION_DELAY_MS = 2_000L
@@ -116,6 +120,10 @@ private const val SETTINGS_ACTION_DELAY_MS = 2_000L
 private const val SWITCH_NOTICE_GRACE_MS = 300L
 private const val NO_INPUT = -1
 private const val SNAPSHOT_QUIET_MS = 5_000L
+private const val ENGLISH_MEMORY_SAVE_DEBOUNCE_MS = 2_000L
+private const val NEURAL_CONTEXT_WINDOW = 96
+private const val NEURAL_CONTEXT_EXTERNAL_DEBOUNCE_MS = 48L
+private const val NEURAL_CONTEXT_COMMIT_DEBOUNCE_MS = 80L
 
 // Long enough for a stored generation to be swapped in, deploy process start included.
 private const val TAG = "SongyanIme"
@@ -152,6 +160,7 @@ class SongyanInputMethodService : InputMethodService() {
             override val nineKeyCandidateSide = store.nineKeyCandidateSide
             override val oneHandWidthPercent = store.oneHandWidthPercent
             override val cursorSwipeAnywhere = store.cursorSwipeAnywhere
+            override val glideTyping = store.glideTyping
             override val keyGapScaling = store.keyGapScaling
             override val widePosition = store.widePositionPercent
             override val splitMode = store.splitMode
@@ -227,6 +236,11 @@ class SongyanInputMethodService : InputMethodService() {
         // first use on the main thread would turn into a disk write.
         QuickContentRepository((application as SongyanApplication).storage.contentDir)
     }
+    private val englishMemoryStore by lazy {
+        EnglishMemoryStore((application as SongyanApplication).storage.contentDir.toPath())
+    }
+    private var englishMemorySaveJob: Job? = null
+    private var englishMemoryDirty = false
     private val panelDataSource by lazy {
         RepositoryQuickContentPanelDataSource(contentRepository) { clipboardRecorder.setHistoryEnabled(it) }
     }
@@ -817,7 +831,14 @@ class SongyanInputMethodService : InputMethodService() {
                         engineNoticeAction = { action ->
                             when (action) {
                                 EngineNoticeAction.RETRY -> retryEngine()
-                                EngineNoticeAction.SETTINGS -> openSongyanSettings()
+                                EngineNoticeAction.SETTINGS ->
+                                    openSongyanSettings(
+                                        if (runtimeState == EngineRuntimeState.NEEDS_SCHEME) {
+                                            SettingsTarget.ADD_SCHEME
+                                        } else {
+                                            SettingsTarget.HOME
+                                        },
+                                    )
                             }
                         },
                         switchSource = { sourceId, schemaId -> switchSource(sourceId, schemaId) },
@@ -849,6 +870,11 @@ class SongyanInputMethodService : InputMethodService() {
             )
         controller?.retire()
         controller = pad
+        pad.setOnEnglishMemoryChanged { scheduleEnglishMemorySave() }
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { englishMemoryStore.read() }
+            if (controller === pad) pad.loadEnglishMemory(loaded)
+        }
         pad.setCustomSwitcherRequested(customSwitcherRequested)
         pad.setOtherInputMethods(otherInputMethods)
         controllerInput = NO_INPUT
@@ -894,22 +920,40 @@ class SongyanInputMethodService : InputMethodService() {
         }
         applyWindowAppearance()
         container.setOnApplyWindowInsetsListener { view, insets ->
-            if (Build.VERSION.SDK_INT >= 30) {
-                // The cutout side is padded too, and the container's own background paints under it.
-                val bars =
-                    insets.getInsets(
-                        WindowInsets.Type.navigationBars() or
-                            WindowInsets.Type.captionBar() or
-                            WindowInsets.Type.displayCutout(),
+            val bottomPx =
+                if (Build.VERSION.SDK_INT >= 30) {
+                    // The cutout side is padded too, and the container's own background paints under it.
+                    val bars =
+                        insets.getInsets(
+                            WindowInsets.Type.navigationBars() or
+                                WindowInsets.Type.captionBar() or
+                                WindowInsets.Type.displayCutout(),
+                        )
+                    view.setPadding(bars.left, 0, bars.right, bars.bottom)
+                    bars.bottom
+                } else {
+                    view.setPadding(
+                        insets.systemWindowInsetLeft,
+                        0,
+                        insets.systemWindowInsetRight,
+                        insets.systemWindowInsetBottom,
                     )
-                view.setPadding(bars.left, 0, bars.right, bars.bottom)
-            } else {
-                view.setPadding(
-                    insets.systemWindowInsetLeft,
-                    0,
-                    insets.systemWindowInsetRight,
-                    insets.systemWindowInsetBottom,
-                )
+                    insets.systemWindowInsetBottom
+                }
+            val bottomDp = bottomPx / resources.displayMetrics.density
+            val prevBottomDp = KeyboardGeometry.systemBottomInsetDp
+            if (kotlin.math.abs(prevBottomDp - bottomDp) >= 0.5f) {
+                val heightDp = resources.configuration.screenHeightDp
+                val prevAuto = KeyboardGeometry.autoBottomGapDp(prevBottomDp, heightDp)
+                val nextAuto = KeyboardGeometry.autoBottomGapDp(bottomDp, heightDp)
+                KeyboardGeometry.systemBottomInsetDp = bottomDp
+                if (KeyboardGeometry.bottomGapDp == null && prevAuto != nextAuto) {
+                    view.post {
+                        if (controller === pad && KeyboardGeometry.bottomGapDp == null) {
+                            pad.refreshAppearance()
+                        }
+                    }
+                }
             }
             insets
         }
@@ -1053,6 +1097,7 @@ class SongyanInputMethodService : InputMethodService() {
         restarting: Boolean,
     ) {
         super.onStartInput(info, restarting)
+        cancelNeuralContextSync()
         keepComposition = editor.startInput(info, restarting)
         inputToken++
         applyPolicy(EditorPolicy.from(info))
@@ -1101,9 +1146,23 @@ class SongyanInputMethodService : InputMethodService() {
         clipboardRecorder.setCaptureAllowed(!policy.privateInput)
         if (!policy.privateInput) {
             clipboardRecorder.catchUp()
-            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
-            runtime?.setNeuralContext(beforeCursor)
+            when (
+                NeuralContextSyncPolicy.onStartInputView(
+                    policy.privateInput,
+                    info.initialSelStart,
+                    info.initialSelEnd,
+                )
+            ) {
+                NeuralContextAction.CLEAR_IMMEDIATE -> {
+                    cancelNeuralContextSync()
+                    runtime?.setNeuralContext("")
+                }
+
+                NeuralContextAction.READ_DEFERRED -> scheduleNeuralContextRead(0L)
+                NeuralContextAction.SKIP -> cancelNeuralContextSync()
+            }
         } else {
+            cancelNeuralContextSync()
             runtime?.trimNeuralMemory()
         }
         controller?.onWindowShown()
@@ -1148,23 +1207,67 @@ class SongyanInputMethodService : InputMethodService() {
         if (movedAway) controller?.discardComposition()
         if (editor.selectionMovedExternally) controller?.onSelectionMovedExternally()
         controller?.onEditorSelectionChanged(newSelStart, newSelEnd)
-        if (!policy.privateInput &&
-            candidatesStart == -1 &&
-            candidatesEnd == -1 &&
-            newSelStart == newSelEnd &&
-            controller?.isComposing != true
+        when (
+            NeuralContextSyncPolicy.onSelectionUpdated(
+                privateInput = policy.privateInput,
+                isComposing = controller?.isComposing == true,
+                candidatesStart = candidatesStart,
+                candidatesEnd = candidatesEnd,
+                newSelStart = newSelStart,
+                newSelEnd = newSelEnd,
+            )
         ) {
-            // Preserve Rime's commit-tracked context within the same field when a host editor
-            // (e.g. WebView/Flutter/custom Compose field) returns null from getTextBeforeCursor.
-            val beforeCursor = currentInputConnection?.getTextBeforeCursor(96, 0)?.toString()
-            if (beforeCursor != null) {
-                runtime?.setNeuralContext(beforeCursor)
+            NeuralContextAction.CLEAR_IMMEDIATE -> {
+                cancelNeuralContextSync()
+                runtime?.setNeuralContext("")
             }
+
+            NeuralContextAction.READ_DEFERRED -> {
+                val debounceMs =
+                    if (editor.selectionMovedExternally) {
+                        NEURAL_CONTEXT_EXTERNAL_DEBOUNCE_MS
+                    } else {
+                        NEURAL_CONTEXT_COMMIT_DEBOUNCE_MS
+                    }
+                scheduleNeuralContextRead(debounceMs)
+            }
+
+            NeuralContextAction.SKIP -> cancelNeuralContextSync()
         }
         updateAutomaticCaps()
     }
 
+    private var neuralContextSyncJob: Job? = null
+
+    private fun cancelNeuralContextSync() {
+        neuralContextSyncJob?.cancel()
+        neuralContextSyncJob = null
+    }
+
+    /**
+     * Reads left context off the active selection/show frame so a blocking `getTextBeforeCursor`
+     * Binder round trip never stalls host send-clear animations (e.g. Telegram) or IME popup.
+     */
+    private fun scheduleNeuralContextRead(delayMs: Long) {
+        neuralContextSyncJob?.cancel()
+        val expectedToken = inputToken
+        neuralContextSyncJob =
+            scope.launch {
+                if (delayMs > 0L) delay(delayMs) else yield()
+                if (inputToken != expectedToken || policy.privateInput || controller?.isComposing == true) {
+                    return@launch
+                }
+                // Preserve Rime's commit-tracked context within the same field when a host editor
+                // (e.g. WebView/Flutter/custom Compose field) returns null from getTextBeforeCursor.
+                val beforeCursor = currentInputConnection?.getTextBeforeCursor(NEURAL_CONTEXT_WINDOW, 0)?.toString()
+                if (beforeCursor != null) {
+                    runtime?.setNeuralContext(beforeCursor)
+                }
+            }
+    }
+
     override fun onFinishInput() {
+        cancelNeuralContextSync()
         hardwareBar = false
         clipboardRecorder.setCaptureAllowed(false)
         controller?.onWindowHidden()
@@ -1175,6 +1278,7 @@ class SongyanInputMethodService : InputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        cancelNeuralContextSync()
         // Back or a finished input took the bar down; the next printable key brings it back.
         hardwareBar = false
         clipboardRecorder.setCaptureAllowed(false)
@@ -1185,8 +1289,32 @@ class SongyanInputMethodService : InputMethodService() {
         // A generation published while the keys were on screen is loaded now.
         runtime?.setInputViewShown(false)
         viewOwners.hide()
+        flushEnglishMemoryIfDirty()
         scheduleLearningSnapshot()
         super.onFinishInputView(finishingInput)
+    }
+
+    private fun scheduleEnglishMemorySave() {
+        englishMemoryDirty = true
+        englishMemorySaveJob?.cancel()
+        englishMemorySaveJob =
+            scope.launch {
+                delay(ENGLISH_MEMORY_SAVE_DEBOUNCE_MS)
+                flushEnglishMemoryIfDirty()
+            }
+    }
+
+    private fun flushEnglishMemoryIfDirty() {
+        if (!englishMemoryDirty) return
+        val snapshot = controller?.snapshotEnglishMemory() ?: return
+        englishMemoryDirty = false
+        englishMemorySaveJob?.cancel()
+        englishMemorySaveJob = null
+        scope.launch {
+            withContext(Dispatchers.IO + NonCancellable) {
+                englishMemoryStore.write(snapshot)
+            }
+        }
     }
 
     private var snapshotJob: Job? = null

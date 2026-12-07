@@ -31,9 +31,9 @@ internal fun KeyboardController.applyKeyHeight(wire: String) {
     refreshAppearance()
 }
 
-/** Applies the stored bottom band; like the key height it only re-solves the views when it changed. */
-internal fun KeyboardController.applyBottomGap(dp: Int) {
-    val value = KeyboardGeometry.clampBottomGapDp(dp)
+/** Applies the stored bottom band (null = automatic); like the key height it only re-solves when it changed. */
+internal fun KeyboardController.applyBottomGap(dp: Int?) {
+    val value = dp?.let { KeyboardGeometry.clampBottomGapDp(it) }
     if (KeyboardGeometry.bottomGapDp == value) return
     KeyboardGeometry.bottomGapDp = value
     refreshAppearance()
@@ -123,6 +123,12 @@ internal fun KeyboardController.observePreferences() {
     scope.launch { source.deleteSwipe.collect { keyboard.deleteSwipeEnabled = it } }
     scope.launch { source.keyPreview.collect { keyboard.keyPreviewEnabled = it } }
     scope.launch { source.cursorSwipeAnywhere.collect { keyboard.cursorSwipeAnywhere = it } }
+    scope.launch {
+        source.glideTyping.collect {
+            glideTypingPref = it
+            syncGlideAvailability()
+        }
+    }
     scope.launch { source.keyGapScaling.collect { keyboard.keyGapScaling = it } }
     scope.launch { source.oneHandWidthPercent.collect { shell.widthPercent = it } }
     scope.launch { source.hideIdleToolbar.collect { applyHideIdleToolbar(it) } }
@@ -250,7 +256,7 @@ internal suspend fun KeyboardController.readPreferences() {
     runCatching { source.layoutDefinitionId.first() }.onSuccess { preferredLayoutDefinitionId = it }
     runCatching { source.myKeyboards.first() }.getOrNull()?.let { storedKeyboards = it }
     runCatching { source.keyHeight.first() }.getOrNull()?.let { applyKeyHeight(it) }
-    runCatching { source.bottomGapDp.first() }.getOrNull()?.let { applyBottomGap(it) }
+    runCatching { source.bottomGapDp.first() }.onSuccess { applyBottomGap(it) }
     runCatching { source.showSwitchKey.first() }.getOrNull()?.let {
         showsSwitchKey = it
         keyboard.showsGlobe = it
@@ -270,6 +276,10 @@ internal suspend fun KeyboardController.readPreferences() {
     runCatching { source.deleteSwipe.first() }.getOrNull()?.let { keyboard.deleteSwipeEnabled = it }
     runCatching { source.keyPreview.first() }.getOrNull()?.let { keyboard.keyPreviewEnabled = it }
     runCatching { source.cursorSwipeAnywhere.first() }.getOrNull()?.let { keyboard.cursorSwipeAnywhere = it }
+    runCatching { source.glideTyping.first() }.getOrNull()?.let {
+        glideTypingPref = it
+        syncGlideAvailability()
+    }
     runCatching { source.keyGapScaling.first() }.getOrNull()?.let { keyboard.keyGapScaling = it }
     runCatching { source.oneHandWidthPercent.first() }.getOrNull()?.let { shell.widthPercent = it }
     runCatching { source.hideIdleToolbar.first() }.getOrNull()?.let { applyHideIdleToolbar(it) }

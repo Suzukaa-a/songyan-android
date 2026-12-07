@@ -66,11 +66,11 @@ class KeyNamesDeviceTest {
     }
 
     @Test
-    fun englishModeKeepsTheSchemasInputLanguage() {
+    fun englishModeShowsEnglishOnSpacebar() {
         onMain {
             val view = KeyboardView(context(Locale.ENGLISH))
             view.faces = KeyboardFaces(language = InputLanguage.JA, english = true)
-            assertEquals("空白", view.face(space(), false))
+            assertEquals("English", view.face(space(), false))
             assertEquals("Space", view.face(space(), true))
         }
     }

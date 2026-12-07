@@ -234,6 +234,19 @@ interface EngineBackend {
     fun setPendingKeyCount(count: Int) {}
 
     /**
+     * Records a normalized touch offset `(dxPct, dyPct)` for an upcoming lowercase ASCII letter
+     * tap so the native typo corrector can weight neighbor keys continuously without extra IPC.
+     */
+    fun recordTouchOffset(
+        letter: Char,
+        dxPct: Int,
+        dyPct: Int,
+    ) {}
+
+    /** Discards any buffered touch offsets (e.g. on field switch, clear, or privacy mode). */
+    fun clearTouchOffsets() {}
+
+    /**
      * Composition display request: when it returns true and a composition is active, the snapshot
      * must carry the highlighted candidate's trusted spelling. [InputSession] installs it for the
      * actual current layout, and it is evaluated inside the same engine call.

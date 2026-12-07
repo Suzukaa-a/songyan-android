@@ -25,6 +25,26 @@ import app.songyan.ime.layout.LayoutOption
 import app.songyan.ime.layout.LetterSwipeTracker
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Reports normalized signed touch offset (dx right, dy down, in [-75, 75]%) for a tapped letter. */
+internal fun KeyboardView.reportTouchOffset(
+    slot: Int,
+    action: LayoutAction,
+    touchX: Float,
+    touchY: Float,
+) {
+    if (action.type != LayoutActionKind.CODE) return
+    val code = action.value ?: return
+    if (code.length != 1 || code[0] !in 'a'..'z') return
+    val rect = bounds.getOrNull(slot) ?: return
+    val w = rect.right - rect.left
+    val h = rect.bottom - rect.top
+    if (w <= 1f || h <= 1f) return
+    val dxPct = (((touchX - (rect.left + rect.right) * 0.5f) / w) * 100f).roundToInt().coerceIn(-75, 75)
+    val dyPct = (((touchY - (rect.top + rect.bottom) * 0.5f) / h) * 100f).roundToInt().coerceIn(-75, 75)
+    onTouchOffset(code[0], dxPct, dyPct)
+}
 
 /** The key tick for a captured press; fired once when the press is accepted. */
 internal fun KeyboardView.feedback(
@@ -228,6 +248,7 @@ internal fun KeyboardView.rollOver() {
             // Already deleted at its DOWN: the second finger only ends its hold.
             BackspaceTrace.record(BackspaceTrace.Event.TOUCH_ENDED_BY_SECOND_FINGER)
         } else {
+            reportTouchOffset(press.key, press.snapshot.action, press.startX, press.startY)
             activate(press.snapshot)
         }
         onReleaseFeedback()
@@ -890,7 +911,10 @@ internal fun KeyboardView.handleUp(
                     press.flickVoid -> Unit
                     // Delete already acted at its DOWN (and on every repeat); the release adds nothing.
                     press.snapshot.isBackspace -> Unit
-                    !press.held && !press.moved -> activate(press.snapshot)
+                    !press.held && !press.moved -> {
+                        reportTouchOffset(press.key, press.snapshot.action, press.startX, press.startY)
+                        activate(press.snapshot)
+                    }
                     // Holding space only arms caret mode; a hold that never moved the caret is
                     // still a space.
                     press.held && !press.moved && press.snapshot.isSpace -> activate(press.snapshot)
@@ -900,9 +924,16 @@ internal fun KeyboardView.handleUp(
                             // Lifted on the key it pressed: that key was meant, whatever it does, as a
                             // View's click survives drift that stays inside it. Without this a function
                             // key (Shift, Return, a page key) ticked on the press and then did nothing.
-                            target >= 0 && target == press.key -> activate(press.snapshot)
+                            target >= 0 && target == press.key -> {
+                                reportTouchOffset(press.key, press.snapshot.action, x, y)
+                                activate(press.snapshot)
+                            }
                             // A drifted finger still activates the key it is over, whatever it types.
-                            target >= 0 && SlideRecovery.accepts(keys[target].action) -> activate(keySnapshot(target))
+                            target >= 0 && SlideRecovery.accepts(keys[target].action) -> {
+                                val recovered = keySnapshot(target)
+                                reportTouchOffset(target, recovered.action, x, y)
+                                activate(recovered)
+                            }
                         }
                     }
                 }

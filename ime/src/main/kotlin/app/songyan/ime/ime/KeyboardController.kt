@@ -656,6 +656,18 @@ class KeyboardController(
     private var tier3PauseJob: Job? = null
     private var tier3TriggerNonce: Long = 0L
 
+    internal fun recordTouchOffset(
+        ch: Char,
+        dxPct: Int,
+        dyPct: Int,
+    ) {
+        if (retired || !ready || policy.privateInput || policy.suppressesLearning || policy.ascii) return
+        if (keyboard.shifted) return
+        val current = session.takeIf { ready } ?: return
+        if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return
+        current.engine.recordTouchOffset(ch, dxPct, dyPct)
+    }
+
     /** Overridable in tests so pause-trigger debounce tests do not depend on wall-clock slack. */
     internal var tier3PauseDelayMs: Long = TIER3_PAUSE_DELAY_MS
 

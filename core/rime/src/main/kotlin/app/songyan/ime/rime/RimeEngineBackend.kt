@@ -132,8 +132,12 @@ class RimeEngineBackend(
             RimeKey.fromKeyValue(keyValue)
                 ?: throw EngineBackendError.OperationFailed("not an engine key: $keyValue")
         if (key != RimeKey.ESCAPE && engine.snapshot.value.hasPredictionComposition) dismissPrediction()
+        val touchProp = consumeTouchOffsetProperty(keyValue)
         val result =
             try {
+                if (touchProp != null) {
+                    engine.setProperty(TOUCH_OFFSET_PROPERTY, touchProp)
+                }
                 engine.processKey(key)
             } catch (e: RimeException) {
                 throw e.asBackendError()
@@ -524,6 +528,7 @@ class RimeEngineBackend(
 
     override suspend fun setLearningSuppressed(suppressed: Boolean): Boolean {
         neuralSuppressed = suppressed
+        if (suppressed) clearTouchOffsets()
         catchingNonCancellation { engine.setNeuralEnabled(!suppressed) }
         if (!suppressed) {
             engine.setLearningSuppressed(false)
@@ -670,6 +675,61 @@ class RimeEngineBackend(
             }
         if (!ok) return null
         return publish(engine.readSnapshot())
+    }
+
+    private data class TouchOffsetEntry(
+        val seq: Long,
+        val letter: Char,
+        val dxPct: Int,
+        val dyPct: Int,
+        val uptimeMs: Long,
+    )
+
+    private val touchOffsetLock = Any()
+    private val touchOffsetQueue = ArrayDeque<TouchOffsetEntry>()
+    private var touchOffsetSeq: Long = 0L
+
+    override fun recordTouchOffset(
+        letter: Char,
+        dxPct: Int,
+        dyPct: Int,
+    ) {
+        if (letter !in 'a'..'z') return
+        val nowMs = System.nanoTime() / 1_000_000L
+        synchronized(touchOffsetLock) {
+            val seq = ++touchOffsetSeq
+            if (touchOffsetQueue.size >= 32) {
+                repeat(16) { touchOffsetQueue.removeFirstOrNull() }
+            }
+            touchOffsetQueue.addLast(TouchOffsetEntry(seq, letter, dxPct, dyPct, nowMs))
+        }
+    }
+
+    override fun clearTouchOffsets() {
+        synchronized(touchOffsetLock) {
+            touchOffsetQueue.clear()
+        }
+    }
+
+    private fun consumeTouchOffsetProperty(keyValue: String): String? {
+        if (keyValue.length != 1) return null
+        val ch = keyValue[0]
+        if (ch !in 'a'..'z') return null
+        val cutoffMs = System.nanoTime() / 1_000_000L - 500L
+        synchronized(touchOffsetLock) {
+            while (touchOffsetQueue.isNotEmpty() && touchOffsetQueue.first().uptimeMs < cutoffMs) {
+                touchOffsetQueue.removeFirst()
+            }
+            var scanned = 0
+            while (touchOffsetQueue.isNotEmpty() && scanned < 4) {
+                val head = touchOffsetQueue.removeFirst()
+                scanned++
+                if (head.letter == ch) {
+                    return "${head.seq}:${head.letter}:${head.dxPct},${head.dyPct}"
+                }
+            }
+        }
+        return null
     }
 
     private val tier3OnDemandCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -963,6 +1023,7 @@ class RimeEngineBackend(
     companion object {
         /** The schema id librime's switcher reports while its menu is open (rime/schema.cc). */
         private const val SCHEME_MENU_SCHEMA_ID = ".default"
+        private const val TOUCH_OFFSET_PROPERTY = "songyan_lm.touch"
 
         /** Convenience factory used by the app's published-engine factory. */
         suspend fun create(

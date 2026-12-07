@@ -412,6 +412,7 @@ class KeyboardView(
         }
 
     var onAction: (LayoutAction) -> Unit = {}
+    var onTouchOffset: (Char, Int, Int) -> Unit = { _, _, _ -> }
     var onT9FirstKey: (LayoutAction) -> Unit = { onAction(it) }
 
     /**

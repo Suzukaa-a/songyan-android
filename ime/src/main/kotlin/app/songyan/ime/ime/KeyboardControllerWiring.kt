@@ -74,6 +74,9 @@ internal fun KeyboardController.wireViews() {
         candidates.dismissPopup()
         enqueueKey(action)
     }
+    keyboard.onTouchOffset = { ch, dxPct, dyPct ->
+        recordTouchOffset(ch, dxPct, dyPct)
+    }
     keyboard.onGlideFinish = { points, keyCenters ->
         candidates.dismissPopup()
         handleGlideFinish(points, keyCenters)

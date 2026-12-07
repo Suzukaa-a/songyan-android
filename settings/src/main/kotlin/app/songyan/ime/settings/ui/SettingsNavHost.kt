@@ -83,6 +83,7 @@ import app.songyan.ime.settings.ui.screens.AddSchemeScreen
 import app.songyan.ime.settings.ui.screens.AppearanceScreen
 import app.songyan.ime.settings.ui.screens.CandidateBarScreen
 import app.songyan.ime.settings.ui.screens.CompositionScreen
+import app.songyan.ime.settings.ui.screens.DictionariesScreen
 import app.songyan.ime.settings.ui.screens.EngineFeaturesScreen
 import app.songyan.ime.settings.ui.screens.ExtensionsScreen
 import app.songyan.ime.settings.ui.screens.FontsScreen
@@ -161,6 +162,7 @@ object SettingsRoutes {
     const val HOME = "home"
     const val ONBOARDING = "onboarding"
     const val SCHEMES = "schemes"
+    const val DICTIONARIES = "dictionaries"
     const val SCHEME_DETAIL = "schemes/{id}"
     const val SONGYAN_PINYIN = "schemes/{id}/songyanPinyin"
     const val MODELS = "models"
@@ -499,6 +501,24 @@ private fun NavGraphBuilder.settingsGraph(
         )
     }
 
+    composable(SettingsRoutes.DICTIONARIES) {
+        DictionariesScreen(
+            sources = state.value.sources,
+            importedDictionary = state.value.importedDictionary,
+            stackedDictionaries = state.value.stackedDictionaries,
+            dictionaryImport = state.value.dictionaryImport,
+            schemeImport = state.value.schemeImport,
+            dictionaryImportAvailable = state.value.dictionaryImportAvailable,
+            onImportDictionaryFile = viewModel::importDictionary,
+            onImportDictionaryFromUrl = viewModel::importDictionaryFromUrl,
+            onRemoveImportedDictionary = viewModel::removeImportedDictionary,
+            onDismissDictionaryImport = viewModel::dismissDictionaryImport,
+            onCancelImport = { kind -> cancelImport(viewModel, kind) },
+            onRetryImport = { kind -> retryImport(viewModel, kind) },
+            onBack = topBack(navController),
+        )
+    }
+
     composable(
         route = SettingsRoutes.SONGYAN_PINYIN,
         arguments = listOf(navArgument("id") { type = NavType.StringType }),
@@ -509,6 +529,7 @@ private fun NavGraphBuilder.settingsGraph(
             sourceId = sourceId,
             schemaIds = source?.schemes?.map { it.id }.orEmpty(),
             sourceInUse = source?.inUse == true,
+            onOpenDictionaries = { navController.navigate(SettingsRoutes.DICTIONARIES) },
             onBack = { navController.popBackStack() },
         )
     }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 辞書と松煙ピンイン話題語辞書 -->
+    <string name="row_dictionaries_title">辞書</string>
+    <string name="row_dictionaries_subtitle">松煙ピンイン話題語辞書とカスタム辞書</string>
+    <string name="dictionaries_title">辞書</string>
+    <string name="dictionaries_custom_section">カスタム辞書</string>
+    <string name="hotwords_section">松煙ピンイン話題語辞書</string>
+    <string name="hotwords_status_title">現在の状態</string>
+    <string name="hotwords_status_disabled">無効</string>
+    <string name="hotwords_status_bundled">内蔵版を使用中（未同期）</string>
+    <string name="hotwords_status_synced">%1$s · %2$d 語</string>
+    <string name="hotwords_sync_now">今すぐ更新</string>
+    <string name="hotwords_syncing">話題語辞書を確認・更新しています…</string>
+    <string name="hotwords_enabled_title">話題語辞書を有効にする</string>
+    <string name="hotwords_auto_sync_title">話題語の自動同期</string>
+    <string name="hotwords_wifi_only_title">Wi-Fi 接続時のみ自動同期</string>
+    <string name="hotwords_auto_sync_dialog_title">話題語の自動同期をオンにしますか？</string>
+    <string name="hotwords_auto_sync_dialog_body">オンにすると、松煙アプリがバックグラウンドで自動的に通信し、松煙ピンイン話題語辞書の更新を確認・ダウンロードします。キーボード自体は通信せず、入力内容も送信しません。</string>
+    <string name="hotwords_auto_sync_dialog_confirm">オンにする</string>
+    <string name="hotwords_auto_sync_dialog_cancel">キャンセル</string>
+    <string name="hotwords_updated_notice">話題語辞書を更新しました（%1$d 語）</string>
+    <string name="hotwords_up_to_date_notice">話題語辞書は最新です</string>
+    <string name="hotwords_error_offline">インターネットに接続されていません。接続してからやり直してください。</string>
+    <string name="hotwords_error_network">話題語辞書の更新を取得できませんでした。しばらくしてからやり直してください。</string>
+    <string name="hotwords_error_verify">話題語辞書の署名検証に失敗したため、更新を中止しました。</string>
+    <string name="hotwords_error_not_configured">このバージョンでは話題語辞書のオンライン同期は有効になっていません。</string>
+    <string name="songyan_pinyin_dictionaries_row">話題語辞書とカスタム辞書</string>
+    <string name="search_keywords_hotwords">話題語 流行語 辞書 自動同期</string>
+</resources>

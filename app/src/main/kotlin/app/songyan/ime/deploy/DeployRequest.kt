@@ -61,6 +61,9 @@ enum class DeployMode(
     /** Check the user's edited Rime configuration, make it the applied one and rebuild the active source with it. */
     APPLY_USER_CONFIG("apply-user-config"),
 
+    /** Fetch, verify (ML-DSA-65 + Ed25519), and apply Songyan Pinyin community hotwords. */
+    SYNC_HOTWORDS("sync-hotwords"),
+
     ;
 
     companion object {
@@ -111,6 +114,7 @@ data class DeployRequest(
             DeployMode.BUILTIN -> earlier.mode == DeployMode.BUILTIN && earlier.force == force
             DeployMode.REDEPLOY_ACTIVE -> earlier.mode == DeployMode.REDEPLOY_ACTIVE
             DeployMode.COMPLETE_COMPANIONS -> earlier.mode == DeployMode.COMPLETE_COMPANIONS
+            DeployMode.SYNC_HOTWORDS -> earlier.mode == DeployMode.SYNC_HOTWORDS
             else -> false
         }
 

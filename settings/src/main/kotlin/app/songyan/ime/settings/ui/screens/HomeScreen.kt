@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
@@ -290,6 +291,13 @@ fun HomeScreen(
                         icon = Icons.Outlined.Book,
                         onClick = { onOpen(SettingsRoutes.SCHEMES) },
                         selected = selectedRoute == SettingsRoutes.SCHEMES,
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.row_dictionaries_title),
+                        subtitle = stringResource(R.string.row_dictionaries_subtitle),
+                        icon = Icons.Outlined.LibraryBooks,
+                        onClick = { onOpen(SettingsRoutes.DICTIONARIES) },
+                        selected = selectedRoute == SettingsRoutes.DICTIONARIES,
                     )
                     if (!activeIsSongyanPinyin) {
                         SettingsRow(

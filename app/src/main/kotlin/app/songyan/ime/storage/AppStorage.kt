@@ -34,6 +34,11 @@ class AppStorage(
     val grammarModelsDir: File = File(featuresDir, "grammar")
     val neuralModelsDir: File = File(featuresDir, "neural")
 
+    /** Verified Songyan Pinyin community hotwords dictionary and sync metadata. */
+    val hotwordsDir: File = File(rimeRoot, "hotwords")
+    val hotwordsStateFile: File = File(hotwordsDir, "state.json")
+    val hotwordsDictFile: File = File(hotwordsDir, "songyan_hotwords.dict.yaml")
+
     fun neuralModelFile(name: String): File = File(neuralModelsDir, name)
 
     /**

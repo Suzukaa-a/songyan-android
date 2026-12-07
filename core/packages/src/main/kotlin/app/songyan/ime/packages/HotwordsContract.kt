@@ -39,10 +39,32 @@ object HotwordsContract {
             "https://github.com/Suzukaa-a/songyan-pinyin/releases/download/hotwords",
         )
 
+    /**
+     * Pinned hybrid post-quantum trust anchors (`ML-DSA-65` + `Ed25519`).
+     * Empty until production signing keys are provisioned; verification always fails closed
+     * when unconfigured.
+     */
+    val defaultTrustAnchors: TrustAnchors =
+        TrustAnchors(
+            mldsa65PublicKeyB64 = "",
+            ed25519PublicKeyB64 = "",
+        )
+
     /** Standard ASN.1 SPKI DER prefix for 32-byte raw Ed25519 public keys (OID 1.3.101.112). */
     private val ED25519_SPKI_PREFIX =
         byteArrayOf(
-            0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00,
+            0x30,
+            0x2A,
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2B,
+            0x65,
+            0x70,
+            0x03,
+            0x21,
+            0x00,
         )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -76,7 +98,9 @@ object HotwordsContract {
             val dictBytes: ByteArray,
         ) : VerifyResult
 
-        data class Invalid(val reason: String) : VerifyResult
+        data class Invalid(
+            val reason: String,
+        ) : VerifyResult
     }
 
     /** Valid 0-entry Rime dictionary stub written when the user disables hotwords. */
@@ -144,10 +168,12 @@ object HotwordsContract {
             val sigB64 =
                 manifest.mldsa65Sig
                     ?: return Result.failure(SecurityException("Manifest missing ML-DSA-65 signature"))
-            val pub = runCatching { Base64.getDecoder().decode(anchors.mldsa65PublicKeyB64.trim()) }.getOrNull()
-                ?: return Result.failure(SecurityException("Invalid ML-DSA-65 public key"))
-            val sig = runCatching { Base64.getDecoder().decode(sigB64.trim()) }.getOrNull()
-                ?: return Result.failure(SecurityException("Invalid ML-DSA-65 signature encoding"))
+            val pub =
+                runCatching { Base64.getDecoder().decode(anchors.mldsa65PublicKeyB64.trim()) }.getOrNull()
+                    ?: return Result.failure(SecurityException("Invalid ML-DSA-65 public key"))
+            val sig =
+                runCatching { Base64.getDecoder().decode(sigB64.trim()) }.getOrNull()
+                    ?: return Result.failure(SecurityException("Invalid ML-DSA-65 signature encoding"))
             if (!MlDsa65Verifier.verify(pub, canonical, sig)) {
                 return Result.failure(SecurityException("ML-DSA-65 signature verification failed"))
             }
@@ -158,10 +184,12 @@ object HotwordsContract {
             val sigB64 =
                 manifest.ed25519Sig
                     ?: return Result.failure(SecurityException("Manifest missing Ed25519 signature"))
-            val pub = runCatching { Base64.getDecoder().decode(anchors.ed25519PublicKeyB64.trim()) }.getOrNull()
-                ?: return Result.failure(SecurityException("Invalid Ed25519 public key"))
-            val sig = runCatching { Base64.getDecoder().decode(sigB64.trim()) }.getOrNull()
-                ?: return Result.failure(SecurityException("Invalid Ed25519 signature encoding"))
+            val pub =
+                runCatching { Base64.getDecoder().decode(anchors.ed25519PublicKeyB64.trim()) }.getOrNull()
+                    ?: return Result.failure(SecurityException("Invalid Ed25519 public key"))
+            val sig =
+                runCatching { Base64.getDecoder().decode(sigB64.trim()) }.getOrNull()
+                    ?: return Result.failure(SecurityException("Invalid Ed25519 signature encoding"))
             if (!verifyEd25519(pub, canonical, sig)) {
                 return Result.failure(SecurityException("Ed25519 signature verification failed"))
             }

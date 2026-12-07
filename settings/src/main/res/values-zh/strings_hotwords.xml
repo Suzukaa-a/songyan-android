@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 词库与松烟拼音热词库 -->
+    <string name="row_dictionaries_title">词库</string>
+    <string name="row_dictionaries_subtitle">松烟拼音热词库与自定义词库</string>
+    <string name="dictionaries_title">词库</string>
+    <string name="dictionaries_custom_section">自定义词库</string>
+    <string name="hotwords_section">松烟拼音热词库</string>
+    <string name="hotwords_status_title">当前状态</string>
+    <string name="hotwords_status_disabled">已停用</string>
+    <string name="hotwords_status_bundled">使用内置版本，尚未同步更新</string>
+    <string name="hotwords_status_synced">%1$s · %2$d 条热词</string>
+    <string name="hotwords_sync_now">立即更新</string>
+    <string name="hotwords_syncing">正在检查并更新热词库…</string>
+    <string name="hotwords_enabled_title">启用热词库</string>
+    <string name="hotwords_auto_sync_title">热词自动同步</string>
+    <string name="hotwords_wifi_only_title">仅在 Wi-Fi 下自动同步</string>
+    <string name="hotwords_auto_sync_dialog_title">开启热词自动同步？</string>
+    <string name="hotwords_auto_sync_dialog_body">开启后，松烟 App 会在后台自动联网检查并下载松烟拼音热词库，不再另行确认。键盘本身不会联网，也不会上传你的输入内容。</string>
+    <string name="hotwords_auto_sync_dialog_confirm">开启</string>
+    <string name="hotwords_auto_sync_dialog_cancel">取消</string>
+    <string name="hotwords_updated_notice">热词库已更新（%1$d 条）</string>
+    <string name="hotwords_up_to_date_notice">热词库已是最新</string>
+    <string name="hotwords_error_offline">当前没有网络连接，请联网后再试。</string>
+    <string name="hotwords_error_network">无法获取热词库更新，请稍后再试。</string>
+    <string name="hotwords_error_verify">热词库签名校验未通过，已放弃本次更新。</string>
+    <string name="hotwords_error_not_configured">当前版本尚未启用热词库在线同步。</string>
+    <string name="songyan_pinyin_dictionaries_row">热词库与自定义词库</string>
+    <string name="search_keywords_hotwords">热词 热词库 词库 自动同步 流行词 新词</string>
+</resources>

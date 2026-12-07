@@ -57,6 +57,7 @@ import app.songyan.ime.settings.ui.SongyanPinyinUiState
 import app.songyan.ime.settings.ui.SongyanPinyinViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.SectionHeader
+import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
@@ -77,6 +78,7 @@ fun SongyanPinyinSettingsScreen(
     schemaIds: List<String>,
     sourceInUse: Boolean,
     onBack: (() -> Unit)?,
+    onOpenDictionaries: (() -> Unit)? = null,
     viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory()),
 ) {
     LaunchedEffect(sourceId, schemaIds) { viewModel.load(sourceId, schemaIds) }
@@ -169,6 +171,7 @@ fun SongyanPinyinSettingsScreen(
                     SongyanPinyinSettingsBody(
                         state = state,
                         viewModel = viewModel,
+                        onOpenDictionaries = onOpenDictionaries,
                     )
             }
         }
@@ -188,6 +191,7 @@ fun SongyanPinyinSettingsScreen(
 private fun SongyanPinyinSettingsBody(
     state: SongyanPinyinUiState,
     viewModel: SongyanPinyinViewModel,
+    onOpenDictionaries: (() -> Unit)? = null,
 ) {
     val editable = !state.saving
     val draft = state.draft
@@ -202,6 +206,13 @@ private fun SongyanPinyinSettingsBody(
         onSelectTier = viewModel::selectPerformanceTier,
         onToggleNeuralPrediction = viewModel::setNeuralPrediction,
     )
+    if (onOpenDictionaries != null) {
+        SettingsRow(
+            title = stringResource(R.string.row_dictionaries_title),
+            subtitle = stringResource(R.string.songyan_pinyin_dictionaries_row),
+            onClick = onOpenDictionaries,
+        )
+    }
 
     // 1. Simplified / Traditional output
     SectionHeader(stringResource(R.string.songyan_pinyin_script_section))

@@ -72,18 +72,25 @@ class GlideTypingDeviceTest {
                 "expected Chinese composition for 'nihao', labels=${host.barLabels()}",
                 host.await { host.editor.composing && host.barLabels().isNotEmpty() },
             )
+            val firstLength = host.text().length
 
-            // Gliding a second word auto-commits the first composition and opens the new one.
+            // Gliding a second word appends into the same composition without auto-committing.
             glideWord(host, "zhongguo")
             assertTrue(
-                "expected second composition after auto-commit, text='${host.text()}'",
-                host.await { host.editor.composing && host.text().isNotEmpty() },
+                "expected continuous composition without auto-commit, text='${host.text()}'",
+                host.await { host.editor.composing && host.text().length > firstLength },
             )
 
-            // Single Backspace discards the entire glided second composition without touching committed text.
+            // First Backspace undoes the second glided stroke while keeping the first composing.
+            host.tapControl(ControlKey.DELETE)
+            assertTrue(
+                "expected first Backspace to undo only the second stroke, text='${host.text()}'",
+                host.await { host.editor.composing && host.text().length <= firstLength },
+            )
+
+            // Second Backspace undoes the first glided stroke and clears composition.
             host.tapControl(ControlKey.DELETE)
             assertTrue("expected composition discarded", host.await { !host.editor.composing })
-            assertTrue("committed first word remains: '${host.text()}'", host.text().isNotEmpty())
         }
 
     @Test

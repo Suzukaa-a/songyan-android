@@ -10,6 +10,7 @@ import app.songyan.ime.content.DiagnosticsGatewayImpl
 import app.songyan.ime.content.DictionaryImportGatewayImpl
 import app.songyan.ime.content.EngineFeaturesGatewayImpl
 import app.songyan.ime.content.EngineOptionsGatewayImpl
+import app.songyan.ime.content.HotwordsGatewayImpl
 import app.songyan.ime.content.LearningBackupGatewayImpl
 import app.songyan.ime.content.LinkDownloadGatewayImpl
 import app.songyan.ime.content.SchemeImportGatewayImpl
@@ -30,6 +31,7 @@ import app.songyan.ime.settings.state.DictionaryImportHolder
 import app.songyan.ime.settings.state.EngineFeaturesHolder
 import app.songyan.ime.settings.state.EngineOptionsHolder
 import app.songyan.ime.settings.state.FontGatewayHolder
+import app.songyan.ime.settings.state.HotwordsHolder
 import app.songyan.ime.settings.state.LearningBackupHolder
 import app.songyan.ime.settings.state.LinkDownloadHolder
 import app.songyan.ime.settings.state.RimeConfigHolder
@@ -182,6 +184,17 @@ class SongyanApplication : Application() {
             StoredSourcesHolder.install(StoredSourcesGatewayImpl(this, storage))
             EngineFeaturesHolder.install(EngineFeaturesGatewayImpl(this, storage))
             SongyanPinyinHolder.install(SongyanPinyinGatewayImpl(this, storage))
+            HotwordsHolder.install(HotwordsGatewayImpl(this, storage))
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                val hw =
+                    app.songyan.ime.storage
+                        .HotwordsStore(storage)
+                        .read()
+                if (hw.autoSyncEnabled) {
+                    app.songyan.ime.deploy.HotwordsSyncJobService
+                        .schedule(this@SongyanApplication, hw.wifiOnly)
+                }
+            }
             EngineOptionsHolder.install(EngineOptionsGatewayImpl(storage))
             LinkDownloadHolder.install(LinkDownloadGatewayImpl(this, storage))
             RimeConfigHolder.install(RimeConfigGatewayImpl(this, storage))

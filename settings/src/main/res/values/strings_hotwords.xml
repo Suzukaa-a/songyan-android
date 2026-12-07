@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dictionaries & Songyan Pinyin hotwords -->
+    <string name="row_dictionaries_title">Dictionaries</string>
+    <string name="row_dictionaries_subtitle">Songyan Pinyin hotwords and custom dictionaries</string>
+    <string name="dictionaries_title">Dictionaries</string>
+    <string name="dictionaries_custom_section">Custom dictionaries</string>
+    <string name="hotwords_section">Songyan Pinyin hotwords</string>
+    <string name="hotwords_status_title">Status</string>
+    <string name="hotwords_status_disabled">Disabled</string>
+    <string name="hotwords_status_bundled">Using bundled version, not synced yet</string>
+    <string name="hotwords_status_synced">%1$s · %2$d entries</string>
+    <string name="hotwords_sync_now">Update now</string>
+    <string name="hotwords_syncing">Checking and updating hotwords…</string>
+    <string name="hotwords_enabled_title">Enable hotwords</string>
+    <string name="hotwords_auto_sync_title">Auto-sync hotwords</string>
+    <string name="hotwords_wifi_only_title">Auto-sync on Wi-Fi only</string>
+    <string name="hotwords_auto_sync_dialog_title">Turn on hotwords auto-sync?</string>
+    <string name="hotwords_auto_sync_dialog_body">When enabled, the Songyan app automatically checks and downloads Songyan Pinyin hotword updates in the background without asking again. The keyboard itself never connects to the internet or uploads what you type.</string>
+    <string name="hotwords_auto_sync_dialog_confirm">Turn on</string>
+    <string name="hotwords_auto_sync_dialog_cancel">Cancel</string>
+    <string name="hotwords_updated_notice">Hotwords updated (%1$d entries)</string>
+    <string name="hotwords_up_to_date_notice">Hotwords are up to date</string>
+    <string name="hotwords_error_offline">No internet connection. Connect and try again.</string>
+    <string name="hotwords_error_network">Could not fetch hotwords update. Try again later.</string>
+    <string name="hotwords_error_verify">Hotwords signature check failed. Update discarded.</string>
+    <string name="hotwords_error_not_configured">Online hotwords sync is not enabled in this build.</string>
+    <string name="songyan_pinyin_dictionaries_row">Hotwords and custom dictionaries</string>
+    <string name="search_keywords_hotwords">hotwords trending dictionary auto sync lexicon</string>
+</resources>

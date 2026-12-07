@@ -8,6 +8,8 @@ import app.songyan.ime.content.DictionaryImportProblems
 import app.songyan.ime.content.SchemeImportProblemKind
 import app.songyan.ime.content.SchemeImportProblems
 import app.songyan.ime.deploy.net.DictionaryLinkFetcher
+import app.songyan.ime.deploy.net.HotwordsFetchOutcome
+import app.songyan.ime.deploy.net.HotwordsFetcher
 import app.songyan.ime.learning.PackageLearning
 import app.songyan.ime.packages.DictionaryImportError
 import app.songyan.ime.packages.DictionarySourceFile
@@ -16,7 +18,10 @@ import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SchemePackageImportBuilder
 import app.songyan.ime.packages.SchemePackageImportError
 import app.songyan.ime.packages.SchemePackageLimits
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
+import app.songyan.ime.storage.GenerationPublisher
+import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.PublicationRecord
 import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SourceIds
@@ -43,10 +48,13 @@ class DeployPipeline(
     /** Whether the device has a network; lets the downloader explain a failed lookup. */
     online: () -> Boolean = { true },
     private val fetcher: DictionaryLinkFetcher = DictionaryLinkFetcher(online = online),
+    private val hotwordsFetcher: HotwordsFetcher = HotwordsFetcher(online = online),
     private val schemeArchiveBytes: Long = SchemePackageLimits().archiveBytes,
 ) {
     private val catalog = SourceCatalog(storage)
     private val packageLearning = PackageLearning(storage)
+    private val hotwordsStore = HotwordsStore(storage)
+    private val publisher = GenerationPublisher(storage)
 
     /** [progress] hears how much of a scheme package or model file has arrived while it downloads. */
     suspend fun run(
@@ -184,6 +192,8 @@ class DeployPipeline(
                         onSuccess = { RequestStatus(RequestState.SUCCEEDED, sourceId = it?.sourceId) },
                         onFailure = { failure(it, DictionaryImportProblemKind.REMOVE_FAILED.name) },
                     )
+
+                DeployMode.SYNC_HOTWORDS -> syncHotwords(cancelled)
             }
         } catch (e: DeployCancelledException) {
             failed(CANCELLED)
@@ -587,8 +597,66 @@ class DeployPipeline(
             else -> DEPLOY_FAILED
         }
 
+    private suspend fun syncHotwords(cancelled: () -> Boolean): RequestStatus {
+        val current = hotwordsStore.read()
+        val now = System.currentTimeMillis()
+        return when (
+            val outcome =
+                hotwordsFetcher.fetchIfNewer(
+                    currentDictSha256 = current.dictSha256,
+                    currentEtag = current.etag,
+                    cancelled = cancelled,
+                )
+        ) {
+            HotwordsFetchOutcome.NotConfigured ->
+                failed(HOTWORDS_NOT_CONFIGURED)
+
+            is HotwordsFetchOutcome.NotModified -> {
+                hotwordsStore.write(current.copy(etag = outcome.etag ?: current.etag, lastCheckedAtMs = now))
+                RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
+            }
+
+            is HotwordsFetchOutcome.Updated -> {
+                val next =
+                    current.copy(
+                        updatedAt = outcome.manifest.updatedAt,
+                        entryCount = outcome.manifest.entryCount,
+                        dictSha256 = outcome.manifest.dictSha256,
+                        etag = outcome.etag ?: current.etag,
+                        lastCheckedAtMs = now,
+                    )
+                hotwordsStore.writeSyncedDict(outcome.dictBytes, next)
+                val activeSourceId = publisher.readActive()?.sourceId
+                val activeManifest = activeSourceId?.let { catalog.read(it) }
+                if (activeManifest != null &&
+                    next.enabled &&
+                    SongyanPinyinScheme.isSongyanPinyin(activeManifest.schemaIds)
+                ) {
+                    published(coordinator.redeployActive())
+                } else {
+                    RequestStatus(RequestState.SUCCEEDED)
+                }
+            }
+
+            is HotwordsFetchOutcome.Failed -> {
+                val code =
+                    when (outcome.kind) {
+                        HotwordsFetchOutcome.FailureKind.OFFLINE -> HOTWORDS_OFFLINE
+                        HotwordsFetchOutcome.FailureKind.VERIFY -> HOTWORDS_VERIFY_FAILED
+                        HotwordsFetchOutcome.FailureKind.NETWORK -> HOTWORDS_NETWORK_FAILED
+                    }
+                Log.i(TAG, "hotwords sync failed ($code): ${outcome.detail}")
+                failed(code, detail = outcome.detail)
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "DeployPipeline"
+        const val HOTWORDS_NOT_CONFIGURED = "HOTWORDS_NOT_CONFIGURED"
+        const val HOTWORDS_OFFLINE = "HOTWORDS_OFFLINE"
+        const val HOTWORDS_VERIFY_FAILED = "HOTWORDS_VERIFY_FAILED"
+        const val HOTWORDS_NETWORK_FAILED = "HOTWORDS_NETWORK_FAILED"
         private val DATA_EXTENSIONS = listOf(".yaml", ".yml", ".txt", ".json", ".lua", ".gram", ".ocd", ".ocd2")
         private val NOTICE_PREFIXES = listOf("LICENSE", "LICENCE", "README", "AUTHORS", "NOTICE", "COPYING")
 

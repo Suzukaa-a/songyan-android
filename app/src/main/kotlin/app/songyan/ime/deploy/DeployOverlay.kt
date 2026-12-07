@@ -5,11 +5,13 @@ import app.songyan.ime.packages.CompactSchemaAdapter
 import app.songyan.ime.packages.DictionaryImportBuilder
 import app.songyan.ime.packages.DictionaryStacking
 import app.songyan.ime.packages.EngineFeatureSettings
+import app.songyan.ime.packages.HotwordsContract
 import app.songyan.ime.packages.SchemePackageImportBuilder
 import app.songyan.ime.packages.SongyanPinyinPatch
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
+import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SourceKind
 import app.songyan.ime.storage.SourceManifest
@@ -56,6 +58,9 @@ internal class DeployOverlay(
             val revision = ImportedDictionaryMetadataReader.read(stack)?.revision ?: sha256(File(stack, STACKED_FILE))
             parts += "stack:$revision"
         }
+        if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
+            parts += "hotwords:" + HotwordsStore(storage).overlayDigestTag()
+        }
         return MessageDigest
             .getInstance("SHA-256")
             .digest(parts.joinToString("\n").toByteArray())
@@ -97,6 +102,26 @@ internal class DeployOverlay(
             File(workDir, SongyanPinyinScheme.SETTINGS_FILE_NAME).also {
                 it.writeText(SongyanPinyinPatch.renderSettingsYaml(effectiveSettings), Charsets.UTF_8)
                 CompiledReuse.stampConfigTime(it)
+            }
+            val hotwordsStore = HotwordsStore(storage)
+            val hwState = hotwordsStore.read()
+            val hwTarget = File(workDir, HotwordsContract.DICT_RELATIVE_PATH)
+            // Respect a user's hand-edited dicts/songyan_hotwords.dict.yaml in their Rime config folder.
+            if (!hwTarget.exists()) {
+                when {
+                    !hwState.enabled -> {
+                        hwTarget.parentFile?.mkdirs()
+                        hwTarget.writeBytes(HotwordsContract.emptyStubDict())
+                        CompiledReuse.stampConfigTime(hwTarget)
+                    }
+                    else -> {
+                        hotwordsStore.syncedDictFileOrNull()?.let { synced ->
+                            hwTarget.parentFile?.mkdirs()
+                            synced.copyTo(hwTarget, overwrite = true)
+                            CompiledReuse.stampConfigTime(hwTarget)
+                        }
+                    }
+                }
             }
         }
         return configured

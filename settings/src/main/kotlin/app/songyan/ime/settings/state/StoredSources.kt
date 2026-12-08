@@ -41,6 +41,8 @@ data class StoredSourceInfo(
     val requiredModels: List<String> = emptyList(),
     /** Name of the package in use whose files this package provides; null when none uses it. */
     val usedBy: String? = null,
+    /** Package `version` declared in `manifest.yaml`, when present (e.g. `1.0.6`). */
+    val packageVersion: String? = null,
 ) {
     /** The bundled package is never deleted: it is what the keyboard falls back to. */
     val deletable: Boolean get() = kind != StoredSourceKind.BUILTIN

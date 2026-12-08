@@ -101,6 +101,7 @@ data class SettingsUiState(
     val preferencesLoaded: Boolean = false,
     val onboardingShown: Boolean = false,
     val notificationRationaleShown: Boolean = false,
+    val dismissedSongyanPinyinUpdateVersion: String? = null,
     val ime: ImeStatus = ImeStatus(enabled = false, selected = false),
     val progress: OnboardingProgress =
         onboardingProgress(ImeStatus(false, false), hasTyped = false, schemeReady = false),
@@ -142,6 +143,7 @@ private data class StoredPreferences(
     val keyboardFeel: KeyboardFeelState = KeyboardFeelState(),
     val onboardingShown: Boolean = false,
     val notificationRationaleShown: Boolean = false,
+    val dismissedSongyanPinyinUpdateVersion: String? = null,
     val pending: Int = Int.MAX_VALUE,
 )
 
@@ -282,6 +284,9 @@ class SettingsViewModel(
         }
         collectPreference(preferences.onboardingShown) { copy(onboardingShown = it) }
         collectPreference(preferences.notificationRationaleShown) { copy(notificationRationaleShown = it) }
+        collectPreference(preferences.dismissedSongyanPinyinUpdateVersion) {
+            copy(dismissedSongyanPinyinUpdateVersion = it)
+        }
         stored.update { it.copy(pending = preferenceReaders.size) }
         preferenceReaders.forEach { it() }
     }
@@ -338,6 +343,7 @@ class SettingsViewModel(
                     preferencesLoaded = prefs.pending == 0,
                     onboardingShown = prefs.onboardingShown,
                     notificationRationaleShown = prefs.notificationRationaleShown,
+                    dismissedSongyanPinyinUpdateVersion = prefs.dismissedSongyanPinyinUpdateVersion,
                     ime = ime,
                     progress = onboardingProgress(ime, typed, schemeReady = app.schemes.isNotEmpty()),
                 )
@@ -751,6 +757,24 @@ class SettingsViewModel(
     fun importRecommendedScheme(scheme: RecommendedScheme) = importTasks.importRecommendedScheme(scheme)
 
     fun updateScheme(sourceId: String) = importTasks.updateScheme(sourceId)
+
+    /** Updates an installed Songyan Pinyin package from its saved origin, or from the official release if imported locally. */
+    fun updateSongyanPinyin(source: StoredSourceInfo) {
+        if (source.updatable) {
+            updateScheme(source.id)
+        } else {
+            val recommended =
+                app.songyan.ime.settings.state.RecommendedSchemes.catalog.firstOrNull {
+                    it.id == app.songyan.ime.packages.SongyanPinyinScheme.PACKAGE_ID
+                } ?: return
+            importRecommendedScheme(recommended)
+        }
+    }
+
+    /** Hides the home Songyan Pinyin update suggestion card until the app ships a newer target version. */
+    fun dismissSongyanPinyinUpdate(targetVersion: String) {
+        viewModelScope.launch { preferences.setDismissedSongyanPinyinUpdateVersion(targetVersion) }
+    }
 
     fun importIncomingPackage() = importTasks.importIncomingPackage()
 

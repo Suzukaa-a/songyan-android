@@ -24,8 +24,10 @@ import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.KeyboardCompositionKey
 import app.songyan.ime.layout.LayoutInput
+import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SchemaKeyProfiles
 import app.songyan.ime.packages.SchemeGrammarRequirements
+import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.prefs.KeyboardPreferences
 import app.songyan.ime.prefs.LogAndContinue
 import app.songyan.ime.prefs.reconcileWith
@@ -376,7 +378,20 @@ class AppSettingsStateSource(
                 } else {
                     null
                 },
+            packageVersion =
+                if (manifest.kind == SourceKind.SCHEME && SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
+                    readSongyanPinyinVersion(storage.sourceDir(manifest.sourceId))
+                } else {
+                    null
+                },
         )
+    }
+
+    private fun readSongyanPinyinVersion(sourceDir: File): String? {
+        val file = File(sourceDir, SongyanPinyinScheme.MANIFEST_FILE)
+        if (!file.isFile || file.length() > RecipeResourceBudget.SOURCE_FILE) return null
+        val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        return SongyanPinyinScheme.parseManifestVersion(text)
     }
 
     private fun statusOf(

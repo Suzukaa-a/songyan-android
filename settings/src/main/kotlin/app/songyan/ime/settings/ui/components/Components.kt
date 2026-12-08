@@ -296,6 +296,8 @@ fun StatusCard(
     onAction: (() -> Unit)?,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -316,8 +318,17 @@ fun StatusCard(
                 Text(text = headline, style = MaterialTheme.typography.titleMedium)
             }
             Text(text = body, style = MaterialTheme.typography.bodyMedium)
-            if (actionLabel != null && onAction != null) {
-                TextButton(onClick = onAction) { Text(actionLabel) }
+            val hasPrimary = actionLabel != null && onAction != null
+            val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+            if (hasPrimary || hasSecondary) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (actionLabel != null && onAction != null) {
+                        TextButton(onClick = onAction) { Text(actionLabel) }
+                    }
+                    if (secondaryActionLabel != null && onSecondaryAction != null) {
+                        TextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
+                    }
+                }
             }
         }
     }

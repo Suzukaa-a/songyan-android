@@ -198,6 +198,11 @@ interface SettingsPreferences {
     /** Whether the notification permission explanation has already been shown. */
     val notificationRationaleShown: Flow<Boolean>
 
+    /** Target `songyan-pinyin` package version whose home update card the user dismissed; null if none. */
+    val dismissedSongyanPinyinUpdateVersion: Flow<String?>
+
+    suspend fun setDismissedSongyanPinyinUpdateVersion(version: String?)
+
     /** Whether the keyboard offers its own voice input (the microphone in the toolbar). */
     val voiceInputEnabled: Flow<Boolean>
 
@@ -582,6 +587,14 @@ class InMemorySettingsPreferences(
     override val keyFeedback: Flow<KeyFeedbackSettings> = feedback.asStateFlow()
     override val onboardingShown: Flow<Boolean> = onboarding.asStateFlow()
     override val notificationRationaleShown: Flow<Boolean> = rationale.asStateFlow()
+
+    private val dismissedSongyanPinyinUpdate = MutableStateFlow<String?>(null)
+
+    override val dismissedSongyanPinyinUpdateVersion: Flow<String?> = dismissedSongyanPinyinUpdate.asStateFlow()
+
+    override suspend fun setDismissedSongyanPinyinUpdateVersion(version: String?) {
+        dismissedSongyanPinyinUpdate.value = version?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     private val voiceEnabled = MutableStateFlow(false)
     private val voiceScript = MutableStateFlow<String?>(null)

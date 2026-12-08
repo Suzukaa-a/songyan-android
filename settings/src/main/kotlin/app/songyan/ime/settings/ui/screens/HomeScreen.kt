@@ -89,6 +89,8 @@ fun HomeScreen(
     onDismissDictionaryImport: () -> Unit,
     onDismissSchemeImport: () -> Unit,
     onAnswerSchemeLearning: (Boolean) -> Unit = {},
+    onUpdateSongyanPinyin: (app.songyan.ime.settings.state.StoredSourceInfo) -> Unit = {},
+    onDismissSongyanPinyinUpdate: (String) -> Unit = {},
     /** Offers the grammar models a finished scheme import still needs; null shows none. */
     grammarModel: GrammarModelCardInput? = null,
     /** The section shown beside the list in the two-pane layout; null on a narrow window. */
@@ -110,6 +112,22 @@ fun HomeScreen(
         state.sources
             .firstOrNull { it.inUse }
             ?.takeIf { SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id }) }
+    val outdatedSongyanPinyinSource =
+        if (state.preferencesLoaded &&
+            state.sourcesLoaded &&
+            state.schemeImportAvailable &&
+            importCard == null &&
+            state.dismissedSongyanPinyinUpdateVersion != SongyanPinyinScheme.LATEST_PACKAGE_VERSION
+        ) {
+            val candidate =
+                activeSongyanPinyinSource
+                    ?: state.sources.firstOrNull {
+                        it.usable && SongyanPinyinScheme.isSongyanPinyin(it.schemes.map { s -> s.id })
+                    }
+            candidate?.takeIf { SongyanPinyinScheme.isUpdateAvailable(it.packageVersion) }
+        } else {
+            null
+        }
     val activeIsSongyanPinyin = activeSongyanPinyinSource != null
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -202,6 +220,34 @@ fun HomeScreen(
                     }
                 }
                 return@LazyColumn
+            }
+            if (outdatedSongyanPinyinSource != null) {
+                item(key = "songyan_pinyin_update_card") {
+                    val currentVersion = outdatedSongyanPinyinSource.packageVersion
+                    val targetVersion = SongyanPinyinScheme.LATEST_PACKAGE_VERSION
+                    StatusCard(
+                        headline = stringResource(R.string.home_songyan_pinyin_update_title),
+                        body =
+                            if (currentVersion != null) {
+                                stringResource(
+                                    R.string.home_songyan_pinyin_update_body,
+                                    currentVersion,
+                                    targetVersion,
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.home_songyan_pinyin_update_body_unknown_current,
+                                    targetVersion,
+                                )
+                            },
+                        actionLabel = stringResource(R.string.home_songyan_pinyin_update_action),
+                        onAction = { onUpdateSongyanPinyin(outdatedSongyanPinyinSource) },
+                        secondaryActionLabel = stringResource(R.string.home_songyan_pinyin_update_dismiss),
+                        onSecondaryAction = { onDismissSongyanPinyinUpdate(targetVersion) },
+                        icon = Icons.Outlined.Sync,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
             if (importCard != null) {
                 // An import keeps running when the user leaves its page, so its progress and its

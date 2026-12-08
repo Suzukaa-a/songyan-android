@@ -329,6 +329,8 @@ private fun NavGraphBuilder.settingsGraph(
                 onAnswerSchemeLearning = { accept ->
                     if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                 },
+                onUpdateSongyanPinyin = viewModel::updateSongyanPinyin,
+                onDismissSongyanPinyinUpdate = viewModel::dismissSongyanPinyinUpdate,
                 grammarModel = grammarModelInput(navController, state.value),
                 queryState = homeQuery,
             )
@@ -1213,6 +1215,8 @@ private fun SettingsPanes(
                             onAnswerSchemeLearning = { accept ->
                                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                             },
+                            onUpdateSongyanPinyin = viewModel::updateSongyanPinyin,
+                            onDismissSongyanPinyinUpdate = viewModel::dismissSongyanPinyinUpdate,
                             selectedRoute = selected,
                             grammarModel = grammarModelInput(navController, state.value),
                             queryState = homeQuery,

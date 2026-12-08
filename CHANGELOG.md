@@ -4,6 +4,7 @@
 
 ### 新增
 
+- 应用内自带最新「松烟拼音」版本号：若已安装的松烟拼音低于推荐版本，设置首页顶部会给出更新建议卡片，可一键更新或暂不提示。
 - 设置首页「内容」下新增「词库」页，整合「松烟拼音热词库」与「自定义词库」，支持手动更新、停用以及默认关闭的后台自动同步。
 - 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
 - 「常用语与剪贴板」支持自定义剪贴板历史「条目上限」（10–200 条，默认 20 条）。
@@ -68,6 +69,7 @@
 
 ### New
 
+- Bundled the recommended Songyan Pinyin version in the app: when an older Songyan Pinyin is installed, Settings Home now displays an update suggestion card at the top with one-tap Update and Not now options.
 - Added a "Dictionaries" page under Content in Settings combining Songyan Pinyin hotwords and custom dictionaries, with manual updates, a disable toggle, and opt-in background auto-sync (off by default).
 - Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Swipe across keys to move cursor", while spacebar cursor drag stays available.
 - Added a customizable "History limit" (10–200 items, default 20) for clipboard history in Phrases and clipboard.

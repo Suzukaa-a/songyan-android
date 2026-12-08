@@ -12,6 +12,11 @@
     <string name="home_enable_title">Songyan keyboard is not enabled</string>
     <string name="home_enable_body">Three steps and you can type with Songyan.</string>
     <string name="home_enable_action">Start setup</string>
+    <string name="home_songyan_pinyin_update_title">Update available for Songyan Pinyin</string>
+    <string name="home_songyan_pinyin_update_body">Installed version is %1$s. Updating to %2$s is recommended for the latest dictionary and improvements.</string>
+    <string name="home_songyan_pinyin_update_body_unknown_current">Updating to %1$s is recommended for the latest dictionary and improvements.</string>
+    <string name="home_songyan_pinyin_update_action">Update now</string>
+    <string name="home_songyan_pinyin_update_dismiss">Not now</string>
     <string name="home_select_title">Songyan is not the default keyboard</string>
     <string name="home_select_body">Tap \"Continue Setup\" to switch to Songyan as your default keyboard.</string>
     <string name="home_select_action">Continue Setup</string>

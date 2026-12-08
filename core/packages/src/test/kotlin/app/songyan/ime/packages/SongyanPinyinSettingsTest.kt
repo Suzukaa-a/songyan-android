@@ -428,6 +428,33 @@ class SongyanPinyinSettingsTest {
         assertTrue(lightYaml, lightYaml.contains("  tier3_on_demand: false\n"))
     }
 
+    @Test
+    fun manifestVersionParsingAndUpdateComparison() {
+        assertEquals(
+            "1.0.6",
+            SongyanPinyinScheme.parseManifestVersion("id: songyan-pinyin\nversion: 1.0.6\n"),
+        )
+        assertEquals(
+            "1.0.5",
+            SongyanPinyinScheme.parseManifestVersion("version: \"v1.0.5\"\n"),
+        )
+        assertEquals(null, SongyanPinyinScheme.parseManifestVersion("id: songyan-pinyin\n"))
+        assertEquals(null, SongyanPinyinScheme.parseManifestVersion("not: [valid"))
+
+        // Older or missing installed versions prompt for update; equal or newer versions do not.
+        assertTrue(SongyanPinyinScheme.isUpdateAvailable(null, "1.0.6"))
+        assertTrue(SongyanPinyinScheme.isUpdateAvailable("", "1.0.6"))
+        assertTrue(SongyanPinyinScheme.isUpdateAvailable("1.0.5", "1.0.6"))
+        assertTrue(SongyanPinyinScheme.isUpdateAvailable("v1.0.5", "1.0.6"))
+        assertTrue(SongyanPinyinScheme.isUpdateAvailable("1.0", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("1.0.6", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("v1.0.6", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("1.0.7", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("1.0.10", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("1.1.0", "1.0.6"))
+        assertFalse(SongyanPinyinScheme.isUpdateAvailable("2.0.0", "1.0.6"))
+    }
+
     private fun minimalSchema(
         schemaId: String,
         name: String,

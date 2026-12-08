@@ -116,6 +116,24 @@ class KeyboardPreferences(
             .map { it[KEY_NOTIFICATION_RATIONALE_SHOWN] ?: false }
             .distinctUntilChanged()
 
+    /** Target `songyan-pinyin` package version whose home update card the user dismissed; null if none. */
+    val dismissedSongyanPinyinUpdateVersion: Flow<String?> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_DISMISSED_SONGYAN_PINYIN_UPDATE_VERSION]?.takeIf { v -> v.isNotBlank() } }
+            .distinctUntilChanged()
+
+    suspend fun setDismissedSongyanPinyinUpdateVersion(version: String?) {
+        val clean = version?.trim()?.takeIf { it.isNotEmpty() }
+        appContext.keyboardDataStore.edit {
+            if (clean == null) {
+                it.remove(KEY_DISMISSED_SONGYAN_PINYIN_UPDATE_VERSION)
+            } else {
+                it[KEY_DISMISSED_SONGYAN_PINYIN_UPDATE_VERSION] = clean
+            }
+        }
+    }
+
     /** Where the 9-key keyboard shows its candidates on a wide screen: "left" (default), "right" or "off". */
     val nineKeyCandidateSide: Flow<String> =
         appContext.keyboardDataStore.data
@@ -920,6 +938,8 @@ class KeyboardPreferences(
         private val KEY_RELEASE_HAPTIC = booleanPreferencesKey("release_haptic")
         private val KEY_ONBOARDING_SHOWN = booleanPreferencesKey("onboarding_shown")
         private val KEY_NOTIFICATION_RATIONALE_SHOWN = booleanPreferencesKey("notification_rationale_shown")
+        private val KEY_DISMISSED_SONGYAN_PINYIN_UPDATE_VERSION =
+            stringPreferencesKey("dismissed_songyan_pinyin_update_version")
         private val KEY_VOICE_INPUT_ENABLED = booleanPreferencesKey("voice_input_enabled")
         private val KEY_VOICE_INPUT_SCRIPT_ID = stringPreferencesKey("voice_input_script_id")
         private val KEY_CANDIDATE_TEXT_SIZE = stringPreferencesKey("candidate_text_size")

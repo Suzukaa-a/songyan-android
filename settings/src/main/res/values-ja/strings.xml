@@ -11,6 +11,11 @@
     <string name="home_enable_title">松煙キーボードが有効になっていません</string>
     <string name="home_enable_body">3 つの手順で、松煙で入力できるようになります。</string>
     <string name="home_enable_action">設定を開始</string>
+    <string name="home_songyan_pinyin_update_title">松煙ピンインの新しいバージョンがあります</string>
+    <string name="home_songyan_pinyin_update_body">現在は %1$s です。最新の辞書と改善を利用するため、%2$s への更新をおすすめします。</string>
+    <string name="home_songyan_pinyin_update_body_unknown_current">最新の辞書と改善を利用するため、%1$s への更新をおすすめします。</string>
+    <string name="home_songyan_pinyin_update_action">今すぐ更新</string>
+    <string name="home_songyan_pinyin_update_dismiss">あとで</string>
     <string name="home_select_title">松煙がデフォルト キーボードになっていません</string>
     <string name="home_select_body">「設定を続ける」をタップして、デフォルト キーボードを松煙に切り替えてください。</string>
     <string name="home_select_action">設定を続ける</string>

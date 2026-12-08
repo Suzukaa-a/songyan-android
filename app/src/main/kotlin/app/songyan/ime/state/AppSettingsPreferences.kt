@@ -128,6 +128,10 @@ class AppSettingsPreferences(
 
     override val onboardingShown: Flow<Boolean> = preferences.onboardingShown
     override val notificationRationaleShown: Flow<Boolean> = preferences.notificationRationaleShown
+    override val dismissedSongyanPinyinUpdateVersion: Flow<String?> = preferences.dismissedSongyanPinyinUpdateVersion
+
+    override suspend fun setDismissedSongyanPinyinUpdateVersion(version: String?) =
+        preferences.setDismissedSongyanPinyinUpdateVersion(version)
 
     override val voiceInputEnabled: Flow<Boolean> = preferences.voiceInputEnabled
     override val voiceInputScriptId: Flow<String?> = preferences.voiceInputScriptId

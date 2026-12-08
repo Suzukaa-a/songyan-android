@@ -12,6 +12,11 @@
     <string name="home_enable_title">松烟键盘尚未启用</string>
     <string name="home_enable_body">三步设置后，就能用松烟打字。</string>
     <string name="home_enable_action">开始设置</string>
+    <string name="home_songyan_pinyin_update_title">松烟拼音有新版本</string>
+    <string name="home_songyan_pinyin_update_body">当前为 %1$s，建议更新到 %2$s，以获得最新词库与功能支持。</string>
+    <string name="home_songyan_pinyin_update_body_unknown_current">建议更新到 %1$s，以获得最新词库与功能支持。</string>
+    <string name="home_songyan_pinyin_update_action">立即更新</string>
+    <string name="home_songyan_pinyin_update_dismiss">暂不提示</string>
     <string name="home_select_title">松烟还不是默认键盘</string>
     <string name="home_select_body">点按「继续设置」，切换为默认键盘。</string>
     <string name="home_select_action">继续设置</string>

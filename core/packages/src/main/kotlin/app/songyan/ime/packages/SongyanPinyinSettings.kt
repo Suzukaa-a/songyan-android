@@ -19,6 +19,9 @@ object SongyanPinyinScheme {
     const val SETTINGS_FILE_NAME = "songyan_app_settings.yaml"
     const val CONTRACT_VERSION = 1
 
+    /** Latest Songyan Pinyin scheme package version expected by this app release. */
+    const val LATEST_PACKAGE_VERSION = "1.0.6"
+
     /** The 4 canonical input methods in the `songyan-pinyin` package (9-key & 14-key are folded natively via CompactSchemaAdapter). */
     val ALL_SCHEMA_IDS: List<String> =
         listOf(
@@ -73,6 +76,57 @@ object SongyanPinyinScheme {
     }
 
     fun isKnownSchema(schemaId: String): Boolean = schemaId in ALL_SCHEMA_SET
+
+    /** Reads and normalizes the `version` field from a `songyan-pinyin` `manifest.yaml`. */
+    fun parseManifestVersion(yamlText: String): String? {
+        val root =
+            try {
+                BoundedYaml.load(yamlText).asStringMap()
+            } catch (_: Exception) {
+                return null
+            } ?: return null
+        val raw =
+            root["version"]
+                ?.toString()
+                ?.trim()
+                ?.removePrefix("v")
+                ?.removePrefix("V")
+        return raw?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Returns true when [installedVersion] is older than [latestVersion] (or missing/unparseable
+     * on a legacy install). Never suggests a downgrade when the user already installed a newer build.
+     */
+    fun isUpdateAvailable(
+        installedVersion: String?,
+        latestVersion: String = LATEST_PACKAGE_VERSION,
+    ): Boolean {
+        val target = parseSemverTuple(latestVersion) ?: return false
+        val current = installedVersion?.let(::parseSemverTuple) ?: return true
+        val maxLen = maxOf(current.size, target.size)
+        for (i in 0 until maxLen) {
+            val a = current.getOrElse(i) { 0 }
+            val b = target.getOrElse(i) { 0 }
+            if (a != b) return a < b
+        }
+        return false
+    }
+
+    private fun parseSemverTuple(raw: String): List<Int>? {
+        val core =
+            raw
+                .trim()
+                .removePrefix("v")
+                .removePrefix("V")
+                .substringBefore('-')
+                .substringBefore('+')
+                .trim()
+        if (core.isEmpty()) return null
+        val parts = core.split('.')
+        val numbers = parts.map { it.toIntOrNull() ?: return null }
+        return numbers.takeIf { it.isNotEmpty() }
+    }
 }
 
 /**

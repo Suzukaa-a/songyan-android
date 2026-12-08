@@ -4,103 +4,65 @@
 
 ### 新增
 
-- 设置首页「内容」下新增独立「词库」页，整合「松烟拼音热词库」与「自定义词库」：支持手动更新、停用热词库，以及默认关闭的「热词自动同步」与「仅在 Wi-Fi 下自动同步」（开启前弹窗确认，仅由松烟在后台检查更新，键盘本身永不联网）。
-- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
-- 「常用语与剪贴板」支持自定义剪贴板历史「条目上限」（10–200 条，默认 20 条）。
-- 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
-- 「添加输入方案」与初次引导的推荐列表首位新增「松烟拼音」，点按即可下载安装。
-- 安装松烟拼音后，在输入方案详情页新增「松烟拼音设置」页面：提供四档智能模型性能滑块（关闭 / 轻量 / 均衡 / 激进）与独立的「上屏联想预测」开关（切换时先检查本地已有模型，仅在缺少文件时弹窗确认并按需下载），同时隐藏通用的「语法与语言模型」页面避免混淆；并可直接调整简繁输出、中英混输、表情与颜文字、标点及日期时间快捷输入，且与手写自定义配置互不覆盖。
-- 剪贴板快捷粘贴新增支持图片、动图、视频等富媒体内容：在支持图片输入的聊天或编辑框中，候选栏工具区会显示快捷粘贴胶囊，点按即可直接发送或插入。
-- 设置首页与搜索新增「语法与语言模型」独立入口，输入方案详情页收拢为单行入口：直接展示已安装模型与清晰名称，支持从本地文件或链接导入、选择与删除模型，支持顶部切换同方案的输入方式并一键应用到全部输入方式；「上屏联想预测」可单独关闭。
-- 「键盘布局」里可以自己决定 14 键、18 键和 9 键哪几个编码合用一个键：在按键「点按时」的「编码」里填写，标题只管显示；导入的布局也一样。编码只能是英文字母、数字或半角符号；不合规的编码和重复的编码会标出来，改好之前不能保存；比原来少了的编码会提示，「我的键盘」也会写明输入方案缺哪个键。
+- 推荐列表首位新增「松烟拼音」，并附带专属「松烟拼音设置」：支持切换端侧智能模型档位、上屏联想预测、粤语词库、简繁输出、中英混输、表情与标点等选项。
+- 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文。
+- 设置首页「内容」下新增「词库」页，整合「松烟拼音热词库」与「自定义词库」，支持手动更新、停用以及可选的后台自动同步。
+- 设置首页与搜索新增「语法与语言模型」页，支持导入、切换与删除本地模型，并可单独开关「上屏联想预测」。
+- 剪贴板快捷粘贴新增支持图片、动图和视频；「常用语与剪贴板」支持自定义历史条目上限（10–200 条）。
+- 「键盘布局」支持在 14 键、18 键和 9 键上自定义每个按键的编码组合。
 
 ### 改进
 
-- 「输入选项」中的「底部留白」默认改为「自动」：在未提供系统抬高栏的全面屏手势设备上自动补足舒适的底部高度，弹窗内可直接切换「自动」或手动高度，标准系统导航栏与横屏下保持紧凑。
-- 优化设置界面体验：「输入选项」将平板与折叠屏设置收拢至「大屏与拆分」子页，隐藏未开启时的单手宽度，合并「松开时振动」至「按键反馈」，在「双拼提示」行显示当前状态；「键盘外观」顶部新增实时配色预览；设置搜索支持自动定位并高亮目标项，按返回键先退出搜索；「试打」页自动聚焦弹出键盘；首次导入松烟拼音时默认仅勾选全拼 26 键并折叠双拼选项，点按「开始使用」后自动收起提示卡片。
-- 优化键盘与面板细节：增强语言切换键当前语言对比度并在英文模式空格键显示「English」；网址输入框保留常用「.」「/」键；密码输入框移除顶行重复数字提示并隐藏剪贴板与表情按钮；优化单手模式还原图标、快捷输入侧栏间距与剪贴板空状态按钮样式。
-- 英文模式下输入的完整单词以及中文模式下点选的英文词现在会本地记忆并在补全和滑动输入中优先出现，同时保持不记录密码框和关闭个性化学习的输入框。
-- 大幅提升端侧语言模型在手机 CPU 上的多线程与向量推理速度，且不增加额外内存占用。
-- 优化快速连打与长按退格时的端侧语言模型响应速度，调优松烟拼音中英混输默认权重，日常英文词与缩写在中文输入时更容易排在前面。
-- 「大屏两侧留白」现作用于整个键盘区域（包含候选栏、工具栏、剪贴板面板、符号与表情面板、工具面板和键盘切换菜单），不再只缩进按键本身，视觉对齐更一致。
-- 改进语言模型（`.sylm`）的整句纠错与推理效率：新增复用缓存的局部微创补全与零误伤破音节/多键/换位/漏键修复，轻量、均衡与激进档均可受益；同时优化上屏上下文缓存复用与前缀候选重排范围，进一步降低打字与上屏延迟。
-- 彻底移除「错键纠正」开关并停止向输入方案注入邻键纠错配置，避免误抢准确输入的首选候选并显著降低打字延迟；同时移除「输入选项」中通用的「纠错与联想」入口，正在使用松烟拼音时也不再重复显示简繁等方案开关。
-- 大幅降低输入方案与语法模型的本地存储占用：多版本间共享已编译词库、不再在保存设置时重复复制语法模型，并更快清理已删除方案的回收空间，同时缩短保存等待时间。
-- 重构「我的键盘」与「添加键盘」交互：主列表合并展示已添加键盘，不再为未添加的输入方式留空分组和重复的「添加键盘」按钮；点击单一「添加键盘」入口可按输入方式一次多选添加多个布局。
-- 改进语法模型（`.sygr`）的整句打分与语言模型（`.sylm`）的推理速度与整句候选重排，均衡与激进档采用同步置信度门控生成，候选显示后不再突然跳变，连续输入长句时的首选准确率更高。
-- 正在使用松烟拼音时，设置首页「键盘」分区与设置搜索新增「松烟拼音设置」直达入口，「松烟拼音设置」顶栏新增快捷「保存」按钮。
+- 「输入选项」的键盘高度改为 80%–125% 连续调节，支持实时拖动预览，快捷设置中调整也会立即生效。
+- 「页面库」可以直接编辑内置页面并一键恢复默认，编辑数字九宫格时新增整页实时预览。
+- 英文模式下输入的单词（包括按回车或标点结束）以及中文模式下选中的英文词会本地记忆，在补全和滑行输入中优先出现。
+- 「输入选项」中的「底部留白」默认改为「自动」，全面屏手势设备上自动留出舒适高度。
+- 重构「我的键盘」与「添加键盘」，改为统一列表展示并支持一次多选添加多个布局。
+- 提升端侧语言模型的整句纠错准确率与推理速度，同时降低输入方案和模型的本地存储占用。
+- 移除了「错键纠正」和松烟拼音里的模糊音开关；整理了「输入选项」「大屏与拆分」和「键盘外观」的设置结构，并在键盘外观顶部加入实时配色预览。
+- 优化键盘视觉细节：大屏两侧留白现作用于整个键盘区域，英文模式空格键显示「English」，网址输入框空格旁提供「.」和「/」。
 
 ### 修复
 
-- 修复在 Telegram 等聊天软件中点按发送后，刚发出的文字在输入框内短暂滞留卡顿的问题。
-- 修复切换深浅色模式后重置英文输入状态、连续输入大写字母误触大写锁定，以及无输入方案时点按键盘「设置」未直达「添加输入方案」的问题。
-- 修复英文模式下在聊天框、搜索框或切换输入框后无法显示英文词库补全，以及部分输入框首字母丢失补全的问题（密码框与关闭个性化学习的输入框仍保持不显示且不学习）。
-- 修复中文输入完整英文单词时可能被误纠错为汉字、多音节错键无法修复，以及部分输入框隐藏光标前文本时清空语言模型上下文的问题。
-- 修复上屏联想预测在粤语等生僻字后可能出现乱码方块的问题。
-- 修复「松烟拼音设置」中简繁输出、标点与配对符号选项在英文等较长文案下换行断词、按钮高度不齐的问题。
-- 修复复制图片后在微信、笔记、浏览器等未声明富媒体类型的输入框，或剪贴板带 `image/*` / `text/uri-list` / 混合 HTML 类型时，工具栏不显示图片快捷粘贴胶囊的问题。
-- 修复中英混输默认权重，搭配新版松烟拼音（v1.0.1）时输入英文单词不再被纠错中文挤到后面。
-- 修复实体键盘操作并经过非输入框界面后，再进入中文输入框会停留在英文模式的问题。
-- 下载松烟拼音等滚动更新方案完成后会立即切到「正在导入…」，不再在下载进度末尾停留直到部署完成。
-- 词表位于子目录（如松烟拼音的 `dicts/`）的输入方案现在会正确识别为中文输入法，语言切换键显示「中/英」。
-- 键盘内切换菜单与布局页不再把松烟拼音的「松烟双拼·小鹤」误显示为「内置小鹤双拼」。
-
-- 「我的键盘」里没在使用的输入方案也会列出 14 键、18 键和 9 键，还没准备好的显示「正在准备…」，不再只显示 26 键。
-- 万象拼音等输入方案在「添加键盘」里重新有标准 26 键，不再只剩带数字和符号键的 26 键。
-- 在「启用松烟」或首页下载的输入方案需要语法模型时，下载完成后也会提示并可一键下载模型，不再只在「输入方案」页提示；已经导入过的模型不再重复提示。
-- 抖音直播间评论框等自绘输入框不再锁在英文，可以用语言切换键切到中文输入。
-- 单独启用语言模型（`.sylm`）连打整句时，会生成多个整句候选参与重排，不再被跳过。
-- 编辑面板长按方向键或删除键不再错位触发相邻按键，移动光标后也会清除残留的联想词让工具栏恢复显示。
+- 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
+- 修复在 Telegram 等聊天软件中点按发送后，文字在输入框短暂滞留的问题。
+- 修复在微信、笔记、浏览器等应用中复制图片后，工具栏不显示快捷粘贴胶囊的问题。
+- 修复英文模式下在聊天框、搜索框或切换输入框后缺少英文补全的问题。
+- 修复中文输入完整英文单词时被误纠错为汉字，以及上屏联想在生僻字后偶现乱码方块的问题。
+- 修复切换深浅色模式重置英文状态、连续输入大写误触大写锁定，以及实体键盘切回中文输入框停留在英文模式的问题。
+- 修复部分输入方案语言切换键显示异常、万象拼音缺少标准 26 键、以及抖音直播间评论框无法切换到中文的问题。
+- 修复编辑面板长按方向键或删除键误触相邻按键的问题。
 
 ### New
 
-- Added a standalone "Dictionaries" page under Content in Settings combining "Songyan Pinyin hotwords" and "Custom dictionaries": supports manual updates, disabling hotwords, and opt-in "Auto-sync hotwords" with a "Wi-Fi only" toggle (off by default, confirmed before enabling; background updates run outside the keyboard, which never connects to the network).
-- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
-- Added a customizable "History limit" (10–200 items, default 20) for clipboard history in Phrases and clipboard.
-- Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.
-- Pinned Songyan Pinyin (松烟拼音) at the top of the recommended input schemes in onboarding and Add input scheme.
-- Added a dedicated Songyan Pinyin settings screen on the input scheme detail page (shown only for Songyan Pinyin) featuring a 4-tier smart model performance slider (Off / Light / Balanced / Aggressive) and an independent Next-word prediction toggle (reusing locally installed files and asking before downloading missing models) while hiding the generic Grammar & Language Models pages to avoid confusion, alongside Simplified/Traditional output, mixed English, emoji & kaomoji, punctuation, and date/time shortcuts without touching hand-edited custom files.
-- Clipboard quick-paste chips now also support rich media (images, GIFs, and videos) in editors that accept media content via `commitContent`.
-- Settings home and search now have a top-level Grammar & Language Models page (replacing the repetitive per-method list on input scheme pages): installed models appear inline with readable names, users can import models from local files or links, switch input methods via top chips, apply choices to all methods at once, and toggle Next-word prediction independently.
-- In Keyboard layouts you can choose which codes share a key on 14-, 18- and 9-key layouts: fill in Codes under a key's tap action, while its title only sets what it shows; imported layouts work the same way. Codes must be letters, digits or half-width marks; invalid or repeated codes are named and block saving until fixed, codes dropped from the original are pointed out, and My Keyboards says which keys an input scheme is missing.
+- Added Songyan Pinyin at the top of the recommended list, along with a dedicated "Songyan Pinyin settings" screen for smart model tiers, next-word prediction, Cantonese lexicon, Simplified/Traditional output, mixed English, emoji, and punctuation.
+- Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English.
+- Added a "Dictionaries" page under Content in Settings combining Songyan Pinyin hotwords and custom dictionaries, with manual updates, a disable toggle, and optional background auto-sync.
+- Added a top-level "Grammar and language models" page in Settings and search to import, switch, and delete local models, with an independent toggle for next-word prediction.
+- Added rich media support (images, GIFs, and videos) to clipboard quick-paste chips, and a customizable clipboard history limit (10–200 items) in Phrases and clipboard.
+- Added custom key code grouping for 14-, 18-, and 9-key layouts in Keyboard layouts.
 
 ### Improved
 
-- "Bottom gap" in Input options now defaults to "Auto": automatically adds comfortable clearance on full-screen gesture devices without a system IME bar, with an explicit Auto toggle inside the dialog, while staying compact on standard navigation bars and landscape.
-- Refined Settings UX: moved tablet and foldable layout options into a dedicated "Large screens & split" sub-page, hid one-hand width while off, grouped "Vibrate on release" under Key feedback, showed current status on "Shuangpin hints", added a live themed keyboard preview to Keyboard appearance, scrolled and highlighted search targets (with Back exiting search first), auto-focused the Try out field, and streamlined Songyan Pinyin import to pre-select only primary 26-key pinyin while dismissing the banner on "Start using".
-- Polished keyboard and panel visuals: boosted active half contrast on the language switch key, labeled Space "English" in English mode, surfaced "." and "/" beside Space in URL fields, removed redundant 1–0 corner hints and clipboard/emoji buttons in password fields, and refined the one-hand restore icon, Quick Insert rail spacing, and clipboard empty-state action button.
-- Completed words typed in English mode and English candidates explicitly selected in Chinese mode are now remembered locally and prioritized in completions and glide typing, while password and no-personalized-learning fields never learn.
-- Significantly accelerated on-device language model CPU inference through multi-threading and vector optimizations without increasing memory usage.
-- Improved on-device language model responsiveness during fast typing and held Backspace, and tuned Songyan Pinyin's mixed-English default weight so everyday English words and abbreviations rank higher during Chinese input.
-- "Side margins on large screens" now applies globally across the entire keyboard frame (candidate bar, toolbar, clipboard panel, emoji & symbol panel, tool panel, and keyboard switcher menu), not only the key grid.
-- Upgraded on-device language model (`.sylm`) accuracy and typing speed across Light, Balanced, and Aggressive tiers with KV-cached surgical span patching, zero-hijack broken-keystroke typo repair (broken syllables, double-taps, transpositions, and omissions), faster commit-time KV-cache reuse, and leaner per-keystroke candidate reranking.
-- Retired the Typo correction toggle and stopped applying adjacent-key correction so accurate inputs are never hijacked and typing latency drops; also removed the generic "Corrections and suggestions" entry from Input options and hid duplicate schema switches while Songyan Pinyin is active.
-- Significantly reduced local storage usage and save wait times by deduplicating compiled dictionaries across versions, referencing `.sygr` grammar models directly without duplicating them on each save, and reclaiming deleted input scheme trash sooner.
-- Streamlined My Keyboards and Add Keyboard UX: My Keyboards now displays a clean unified list of added keyboards without empty input-method sections or repeated "Add keyboard" buttons, paired with a single multi-select dialog grouped by input method.
-- Improved grammar model (`.sygr`) sentence scoring and language model (`.sylm`) inference speed and sentence reranking, using synchronous confidence-gated generation on Balanced and Aggressive tiers so top candidates never jump after appearing.
-- When Songyan Pinyin is in use, the home screen and Settings search now include a direct "Songyan Pinyin settings" entry, and the Songyan Pinyin settings screen adds a top-bar Save button.
+- Replaced the 3 fixed keyboard height presets in Input options with a continuous 80%–125% control and a live draggable preview; changes in Quick Settings also apply immediately.
+- Built-in pages in Page Library can now be edited directly with one-tap Restore Defaults, and the number-pad editor now shows a live full-page preview.
+- Completed English words (including words ended by Enter or punctuation) and English words chosen in Chinese mode are now remembered locally for completions and glide typing.
+- "Bottom gap" in Input options now defaults to Auto on full-screen gesture devices.
+- Streamlined My Keyboards and Add Keyboard into a single flat list with multi-select layout adding.
+- Improved on-device language model accuracy and typing speed, and reduced local storage used by input schemes and models.
+- Removed the Typo correction toggle and Songyan Pinyin fuzzy pinyin options; reorganized Input options, Large screens & split, and added a live palette preview to Keyboard appearance.
+- Refined keyboard layout details: large-screen side margins now apply to the full keyboard area, Space shows "English" in English mode, and URL fields place "." and "/" beside Space.
 
 ### Fixed
 
+- Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
 - Fixed sent messages briefly lingering in the text field after tapping Send in chat apps such as Telegram.
-- Fixed toggling light/dark theme resetting English input mode, typing consecutive capitals accidentally triggering Caps Lock, and tapping Settings on the empty-keyboard banner not opening Add Input Scheme directly.
-- Fixed English-mode dictionary suggestions failing to appear in chat/search fields, after switching editors, or losing the first letter in editors with unknown initial selection (password and no-personalized-learning fields still hide suggestions and never learn).
-- Fixed exact English words occasionally being miscorrected into Chinese during mixed input, multi-syllable typo repair misses, and editors that hide text before the cursor clearing language model context.
-- Fixed post-commit next-word predictions occasionally showing garbled replacement glyphs after uncommon or Cantonese characters.
-- Fixed mid-word wrapping and uneven button heights in the Simplified & Traditional, punctuation, and quote-style selectors on Songyan Pinyin settings under longer localized labels such as English.
-- Fixed image quick-paste chips not appearing after copying an image in apps that do not declare rich-media MIME types (such as WeChat, Notes, or browsers) or when the clipboard uses `image/*`, `text/uri-list`, or hybrid HTML+image clips.
-- Aligned Songyan Pinyin's mixed-English default weight (`1.1`) so English words surface cleanly alongside Songyan Pinyin v1.0.1 even with typo correction enabled.
-- Fixed an issue where pressing a hardware key and passing through a non-editor window could leave subsequent Chinese editors stuck in ASCII/English mode.
-- Rolling-release downloads such as Songyan Pinyin now switch immediately from "Downloading…" to "Importing…" once the archive finishes downloading.
-- Input schemes whose dictionaries live in subdirectories (such as Songyan Pinyin's `dicts/`) are now properly detected as Chinese input methods.
-- The in-keyboard switcher and layout pages no longer mislabel Songyan Pinyin's Xiaohe input method as the built-in Xiaohe Shuangpin.
-
-- My Keyboards now lists 14-, 18- and 9-key keyboards for input schemes not in use, showing "Preparing…" until they are ready, instead of only 26 keys.
-- Add a keyboard again offers the standard 26-key layout for input schemes such as 万象拼音, not only a 26-key layout with extra digit and symbol keys.
-- Input schemes downloaded from Enable Songyan or the home page now also say when they need a grammar model and offer to download it, not only on the Input schemes page; models already imported are no longer asked for again.
-- Custom text boxes such as Douyin live-room comments are no longer stuck in English; the language switch key now switches them to Chinese.
-- Enabling only a language model (`.sylm`) now generates multiple sentence candidates for reranking during continuous typing instead of bypassing it.
-- Holding an arrow key or Delete in the edit panel now repeats that key instead of firing its neighbour, and moving the cursor clears stale predictions so the toolbar returns.
+- Fixed image quick-paste chips not appearing after copying images in apps such as WeChat, Notes, or browsers.
+- Fixed missing English completions in chat and search fields or after switching text fields.
+- Fixed full English words being miscorrected into Chinese during mixed input, and garbled prediction glyphs after uncommon characters.
+- Fixed theme switches resetting English mode, consecutive capitals triggering Caps Lock, and hardware keyboard navigation leaving Chinese fields stuck in English.
+- Fixed language switch key labels for some schemes, missing standard 26-key layout for schemes such as 万象拼音, and Douyin live-room comment boxes staying locked in English.
+- Fixed holding an arrow key or Delete in the edit panel triggering adjacent keys.
 
 ## 0.2.0 (2026-11-20)
 

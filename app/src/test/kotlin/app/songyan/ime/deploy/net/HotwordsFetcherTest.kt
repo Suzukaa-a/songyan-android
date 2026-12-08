@@ -276,6 +276,94 @@ class HotwordsFetcherTest {
         assertTrue("Expected NotModified, got $same", same is HotwordsFetchOutcome.NotModified)
     }
 
+    private val shippedDate = java.time.Instant.parse("2026-12-08T00:00:00Z")
+    private val fixtureZhSha = "c03c050b17aa5cfa5ecf0a26b1af4dc6dd7d94f97b643b61527c5fb97e707fa0"
+    private val stubEnSha get() = HotwordsContract.sha256Hex(HotwordsContract.emptyEnStubDict())
+
+    private fun fixtureFetcher(onPayload: () -> Unit = {}) =
+        HotwordsFetcher(
+            transport =
+                HotwordsHttpTransport { uri, _, _ ->
+                    when {
+                        uri.path.endsWith("hotwords-manifest.json") -> resp(200, manifestBytes, etag = "\"m\"")
+                        uri.path.endsWith(".gz") -> {
+                            onPayload()
+                            resp(200, gzBytes)
+                        }
+                        else -> resp(404)
+                    }
+                },
+            baseUrls = listOf("https://mirror.example/hw"),
+            anchors = anchors,
+        )
+
+    @Test
+    fun aManifestNotNewerThanTheShippedDictionaryIsUpToDateWhenNothingWasSynced() {
+        var payloadFetched = false
+        val fetcher = fixtureFetcher { payloadFetched = true }
+        val outcome = fetcher.fetchIfNewer(LocalHotwords(null, null, "\"e\"", null, shippedAt = shippedDate))
+        assertEquals(HotwordsFetchOutcome.NotModified("\"e\"", null), outcome)
+        assertTrue(!payloadFetched)
+        val older = fetcher.fetchIfNewer(LocalHotwords(null, null, null, null, shippedAt = shippedDate.plusSeconds(1)))
+        assertTrue("got $older", older is HotwordsFetchOutcome.NotModified)
+    }
+
+    @Test
+    fun aManifestNewerThanTheShippedDictionaryIsDownloaded() {
+        val outcome =
+            fixtureFetcher().fetchIfNewer(
+                LocalHotwords(null, null, null, null, shippedAt = shippedDate.minusSeconds(1)),
+            )
+        assertTrue("got $outcome", outcome is HotwordsFetchOutcome.Updated)
+    }
+
+    @Test
+    fun differentFilesAtTheSyncedDateAreRejectedAsARollback() {
+        var payloadFetched = false
+        val outcome =
+            fixtureFetcher { payloadFetched = true }.fetchIfNewer(
+                LocalHotwords("old", stubEnSha, null, "2026-12-08T00:00:00Z", shippedAt = shippedDate.minusSeconds(99)),
+            )
+        assertEquals(
+            HotwordsFetchOutcome.FailureKind.VERIFY,
+            (outcome as HotwordsFetchOutcome.Failed).kind,
+        )
+        assertTrue(!payloadFetched)
+    }
+
+    @Test
+    fun theSameFilesAreDownloadedAgainAtTheStoredDateWhenTheCacheIsGone() {
+        val outcome =
+            fixtureFetcher().fetchIfNewer(
+                LocalHotwords(
+                    dictSha256 = null,
+                    enDictSha256 = null,
+                    etag = null,
+                    updatedAt = "2026-12-08T00:00:00Z",
+                    recordedDictSha256 = fixtureZhSha,
+                    recordedEnDictSha256 = stubEnSha,
+                ),
+            )
+        assertTrue("got $outcome", outcome is HotwordsFetchOutcome.Updated)
+    }
+
+    @Test
+    fun unchangedFilesReportTheServerDateSoTheFloorCanRise() {
+        val outcome =
+            fixtureFetcher().fetchIfNewer(
+                LocalHotwords(fixtureZhSha, stubEnSha, "\"e\"", "2026-12-01T00:00:00Z"),
+            )
+        assertEquals(HotwordsFetchOutcome.NotModified("\"m\"", "2026-12-08T00:00:00Z"), outcome)
+    }
+
+    @Test
+    fun aManifestWithoutEnglishReplacesAnEarlierEnglishDictionary() {
+        val outcome =
+            fixtureFetcher().fetchIfNewer(LocalHotwords(fixtureZhSha, "old-english", null, "2026-12-01T00:00:00Z"))
+        val updated = outcome as HotwordsFetchOutcome.Updated
+        assertEquals(null, updated.enDictBytes)
+    }
+
     private fun gzip(bytes: ByteArray): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         java.util.zip

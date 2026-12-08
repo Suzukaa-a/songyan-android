@@ -1,5 +1,6 @@
 package app.songyan.ime.storage
 
+import app.songyan.ime.packages.HotwordsContract
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,6 +31,13 @@ data class HotwordsState(
     val etag: String? = null,
     val lastCheckedAtMs: Long = 0L,
 ) {
+    /** This state with [serverUpdatedAt] as its date when that is newer; never lowers the rollback floor. */
+    fun raisingUpdatedAt(serverUpdatedAt: String?): HotwordsState {
+        val server = serverUpdatedAt?.let(HotwordsContract::parseUpdatedAt) ?: return this
+        val stored = updatedAt?.let(HotwordsContract::parseUpdatedAt)
+        return if (stored == null || server.isAfter(stored)) copy(updatedAt = serverUpdatedAt) else this
+    }
+
     /** This state's preferences with [other]'s synced payload metadata. */
     fun withPayloadOf(other: HotwordsState): HotwordsState =
         copy(

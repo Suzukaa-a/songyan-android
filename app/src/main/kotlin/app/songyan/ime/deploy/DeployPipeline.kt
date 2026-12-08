@@ -15,6 +15,7 @@ import app.songyan.ime.learning.PackageLearning
 import app.songyan.ime.packages.DictionaryImportError
 import app.songyan.ime.packages.DictionarySourceFile
 import app.songyan.ime.packages.DictionaryStacking
+import app.songyan.ime.packages.HotwordsContract
 import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SchemePackageImportBuilder
 import app.songyan.ime.packages.SchemePackageImportError
@@ -34,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -611,6 +613,16 @@ class DeployPipeline(
                 enDictSha256 = initial.enDictSha256.takeIf { hotwordsStore.syncedEnDictFileOrNull() != null },
                 etag = initial.etag,
                 updatedAt = initial.updatedAt,
+                recordedDictSha256 = initial.dictSha256,
+                recordedEnDictSha256 = initial.enDictSha256,
+                shippedAt =
+                    if (initial.updatedAt?.let(HotwordsContract::parseUpdatedAt) ==
+                        null
+                    ) {
+                        shippedHotwordsDate()
+                    } else {
+                        null
+                    },
             )
         val now = System.currentTimeMillis()
         return when (val outcome = hotwordsFetcher.fetchIfNewer(local, cancelled)) {
@@ -619,7 +631,13 @@ class DeployPipeline(
 
             is HotwordsFetchOutcome.NotModified -> {
                 try {
-                    hotwordsStore.update { it.copy(etag = outcome.etag ?: it.etag, lastCheckedAtMs = now) }
+                    hotwordsStore.update {
+                        it
+                            .copy(
+                                etag = outcome.etag ?: it.etag,
+                                lastCheckedAtMs = now,
+                            ).raisingUpdatedAt(outcome.serverUpdatedAt)
+                    }
                 } catch (e: IOException) {
                     Log.w(TAG, "cannot record the hotwords check", e)
                     return failed(HOTWORDS_WRITE_FAILED, detail = e.message)
@@ -635,14 +653,17 @@ class DeployPipeline(
 
             is HotwordsFetchOutcome.Updated -> {
                 val previous = hotwordsStore.snapshot()
+                // A manifest without English means no English hotwords: the empty stub must replace any
+                // earlier English dictionary, and its hash is recorded so the next sync sees nothing new.
+                val enBytes = outcome.enDictBytes ?: HotwordsContract.emptyEnStubDict()
                 val next =
                     try {
-                        hotwordsStore.writeSyncedDict(outcome.dictBytes, outcome.enDictBytes) {
+                        hotwordsStore.writeSyncedDict(outcome.dictBytes, enBytes) {
                             it.copy(
                                 updatedAt = outcome.manifest.updatedAt,
                                 entryCount = outcome.manifest.totalEntryCount,
                                 dictSha256 = outcome.manifest.dictSha256,
-                                enDictSha256 = outcome.manifest.enDictSha256,
+                                enDictSha256 = outcome.manifest.enDictSha256 ?: HotwordsContract.sha256Hex(enBytes),
                                 etag = outcome.etag,
                                 lastCheckedAtMs = now,
                             )
@@ -679,6 +700,24 @@ class DeployPipeline(
         }
     }
 
+    /**
+     * The newest date among the dictionaries the installed Songyan Pinyin packages shipped with, the
+     * rollback floor while nothing was synced. Reads only the header, off the main thread.
+     */
+    private fun shippedHotwordsDate(): Instant? =
+        catalog
+            .list()
+            .filter { SongyanPinyinScheme.isSongyanPinyin(it.schemaIds) }
+            .mapNotNull { manifest ->
+                val file = File(storage.sourceDir(manifest.sourceId), HotwordsContract.DICT_RELATIVE_PATH)
+                runCatching {
+                    file.inputStream().use { input ->
+                        val header = ByteArray(HEADER_BYTES)
+                        HotwordsContract.versionDate(header.copyOf(input.read(header).coerceAtLeast(0)))
+                    }
+                }.getOrNull()
+            }.maxOrNull()
+
     private fun activeSongyanPinyin(): Boolean {
         val sourceId = publisher.readActive()?.sourceId ?: return false
         val manifest = catalog.read(sourceId) ?: return false
@@ -698,6 +737,7 @@ class DeployPipeline(
     }
 
     companion object {
+        private const val HEADER_BYTES = 4096
         private const val TAG = "DeployPipeline"
         const val HOTWORDS_WRITE_FAILED = "HOTWORDS_WRITE_FAILED"
         const val HOTWORDS_NOT_CONFIGURED = "HOTWORDS_NOT_CONFIGURED"

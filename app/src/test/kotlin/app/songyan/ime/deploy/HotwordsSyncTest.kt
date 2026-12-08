@@ -137,7 +137,83 @@ class HotwordsSyncTest {
 
             sync()
 
-            assertEquals(LocalHotwords(null, null, "\"v1\"", "2026-12-01T00:00:00Z"), lastLocal)
+            assertEquals(
+                LocalHotwords(
+                    null,
+                    null,
+                    "\"v1\"",
+                    "2026-12-01T00:00:00Z",
+                    recordedDictSha256 = "zh",
+                    recordedEnDictSha256 = "en",
+                ),
+                lastLocal,
+            )
+        }
+
+    @Test
+    fun theShippedDictionaryDateIsTheFloorUntilSomethingIsSynced() =
+        runTest {
+            importSongyanPinyin()
+            val sourceId = publisher.readActive()!!.sourceId
+            File(storage.sourceDir(sourceId), HotwordsContract.DICT_RELATIVE_PATH).apply {
+                parentFile!!.mkdirs()
+                writeText("---\nname: dicts/songyan_hotwords\nversion: \"2026-12-08\"\n...\n")
+            }
+            outcome = HotwordsFetchOutcome.NotModified(null)
+
+            sync()
+            assertEquals(java.time.Instant.parse("2026-12-08T00:00:00Z"), lastLocal!!.shippedAt)
+
+            store.update { it.copy(updatedAt = "2026-12-01T00:00:00Z") }
+            sync()
+            assertNull("a synced date is the floor, the header is not read", lastLocal!!.shippedAt)
+        }
+
+    @Test
+    fun notModifiedRaisesTheStoredDateButNeverLowersIt() =
+        runTest {
+            store.update { it.copy(updatedAt = "2026-12-08T00:00:00Z") }
+
+            outcome = HotwordsFetchOutcome.NotModified(null, "2026-12-09T00:00:00Z")
+            sync()
+            assertEquals("2026-12-09T00:00:00Z", store.read().updatedAt)
+
+            outcome = HotwordsFetchOutcome.NotModified(null, "2026-12-01T00:00:00Z")
+            sync()
+            assertEquals("2026-12-09T00:00:00Z", store.read().updatedAt)
+
+            outcome = HotwordsFetchOutcome.NotModified(null, null)
+            sync()
+            assertEquals("2026-12-09T00:00:00Z", store.read().updatedAt)
+        }
+
+    @Test
+    fun anUpdateWithoutEnglishInstallsTheEmptyEnglishStubAndRecordsItsHash() =
+        runTest {
+            importSongyanPinyin()
+            store.writeSyncedDict(
+                dict,
+                "old english".toByteArray(),
+            ) { it.copy(dictSha256 = "zh1", enDictSha256 = "en1") }
+            outcome = updated()
+
+            assertEquals(RequestState.SUCCEEDED, sync().state)
+
+            val stub = HotwordsContract.emptyEnStubDict()
+            assertTrue(store.syncedEnDictFileOrNull()!!.readBytes().contentEquals(stub))
+            assertEquals(HotwordsContract.sha256Hex(stub), store.read().enDictSha256)
+            assertTrue(runner.overlays.last().containsKey(HotwordsContract.EN_DICT_RELATIVE_PATH))
+        }
+
+    @Test
+    fun theStubHashRecordedForAManifestWithoutEnglishEndsTheSyncLoop() =
+        runTest {
+            val stubSha = HotwordsContract.sha256Hex(HotwordsContract.emptyEnStubDict())
+            val manifest = updated().manifest
+            assertEquals(
+                HotwordsContract.FetchDecision.UP_TO_DATE,
+                HotwordsContract.fetchDecision(manifest, manifest.dictSha256, stubSha, cached = true, floor = null),
+            )
         }
 
     @Test

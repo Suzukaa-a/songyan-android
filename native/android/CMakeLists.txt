@@ -191,13 +191,13 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/engine_marker.cc"
 file(GLOB JNI_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/jni/*.cc")
 file(GLOB BRIDGE_SOURCES "${NATIVE_ROOT}/src/*.cc")
 set(SONGYAN_LM_SOURCES
-  "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm/sylm_engine.cc"
-  "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm/sygr_engine.cc"
-  "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm/songyan_lm_rime.cc")
+  "${NATIVE_ROOT}/src/songyan_lm/sylm_engine.cc"
+  "${NATIVE_ROOT}/src/songyan_lm/sygr_engine.cc"
+  "${NATIVE_ROOT}/src/songyan_lm/songyan_lm_rime.cc")
 # Always optimize the neural & grammar math kernels so debug APKs stay responsive during typing.
 set_source_files_properties(
-  "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm/sylm_engine.cc"
-  "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm/sygr_engine.cc"
+  "${NATIVE_ROOT}/src/songyan_lm/sylm_engine.cc"
+  "${NATIVE_ROOT}/src/songyan_lm/sygr_engine.cc"
   PROPERTIES COMPILE_OPTIONS "-O3")
 # Bionic names the same nanosecond timestamp field st_mtim.
 set_source_files_properties("${NATIVE_ROOT}/src/rime_spelling.cc" PROPERTIES COMPILE_DEFINITIONS st_mtimespec=st_mtim)
@@ -207,7 +207,7 @@ add_library(songyan_rime SHARED "${CMAKE_CURRENT_BINARY_DIR}/engine_marker.cc" $
 target_include_directories(songyan_rime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include" "${RIME_SOURCE}/src" "${RIME_SOURCE}/include"
   "${ENGINE_DIR}/include" "${boost_SOURCE_DIR}" "${lua_SOURCE_DIR}/src"
   "${NATIVE_ROOT}/src" "${NATIVE_ROOT}/levers/include" "${predict_SOURCE_DIR}/src"
-  "${octagram_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/songyan_lm")
+  "${octagram_SOURCE_DIR}/src" "${NATIVE_ROOT}/src/songyan_lm")
 target_compile_definitions(songyan_rime PRIVATE RB_WITH_LUA=1 RB_WITH_GRAMMAR=1 RB_WITH_T9=1 RB_WITH_PREDICT=1
   RB_WITH_SONGYAN_LM=1
   GLOG_USE_GLOG_EXPORT BOOST_DLL_USE_STD_FS Opencc_BUILT_AS_STATIC YAML_CPP_STATIC_DEFINE)

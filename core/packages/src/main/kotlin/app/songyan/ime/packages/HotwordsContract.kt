@@ -14,7 +14,9 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.Base64
 import java.util.zip.GZIPInputStream
 
@@ -189,6 +191,58 @@ object HotwordsContract {
     /** Parses a strict ISO-8601 timestamp with offset (`updated_at`) for rollback/downgrade protection. */
     fun parseUpdatedAt(value: String): Instant? =
         runCatching { OffsetDateTime.parse(value.trim()).toInstant() }.getOrNull()
+
+    /** What to do with a signature-verified manifest. */
+    enum class FetchDecision {
+        /** The stored dictionaries are the ones the manifest names. */
+        UP_TO_DATE,
+
+        /** The manifest names other files but is not strictly newer than the floor. */
+        ROLLBACK,
+        DOWNLOAD,
+    }
+
+    /**
+     * Decides whether [manifest] replaces the stored dictionaries. [storedZhSha] and [storedEnSha] are the
+     * hashes the state records and [cached] says whether usable copies of them still exist. A manifest naming
+     * other files must be strictly newer than [floor]; the same files are fetched again when the cache is gone,
+     * at any date. A manifest without English means the English dictionary is empty, so it matches only the
+     * empty English stub.
+     */
+    fun fetchDecision(
+        manifest: Manifest,
+        storedZhSha: String?,
+        storedEnSha: String?,
+        cached: Boolean,
+        floor: Instant?,
+    ): FetchDecision {
+        val expectedEn = manifest.enDictSha256 ?: sha256Hex(emptyEnStubDict())
+        if (storedZhSha.equals(manifest.dictSha256, ignoreCase = true) &&
+            storedEnSha.equals(expectedEn, ignoreCase = true)
+        ) {
+            return if (cached) FetchDecision.UP_TO_DATE else FetchDecision.DOWNLOAD
+        }
+        val incoming = parseUpdatedAt(manifest.updatedAt) ?: return FetchDecision.ROLLBACK
+        if (floor != null && !incoming.isAfter(floor)) return FetchDecision.ROLLBACK
+        return FetchDecision.DOWNLOAD
+    }
+
+    /**
+     * The date a dictionary's header carries (`version: "2026-12-08"` or an ISO-8601 time), read from its
+     * first bytes; null for the disabled stub or a file without one.
+     */
+    fun versionDate(dictHeader: ByteArray): Instant? {
+        val text = String(dictHeader, 0, minOf(dictHeader.size, 4096), Charsets.UTF_8)
+        for (line in text.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed == "...") break
+            if (!trimmed.startsWith("version:")) continue
+            val value = trimmed.removePrefix("version:").trim().trim('"', '\'', ' ')
+            return parseUpdatedAt(value)
+                ?: runCatching { LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
+        }
+        return null
+    }
 
     /** Parses and cryptographically verifies [manifestJsonBytes] before downloading the payload. */
     fun parseAndVerifyManifest(

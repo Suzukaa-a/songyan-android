@@ -5,13 +5,16 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.time.Instant
 
 /** Result of checking and (when newer) downloading the signed hotwords dictionary. */
 sealed interface HotwordsFetchOutcome {
     data object NotConfigured : HotwordsFetchOutcome
 
+    /** [serverUpdatedAt] is the manifest's date when it names the stored files, so the rollback floor can rise. */
     data class NotModified(
         val etag: String?,
+        val serverUpdatedAt: String? = null,
     ) : HotwordsFetchOutcome
 
     data class Updated(
@@ -42,6 +45,11 @@ data class LocalHotwords(
     val enDictSha256: String?,
     val etag: String?,
     val updatedAt: String?,
+    /** Hashes the state records even when the file is gone, to tell a lost cache from a changed dictionary. */
+    val recordedDictSha256: String? = dictSha256,
+    val recordedEnDictSha256: String? = enDictSha256,
+    /** Date of the dictionary the installed package shipped with: the rollback floor until something is synced. */
+    val shippedAt: Instant? = null,
 )
 
 /** Minimal HTTP response abstraction for hotwords manifest/payload fetching (JVM-testable). */
@@ -153,25 +161,29 @@ open class HotwordsFetcher(
                     it.message ?: "manifest signature invalid",
                 )
             }
-        val currentInstant = local.updatedAt?.let(HotwordsContract::parseUpdatedAt)
-        val incomingInstant = HotwordsContract.parseUpdatedAt(manifest.updatedAt)
-        if (currentInstant != null && incomingInstant != null && incomingInstant.isBefore(currentInstant)) {
-            return HotwordsFetchOutcome.Failed(
-                HotwordsFetchOutcome.FailureKind.VERIFY,
-                "manifest rollback rejected",
-            )
-        }
-        val zhUnchanged =
+        val syncedFloor = local.updatedAt?.let(HotwordsContract::parseUpdatedAt)
+        val cached =
             !currentDictSha256.isNullOrBlank() &&
-                currentDictSha256.equals(manifest.dictSha256, ignoreCase = true)
-        val enUnchanged =
-            manifest.enDictSha256 == null ||
-                (
-                    !currentEnDictSha256.isNullOrBlank() &&
-                        currentEnDictSha256.equals(manifest.enDictSha256, ignoreCase = true)
-                )
-        if (zhUnchanged && enUnchanged) {
-            return HotwordsFetchOutcome.NotModified(manifestEtag ?: currentEtag)
+                (local.recordedEnDictSha256.isNullOrBlank() || !currentEnDictSha256.isNullOrBlank())
+        when (
+            HotwordsContract.fetchDecision(
+                manifest = manifest,
+                storedZhSha = local.recordedDictSha256,
+                storedEnSha = local.recordedEnDictSha256,
+                cached = cached,
+                floor = syncedFloor ?: local.shippedAt,
+            )
+        ) {
+            HotwordsContract.FetchDecision.UP_TO_DATE ->
+                return HotwordsFetchOutcome.NotModified(manifestEtag ?: currentEtag, manifest.updatedAt)
+            // Older than something synced is suspicious; merely not newer than what shipped is up to date.
+            HotwordsContract.FetchDecision.ROLLBACK ->
+                return if (syncedFloor == null) {
+                    HotwordsFetchOutcome.NotModified(currentEtag)
+                } else {
+                    HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.VERIFY, "manifest rollback rejected")
+                }
+            HotwordsContract.FetchDecision.DOWNLOAD -> Unit
         }
         if (cancelled()) {
             return HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.NETWORK, "cancelled")

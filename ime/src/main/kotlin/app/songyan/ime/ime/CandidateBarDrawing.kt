@@ -67,8 +67,8 @@ internal fun CandidateBarView.drawTableRules(
     val right = viewport.width().toFloat()
     // Rules sit in the middle of the gaps the appearance asks for, so they part the same cells
     // whatever the spacing.
-    val rowGap = style.rowGapDp * density
-    val pitch = barPx + rowGap
+    val rowGap = rowGapPx()
+    val pitch = expandedRowPitch()
     var top = pitch - rowGap / 2
     while (top < visibleEnd) {
         if (top >= visibleStart) canvas.drawLine(0f, top, right, top, paint)

@@ -28,6 +28,8 @@ internal class KeyboardHeightResizeOverlay(
     context: Context,
     private val onLivePercent: (Int) -> Unit,
     private val onCommit: (Int) -> Unit,
+    /** Fires after the overlay appears or goes away, so Back ownership follows it like any popup. */
+    private val onShownChanged: () -> Unit,
 ) : FrameLayout(context) {
     private val density = context.resources.displayMetrics.density
     private var currentPercent: Int = KeyHeight.DEFAULT_PERCENT
@@ -187,6 +189,7 @@ internal class KeyboardHeightResizeOverlay(
         updatePercent(initialPercent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT), notify = false)
         visibility = VISIBLE
         bringToFront()
+        onShownChanged()
     }
 
     fun finish() {
@@ -194,11 +197,7 @@ internal class KeyboardHeightResizeOverlay(
         dragging = false
         visibility = GONE
         onCommit(currentPercent)
-    }
-
-    fun dismissWithoutCommit() {
-        dragging = false
-        visibility = GONE
+        onShownChanged()
     }
 
     private fun updatePercent(

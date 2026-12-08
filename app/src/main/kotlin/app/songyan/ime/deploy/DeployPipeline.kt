@@ -607,8 +607,8 @@ class DeployPipeline(
         val hasCompleteDualCache =
             hasLocalDict &&
                 hasLocalEnDict &&
-                !initial.dictSha256.isNullOrBlank() &&
-                !initial.enDictSha256.isNullOrBlank()
+                initial.dictSha256 != null &&
+                initial.enDictSha256 != null
         val now = System.currentTimeMillis()
         return when (
             val outcome =
@@ -626,25 +626,23 @@ class DeployPipeline(
                 failed(HOTWORDS_NOT_CONFIGURED)
 
             is HotwordsFetchOutcome.NotModified -> {
-                val latest = hotwordsStore.read()
-                hotwordsStore.write(latest.copy(etag = outcome.etag ?: latest.etag, lastCheckedAtMs = now))
+                hotwordsStore.update { it.copy(etag = outcome.etag ?: it.etag, lastCheckedAtMs = now) }
                 RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
             }
 
             is HotwordsFetchOutcome.Updated -> {
-                val previousState = hotwordsStore.read()
-                val previousDictBytes = hotwordsStore.syncedDictFileOrNull()?.readBytes()
-                val previousEnDictBytes = hotwordsStore.syncedEnDictFileOrNull()?.readBytes()
+                val previous = hotwordsStore.snapshot()
                 val next =
-                    previousState.copy(
-                        updatedAt = outcome.manifest.updatedAt,
-                        entryCount = outcome.manifest.totalEntryCount,
-                        dictSha256 = outcome.manifest.dictSha256,
-                        enDictSha256 = outcome.manifest.enDictSha256,
-                        etag = outcome.etag ?: previousState.etag,
-                        lastCheckedAtMs = now,
-                    )
-                hotwordsStore.writeSyncedDict(outcome.dictBytes, next, outcome.enDictBytes)
+                    hotwordsStore.writeSyncedDict(outcome.dictBytes, outcome.enDictBytes) {
+                        it.copy(
+                            updatedAt = outcome.manifest.updatedAt,
+                            entryCount = outcome.manifest.totalEntryCount,
+                            dictSha256 = outcome.manifest.dictSha256,
+                            enDictSha256 = outcome.manifest.enDictSha256,
+                            etag = outcome.etag ?: it.etag,
+                            lastCheckedAtMs = now,
+                        )
+                    }
                 val activeSourceId = publisher.readActive()?.sourceId
                 val activeManifest = activeSourceId?.let { catalog.read(it) }
                 if (activeManifest != null &&
@@ -653,23 +651,14 @@ class DeployPipeline(
                 ) {
                     val status = published(coordinator.redeployActive())
                     if (status.state != RequestState.SUCCEEDED) {
-                        // Roll back only payload metadata so concurrent user preference toggles
-                        // (enabled / autoSyncEnabled / wifiOnly) are never overwritten.
-                        val rolledBack =
-                            hotwordsStore.read().copy(
-                                updatedAt = previousState.updatedAt,
-                                entryCount = previousState.entryCount,
-                                dictSha256 = previousState.dictSha256,
-                                enDictSha256 = previousState.enDictSha256,
-                                etag = previousState.etag,
-                                lastCheckedAtMs = previousState.lastCheckedAtMs,
-                            )
+                        // Roll back only payload metadata; preferences toggled meanwhile stay.
+                        val previousDictBytes = previous.dictBytes
                         if (previousDictBytes != null) {
-                            hotwordsStore.writeSyncedDict(previousDictBytes, rolledBack, previousEnDictBytes)
+                            hotwordsStore.writeSyncedDict(previousDictBytes, previous.enDictBytes) {
+                                it.withPayloadOf(previous.state)
+                            }
                         } else {
-                            hotwordsStore.syncedDictFileOrNull()?.delete()
-                            hotwordsStore.syncedEnDictFileOrNull()?.delete()
-                            hotwordsStore.write(rolledBack)
+                            hotwordsStore.clearSyncedDict { it.withPayloadOf(previous.state) }
                         }
                     }
                     status

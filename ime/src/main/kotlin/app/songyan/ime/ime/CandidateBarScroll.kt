@@ -57,15 +57,9 @@ internal fun loadMoreDue(
  */
 internal fun CandidateBarView.maybeLoadMore(userBrowsing: Boolean = false) {
     if (width <= 0 || entries.isEmpty() || !pages.hasMore) return
-    val fillMargin = if (expanded) barPx + style.rowGapDp * density else 0f
+    val fillMargin = if (expanded) expandedRowPitch() else 0f
     val nearEnd =
-        loadMoreDue(
-            scroll + viewportExtent(),
-            contentExtent,
-            barPx * LOAD_AHEAD_ROWS,
-            userBrowsing,
-            fillMargin,
-        )
+        loadMoreDue(scroll + viewportExtent(), contentExtent, barPx * LOAD_AHEAD_ROWS, userBrowsing, fillMargin)
     val page = pages.nextRead(nearEnd) ?: return
     onLoadMore(listRevision, page)
 }

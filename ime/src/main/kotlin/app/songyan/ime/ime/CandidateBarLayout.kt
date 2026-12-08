@@ -185,7 +185,7 @@ internal fun CandidateBarView.layoutExpanded() {
     readingViewport.setEmpty()
     viewport.set(0, 0, (width - column).toInt(), height)
     val gapX = style.columnGapDp * density
-    val gapY = style.rowGapDp * density
+    val gapY = rowGapPx()
     val layout =
         when (style.expandedMode) {
             CandidateBarDefinition.Expanded.Mode.ADAPTIVE ->
@@ -222,6 +222,11 @@ internal fun CandidateBarView.layoutExpanded() {
             Rect(viewport.right, i * slot, width, if (i == controls.lastIndex) height else (i + 1) * slot)
         }
 }
+
+internal fun CandidateBarView.rowGapPx(): Float = style.rowGapDp * density
+
+/** Distance from one expanded row's top to the next. */
+internal fun CandidateBarView.expandedRowPitch(): Float = barPx + rowGapPx()
 
 internal fun CandidateBarView.viewportExtent(): Float =
     if (expanded) viewport.height().toFloat() else viewport.width().toFloat()

@@ -1,6 +1,13 @@
 package app.songyan.ime.storage
 
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -20,6 +27,24 @@ data class HotwordsState(
     val enDictSha256: String? = null,
     val etag: String? = null,
     val lastCheckedAtMs: Long = 0L,
+) {
+    /** This state's preferences with [other]'s synced payload metadata. */
+    fun withPayloadOf(other: HotwordsState): HotwordsState =
+        copy(
+            updatedAt = other.updatedAt,
+            entryCount = other.entryCount,
+            dictSha256 = other.dictSha256,
+            enDictSha256 = other.enDictSha256,
+            etag = other.etag,
+            lastCheckedAtMs = other.lastCheckedAtMs,
+        )
+}
+
+/** A consistent copy of [HotwordsStore]'s state and synced dictionaries, for rolling back. */
+class HotwordsBackup(
+    val state: HotwordsState,
+    val dictBytes: ByteArray?,
+    val enDictBytes: ByteArray?,
 )
 
 class HotwordsStore(
@@ -40,63 +65,86 @@ class HotwordsStore(
         private val inProcessLock = Any()
     }
 
-    fun read(): HotwordsState =
-        withCrossProcessLock {
-            val file = storage.hotwordsStateFile
-            if (!file.isFile) return@withCrossProcessLock HotwordsState()
-            runCatching {
-                val obj = JSONObject(file.readText(Charsets.UTF_8))
-                HotwordsState(
-                    enabled = obj.optBoolean("enabled", true),
-                    autoSyncEnabled = obj.optBoolean("autoSyncEnabled", false),
-                    wifiOnly = obj.optBoolean("wifiOnly", true),
-                    updatedAt = obj.optString("updatedAt", "").ifBlank { null },
-                    entryCount = obj.optInt("entryCount", 0),
-                    dictSha256 = obj.optString("dictSha256", "").ifBlank { null },
-                    enDictSha256 = obj.optString("enDictSha256", "").ifBlank { null },
-                    etag = obj.optString("etag", "").ifBlank { null },
-                    lastCheckedAtMs = obj.optLong("lastCheckedAtMs", 0L),
-                )
-            }.getOrDefault(HotwordsState())
-        }
+    fun read(): HotwordsState = withCrossProcessLock { readUnlocked() }
 
-    fun write(state: HotwordsState) {
-        withCrossProcessLock {
-            writeUnlocked(state)
-        }
-    }
+    /**
+     * Read-modify-write under the lock, so the settings process (preferences) and the `:deploy`
+     * process (payload metadata) never overwrite each other's fields. Returns the written state.
+     */
+    fun update(transform: (HotwordsState) -> HotwordsState): HotwordsState =
+        withCrossProcessLock { transform(readUnlocked()).also(::writeUnlocked) }
 
-    private fun writeUnlocked(state: HotwordsState) {
-        storage.hotwordsDir.mkdirs()
-        val obj =
-            JSONObject()
-                .put("enabled", state.enabled)
-                .put("autoSyncEnabled", state.autoSyncEnabled)
-                .put("wifiOnly", state.wifiOnly)
-                .put("updatedAt", state.updatedAt.orEmpty())
-                .put("entryCount", state.entryCount)
-                .put("dictSha256", state.dictSha256.orEmpty())
-                .put("enDictSha256", state.enDictSha256.orEmpty())
-                .put("etag", state.etag.orEmpty())
-                .put("lastCheckedAtMs", state.lastCheckedAtMs)
-        writeAtomic(storage.hotwordsStateFile, obj.toString().toByteArray(Charsets.UTF_8))
-    }
-
+    /** Replaces the synced dictionaries and applies [transform] to the state in one locked step. */
     fun writeSyncedDict(
         dictBytes: ByteArray,
-        state: HotwordsState,
-        enDictBytes: ByteArray? = null,
-    ) {
+        enDictBytes: ByteArray?,
+        transform: (HotwordsState) -> HotwordsState,
+    ): HotwordsState =
         withCrossProcessLock {
-            storage.hotwordsDir.mkdirs()
             writeAtomic(storage.hotwordsDictFile, dictBytes)
             if (enDictBytes != null) {
                 writeAtomic(storage.hotwordsEnDictFile, enDictBytes)
             } else if (storage.hotwordsEnDictFile.exists()) {
                 storage.hotwordsEnDictFile.delete()
             }
-            writeUnlocked(state)
+            transform(readUnlocked()).also(::writeUnlocked)
         }
+
+    /** Removes the synced dictionaries and applies [transform] to the state in one locked step. */
+    fun clearSyncedDict(transform: (HotwordsState) -> HotwordsState): HotwordsState =
+        withCrossProcessLock {
+            storage.hotwordsDictFile.delete()
+            storage.hotwordsEnDictFile.delete()
+            transform(readUnlocked()).also(::writeUnlocked)
+        }
+
+    /** The state and the synced dictionary bytes it describes, read together under the lock. */
+    fun snapshot(): HotwordsBackup =
+        withCrossProcessLock {
+            HotwordsBackup(
+                state = readUnlocked(),
+                dictBytes = syncedDictFileOrNull()?.readBytes(),
+                enDictBytes = syncedEnDictFileOrNull()?.readBytes(),
+            )
+        }
+
+    private fun readUnlocked(): HotwordsState {
+        val file = storage.hotwordsStateFile
+        if (!file.isFile) return HotwordsState()
+        val obj =
+            runCatching { Json.parseToJsonElement(file.readText(Charsets.UTF_8)) as? JsonObject }.getOrNull()
+                ?: return HotwordsState()
+
+        fun field(key: String) = obj[key] as? JsonPrimitive
+
+        fun text(key: String) = field(key)?.takeIf { it.isString }?.content?.ifBlank { null }
+        return HotwordsState(
+            enabled = field("enabled")?.booleanOrNull ?: true,
+            autoSyncEnabled = field("autoSyncEnabled")?.booleanOrNull ?: false,
+            wifiOnly = field("wifiOnly")?.booleanOrNull ?: true,
+            updatedAt = text("updatedAt"),
+            entryCount = field("entryCount")?.intOrNull ?: 0,
+            dictSha256 = text("dictSha256"),
+            enDictSha256 = text("enDictSha256"),
+            etag = text("etag"),
+            lastCheckedAtMs = field("lastCheckedAtMs")?.longOrNull ?: 0L,
+        )
+    }
+
+    private fun writeUnlocked(state: HotwordsState) {
+        val obj =
+            buildJsonObject {
+                put("enabled", state.enabled)
+                put("autoSyncEnabled", state.autoSyncEnabled)
+                put("wifiOnly", state.wifiOnly)
+                put("updatedAt", state.updatedAt.orEmpty())
+                put("entryCount", state.entryCount)
+                put("dictSha256", state.dictSha256.orEmpty())
+                put("enDictSha256", state.enDictSha256.orEmpty())
+                put("etag", state.etag.orEmpty())
+                put("lastCheckedAtMs", state.lastCheckedAtMs)
+            }
+        writeAtomic(storage.hotwordsStateFile, obj.toString().toByteArray(Charsets.UTF_8))
     }
 
     fun syncedDictFileOrNull(): File? = storage.hotwordsDictFile.takeIf { it.isFile && it.length() > 0L }

@@ -83,9 +83,8 @@ internal class HotwordsGatewayImpl(
         client.detached {
             changes.withLock {
                 val previous = withContext(Dispatchers.IO) { store.read() }
-                val next = previous.copy(enabled = enabled)
-                if (next == previous) return@withLock HotwordsActionResult.Updated(next.toSnapshot())
-                withContext(Dispatchers.IO) { store.write(next) }
+                if (previous.enabled == enabled) return@withLock HotwordsActionResult.Updated(previous.toSnapshot())
+                val next = withContext(Dispatchers.IO) { store.update { it.copy(enabled = enabled) } }
                 val activeManifest =
                     withContext(Dispatchers.IO) {
                         publisher.readActive()?.sourceId?.let { catalog.read(it) }
@@ -98,10 +97,7 @@ internal class HotwordsGatewayImpl(
                     client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
                 val ok = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
                 if (!ok) {
-                    withContext(Dispatchers.IO) {
-                        val current = store.read()
-                        store.write(current.copy(enabled = previous.enabled))
-                    }
+                    withContext(Dispatchers.IO) { store.update { it.copy(enabled = previous.enabled) } }
                     return@withLock HotwordsActionResult.Failed(appContext.getString(R.string.features_error_save))
                 }
                 syncJobSchedule(next)
@@ -116,9 +112,7 @@ internal class HotwordsGatewayImpl(
         changes.withLock {
             val next =
                 withContext(Dispatchers.IO) {
-                    val updated = store.read().copy(autoSyncEnabled = enabled, wifiOnly = wifiOnly)
-                    store.write(updated)
-                    updated
+                    store.update { it.copy(autoSyncEnabled = enabled, wifiOnly = wifiOnly) }
                 }
             syncJobSchedule(next)
             next.toSnapshot()

@@ -203,12 +203,7 @@ class HotwordsManifestTest {
                 """"gz_sha256":"${HotwordsContract.sha256Hex(zhGz)}","gz_size_bytes":${zhGz.size},""" +
                 """"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,""" +
                 """"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"""
-        val signer = java.security.Signature.getInstance("Ed25519")
-        signer.initSign(kp.private)
-        signer.update(unsigned.toByteArray(Charsets.UTF_8))
-        val sigB64 = Base64.getEncoder().encodeToString(signer.sign())
-        val signedManifest = unsigned.dropLast(1) + ""","ed25519_sig":"$sigB64"}"""
-        val manifestBytes = signedManifest.toByteArray(Charsets.UTF_8)
+        val manifestBytes = signManifest(unsigned, kp.private)
 
         val ok = HotwordsContract.verifyDownload(manifestBytes, zhGz, anchors, enGz)
         assertTrue("Expected Valid, got $ok", ok is HotwordsContract.VerifyResult.Valid)
@@ -243,16 +238,23 @@ class HotwordsManifestTest {
                     """"en_file":"songyan_en_hotwords.dict.yaml.gz"""",
                     """"en_file":"$unsafeName"""",
                 )
-            val badSigner = java.security.Signature.getInstance("Ed25519")
-            badSigner.initSign(kp.private)
-            badSigner.update(badUnsigned.toByteArray(Charsets.UTF_8))
-            val badSig = Base64.getEncoder().encodeToString(badSigner.sign())
-            val badManifest = (badUnsigned.dropLast(1) + ""","ed25519_sig":"$badSig"}""").toByteArray(Charsets.UTF_8)
+            val badManifest = signManifest(badUnsigned, kp.private)
             assertTrue(
                 "Expected $unsafeName to be rejected",
                 HotwordsContract.parseAndVerifyManifest(badManifest, anchors).isFailure,
             )
         }
+    }
+
+    private fun signManifest(
+        unsigned: String,
+        key: java.security.PrivateKey,
+    ): ByteArray {
+        val signer = java.security.Signature.getInstance("Ed25519")
+        signer.initSign(key)
+        signer.update(unsigned.toByteArray(Charsets.UTF_8))
+        val sig = Base64.getEncoder().encodeToString(signer.sign())
+        return (unsigned.dropLast(1) + ""","ed25519_sig":"$sig"}""").toByteArray(Charsets.UTF_8)
     }
 
     private fun gzip(bytes: ByteArray): ByteArray {

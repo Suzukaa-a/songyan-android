@@ -95,49 +95,21 @@ class CandidatePagesTest {
 
     @Test
     fun expandedFillLoadsPastTheLastVisibleRowSoWideScreensDoNotStallHalfEmpty() {
-        // Expanded grid on a wide screen: 6 visible rows of 44 dp (264 dp viewport), fillMargin = 44 dp.
+        // Expanded grid on a wide screen: 6 visible rows of 44 dp (264 dp viewport), fill margin one row.
         val rowPitch = 44f
-        val lookAhead = rowPitch * 2
-        // When a single candidate lands on row 6 (contentExtent == 264 dp), row 6 is mostly blank
-        // and maxScroll() is 0; automatic fill must keep loading until row 7 starts (308 dp).
-        assertTrue(
-            loadMoreDue(
-                visibleEnd = 264f,
-                contentExtent = 264f,
-                lookAhead = lookAhead,
-                userBrowsing = false,
-                fillMargin = rowPitch,
-            ),
-        )
-        // Once row 7 starts below the viewport (308 dp), row 6 is completely full and scrollable.
-        assertFalse(
-            loadMoreDue(
-                visibleEnd = 264f,
-                contentExtent = 308f,
-                lookAhead = lookAhead,
-                userBrowsing = false,
-                fillMargin = rowPitch,
-            ),
-        )
-        // If viewport is 270 dp (row 7 peeks 6 dp at the bottom), keep loading until row 8 starts.
-        assertTrue(
-            loadMoreDue(
-                visibleEnd = 270f,
-                contentExtent = 308f,
-                lookAhead = lookAhead,
-                userBrowsing = false,
-                fillMargin = rowPitch,
-            ),
-        )
-        assertFalse(
-            loadMoreDue(
-                visibleEnd = 270f,
-                contentExtent = 352f,
-                lookAhead = lookAhead,
-                userBrowsing = false,
-                fillMargin = rowPitch,
-            ),
-        )
+
+        fun due(
+            visibleEnd: Float,
+            content: Float,
+        ) = loadMoreDue(visibleEnd, content, lookAhead = rowPitch * 2, userBrowsing = false, fillMargin = rowPitch)
+
+        // A single candidate on row 6 leaves it mostly blank with nothing to scroll: keep filling.
+        assertTrue(due(visibleEnd = 264f, content = 264f))
+        // Row 7 has started below the viewport, so row 6 is full.
+        assertFalse(due(visibleEnd = 264f, content = 308f))
+        // Row 7 peeks 6 dp into a 270 dp viewport: fill until row 8 starts.
+        assertTrue(due(visibleEnd = 270f, content = 308f))
+        assertFalse(due(visibleEnd = 270f, content = 352f))
     }
 
     @Test

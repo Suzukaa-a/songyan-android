@@ -271,8 +271,8 @@ class KeyboardController(
                 val height = KeyHeight.fromPercent(percent)
                 applyKeyHeight(height.wire)
                 scope.launch { preferences?.setKeyHeight(height.wire) }
-                syncBackOwnership()
             },
+            onShownChanged = { syncBackOwnership() },
         )
 
     /** The column and the popup layer above it: a popup may rise over the candidate bar. */
@@ -832,7 +832,6 @@ class KeyboardController(
 
             override fun startHeightResize() {
                 heightResizeOverlay.show(KeyboardGeometry.keyHeight.percent)
-                syncBackOwnership()
             }
 
             override fun quickInsertState(): QuickInsertState =
@@ -1576,12 +1575,13 @@ class KeyboardController(
         voiceInput.onEditorChanged()
         keyboard.closePopup()
         popupLayer.clear()
-        heightResizeOverlay.finish()
         candidates.dismissPopup()
         panels?.close()
         closeKeyboardMenu()
         candidates.collapse()
         panelSearch = null
+        // Last, so the Back ownership it reports already sees everything else closed.
+        heightResizeOverlay.finish()
         syncBackOwnership()
     }
 
@@ -1592,7 +1592,6 @@ class KeyboardController(
     fun closePanels(): Boolean {
         if (heightResizeOverlay.visibility == View.VISIBLE) {
             heightResizeOverlay.finish()
-            syncBackOwnership()
             return true
         }
         val popupClosed = keyboard.closePopup()

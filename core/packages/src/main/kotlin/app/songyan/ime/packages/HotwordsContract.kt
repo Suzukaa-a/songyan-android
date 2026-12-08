@@ -13,6 +13,8 @@ import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.Base64
 import java.util.zip.GZIPInputStream
 
@@ -185,12 +187,8 @@ object HotwordsContract {
     }
 
     /** Parses a strict ISO-8601 timestamp with offset (`updated_at`) for rollback/downgrade protection. */
-    fun parseUpdatedAt(value: String): java.time.Instant? =
-        runCatching {
-            java.time.OffsetDateTime
-                .parse(value.trim())
-                .toInstant()
-        }.getOrNull()
+    fun parseUpdatedAt(value: String): Instant? =
+        runCatching { OffsetDateTime.parse(value.trim()).toInstant() }.getOrNull()
 
     /** Parses and cryptographically verifies [manifestJsonBytes] before downloading the payload. */
     fun parseAndVerifyManifest(

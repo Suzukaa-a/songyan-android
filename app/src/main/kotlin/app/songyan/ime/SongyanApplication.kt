@@ -190,9 +190,12 @@ class SongyanApplication : Application() {
                     app.songyan.ime.storage
                         .HotwordsStore(storage)
                         .read()
-                if (hw.autoSyncEnabled) {
+                if (hw.enabled && hw.autoSyncEnabled) {
                     app.songyan.ime.deploy.HotwordsSyncJobService
                         .schedule(this@SongyanApplication, hw.wifiOnly)
+                } else {
+                    app.songyan.ime.deploy.HotwordsSyncJobService
+                        .cancel(this@SongyanApplication)
                 }
             }
             EngineOptionsHolder.install(EngineOptionsGatewayImpl(storage))

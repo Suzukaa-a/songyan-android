@@ -198,43 +198,45 @@ private class UrlConnectionHotwordsTransport(
                 throw IOException("HTTPS required: $current")
             }
             val conn = (current.toURL().openConnection() as HttpURLConnection)
-            conn.instanceFollowRedirects = false
-            conn.connectTimeout = connectTimeoutMs
-            conn.readTimeout = readTimeoutMs
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "Songyan-Android-Hotwords/1.0")
-            if (!ifNoneMatch.isNullOrBlank()) {
-                conn.setRequestProperty("If-None-Match", ifNoneMatch)
-            }
-            val status = conn.responseCode
-            if (status in setOf(301, 302, 303, 307, 308)) {
-                val loc = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (loc.isNullOrBlank() || ++hops > maxRedirects) {
-                    throw IOException("Too many redirects")
+            try {
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = connectTimeoutMs
+                conn.readTimeout = readTimeoutMs
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "Songyan-Android-Hotwords/1.0")
+                if (!ifNoneMatch.isNullOrBlank()) {
+                    conn.setRequestProperty("If-None-Match", ifNoneMatch)
                 }
-                current = current.resolve(loc)
-                continue
-            }
-            val etag = conn.getHeaderField("ETag")
-            val body =
-                if (status == 304) {
-                    ByteArray(0)
-                } else {
-                    val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-                    if (stream == null) {
+                val status = conn.responseCode
+                if (status in setOf(301, 302, 303, 307, 308)) {
+                    val loc = conn.getHeaderField("Location")
+                    if (loc.isNullOrBlank() || ++hops > maxRedirects) {
+                        throw IOException("Too many redirects")
+                    }
+                    current = current.resolve(loc)
+                    continue
+                }
+                val etag = conn.getHeaderField("ETag")
+                val body =
+                    if (status == 304) {
                         ByteArray(0)
                     } else {
-                        stream.use { readBounded(it, maxBytes) }
+                        val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+                        if (stream == null) {
+                            ByteArray(0)
+                        } else {
+                            stream.use { readBounded(it, maxBytes) }
+                        }
                     }
-                }
-            conn.disconnect()
-            return object : HotwordsHttpResponse {
-                override val status: Int = status
-                override val etag: String? = etag
-                override val bodyBytes: ByteArray = body
+                return object : HotwordsHttpResponse {
+                    override val status: Int = status
+                    override val etag: String? = etag
+                    override val bodyBytes: ByteArray = body
 
-                override fun close() = Unit
+                    override fun close() = Unit
+                }
+            } finally {
+                conn.disconnect()
             }
         }
     }

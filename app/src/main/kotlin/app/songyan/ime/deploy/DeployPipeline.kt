@@ -598,13 +598,17 @@ class DeployPipeline(
         }
 
     private suspend fun syncHotwords(cancelled: () -> Boolean): RequestStatus {
-        val current = hotwordsStore.read()
+        val initial = hotwordsStore.read()
+        if (!initial.enabled) {
+            return RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
+        }
+        val hasLocalDict = hotwordsStore.syncedDictFileOrNull() != null
         val now = System.currentTimeMillis()
         return when (
             val outcome =
                 hotwordsFetcher.fetchIfNewer(
-                    currentDictSha256 = current.dictSha256,
-                    currentEtag = current.etag,
+                    currentDictSha256 = if (hasLocalDict) initial.dictSha256 else null,
+                    currentEtag = if (hasLocalDict) initial.etag else null,
                     cancelled = cancelled,
                 )
         ) {
@@ -612,17 +616,20 @@ class DeployPipeline(
                 failed(HOTWORDS_NOT_CONFIGURED)
 
             is HotwordsFetchOutcome.NotModified -> {
-                hotwordsStore.write(current.copy(etag = outcome.etag ?: current.etag, lastCheckedAtMs = now))
+                val latest = hotwordsStore.read()
+                hotwordsStore.write(latest.copy(etag = outcome.etag ?: latest.etag, lastCheckedAtMs = now))
                 RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
             }
 
             is HotwordsFetchOutcome.Updated -> {
+                val previousState = hotwordsStore.read()
+                val previousDictBytes = hotwordsStore.syncedDictFileOrNull()?.readBytes()
                 val next =
-                    current.copy(
+                    previousState.copy(
                         updatedAt = outcome.manifest.updatedAt,
                         entryCount = outcome.manifest.entryCount,
                         dictSha256 = outcome.manifest.dictSha256,
-                        etag = outcome.etag ?: current.etag,
+                        etag = outcome.etag ?: previousState.etag,
                         lastCheckedAtMs = now,
                     )
                 hotwordsStore.writeSyncedDict(outcome.dictBytes, next)
@@ -632,7 +639,17 @@ class DeployPipeline(
                     next.enabled &&
                     SongyanPinyinScheme.isSongyanPinyin(activeManifest.schemaIds)
                 ) {
-                    published(coordinator.redeployActive())
+                    val status = published(coordinator.redeployActive())
+                    if (status.state != RequestState.SUCCEEDED) {
+                        // Roll back so a failed deploy does not leave stale metadata claiming up-to-date.
+                        if (previousDictBytes != null) {
+                            hotwordsStore.writeSyncedDict(previousDictBytes, previousState)
+                        } else {
+                            hotwordsStore.syncedDictFileOrNull()?.delete()
+                            hotwordsStore.write(previousState)
+                        }
+                    }
+                    status
                 } else {
                     RequestStatus(RequestState.SUCCEEDED)
                 }

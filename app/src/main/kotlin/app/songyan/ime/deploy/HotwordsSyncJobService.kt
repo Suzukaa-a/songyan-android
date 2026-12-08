@@ -13,7 +13,9 @@ import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.SourceCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -26,40 +28,54 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class HotwordsSyncJobService : JobService() {
     private val listener = AtomicReference<DeployWorker.IdleListener?>()
+    private val activeJob = AtomicReference<Job?>()
+    private val activeRequestId = AtomicReference<String?>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as SongyanApplication
-        scope.launch {
-            val state = HotwordsStore(app.storage).read()
-            if (!state.autoSyncEnabled) {
-                cancel(app)
-                jobFinished(params, false)
-                return@launch
+        val job =
+            scope.launch {
+                val state = HotwordsStore(app.storage).read()
+                if (!state.enabled || !state.autoSyncEnabled) {
+                    cancel(app)
+                    jobFinished(params, false)
+                    return@launch
+                }
+                val hasSongyanPinyin =
+                    SourceCatalog(app.storage).list().any { SongyanPinyinScheme.isSongyanPinyin(it.schemaIds) }
+                if (!hasSongyanPinyin || !isActive) {
+                    jobFinished(params, false)
+                    return@launch
+                }
+                val worker = DeployWorker.of(app)
+                val done = DeployWorker.IdleListener { finished(params) }
+                val requestId = DeployContract.newRequestId()
+                listener.set(done)
+                activeRequestId.set(requestId)
+                worker.addIdleListener(done)
+                if (!isActive) {
+                    listener.getAndSet(null)?.let(worker::removeIdleListener)
+                    activeRequestId.set(null)
+                    return@launch
+                }
+                Log.i(TAG, "running opt-in periodic hotwords sync")
+                worker.submit(DeployRequest(requestId, DeployMode.SYNC_HOTWORDS))
             }
-            val hasSongyanPinyin =
-                SourceCatalog(app.storage).list().any { SongyanPinyinScheme.isSongyanPinyin(it.schemaIds) }
-            if (!hasSongyanPinyin) {
-                jobFinished(params, false)
-                return@launch
-            }
-            val worker = DeployWorker.of(app)
-            val done = DeployWorker.IdleListener { finished(params) }
-            listener.set(done)
-            worker.addIdleListener(done)
-            Log.i(TAG, "running opt-in periodic hotwords sync")
-            worker.submit(DeployRequest(DeployContract.newRequestId(), DeployMode.SYNC_HOTWORDS))
-        }
+        activeJob.getAndSet(job)?.cancel()
         return true
     }
 
     private fun finished(params: JobParameters) {
+        activeRequestId.set(null)
         val done = listener.getAndSet(null) ?: return
         DeployWorker.of(application as SongyanApplication).removeIdleListener(done)
         jobFinished(params, false)
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        activeJob.getAndSet(null)?.cancel()
         val worker = DeployWorker.of(application as SongyanApplication)
+        activeRequestId.getAndSet(null)?.let(worker::cancel)
         listener.getAndSet(null)?.let(worker::removeIdleListener)
         return false
     }

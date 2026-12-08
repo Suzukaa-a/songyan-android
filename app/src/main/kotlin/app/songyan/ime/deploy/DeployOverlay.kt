@@ -119,12 +119,41 @@ internal class DeployOverlay(
                             hwTarget.parentFile?.mkdirs()
                             synced.copyTo(hwTarget, overwrite = true)
                             CompiledReuse.stampConfigTime(hwTarget)
+                            ensureHotwordsImported(sourceDir, workDir)
                         }
                     }
                 }
             }
         }
         return configured
+    }
+
+    /**
+     * Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose root dictionary
+     * YAML does not yet list `- dicts/songyan_hotwords` under `import_tables`. Writes an overlay
+     * copy into [workDir] only when absent from user config and missing the import entry.
+     */
+    private fun ensureHotwordsImported(
+        sourceDir: File,
+        workDir: File,
+    ) {
+        for (dictName in listOf("songyan_pinyin.dict.yaml", "songyan_pinyin_yue.dict.yaml")) {
+            val target = File(workDir, dictName)
+            if (target.exists()) continue
+            val src = File(sourceDir, dictName)
+            if (!src.isFile) continue
+            val raw = src.readText(Charsets.UTF_8)
+            if (raw.contains("dicts/songyan_hotwords")) continue
+            val patched =
+                raw.replace(
+                    Regex("(?m)^(\\s*-\\s*dicts/songyan_extend\\s*)$"),
+                    "$1\n  - dicts/songyan_hotwords",
+                )
+            if (patched != raw) {
+                target.writeText(patched, Charsets.UTF_8)
+                CompiledReuse.stampConfigTime(target)
+            }
+        }
     }
 
     /**

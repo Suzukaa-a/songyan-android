@@ -91,6 +91,7 @@ internal class HotwordsGatewayImpl(
                         publisher.readActive()?.sourceId?.let { catalog.read(it) }
                     }
                 if (activeManifest == null || !SongyanPinyinScheme.isSongyanPinyin(activeManifest.schemaIds)) {
+                    syncJobSchedule(next)
                     return@withLock HotwordsActionResult.Updated(next.toSnapshot())
                 }
                 val outcome =
@@ -100,6 +101,7 @@ internal class HotwordsGatewayImpl(
                     withContext(Dispatchers.IO) { store.write(previous) }
                     return@withLock HotwordsActionResult.Failed(appContext.getString(R.string.features_error_save))
                 }
+                syncJobSchedule(next)
                 HotwordsActionResult.Updated(next.toSnapshot())
             }
         }
@@ -115,13 +117,17 @@ internal class HotwordsGatewayImpl(
                     store.write(updated)
                     updated
                 }
-            if (enabled) {
-                HotwordsSyncJobService.schedule(appContext, wifiOnly)
-            } else {
-                HotwordsSyncJobService.cancel(appContext)
-            }
+            syncJobSchedule(next)
             next.toSnapshot()
         }
+
+    private fun syncJobSchedule(state: HotwordsState) {
+        if (state.enabled && state.autoSyncEnabled) {
+            HotwordsSyncJobService.schedule(appContext, state.wifiOnly)
+        } else {
+            HotwordsSyncJobService.cancel(appContext)
+        }
+    }
 
     private fun errorMessageFor(problem: String?): String =
         when (problem) {

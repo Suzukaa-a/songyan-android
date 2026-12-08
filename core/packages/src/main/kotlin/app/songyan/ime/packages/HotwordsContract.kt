@@ -202,35 +202,10 @@ object HotwordsContract {
         val root =
             runCatching { json.parseToJsonElement(rawText) as? JsonObject }.getOrNull()
                 ?: return Result.failure(IllegalArgumentException("Manifest is not a JSON object"))
+        // Decode the same tree the signature is checked over, so signed and parsed values cannot differ.
         val manifest =
-            runCatching { json.decodeFromString(Manifest.serializer(), rawText) }.getOrNull()
+            runCatching { json.decodeFromJsonElement(Manifest.serializer(), root) }.getOrNull()
                 ?: return Result.failure(IllegalArgumentException("Manifest missing required fields"))
-        if (manifest.schemaVersion != 1 || manifest.id != "songyan_hotwords") {
-            return Result.failure(IllegalArgumentException("Unsupported manifest version or id"))
-        }
-        if (parseUpdatedAt(manifest.updatedAt) == null) {
-            return Result.failure(IllegalArgumentException("Invalid manifest updated_at timestamp"))
-        }
-        if (manifest.gzSizeBytes <= 0 || manifest.gzSizeBytes > MAX_GZ_BYTES || manifest.entryCount < 0) {
-            return Result.failure(IllegalArgumentException("Invalid manifest bounds"))
-        }
-        if (!isSafePayloadFilename(manifest.file)) {
-            return Result.failure(IllegalArgumentException("Unsafe manifest file name"))
-        }
-        if (manifest.enFile != null) {
-            val ef = manifest.enFile
-            if (!isSafePayloadFilename(ef)) {
-                return Result.failure(IllegalArgumentException("Unsafe manifest en_file name"))
-            }
-            val enGzSize = manifest.enGzSizeBytes
-            val enCount = manifest.enEntryCount
-            if (enGzSize == null || enGzSize <= 0 || enGzSize > MAX_GZ_BYTES || enCount == null || enCount < 0) {
-                return Result.failure(IllegalArgumentException("Invalid manifest English bounds"))
-            }
-            if (manifest.enDictSha256.isNullOrBlank() || manifest.enGzSha256.isNullOrBlank()) {
-                return Result.failure(IllegalArgumentException("Missing manifest English checksums"))
-            }
-        }
         if (!anchors.configured) {
             return Result.failure(IllegalStateException("Hotwords verification keys not configured"))
         }
@@ -273,7 +248,38 @@ object HotwordsContract {
         if (!verifiedAtLeastOne) {
             return Result.failure(SecurityException("No supported verification algorithm available"))
         }
+        validateManifestFields(manifest)?.let { return Result.failure(it) }
         return Result.success(manifest)
+    }
+
+    private fun validateManifestFields(manifest: Manifest): IllegalArgumentException? {
+        if (manifest.schemaVersion != 1 || manifest.id != "songyan_hotwords") {
+            return IllegalArgumentException("Unsupported manifest version or id")
+        }
+        if (parseUpdatedAt(manifest.updatedAt) == null) {
+            return IllegalArgumentException("Invalid manifest updated_at timestamp")
+        }
+        if (manifest.gzSizeBytes <= 0 || manifest.gzSizeBytes > MAX_GZ_BYTES || manifest.entryCount < 0) {
+            return IllegalArgumentException("Invalid manifest bounds")
+        }
+        if (!isSafePayloadFilename(manifest.file)) {
+            return IllegalArgumentException("Unsafe manifest file name")
+        }
+        if (manifest.enFile != null) {
+            val ef = manifest.enFile
+            if (!isSafePayloadFilename(ef)) {
+                return IllegalArgumentException("Unsafe manifest en_file name")
+            }
+            val enGzSize = manifest.enGzSizeBytes
+            val enCount = manifest.enEntryCount
+            if (enGzSize == null || enGzSize <= 0 || enGzSize > MAX_GZ_BYTES || enCount == null || enCount < 0) {
+                return IllegalArgumentException("Invalid manifest English bounds")
+            }
+            if (manifest.enDictSha256.isNullOrBlank() || manifest.enGzSha256.isNullOrBlank()) {
+                return IllegalArgumentException("Missing manifest English checksums")
+            }
+        }
+        return null
     }
 
     /** Verifies [manifestJsonBytes], the primary gzipped dictionary [gzBytes], and optional [enGzBytes]. */
@@ -287,6 +293,15 @@ object HotwordsContract {
             parseAndVerifyManifest(manifestJsonBytes, anchors).getOrElse {
                 return VerifyResult.Invalid(it.message ?: "Manifest verification failed")
             }
+        return verifyPayload(manifest, gzBytes, enGzBytes)
+    }
+
+    /** Verifies the payloads against an already signature-verified [manifest] (no signature work). */
+    fun verifyPayload(
+        manifest: Manifest,
+        gzBytes: ByteArray,
+        enGzBytes: ByteArray? = null,
+    ): VerifyResult {
         val dictBytes =
             verifySingleBlob(
                 gzBytes = gzBytes,

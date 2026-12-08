@@ -40,6 +40,9 @@
 
 ### 修复
 
+- 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起、长距离滑行识别变差，以及点按时手指略微滑开被当成滑行的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
+- 修复键盘重新载入后英文记忆丢失最近学到的词、记住的词较多后不再保存，以及滑行认错的英文词被记住的问题。
+- 修复热词库更新时遇到存储空间不足或新词库无法使用，可能损坏词库或改用内置输入方案的问题。
 - 修复大屏展开多行候选时末行未填满且停止继续加载导致看似没有更多候选的问题，并修复在键盘高度拖动界面按返回键会直接收起整个键盘、快捷设置「键盘高度」未显示百分比，以及热词库同步与自定义词库叠加时的偶发冲突。
 - 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
 - 修复在 Telegram 等聊天软件中点按发送后，刚发出的文字在输入框内短暂滞留卡顿的问题。
@@ -100,6 +103,9 @@
 
 ### Fixed
 
+- Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, long glides being recognized poorly, and taps that slid slightly being treated as glides; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.
+- Fixed English memory losing recently learned words after the keyboard reloads, no longer saving once it holds many words, and remembering misrecognized glided words.
+- Fixed hotwords updates possibly damaging the dictionary or switching to the built-in input scheme when storage is full or the new dictionary cannot be used.
 - Fixed expanded multi-row candidates on large screens stopping before filling the bottom visible row (making it look like no more candidates exist), pressing Back during live keyboard height resize dismissing the whole keyboard, Quick Settings "Keyboard height" not showing the exact percentage, and edge-case conflicts between hotwords sync and stacked custom dictionaries.
 - Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
 - Fixed sent messages briefly lingering in the text field after tapping Send in chat apps such as Telegram.

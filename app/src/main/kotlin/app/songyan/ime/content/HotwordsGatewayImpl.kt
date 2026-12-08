@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import app.songyan.ime.settings.R as SettingsR
 
 /**
@@ -84,7 +85,12 @@ internal class HotwordsGatewayImpl(
             changes.withLock {
                 val previous = withContext(Dispatchers.IO) { store.read() }
                 if (previous.enabled == enabled) return@withLock HotwordsActionResult.Updated(previous.toSnapshot())
-                val next = withContext(Dispatchers.IO) { store.update { it.copy(enabled = enabled) } }
+                val next =
+                    try {
+                        withContext(Dispatchers.IO) { store.update { it.copy(enabled = enabled) } }
+                    } catch (e: IOException) {
+                        return@withLock HotwordsActionResult.Failed(appContext.getString(R.string.features_error_save))
+                    }
                 val activeManifest =
                     withContext(Dispatchers.IO) {
                         publisher.readActive()?.sourceId?.let { catalog.read(it) }
@@ -97,7 +103,8 @@ internal class HotwordsGatewayImpl(
                     client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
                 val ok = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
                 if (!ok) {
-                    withContext(Dispatchers.IO) { store.update { it.copy(enabled = previous.enabled) } }
+                    // If even the rollback cannot be written the state file keeps its last good content.
+                    runCatching { withContext(Dispatchers.IO) { store.update { it.copy(enabled = previous.enabled) } } }
                     return@withLock HotwordsActionResult.Failed(appContext.getString(R.string.features_error_save))
                 }
                 syncJobSchedule(next)
@@ -111,8 +118,13 @@ internal class HotwordsGatewayImpl(
     ): HotwordsSnapshot =
         changes.withLock {
             val next =
-                withContext(Dispatchers.IO) {
-                    store.update { it.copy(autoSyncEnabled = enabled, wifiOnly = wifiOnly) }
+                try {
+                    withContext(Dispatchers.IO) {
+                        store.update { it.copy(autoSyncEnabled = enabled, wifiOnly = wifiOnly) }
+                    }
+                } catch (e: IOException) {
+                    // Keep showing what is stored; the toggle snaps back.
+                    return@withLock withContext(Dispatchers.IO) { store.read() }.toSnapshot()
                 }
             syncJobSchedule(next)
             next.toSnapshot()
@@ -132,6 +144,7 @@ internal class HotwordsGatewayImpl(
                 appContext.getString(SettingsR.string.hotwords_error_not_configured)
             DeployPipeline.HOTWORDS_OFFLINE -> appContext.getString(SettingsR.string.hotwords_error_offline)
             DeployPipeline.HOTWORDS_VERIFY_FAILED -> appContext.getString(SettingsR.string.hotwords_error_verify)
+            DeployPipeline.HOTWORDS_WRITE_FAILED -> appContext.getString(R.string.features_error_save)
             else -> appContext.getString(SettingsR.string.hotwords_error_network)
         }
 

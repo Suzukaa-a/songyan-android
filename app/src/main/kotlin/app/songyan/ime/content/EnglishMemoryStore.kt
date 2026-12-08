@@ -37,7 +37,7 @@ class EnglishMemoryStore(
             try {
                 if (Files.size(file) > MAX_FILE_BYTES) return EnglishNextWordModel.Snapshot()
                 val text = String(Files.readAllBytes(file), Charsets.UTF_8)
-                val root = JSON.parseToJsonElement(text) as? JsonObject ?: return EnglishNextWordModel.Snapshot()
+                val root = Json.parseToJsonElement(text) as? JsonObject ?: return EnglishNextWordModel.Snapshot()
                 val version = root["version"]?.jsonPrimitive?.intOrNull ?: return EnglishNextWordModel.Snapshot()
                 if (version != 1) return EnglishNextWordModel.Snapshot()
                 val words =
@@ -99,7 +99,7 @@ class EnglishMemoryStore(
                             },
                         )
                     }
-                val bytes = JSON.encodeToString(JsonElement.serializer(), payload).toByteArray(Charsets.UTF_8)
+                val bytes = Json.encodeToString(JsonElement.serializer(), payload).toByteArray(Charsets.UTF_8)
                 if (bytes.size > MAX_FILE_BYTES) return
                 val temp = Files.createTempFile(parent, FILE_NAME, ".tmp")
                 try {
@@ -126,7 +126,6 @@ class EnglishMemoryStore(
     companion object {
         const val FILE_NAME: String = "english_memory.json"
         const val MAX_FILE_BYTES: Int = 512 * 1024
-        private val JSON = Json { prettyPrint = true }
         private val LOCK = ReentrantLock()
     }
 }

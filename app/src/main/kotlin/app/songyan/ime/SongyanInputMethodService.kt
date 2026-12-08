@@ -97,6 +97,7 @@ import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SwitchTargets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -244,6 +245,13 @@ class SongyanInputMethodService : InputMethodService() {
     }
     private var englishMemorySaveJob: Job? = null
     private var englishMemoryDirty = false
+
+    // The controller whose memory has been read from disk; saving any other one would overwrite the
+    // file with a model that has not seen it yet.
+    private var englishMemoryLoadedInto: KeyboardController? = null
+
+    // One writer, so an older snapshot can never land after a newer one.
+    private val englishMemoryIo = Dispatchers.IO.limitedParallelism(1)
     private val panelDataSource by lazy {
         RepositoryQuickContentPanelDataSource(contentRepository) { clipboardRecorder.setHistoryEnabled(it) }
     }
@@ -871,12 +879,16 @@ class SongyanInputMethodService : InputMethodService() {
                 onOpenExtensionPanel = { packageName -> addonPanel?.open(packageName) },
                 onMenuOpening = { refreshKeyboardTools() },
             )
+        flushEnglishMemoryIfDirty()
         controller?.retire()
         controller = pad
         pad.setOnEnglishMemoryChanged { scheduleEnglishMemorySave() }
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) { englishMemoryStore.read() }
-            if (controller === pad) pad.loadEnglishMemory(loaded)
+            val loaded = withContext(englishMemoryIo) { englishMemoryStore.read() }
+            if (controller === pad) {
+                pad.loadEnglishMemory(loaded)
+                englishMemoryLoadedInto = pad
+            }
         }
         pad.setCustomSwitcherRequested(customSwitcherRequested)
         pad.setOtherInputMethods(otherInputMethods)
@@ -1318,12 +1330,14 @@ class SongyanInputMethodService : InputMethodService() {
 
     private fun flushEnglishMemoryIfDirty() {
         if (!englishMemoryDirty) return
-        val snapshot = controller?.snapshotEnglishMemory() ?: return
+        val loaded = controller?.takeIf { it === englishMemoryLoadedInto } ?: return
+        val snapshot = loaded.snapshotEnglishMemory()
         englishMemoryDirty = false
         englishMemorySaveJob?.cancel()
         englishMemorySaveJob = null
-        scope.launch {
-            withContext(Dispatchers.IO + NonCancellable) {
+        // ATOMIC: the write still runs when onDestroy cancels the scope right after this call.
+        scope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(englishMemoryIo + NonCancellable) {
                 englishMemoryStore.write(snapshot)
             }
         }
@@ -1437,6 +1451,7 @@ class SongyanInputMethodService : InputMethodService() {
         updatePanelBack(false)
         addonPanel?.destroy()
         addonPanel = null
+        flushEnglishMemoryIfDirty()
         controller?.retire()
         scope.cancel()
         super.onDestroy()

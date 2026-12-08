@@ -4,7 +4,10 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.IOException
 import java.nio.file.Files
 
 class HotwordsStoreTest {
@@ -77,5 +80,27 @@ class HotwordsStoreTest {
         assertNull(settings.syncedDictFileOrNull())
         assertNull(settings.syncedEnDictFileOrNull())
         assertEquals(HotwordsState(enabled = false), settings.read())
+    }
+
+    @Test
+    fun aFailedWriteThrowsAndLeavesTheEarlierStateAndDictionaryIntact() {
+        deploy.writeSyncedDict(byteArrayOf(1), byteArrayOf(2)) { it.withPayloadOf(synced) }
+        val dir = storage.hotwordsDir
+        dir.setWritable(false)
+        try {
+            // Root ignores directory modes, so the failure cannot be provoked there.
+            assumeTrue(!dir.canWrite())
+            assertThrows(IOException::class.java) {
+                deploy.writeSyncedDict(byteArrayOf(9), byteArrayOf(8)) { it.copy(dictSha256 = "new") }
+            }
+        } finally {
+            dir.setWritable(true)
+        }
+
+        val after = deploy.snapshot()
+        assertEquals(synced, after.state)
+        assertArrayEquals(byteArrayOf(1), after.dictBytes)
+        assertArrayEquals(byteArrayOf(2), after.enDictBytes)
+        assertEquals(emptyList<String>(), dir.list().orEmpty().filter { it.contains(".tmp-") })
     }
 }

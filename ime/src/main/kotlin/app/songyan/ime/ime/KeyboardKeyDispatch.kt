@@ -138,7 +138,6 @@ internal suspend fun KeyboardController.dispatch(
         // Any key but a second space ends the double-space window.
         val spaceArmedAt = doubleSpaceArmedAt
         doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
-        cancelLiveGlidePreview()
         when (action.type) {
             LayoutActionKind.GLOBE -> callbacks.inputMethods.switchToOther()
             LayoutActionKind.PAGE_SWITCH -> {
@@ -167,7 +166,7 @@ internal suspend fun KeyboardController.dispatch(
             }
             LayoutActionKind.CLEAR_INPUT -> {
                 lastGlideStrokeLengths.clear()
-                lastGlideEnglishCommit = null
+                settleGlideEnglishCommit()
                 active?.discardComposition()
             }
             LayoutActionKind.BACKSPACE -> {
@@ -208,7 +207,7 @@ internal suspend fun KeyboardController.dispatch(
             }
             LayoutActionKind.ENTER -> {
                 lastGlideStrokeLengths.clear()
-                lastGlideEnglishCommit = null
+                settleGlideEnglishCommit()
                 if (active?.snapshot?.isComposing ==
                     true
                 ) {
@@ -227,7 +226,7 @@ internal suspend fun KeyboardController.dispatch(
             }
             LayoutActionKind.SPACE -> {
                 lastGlideStrokeLengths.clear()
-                lastGlideEnglishCommit = null
+                settleGlideEnglishCommit()
                 if (active != null) {
                     typeSpace(active, spaceArmedAt)
                 } else {
@@ -236,7 +235,7 @@ internal suspend fun KeyboardController.dispatch(
             }
             LayoutActionKind.CODE -> {
                 lastGlideStrokeLengths.clear()
-                lastGlideEnglishCommit = null
+                typePendingGlideSpace(active, action.value.orEmpty())
                 val text = action.value ?: return
                 // The merged pads' separator only splits a composition; idle, it types nothing.
                 if (page == null &&
@@ -257,8 +256,9 @@ internal suspend fun KeyboardController.dispatch(
             }
             LayoutActionKind.LITERAL -> {
                 lastGlideStrokeLengths.clear()
-                lastGlideEnglishCommit = null
-                val text = action.literalValue(asciiMarksNow) ?: return
+                val text = action.literalValue(asciiMarksNow)
+                typePendingGlideSpace(active, text.orEmpty())
+                if (text == null) return
                 if (t9FirstKey &&
                     layoutKind == KeyboardLayoutKind.PHONE9 &&
                     t9FirstKeyCycles &&

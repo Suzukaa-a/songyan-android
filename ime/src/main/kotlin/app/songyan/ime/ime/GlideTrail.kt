@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import app.songyan.ime.keyboard.glide.GlidePathBuffer
 import app.songyan.ime.keyboard.glide.GlidePoint
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -17,7 +18,7 @@ import kotlin.math.min
  * cursor swipe mutual exclusion without an Android view hierarchy.
  */
 object GlideArbitration {
-    /** Minimum travel (dp) to engage glide when still near the starting key's edge. */
+    /** Travel (dp) under which a straight vertical move onto a neighbor still counts as a key flick. */
     const val START_TRAVEL_DP: Float = 26f
 
     /** Distance (dp) past which a vertical drag onto another letter key promotes a transient flick to glide. */
@@ -27,6 +28,9 @@ object GlideArbitration {
      * Returns true when a touch that started on an ASCII letter key should transition into glide.
      *
      * Rules:
+     * - A glide needs the finger to have entered a letter key other than the starting one
+     *   ([enteredDifferentLetter], sticky once met). Travel alone never starts one, so a sloppy tap
+     *   that slides off its key stays a tap.
      * - Top-row upward flicks (no letter key above) stay flick because [enteredDifferentLetter] is false.
      * - Dragging opposite to `flickDirection` (`flickVoid`, no corner hint that way) never blocks glide:
      *   vertical glides like `e -> d -> i -> t` engage as soon as the finger enters `d`.
@@ -46,30 +50,41 @@ object GlideArbitration {
         dxDp: Float,
         dyDp: Float,
     ): Boolean {
-        if (!glideEnabled || !startedOnLetter) return false
+        if (!glideEnabled || !startedOnLetter || !enteredDifferentLetter) return false
         val distDp = hypot(dxDp, dyDp)
         if (flickArmed) {
             // Only promote an already-armed vertical flick when the user clearly continues across
             // the keyboard rather than doing a single-key flick.
-            if (!enteredDifferentLetter && !enteredSecondLetter) return false
             return enteredSecondLetter || abs(dxDp) >= FLICK_OVERRIDE_SIDEWAYS_DP || distDp >= FLICK_OVERRIDE_DP
         }
-        if (enteredDifferentLetter && distDp >= MIN_CROSS_KEY_DP) {
-            // If vertical flick is on and the motion is strictly vertical in the flick direction
-            // (not flickVoid) within a short flick zone, let the single-key flick win first.
-            if (flickEnabled &&
+        if (distDp < MIN_CROSS_KEY_DP) return false
+        // If vertical flick is on and the motion is strictly vertical in the flick direction
+        // (not flickVoid) within a short flick zone, let the single-key flick win first.
+        return !(
+            flickEnabled &&
                 !flickVoid &&
                 abs(dyDp) > abs(dxDp) * VERTICAL_FLICK_RATIO &&
                 distDp < START_TRAVEL_DP
-            ) {
-                return false
-            }
-            return true
-        }
-        if (distDp < START_TRAVEL_DP) return false
-        if (flickEnabled && !flickVoid && abs(dyDp) > abs(dxDp) * VERTICAL_FLICK_RATIO) return false
-        return true
+        )
     }
+
+    /**
+     * The first letter other than [start] the finger has entered, given the one already recorded
+     * ([firstOther]) and the letter under it now ([current]). Once set it never changes, which makes
+     * "entered a different letter" sticky for the rest of the press.
+     */
+    fun firstOtherLetter(
+        firstOther: Char?,
+        start: Char,
+        current: Char?,
+    ): Char? = firstOther ?: current?.takeIf { it != start }
+
+    /** Whether [current] is a second distinct non-start letter after [firstOther]. */
+    fun entersSecondLetter(
+        firstOther: Char?,
+        start: Char,
+        current: Char?,
+    ): Boolean = firstOther != null && current != null && current != start && current != firstOther
 
     private const val MIN_CROSS_KEY_DP = 14f
     private const val FLICK_OVERRIDE_SIDEWAYS_DP = 18f
@@ -87,16 +102,15 @@ object GlideArbitration {
 internal class GlideTrail(
     private val density: Float,
 ) {
-    private val rawX = FloatArray(MAX_RAW_POINTS)
-    private val rawY = FloatArray(MAX_RAW_POINTS)
-    private val rawTime = LongArray(MAX_RAW_POINTS)
-    private var rawCount = 0
+    private val raw = GlidePathBuffer(baseSpacing = MIN_SAMPLE_DIST_DP * density)
 
     private val visX = FloatArray(MAX_VISUAL_POINTS)
     private val visY = FloatArray(MAX_VISUAL_POINTS)
     private val visTime = LongArray(MAX_VISUAL_POINTS)
     private var visCount = 0
 
+    /** Recording the press that may become a glide; nothing is drawn yet. */
+    private var armed = false
     private var active = false
     private val segPath = Path()
     private val lastBounds = Rect()
@@ -113,50 +127,49 @@ internal class GlideTrail(
             strokeJoin = Paint.Join.ROUND
         }
 
+    /**
+     * Starts recording a letter press that may turn into a glide, so the decoder later sees the
+     * whole path from the press rather than only where the glide was recognised.
+     */
+    fun arm(
+        x: Float,
+        y: Float,
+    ) {
+        armed = true
+        active = false
+        raw.reset(x, y)
+    }
+
+    /** The armed press became a glide at `(x, y)`: the trail appears along the path so far. */
     fun begin(
         x: Float,
         y: Float,
         timeMs: Long,
     ) {
+        if (!armed) raw.reset(x, y) else raw.add(x, y)
+        armed = false
         active = true
-        rawCount = 1
-        rawX[0] = x
-        rawY[0] = y
-        rawTime[0] = timeMs
-        visCount = 1
-        visX[0] = x
-        visY[0] = y
-        visTime[0] = timeMs
+        val points = raw.points()
+        visCount = 0
+        for (i in (points.size - MAX_VISUAL_POINTS).coerceAtLeast(0) until points.size) {
+            visX[visCount] = points[i].x
+            visY[visCount] = points[i].y
+            visTime[visCount] = timeMs
+            visCount++
+        }
     }
 
     /** Non-destructive snapshot of the in-progress raw trajectory for live candidate preview. */
-    fun snapshot(): List<GlidePoint> {
-        if (rawCount < 2) return emptyList()
-        return List(rawCount) { i -> GlidePoint(rawX[i], rawY[i], rawTime[i]) }
-    }
+    fun snapshot(): List<GlidePoint> = if (raw.size < 2) emptyList() else raw.points()
 
+    /** Records a sample of the armed or gliding press; only a glide draws it. */
     fun add(
         x: Float,
         y: Float,
         timeMs: Long,
     ) {
-        if (!active) return
-        if (rawCount > 0) {
-            val dx = x - rawX[rawCount - 1]
-            val dy = y - rawY[rawCount - 1]
-            if (dx * dx + dy * dy < MIN_SAMPLE_DIST_SQ_DP * density * density) return
-        }
-        if (rawCount < MAX_RAW_POINTS) {
-            rawX[rawCount] = x
-            rawY[rawCount] = y
-            rawTime[rawCount] = timeMs
-            rawCount++
-        } else {
-            // Downsample in-place on very long gestures so we never drop the start or end anchors.
-            rawX[rawCount - 1] = x
-            rawY[rawCount - 1] = y
-            rawTime[rawCount - 1] = timeMs
-        }
+        if (!armed && !active) return
+        if (!raw.add(x, y) || !active) return
 
         val sx = if (visCount > 0) visX[visCount - 1] * 0.26f + x * 0.74f else x
         val sy = if (visCount > 0) visY[visCount - 1] * 0.26f + y * 0.74f else y
@@ -175,18 +188,16 @@ internal class GlideTrail(
     /** Ends active recording and returns the raw points for decoding; visual tail fades out smoothly. */
     fun finish(): List<GlidePoint> {
         active = false
-        if (rawCount < 2) return emptyList()
-        val points = ArrayList<GlidePoint>(rawCount)
-        for (i in 0 until rawCount) {
-            points.add(GlidePoint(rawX[i], rawY[i], rawTime[i]))
-        }
-        rawCount = 0
+        armed = false
+        val points = snapshot()
+        raw.clear()
         return points
     }
 
     fun cancel() {
         active = false
-        rawCount = 0
+        armed = false
+        raw.clear()
         visCount = 0
         lastBounds.setEmpty()
     }
@@ -288,9 +299,8 @@ internal class GlideTrail(
     }
 
     companion object {
-        private const val MAX_RAW_POINTS = 256
         private const val MAX_VISUAL_POINTS = 48
-        private const val MIN_SAMPLE_DIST_SQ_DP = 4f
+        private const val MIN_SAMPLE_DIST_DP = 2f
         private const val TRAIL_ACTIVE_LIFETIME_MS = 230L
         private const val TRAIL_FADE_LIFETIME_MS = 175L
         private const val CORE_MIN_WIDTH_DP = 1.6f

@@ -243,6 +243,74 @@ object GlideGeometry {
         return meanLoc * 0.90f + meanShape * 0.85f + lenRatio * 0.22f
     }
 
+    /** How a decoder weighs a template's end-key distance and its frequency prior. */
+    class Weights(
+        /** Multiplies the distance between the gesture's ends and the code's first and last keys. */
+        val anchor: Float,
+        /** Multiplies the code's log frequency. */
+        val frequency: Float,
+        /** Templates whose geometric cost (anchor included) exceeds this are rejected. */
+        val maxCost: Float,
+    )
+
+    /**
+     * One gesture prepared for template scoring: the resampled path, the keys near its two ends, and
+     * scratch buffers reused across every candidate so the scoring loop does not allocate. Not
+     * thread-safe; each decode prepares its own.
+     */
+    class Gesture private constructor(
+        val keyMap: KeyMap,
+        val path: ResampledPath,
+        val startKeys: List<Pair<Char, Float>>,
+        val endKeys: List<Pair<Char, Float>>,
+    ) {
+        private val tmpRawX = FloatArray(32)
+        private val tmpRawY = FloatArray(32)
+        private val tplLocX = FloatArray(SAMPLE_COUNT)
+        private val tplLocY = FloatArray(SAMPLE_COUNT)
+        private val tplShapeX = FloatArray(SAMPLE_COUNT)
+        private val tplShapeY = FloatArray(SAMPLE_COUNT)
+
+        /**
+         * Score of [code] (higher is better), or NaN when it has no template on this keyboard or
+         * costs more than [Weights.maxCost]. A single-key template only counts when
+         * [allowPointTemplate] is set.
+         */
+        fun score(
+            code: String,
+            logFreq: Float,
+            startDist: Float,
+            endDist: Float,
+            weights: Weights,
+            allowPointTemplate: Boolean = false,
+        ): Float {
+            val tplLen = buildWordTemplate(code, keyMap, tmpRawX, tmpRawY, tplLocX, tplLocY, tplShapeX, tplShapeY)
+            if (tplLen < 0f || (tplLen <= 0f && !allowPointTemplate)) return Float.NaN
+            val geomCost = templateCost(path, tplLocX, tplLocY, tplShapeX, tplShapeY, tplLen)
+            val totalGeom = geomCost + (startDist + endDist) * weights.anchor
+            if (totalGeom > weights.maxCost) return Float.NaN
+            return -totalGeom + logFreq * weights.frequency
+        }
+
+        companion object {
+            /** Null when the gesture is too short or no key lies near either end. */
+            fun prepare(
+                points: List<GlidePoint>,
+                keyCenters: List<GlideKeyCenter>,
+            ): Gesture? {
+                if (points.size < 2 || keyCenters.isEmpty()) return null
+                val keyMap = KeyMap(keyCenters)
+                val path = resample(points, keyMap) ?: return null
+                val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = END_KEY_RADIUS)
+                val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = END_KEY_RADIUS)
+                if (startKeys.isEmpty() || endKeys.isEmpty()) return null
+                return Gesture(keyMap, path, startKeys, endKeys)
+            }
+
+            private const val END_KEY_RADIUS = 1.60f
+        }
+    }
+
     /** Resamples an N-point polyline into [SAMPLE_COUNT] equidistant points, returning total arc length. */
     internal fun resamplePolyline(
         xs: FloatArray,

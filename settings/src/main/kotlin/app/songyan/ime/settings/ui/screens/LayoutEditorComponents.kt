@@ -93,8 +93,7 @@ fun KeyGrid(
     asciiPreview: Boolean? = null,
 ) {
     // One key width for every row, as on the keyboard: rows are measured in the widest row's units.
-    val widest =
-        rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } }?.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) ?: 1.0
+    val room = widestRowWeight(rows)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -102,11 +101,7 @@ fun KeyGrid(
     ) {
         Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             rows.forEachIndexed { rowIndex, row ->
-                val rowWeight = row.keys.sumOf { it.widthWeight.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) }.toFloat()
-                // A row too wide for its room narrows its keys, as the keyboard does.
-                val room = widest.toFloat()
-                val scale = if (rowWeight > room && rowWeight > 0f) room / rowWeight else 1f
-                val margin = ((room - rowWeight * scale) / 2f).coerceAtLeast(0f)
+                val (scale, margin) = rowFit(row, room)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (margin > 0.01f) Spacer(Modifier.weight(margin).height(KEY_HEIGHT))
                     row.keys.forEachIndexed { keyIndex, key ->
@@ -130,7 +125,8 @@ fun KeyGrid(
 
 /**
  * Complete visual preview for a page with side rails and/or a bottom row (such as the 123 numpad):
- * left rail, center grid, right rail, and bottom row drawn together so tapping any key selects it.
+ * left rail, center grid, right rail, and bottom row drawn together. Tapping a grid or rail key selects it;
+ * bottom-row keys are display only.
  */
 @Composable
 fun PageFullPreview(
@@ -161,55 +157,15 @@ fun PageFullPreview(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier.padding(horizontal = 12.dp).fillMaxWidth(),
     ) {
-        if (trailingSpansBottom && trailing.isNotEmpty() && hasBottom) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(leftWeight + centerWeight),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(gridHeight),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (leading.isNotEmpty()) {
-                            RailPreviewColumn(
-                                keys = leading,
-                                position = LayoutAuxiliaryArea.Position.LEADING,
-                                railSelection = railSelection,
-                                onSelectRail = onSelectRail,
-                                asciiPreview = asciiPreview,
-                                modifier = Modifier.weight(leftWeight).fillMaxSize(),
-                            )
-                        }
-                        CenterGridPreview(
-                            rows = rows,
-                            selection = if (railSelection == null) selection else null,
-                            onSelect = onSelect,
-                            asciiPreview = asciiPreview,
-                            modifier = Modifier.weight(centerWeight).fillMaxSize(),
-                        )
-                    }
-                    BottomRowPreview(
-                        keys = bottomKeys,
-                        asciiPreview = asciiPreview,
-                        modifier = Modifier.fillMaxWidth().height(KEY_HEIGHT),
-                    )
-                }
-                RailPreviewColumn(
-                    keys = trailing,
-                    position = LayoutAuxiliaryArea.Position.TRAILING,
-                    railSelection = railSelection,
-                    onSelectRail = onSelectRail,
-                    asciiPreview = asciiPreview,
-                    modifier = Modifier.weight(rightWeight).height(fullHeight),
-                )
-            }
-        } else {
+        // A trailing rail that spans the bottom row sits beside the grid-and-bottom column; otherwise it is
+        // the grid row's last cell and the bottom row runs under all three.
+        val railSpansBottom = trailingSpansBottom && trailing.isNotEmpty() && hasBottom
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                modifier = Modifier.weight(if (railSpansBottom) leftWeight + centerWeight else 1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
@@ -233,7 +189,7 @@ fun PageFullPreview(
                         asciiPreview = asciiPreview,
                         modifier = Modifier.weight(centerWeight).fillMaxSize(),
                     )
-                    if (trailing.isNotEmpty()) {
+                    if (trailing.isNotEmpty() && !railSpansBottom) {
                         RailPreviewColumn(
                             keys = trailing,
                             position = LayoutAuxiliaryArea.Position.TRAILING,
@@ -252,8 +208,39 @@ fun PageFullPreview(
                     )
                 }
             }
+            if (railSpansBottom) {
+                RailPreviewColumn(
+                    keys = trailing,
+                    position = LayoutAuxiliaryArea.Position.TRAILING,
+                    railSelection = railSelection,
+                    onSelectRail = onSelectRail,
+                    asciiPreview = asciiPreview,
+                    modifier = Modifier.weight(rightWeight).height(fullHeight),
+                )
+            }
         }
     }
+}
+
+private data class RowFit(
+    val scale: Float,
+    val margin: Float,
+)
+
+/** The widest row's total key weight: every row is measured in its units so keys share one width. */
+private fun widestRowWeight(rows: List<LayoutRow>): Float =
+    (
+        rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } }?.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) ?: 1.0
+    ).toFloat()
+
+/** A row too wide for [room] narrows its keys, as the keyboard does; a narrower one is centred by [RowFit.margin]. */
+private fun rowFit(
+    row: LayoutRow,
+    room: Float,
+): RowFit {
+    val rowWeight = row.keys.sumOf { it.widthWeight.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) }.toFloat()
+    val scale = if (rowWeight > room && rowWeight > 0f) room / rowWeight else 1f
+    return RowFit(scale, ((room - rowWeight * scale) / 2f).coerceAtLeast(0f))
 }
 
 @Composable
@@ -264,13 +251,10 @@ private fun CenterGridPreview(
     asciiPreview: Boolean?,
     modifier: Modifier,
 ) {
-    val widest =
-        rows.maxOfOrNull { row -> row.keys.sumOf { it.widthWeight } }?.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) ?: 1.0
+    val room = widestRowWeight(rows)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rows.forEachIndexed { rowIndex, row ->
-            val rowWeight = row.keys.sumOf { it.widthWeight.coerceAtLeast(MIN_KEY_WEIGHT.toDouble()) }.toFloat()
-            val room = widest.toFloat()
-            val scale = if (rowWeight > room && rowWeight > 0f) room / rowWeight else 1f
+            val scale = rowFit(row, room).scale
             Row(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

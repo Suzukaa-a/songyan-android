@@ -482,7 +482,9 @@ class KeyboardController(
     internal var liveGlideBaseRawInput: String? = null
     internal var liveGlideLastEncoded: String? = null
     internal var liveGlideEnglishActive: Boolean = false
-    internal var liveGlideStrokeId: Long = 0L
+
+    /** Bumped by every live preview and every end of a stroke; a preview runs only while its number is current. */
+    internal var liveGlidePreviewSeq: Long = 0L
     internal var liveGlideActive: Boolean = false
     internal var liveGlideCancelled: Boolean = false
     internal var liveGlidePreviewJob: kotlinx.coroutines.Job? = null
@@ -938,7 +940,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview()
+        revertLiveGlide()
         val epoch = keyEpoch
         queuedPresses++
         syncPendingKeyCount()
@@ -968,7 +970,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview()
+        revertLiveGlide()
         val epoch = keyEpoch
         queuedRepeats++
         syncPendingKeyCount()
@@ -1138,11 +1140,11 @@ class KeyboardController(
 
     fun unbind() {
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview(revertRimePreview = false)
+        abandonLiveGlide()
         liveGlideCancelled = false
         glideFinishInFlight = 0
         lastGlideStrokeLengths.clear()
-        lastGlideEnglishCommit = null
+        settleGlideEnglishCommit()
         callbacks.swipeSelectEnd(false)
         generation++
         ready = false
@@ -1205,6 +1207,7 @@ class KeyboardController(
         val keepEditorComposition = keepComposition && panelSearch == null
         // A voice take and its undo offer belong to the editor they were made in.
         voiceInput.onEditorChanged()
+        abandonLiveGlide()
         generation++
         glideFinishInFlight = 0
         // Reads queued under the old generation are dropped without running.
@@ -1314,9 +1317,9 @@ class KeyboardController(
 
     fun discardComposition() {
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview(revertRimePreview = false)
+        abandonLiveGlide()
         lastGlideStrokeLengths.clear()
-        lastGlideEnglishCommit = null
+        settleGlideEnglishCommit()
         enqueue {
             kana12Reset()
             session?.discardComposition()
@@ -1341,6 +1344,7 @@ class KeyboardController(
         cancelTier3PauseTrigger()
         callbacks.swipeSelectEnd(false)
         inlineSuggestions.clear()
+        abandonLiveGlide()
         generation++
         glideFinishInFlight = 0
         keyEpoch++

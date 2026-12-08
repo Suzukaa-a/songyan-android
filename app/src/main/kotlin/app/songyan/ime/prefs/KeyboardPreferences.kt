@@ -19,6 +19,8 @@ import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
 import app.songyan.ime.candidate.NineKeyCandidateSide
 import app.songyan.ime.deploy.CompanionRequests
 import app.songyan.ime.deploy.DeploymentStarter
+import app.songyan.ime.ime.KeyHeight
+import app.songyan.ime.ime.KeyboardGeometry
 import app.songyan.ime.ime.KeyboardLayoutCatalog
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.keyboard.support.CandidateTextSize
@@ -569,7 +571,9 @@ class KeyboardPreferences(
     }
 
     suspend fun setKeyHeight(value: String) {
-        val valid = value in KEY_HEIGHTS || (value.toIntOrNull()?.let { it in 80..125 } == true)
+        val valid =
+            value in KEY_HEIGHTS ||
+                (value.toIntOrNull()?.let { it in KeyHeight.MIN_PERCENT..KeyHeight.MAX_PERCENT } == true)
         require(valid) { "unknown key height: $value" }
         appContext.keyboardDataStore.edit { it[KEY_HEIGHT] = value }
     }
@@ -839,8 +843,8 @@ class KeyboardPreferences(
         const val ONE_HAND_LEFT = "left"
         const val ONE_HAND_RIGHT = "right"
         const val DEFAULT_KEY_HEIGHT = "standard"
-        const val BOTTOM_GAP_MAX_DP = 96
-        const val BOTTOM_GAP_STEP_DP = 4
+        const val BOTTOM_GAP_MAX_DP = KeyboardGeometry.BOTTOM_GAP_MAX_DP
+        const val BOTTOM_GAP_STEP_DP = KeyboardGeometry.BOTTOM_GAP_STEP_DP
         const val SPLIT_WIDTH_MIN_DP = 400
         const val SPLIT_WIDTH_MAX_DP = 1200
         const val SPLIT_WIDTH_STEP_DP = 20

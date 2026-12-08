@@ -3,6 +3,7 @@ package app.songyan.ime.keyboard.support
 import app.songyan.ime.keyboard.engine.Candidate
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +50,40 @@ class EnglishNextWordTest {
         }
         assertEquals("the oldest pair is dropped", emptyList<String>(), model.predictions("prev0"))
         assertTrue(model.predictions("prev1").isNotEmpty())
+    }
+
+    @Test
+    fun eachWordKeepsItsMostFrequentFollowersWithinCapacity() {
+        val model = EnglishNextWordModel()
+        repeat(3) { model.learn("prev", "common") }
+        for (index in 0..EnglishNextWordModel.FOLLOWER_CAPACITY + 4) model.learn("prev", "rare$index")
+        val followers = model.snapshot().bigrams.getValue("prev")
+        assertEquals(EnglishNextWordModel.FOLLOWER_CAPACITY, followers.size)
+        assertEquals(3, followers["common"])
+
+        // A saved memory written before the cap loads back within it too.
+        val restored = EnglishNextWordModel()
+        restored.load(EnglishNextWordModel.Snapshot(bigrams = mapOf("prev" to (0..40).associate { "w$it" to it + 1 })))
+        val loaded = restored.snapshot().bigrams.getValue("prev")
+        assertEquals(EnglishNextWordModel.FOLLOWER_CAPACITY, loaded.size)
+        assertTrue("the most frequent survive", "w40" in loaded)
+    }
+
+    @Test
+    fun learnedWordsIsSharedUntilAWordChanges() {
+        val model = EnglishNextWordModel()
+        model.learnWord("hello")
+        val first = model.learnedWords()
+        assertSame(first, model.learnedWords())
+        model.learn("hello", "world")
+        assertSame("a bigram does not change the word list", first, model.learnedWords())
+        model.learnWord("world")
+        val second = model.learnedWords()
+        assertEquals(listOf("hello", "world"), second.map { it.display })
+        assertEquals(listOf("hello"), first.map { it.display })
+        model.load(EnglishNextWordModel.Snapshot(words = listOf(EnglishNextWordModel.LearnedWord("again", 2))))
+        assertEquals(listOf("hello", "world", "again"), model.learnedWords().map { it.display })
+        assertEquals(model.snapshot().words, model.learnedWords())
     }
 
     @Test

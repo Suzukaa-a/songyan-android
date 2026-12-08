@@ -33,7 +33,6 @@ class GlideDecoderTest {
         val byChar = layout.associateBy { it.ch }
         val anchors = word.lowercase().mapNotNull { byChar[it] }
         val out = ArrayList<GlidePoint>()
-        var t = 0L
         for (i in 0 until anchors.size - 1) {
             val a = anchors[i]
             val b = anchors[i + 1]
@@ -43,12 +42,11 @@ class GlideDecoderTest {
                 // Subtle thumb drift & curve so tests don't rely on robotic center-to-center lines.
                 val ox = if (s % 2 == 0) jitterX else -jitterX * 0.5f
                 val oy = if (s % 2 == 0) jitterY else -jitterY * 0.5f
-                out.add(GlidePoint(a.x + (b.x - a.x) * u + ox, a.y + (b.y - a.y) * u + oy, t))
-                t += 12L
+                out.add(GlidePoint(a.x + (b.x - a.x) * u + ox, a.y + (b.y - a.y) * u + oy))
             }
         }
         val last = anchors.last()
-        out.add(GlidePoint(last.x + jitterX * 0.5f, last.y + jitterY * 0.5f, t))
+        out.add(GlidePoint(last.x + jitterX * 0.5f, last.y + jitterY * 0.5f))
         return out
     }
 
@@ -70,10 +68,12 @@ class GlideDecoderTest {
         repeat(3) { memory.learnWord("HyperOS") }
         repeat(3) { memory.learnWord("emmmm") }
 
-        val hyper = decoder.decode(swipePath("hyperos", jitterX = 10f, jitterY = 10f), qwerty, nextWordModel = memory)
+        val learned = memory.snapshot().words
+
+        val hyper = decoder.decode(swipePath("hyperos", jitterX = 10f, jitterY = 10f), qwerty, learnedWords = learned)
         assertEquals("HyperOS", hyper.firstOrNull()?.text)
 
-        val emm = decoder.decode(swipePath("emmmm", jitterX = 8f, jitterY = 8f), qwerty, nextWordModel = memory)
+        val emm = decoder.decode(swipePath("emmmm", jitterX = 8f, jitterY = 8f), qwerty, learnedWords = learned)
         assertTrue("Expected emmmm in top-3, got $emm", emm.any { it.text == "emmmm" })
     }
 
@@ -137,5 +137,31 @@ class GlideDecoderTest {
             val cands = mspy.decode(path, qwertyWithSemicolon, limit = 4)
             assertTrue("MSPY expected $code in top-4, got $cands", cands.any { it.text == code })
         }
+    }
+
+    @Test
+    fun fullPinyinGlideMatchesTheLueSpellingTheSchemeAccepts() {
+        // The scheme types 略/虐 as `lue`/`nue` as well as `lve`/`nve`; a finger travelling l, u, e
+        // must reach the same words.
+        val decoder = PinyinGlideDecoder(SongyanGlideProfile.QUANPIN)
+        for (code in listOf("zhanlue", "celue")) {
+            val cands = decoder.decode(swipePath(code, jitterX = 12f, jitterY = 10f), qwerty, limit = 4)
+            assertEquals("Expected $code as top-1, got $cands", code, cands.first().text)
+        }
+        val nue = decoder.decode(swipePath("nue", jitterX = 12f, jitterY = 10f), qwerty, limit = 4)
+        assertTrue("Expected nue in top-4, got $nue", nue.any { it.text == "nue" })
+        val zhanlve = decoder.decode(swipePath("zhanlve", jitterX = 12f, jitterY = 10f), qwerty, limit = 4)
+        assertEquals("the lve spelling still decodes", "zhanlve", zhanlve.first().text)
+    }
+
+    @Test
+    fun cancelledDecodeStopsAndReturnsNothing() {
+        val english = EnglishGlideDecoder()
+        assertTrue(english.decode(swipePath("hello"), qwerty, isCancelled = { true }).isEmpty())
+        val pinyin = PinyinGlideDecoder(SongyanGlideProfile.QUANPIN)
+        assertTrue(pinyin.decode(swipePath("nihao"), qwerty, isCancelled = { true }).isEmpty())
+        var polls = 0
+        pinyin.decode(swipePath("qwpzm"), qwerty, isCancelled = { ++polls > 3 })
+        assertEquals("the decoder stops at the first poll after cancellation", 4, polls)
     }
 }

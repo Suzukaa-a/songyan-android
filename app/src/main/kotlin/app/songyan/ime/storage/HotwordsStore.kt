@@ -9,7 +9,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -152,9 +154,8 @@ class HotwordsStore(
     fun syncedEnDictFileOrNull(): File? = storage.hotwordsEnDictFile.takeIf { it.isFile && it.length() > 0L }
 
     /** Compact revision tag folded into [app.songyan.ime.deploy.DeployOverlay.digest]. */
-    fun overlayDigestTag(): String {
-        val s = read()
-        return when {
+    fun overlayDigestTag(s: HotwordsState = read()): String =
+        when {
             !s.enabled -> "disabled"
             storage.hotwordsDictFile.isFile -> {
                 val enLen = if (storage.hotwordsEnDictFile.isFile) storage.hotwordsEnDictFile.length() else 0L
@@ -162,7 +163,6 @@ class HotwordsStore(
             }
             else -> "bundled"
         }
-    }
 
     private fun writeAtomic(
         target: File,
@@ -170,15 +170,21 @@ class HotwordsStore(
     ) {
         val tmp = File(target.parentFile, ".${target.name}.tmp-${System.nanoTime()}")
         try {
-            tmp.writeBytes(bytes)
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            // A short or failed write must never reach the target: any exception here propagates.
+            FileOutputStream(tmp).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            try {
+                Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             if (tmp.exists()) tmp.delete()
         }

@@ -17,6 +17,8 @@ import app.songyan.ime.storage.BuildStamp
 import app.songyan.ime.storage.BuiltinSchemes
 import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
+import app.songyan.ime.storage.HotwordsState
+import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.InputSchemeSetup
 import app.songyan.ime.storage.PrebuiltResourceStore
 import app.songyan.ime.storage.PublicationRecord
@@ -124,8 +126,25 @@ class DeploymentCoordinator(
             deployBuiltinLocked()
         }
 
-    /** Rebuilds whatever source is active (the built-in package when nothing is). */
-    suspend fun redeployActive(): Result<PublicationRecord> = locked { redeployActiveLocked() }
+    /**
+     * Rebuilds whatever source is active (the built-in package when nothing is). Unless
+     * [fallBackToBuiltin], a source that fails to deploy fails the call and the published
+     * generation stays active, so a caller that can undo its own change is told.
+     */
+    suspend fun redeployActive(fallBackToBuiltin: Boolean = true): Result<PublicationRecord> =
+        locked { redeployActiveLocked(fallBackToBuiltin) }
+
+    /**
+     * Whether the active scheme package was published from an overlay (hotwords, features,
+     * configuration) other than the one a deployment would use now; false when unknown.
+     */
+    suspend fun activeIsStale(): Boolean =
+        locked {
+            val active = publisher.readActive() ?: return@locked false
+            if (active.sourceId == SourceIds.BUILTIN) return@locked false
+            val manifest = catalog.read(active.sourceId)?.takeIf { it.kind == SourceKind.SCHEME } ?: return@locked false
+            active.stamp != stamp || active.revision != effectiveRevision(manifest)
+        }.getOrDefault(false)
 
     /** Whether the active generation still lacks the layouts of input methods other than the one in use. */
     fun companionsPending(): Boolean = CompanionWork.pending(storage, publisher.usablePublication(), catalog)
@@ -447,7 +466,8 @@ class DeploymentCoordinator(
         manifest: SourceManifest,
         features: EngineFeatureSettings = featureStore.read(),
         config: File? = appliedConfig(manifest.sourceId),
-    ): String = manifest.revision + "+" + overlay.digest(manifest, features, config)
+        hotwords: HotwordsState? = null,
+    ): String = manifest.revision + "+" + overlay.digest(manifest, features, config, hotwords)
 
     /**
      * The applied user configuration of [sourceId]'s scope, which every deployment of that source
@@ -502,7 +522,7 @@ class DeploymentCoordinator(
         return publisher.reactivate(stored.generation)
     }
 
-    private suspend fun redeployActiveLocked(): PublicationRecord {
+    private suspend fun redeployActiveLocked(fallBackToBuiltin: Boolean = true): PublicationRecord {
         if (InputSchemeSetup.needsDownload(storage)) {
             throw DeployException("download an input scheme before starting the keyboard")
         }
@@ -515,6 +535,7 @@ class DeploymentCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!fallBackToBuiltin) throw e
             // A source that no longer deploys (removed by an older version, corrupt) must not leave
             // the keyboard without any usable generation: fall back to the bundled package.
             Log.e(TAG, "cannot redeploy $sourceId; publishing the built-in package", e)
@@ -639,6 +660,8 @@ class DeploymentCoordinator(
         config: File?,
     ): PublicationRecord {
         val workDir = storage.deployWorkDir(manifest.sourceId)
+        // Read once: the overlay and the revision label must describe the same hotwords state.
+        val hotwords = HotwordsStore(storage).read()
         val timer = DeployTimer("deploy " + manifest.sourceId + if (allCompanions) " (all layouts)" else "")
         var keepWorkDir = false
         // Set once this run continues a kept directory: a cancelled run leaves it as it found it, so
@@ -649,7 +672,8 @@ class DeploymentCoordinator(
             PendingWork.clear(workDir)
             // Feature settings changed since the first part: the kept directory no longer matches.
             val kept = done?.let { linkFeatureFiles(workDir) }
-            val resumed = kept != null && effectiveRevision(manifest, kept.settings, config) == resume?.revision
+            val resumed =
+                kept != null && effectiveRevision(manifest, kept.settings, config, hotwords) == resume?.revision
             if (resumed && done != null && resume != null) {
                 keepForNextAttempt = {
                     PendingWork.write(workDir, resume.generation, done)
@@ -662,7 +686,9 @@ class DeploymentCoordinator(
                 } else {
                     workDir.deleteRecursively()
                     val linked = linkFeatureFiles(workDir)
-                    timer.phase("overlay") { overlay.write(sourceDir, manifest, workDir, config, linked.settings) }
+                    timer.phase(
+                        "overlay",
+                    ) { overlay.write(sourceDir, manifest, workDir, config, linked.settings, hotwords) }
                     timer.phase("seed") { seedCompiled(sourceDir, workDir, manifest.sourceId) }
                     linked
                 }
@@ -674,7 +700,7 @@ class DeploymentCoordinator(
                     .orEmpty()
                     .associateWith { File(workDir, it) }
                     .filterValues { it.isFile }
-            val revision = effectiveRevision(manifest, features.settings, config)
+            val revision = effectiveRevision(manifest, features.settings, config, hotwords)
             requireIdentifier("revision", revision, REVISION_PATTERN)
             // A scheme package gets the folded keyboards the user asked for, not every layout of every input method.
             val requested =

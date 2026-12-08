@@ -115,8 +115,6 @@ class HotwordsFetcherTest {
             override val status: Int = status
             override val etag: String? = etag
             override val bodyBytes: ByteArray = body
-
-            override fun close() = Unit
         }
 
     @Test
@@ -138,7 +136,7 @@ class HotwordsFetcherTest {
                 baseUrls = listOf("https://primary.example/hw", "https://mirror.example/hw"),
                 anchors = anchors,
             )
-        val outcome = fetcher.fetchIfNewer(currentDictSha256 = null, currentEtag = null)
+        val outcome = fetcher.fetchIfNewer(LocalHotwords(null, null, null, null))
         assertTrue("Expected Updated, got $outcome", outcome is HotwordsFetchOutcome.Updated)
         val updated = outcome as HotwordsFetchOutcome.Updated
         assertEquals(1, updated.manifest.entryCount)
@@ -162,9 +160,49 @@ class HotwordsFetcherTest {
                 baseUrls = listOf("https://mirror.example/hw"),
                 anchors = anchors,
             )
-        val outcome = fetcher.fetchIfNewer(currentDictSha256 = "abc", currentEtag = "\"v1\"")
+        val outcome = fetcher.fetchIfNewer(LocalHotwords("abc", "def", "\"v1\"", null))
         assertTrue(outcome is HotwordsFetchOutcome.NotModified)
         assertTrue(!payloadFetched)
+    }
+
+    @Test
+    fun anOlderManifestThanTheLocalOneIsRejectedAsARollback() {
+        var payloadFetched = false
+        val transport =
+            HotwordsHttpTransport { uri, _, _ ->
+                if (uri.path.endsWith(".gz")) payloadFetched = true
+                resp(200, manifestBytes, etag = "\"old\"")
+            }
+        val fetcher =
+            HotwordsFetcher(
+                transport = transport,
+                baseUrls = listOf("https://mirror.example/hw"),
+                anchors = anchors,
+            )
+        val outcome = fetcher.fetchIfNewer(LocalHotwords(null, null, null, updatedAt = "2026-12-09T00:00:00Z"))
+        assertTrue("Expected VERIFY failure, got $outcome", outcome is HotwordsFetchOutcome.Failed)
+        assertEquals(HotwordsFetchOutcome.FailureKind.VERIFY, (outcome as HotwordsFetchOutcome.Failed).kind)
+        assertTrue(!payloadFetched)
+    }
+
+    @Test
+    fun theEtagIsSentOnlyWithACompleteChineseAndEnglishCache() {
+        val sent = mutableListOf<String?>()
+        val transport =
+            HotwordsHttpTransport { _, ifNoneMatch, _ ->
+                sent += ifNoneMatch
+                resp(304, etag = "\"v1\"")
+            }
+        val fetcher =
+            HotwordsFetcher(
+                transport = transport,
+                baseUrls = listOf("https://mirror.example/hw"),
+                anchors = anchors,
+            )
+        fetcher.fetchIfNewer(LocalHotwords("zh", null, "\"v1\"", null))
+        fetcher.fetchIfNewer(LocalHotwords(null, "en", "\"v1\"", null))
+        fetcher.fetchIfNewer(LocalHotwords("zh", "en", "\"v1\"", null))
+        assertEquals(listOf(null, null, "\"v1\""), sent)
     }
 
     @Test
@@ -174,7 +212,7 @@ class HotwordsFetcherTest {
                 transport = HotwordsHttpTransport { _, _, _ -> error("must not call network") },
                 anchors = HotwordsContract.TrustAnchors("", ""),
             )
-        assertEquals(HotwordsFetchOutcome.NotConfigured, fetcher.fetchIfNewer(null, null))
+        assertEquals(HotwordsFetchOutcome.NotConfigured, fetcher.fetchIfNewer(LocalHotwords(null, null, null, null)))
     }
 
     @Test
@@ -227,14 +265,14 @@ class HotwordsFetcherTest {
             )
 
         // Even if zh SHA already matches, missing en SHA must still download update!
-        val updated = fetcher.fetchIfNewer(currentDictSha256 = zhSha, currentEtag = null, currentEnDictSha256 = null)
+        val updated = fetcher.fetchIfNewer(LocalHotwords(zhSha, null, null, null))
         assertTrue("Expected Updated, got $updated", updated is HotwordsFetchOutcome.Updated)
         val u = updated as HotwordsFetchOutcome.Updated
         assertEquals(2, u.manifest.totalEntryCount)
         assertTrue(u.enDictBytes?.toString(Charsets.UTF_8)?.contains("ComfyUI") == true)
 
         // When both zh and en SHAs match, returns NotModified
-        val same = fetcher.fetchIfNewer(currentDictSha256 = zhSha, currentEtag = null, currentEnDictSha256 = enSha)
+        val same = fetcher.fetchIfNewer(LocalHotwords(zhSha, enSha, null, null))
         assertTrue("Expected NotModified, got $same", same is HotwordsFetchOutcome.NotModified)
     }
 

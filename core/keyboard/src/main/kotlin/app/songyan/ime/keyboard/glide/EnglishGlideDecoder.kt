@@ -31,60 +31,22 @@ class EnglishGlideDecoder(
     /**
      * Decodes a glide [points] over [keyCenters] into up to [limit] ranked English words.
      *
-     * Convenience overload for single-threaded callers; multi-threaded callers should snapshot
-     * [learnedWords] and [bigramBoosts] on the owning thread and call the snapshot overload below.
+     * [learnedWords] and [bigramBoosts] are immutable snapshots taken on the owning thread, so custom
+     * words (`emmmm`, `HyperOS`) and next-word bigrams fuse with the static lexicon on a worker thread
+     * without touching mutable UI state. [isCancelled] is polled between buckets so a superseded
+     * decode stops early; a cancelled decode returns nothing.
      */
     fun decode(
         points: List<GlidePoint>,
         keyCenters: List<GlideKeyCenter>,
-        previousWord: String? = null,
-        nextWordModel: EnglishNextWordModel? = null,
+        learnedWords: List<EnglishNextWordModel.LearnedWord> = emptyList(),
+        bigramBoosts: Set<String> = emptySet(),
         limit: Int = 4,
+        isCancelled: () -> Boolean = { false },
     ): List<GlideCandidate> {
-        val learnedWords = nextWordModel?.snapshot()?.words.orEmpty()
-        val bigramBoosts: Set<String> =
-            if (previousWord != null && nextWordModel != null) {
-                nextWordModel.predictions(previousWord, limit = 5).mapTo(HashSet()) { it.lowercase() }
-            } else {
-                emptySet()
-            }
-        return decode(
-            points = points,
-            keyCenters = keyCenters,
-            learnedWords = learnedWords,
-            bigramBoosts = bigramBoosts,
-            limit = limit,
-        )
-    }
-
-    /**
-     * Thread-safe decode overload taking immutable snapshots of [learnedWords] and [bigramBoosts]
-     * captured on the UI thread, so custom words (`emmmm`, `HyperOS`) and next-word bigrams fuse
-     * with the static lexicon on a worker dispatcher without touching mutable UI state.
-     */
-    fun decode(
-        points: List<GlidePoint>,
-        keyCenters: List<GlideKeyCenter>,
-        learnedWords: List<EnglishNextWordModel.LearnedWord>,
-        bigramBoosts: Set<String>,
-        limit: Int = 4,
-    ): List<GlideCandidate> {
-        if (points.size < 2 || keyCenters.isEmpty() || limit <= 0) return emptyList()
-        val keyMap = GlideGeometry.KeyMap(keyCenters)
-        val path = GlideGeometry.resample(points, keyMap) ?: return emptyList()
-
-        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.60f, limit = 5)
-        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.60f, limit = 5)
-        if (startKeys.isEmpty() || endKeys.isEmpty()) return emptyList()
-
-        // Scratch arrays reused across all candidate templates (zero GC churn inside scoring loop).
-        val tmpRawX = FloatArray(32)
-        val tmpRawY = FloatArray(32)
-        val tplLocX = FloatArray(GlideGeometry.SAMPLE_COUNT)
-        val tplLocY = FloatArray(GlideGeometry.SAMPLE_COUNT)
-        val tplShapeX = FloatArray(GlideGeometry.SAMPLE_COUNT)
-        val tplShapeY = FloatArray(GlideGeometry.SAMPLE_COUNT)
-
+        if (limit <= 0) return emptyList()
+        val gesture = GlideGeometry.Gesture.prepare(points, keyCenters) ?: return emptyList()
+        val allowPointTemplate = gesture.path.totalLengthKeys <= 0.5f
         val scored = ArrayList<GlideCandidate>(64)
         val seen = HashSet<String>(128)
 
@@ -92,44 +54,20 @@ class EnglishGlideDecoder(
             display: String,
             norm: String,
             logFreq: Float,
-            startPenalty: Float,
-            endPenalty: Float,
+            startDist: Float,
+            endDist: Float,
         ) {
             if (!seen.add(norm)) return
-            val tplLen =
-                GlideGeometry.buildWordTemplate(
-                    word = norm,
-                    keyMap = keyMap,
-                    tmpRawX = tmpRawX,
-                    tmpRawY = tmpRawY,
-                    outLocX = tplLocX,
-                    outLocY = tplLocY,
-                    outShapeX = tplShapeX,
-                    outShapeY = tplShapeY,
-                )
-            if (tplLen < 0f || (tplLen <= 0f && path.totalLengthKeys > 0.5f)) return
-            val geomCost =
-                GlideGeometry.templateCost(
-                    path = path,
-                    tplLocX = tplLocX,
-                    tplLocY = tplLocY,
-                    tplShapeX = tplShapeX,
-                    tplShapeY = tplShapeY,
-                    tplLengthKeys = tplLen,
-                )
-            // Anchor distance directly penalizes starting/ending far from the word's true endpoints.
-            val anchorCost = (startPenalty + endPenalty) * 0.45f
-            val totalGeom = geomCost + anchorCost
-            if (totalGeom > MAX_ACCEPTED_COST) return
+            val score = gesture.score(norm, logFreq, startDist, endDist, WEIGHTS, allowPointTemplate)
+            if (score.isNaN()) return
             val bigramBonus = if (norm in bigramBoosts) 0.45f else 0f
-            val score = -totalGeom + logFreq * FREQ_WEIGHT + bigramBonus
-            scored.add(GlideCandidate(text = display, score = score))
+            scored.add(GlideCandidate(text = display, score = score + bigramBonus))
         }
 
         // 1. Score learned user words first so custom casing/vocabulary can win or deduplicate cleanly.
         if (learnedWords.isNotEmpty()) {
-            val startMap = startKeys.associate { it.first to it.second }
-            val endMap = endKeys.associate { it.first to it.second }
+            val startMap = gesture.startKeys.associate { it.first to it.second }
+            val endMap = gesture.endKeys.associate { it.first to it.second }
             for (lw in learnedWords) {
                 val norm = lw.display.lowercase()
                 if (norm.length < 2 || !norm.all { it in 'a'..'z' }) continue
@@ -141,12 +79,13 @@ class EnglishGlideDecoder(
         }
 
         // 2. Score static lexicon buckets matching nearby start & end keys.
-        for ((sChar, sDist) in startKeys) {
+        for ((sChar, sDist) in gesture.startKeys) {
             val sIdx = sChar - 'a'
             if (sIdx !in 0..25) continue
-            for ((eChar, eDist) in endKeys) {
+            for ((eChar, eDist) in gesture.endKeys) {
                 val eIdx = eChar - 'a'
                 if (eIdx !in 0..25) continue
+                if (isCancelled()) return emptyList()
                 val bucket = buckets[sIdx * 26 + eIdx]
                 for (entry in bucket) {
                     consider(entry.word, entry.normalized, entry.logFreq, sDist, eDist)
@@ -159,8 +98,7 @@ class EnglishGlideDecoder(
     }
 
     companion object {
-        private const val FREQ_WEIGHT = 0.24f
-        private const val MAX_ACCEPTED_COST = 3.05f
+        private val WEIGHTS = GlideGeometry.Weights(anchor = 0.45f, frequency = 0.24f, maxCost = 3.05f)
         private const val LEXICON_RESOURCE = "/glide_en_lexicon.txt"
 
         private fun bucketIndex(norm: String): Int {

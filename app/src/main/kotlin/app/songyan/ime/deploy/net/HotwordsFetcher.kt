@@ -33,8 +33,19 @@ sealed interface HotwordsFetchOutcome {
     }
 }
 
+/**
+ * What the device already holds. Each sha is set only when the matching dictionary file exists, so
+ * the fetcher never trusts metadata whose payload is gone.
+ */
+data class LocalHotwords(
+    val dictSha256: String?,
+    val enDictSha256: String?,
+    val etag: String?,
+    val updatedAt: String?,
+)
+
 /** Minimal HTTP response abstraction for hotwords manifest/payload fetching (JVM-testable). */
-interface HotwordsHttpResponse : AutoCloseable {
+interface HotwordsHttpResponse {
     val status: Int
     val etag: String?
     val bodyBytes: ByteArray
@@ -56,18 +67,15 @@ fun interface HotwordsHttpTransport {
  * Lives strictly in `app.songyan.ime.deploy.net` so only the `:deploy` process ever touches the
  * network (verified by `NetworkIsolationTest`).
  */
-class HotwordsFetcher(
+open class HotwordsFetcher(
     private val transport: HotwordsHttpTransport = UrlConnectionHotwordsTransport(),
     private val baseUrls: List<String> = HotwordsContract.defaultBaseUrls,
     private val anchors: HotwordsContract.TrustAnchors = HotwordsContract.defaultTrustAnchors,
     private val online: () -> Boolean = { true },
     private val requireHttps: Boolean = true,
 ) {
-    fun fetchIfNewer(
-        currentDictSha256: String?,
-        currentEtag: String?,
-        currentEnDictSha256: String? = null,
-        currentUpdatedAt: String? = null,
+    open fun fetchIfNewer(
+        local: LocalHotwords,
         cancelled: () -> Boolean = { false },
     ): HotwordsFetchOutcome {
         if (!anchors.configured) {
@@ -86,16 +94,7 @@ class HotwordsFetcher(
             val manifestUri = runCatching { URI("$base/${HotwordsContract.MANIFEST_FILENAME}") }.getOrNull() ?: continue
             if (requireHttps && !manifestUri.scheme.equals("https", ignoreCase = true)) continue
 
-            val attempt =
-                tryBaseUrl(
-                    base,
-                    manifestUri,
-                    currentDictSha256,
-                    currentEnDictSha256,
-                    currentEtag,
-                    currentUpdatedAt,
-                    cancelled,
-                )
+            val attempt = tryBaseUrl(base, manifestUri, local, cancelled)
             when (attempt) {
                 is HotwordsFetchOutcome.NotModified,
                 is HotwordsFetchOutcome.Updated,
@@ -113,29 +112,31 @@ class HotwordsFetcher(
     private fun tryBaseUrl(
         base: String,
         manifestUri: URI,
-        currentDictSha256: String?,
-        currentEnDictSha256: String?,
-        currentEtag: String?,
-        currentUpdatedAt: String?,
+        local: LocalHotwords,
         cancelled: () -> Boolean,
     ): HotwordsFetchOutcome {
+        val currentDictSha256 = local.dictSha256
+        val currentEnDictSha256 = local.enDictSha256
+        val currentEtag = local.etag
+        // A conditional request is only safe against a complete zh+en cache: an ETag from a sync that
+        // predates English hotwords would turn the 304 into "nothing new" and never fetch them.
+        val conditionalEtag =
+            currentEtag.takeIf {
+                !currentDictSha256.isNullOrBlank() &&
+                    !currentEnDictSha256.isNullOrBlank()
+            }
         val manifestResp =
             try {
-                transport.get(manifestUri, currentEtag, HotwordsContract.MAX_MANIFEST_BYTES)
+                transport.get(manifestUri, conditionalEtag, HotwordsContract.MAX_MANIFEST_BYTES)
             } catch (e: Exception) {
                 return HotwordsFetchOutcome.Failed(
                     HotwordsFetchOutcome.FailureKind.NETWORK,
                     e.message ?: e.javaClass.simpleName,
                 )
             }
-        val manifestStatus: Int
-        val manifestEtag: String?
-        val manifestBytes: ByteArray
-        manifestResp.use {
-            manifestStatus = it.status
-            manifestEtag = it.etag
-            manifestBytes = it.bodyBytes
-        }
+        val manifestStatus = manifestResp.status
+        val manifestEtag = manifestResp.etag
+        val manifestBytes = manifestResp.bodyBytes
         if (manifestStatus == 304) {
             return HotwordsFetchOutcome.NotModified(manifestEtag ?: currentEtag)
         }
@@ -152,7 +153,7 @@ class HotwordsFetcher(
                     it.message ?: "manifest signature invalid",
                 )
             }
-        val currentInstant = currentUpdatedAt?.let(HotwordsContract::parseUpdatedAt)
+        val currentInstant = local.updatedAt?.let(HotwordsContract::parseUpdatedAt)
         val incomingInstant = HotwordsContract.parseUpdatedAt(manifest.updatedAt)
         if (currentInstant != null && incomingInstant != null && incomingInstant.isBefore(currentInstant)) {
             return HotwordsFetchOutcome.Failed(
@@ -188,12 +189,8 @@ class HotwordsFetcher(
                     e.message ?: e.javaClass.simpleName,
                 )
             }
-        val gzStatus: Int
-        val gzBytes: ByteArray
-        gzResp.use {
-            gzStatus = it.status
-            gzBytes = it.bodyBytes
-        }
+        val gzStatus = gzResp.status
+        val gzBytes = gzResp.bodyBytes
         if (gzStatus !in 200..299) {
             return HotwordsFetchOutcome.Failed(
                 HotwordsFetchOutcome.FailureKind.NETWORK,
@@ -221,12 +218,8 @@ class HotwordsFetcher(
                             e.message ?: e.javaClass.simpleName,
                         )
                     }
-                val enStatus: Int
-                val enBody: ByteArray
-                enResp.use {
-                    enStatus = it.status
-                    enBody = it.bodyBytes
-                }
+                val enStatus = enResp.status
+                val enBody = enResp.bodyBytes
                 if (enStatus !in 200..299) {
                     return HotwordsFetchOutcome.Failed(
                         HotwordsFetchOutcome.FailureKind.NETWORK,
@@ -236,7 +229,7 @@ class HotwordsFetcher(
                 enBody
             }
 
-        return when (val verified = HotwordsContract.verifyDownload(manifestBytes, gzBytes, anchors, enGzBytes)) {
+        return when (val verified = HotwordsContract.verifyPayload(manifest, gzBytes, enGzBytes)) {
             is HotwordsContract.VerifyResult.Valid ->
                 HotwordsFetchOutcome.Updated(
                     verified.manifest,
@@ -302,8 +295,6 @@ private class UrlConnectionHotwordsTransport(
                     override val status: Int = status
                     override val etag: String? = etag
                     override val bodyBytes: ByteArray = body
-
-                    override fun close() = Unit
                 }
             } finally {
                 conn.disconnect()

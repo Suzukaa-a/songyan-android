@@ -21,6 +21,7 @@ import app.songyan.ime.layout.KeyboardCursorDragPolicy
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
+import app.songyan.ime.layout.LayoutKey
 import app.songyan.ime.layout.LayoutOption
 import app.songyan.ime.layout.LetterSwipeTracker
 import kotlin.math.abs
@@ -118,6 +119,7 @@ internal fun KeyboardView.handleDown(
             cursorDragBlocked = interactionClaimed,
             glideStartLetter = startLetter,
         )
+    if (startLetter != null) glideTrail.arm(x, y)
     val codes = press.snapshot.swipeCodes
     if (codes != null && codes.size > 1) press.tracker = LetterSwipeTracker(codes.size)
     press.flickTarget = flickTarget(press.snapshot)
@@ -447,9 +449,17 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
         val press = pointers.get(event.getPointerId(i)) ?: continue
         val x = event.getX(i)
         val y = event.getY(i)
+        if (press.glideStartLetter != null) {
+            // A letter press records its path before it is recognised as a glide, and the batched
+            // samples between frames carry the corners of a fast glide; the decoder needs both.
+            val now = SystemClock.uptimeMillis()
+            for (h in 0 until event.historySize) {
+                glideTrail.add(event.getHistoricalX(i, h), event.getHistoricalY(i, h), now)
+            }
+            glideTrail.add(x, y, now)
+        }
         if (press.gliding) {
             val now = SystemClock.uptimeMillis()
-            glideTrail.add(x, y, now)
             if (now - lastGlidePreviewAt >= 120L && activeGlideCenters.size >= 20) {
                 val snap = glideTrail.snapshot()
                 if (snap.size >= 4) {
@@ -601,8 +611,9 @@ internal fun KeyboardView.startsCursorSwipe(
     x: Float,
     y: Float,
 ): Boolean {
-    if (glideTypingEnabled ||
-        press.gliding ||
+    // A glide owns sideways moves from its letter keys; other keys keep the cursor swipe.
+    if (press.gliding ||
+        (glideTypingEnabled && isGlideSurfaceEligible() && glideLettersOfSlot(press.key).isNotEmpty()) ||
         press.cursorEntered ||
         press.held ||
         press.flickArmed ||
@@ -1062,8 +1073,15 @@ internal fun KeyboardView.isGlideSurfaceEligible(): Boolean =
 
 /** Returns all lowercase glide letters (`a`..`z` or `;` for MSPY `ing`) hosted by [slot]. */
 internal fun KeyboardView.glideLettersOfSlot(slot: Int): List<Char> {
-    if (slot !in keys.indices || slot in railIndices) return emptyList()
-    val key = keys[slot]
+    if (glideLettersKeys !== keys) {
+        glideSlotLetters = Array(keys.size) { readGlideLetters(keys[it]) }
+        glideLettersKeys = keys
+    }
+    if (slot in railIndices) return emptyList()
+    return glideSlotLetters.getOrNull(slot).orEmpty()
+}
+
+private fun readGlideLetters(key: LayoutKey): List<Char> {
     val explicitCodes = key.codes
     if (!explicitCodes.isNullOrEmpty()) {
         val letters = explicitCodes.map { it.lowercaseChar() }.filter { it in 'a'..'z' || it == ';' }.distinct()
@@ -1118,26 +1136,9 @@ internal fun KeyboardView.startsGlide(
     val startLetter = press.glideStartLetter ?: return false
     val currentSlot = KeyGeometry.hitCorrected(hitBounds, x, y, height.toFloat())
     val currentLetter = if (currentSlot >= 0) glideLetterOfSlot(currentSlot) else null
-    val enteredDifferentLetter = currentLetter != null && currentLetter != startLetter
-    var enteredSecondLetter = false
-    if (enteredDifferentLetter) {
-        val letter = currentLetter
-        val firstOther = press.preGlideOtherLetter
-        if (firstOther == null) {
-            press.preGlideOtherLetter = letter
-            press.preGlideMidX = x
-            press.preGlideMidY = y
-            press.preGlideMidAt = SystemClock.uptimeMillis()
-        } else if (letter == firstOther) {
-            // Keep tracking the deepest point inside the first neighbor so a subsequent turn
-            // preserves the vertex (e.g. the 'o' bend in l -> o -> v -> e).
-            press.preGlideMidX = x
-            press.preGlideMidY = y
-            press.preGlideMidAt = SystemClock.uptimeMillis()
-        } else {
-            enteredSecondLetter = true
-        }
-    }
+    val enteredSecondLetter = GlideArbitration.entersSecondLetter(press.preGlideOtherLetter, startLetter, currentLetter)
+    press.preGlideOtherLetter = GlideArbitration.firstOtherLetter(press.preGlideOtherLetter, startLetter, currentLetter)
+    val enteredDifferentLetter = press.preGlideOtherLetter != null
     // On 14/18-key merged keys with a sideways letter-pick tracker, protect horizontal sideways
     // picks by requiring a second neighbor key unless the drag is predominantly vertical and
     // sideways pick has not locked onto a choice yet.
@@ -1179,11 +1180,7 @@ private fun KeyboardView.enterGlideMode(
     val now = SystemClock.uptimeMillis()
     lastGlidePreviewAt = 0L
     activeGlideCenters = buildGlideKeyCenters()
-    glideTrail.begin(press.startX, press.startY, press.startedAt)
-    if (!press.preGlideMidX.isNaN() && !press.preGlideMidY.isNaN()) {
-        glideTrail.add(press.preGlideMidX, press.preGlideMidY, press.preGlideMidAt)
-    }
-    glideTrail.add(x, y, now)
+    glideTrail.begin(x, y, now)
     onGlideBegin()
     invalidate()
 }
@@ -1202,7 +1199,7 @@ internal fun KeyboardView.finishGlide(press: Press) {
     invalidate()
 }
 
-private fun KeyboardView.buildGlideKeyCenters(): List<GlideKeyCenter> {
+internal fun KeyboardView.buildGlideKeyCenters(): List<GlideKeyCenter> {
     val centers = ArrayList<GlideKeyCenter>(27)
     for (i in keys.indices) {
         val letters = glideLettersOfSlot(i)

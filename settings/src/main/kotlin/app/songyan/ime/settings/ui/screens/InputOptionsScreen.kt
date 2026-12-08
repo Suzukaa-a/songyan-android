@@ -123,7 +123,6 @@ fun InputOptionsScreen(
                 onKeyFlickDirection = onKeyFlickDirection,
                 onDoubleSpacePeriod = onDoubleSpacePeriodChanged,
                 onDeleteSwipe = onDeleteSwipeChanged,
-                scrollState = scrollState,
                 highlightKey = highlightKey,
                 onHighlightConsumed = onHighlightConsumed,
             )
@@ -134,7 +133,7 @@ fun InputOptionsScreen(
             )
 
             if (!isSongyanPinyinActive) {
-                HighlightableSection("engine_options", highlightKey, scrollState, onHighlightConsumed) {
+                HighlightableSection("engine_options", highlightKey, onHighlightConsumed) {
                     Column { EngineOptionsSection(engineOptions, onEngineOptionChanged) }
                 }
             }
@@ -162,7 +161,7 @@ fun InputOptionsScreen(
                 onClick = onOpenToolbar,
             )
 
-            HighlightableSection("feedback", highlightKey, scrollState, onHighlightConsumed) {
+            HighlightableSection("feedback", highlightKey, onHighlightConsumed) {
                 Column {
                     SectionHeader(stringResource(R.string.options_feedback_section))
                     FeedbackControls(
@@ -171,7 +170,6 @@ fun InputOptionsScreen(
                         system = system,
                         releaseHaptic = keyboardFeel.releaseHaptic,
                         onReleaseHapticChanged = onReleaseHapticChanged,
-                        scrollState = scrollState,
                         highlightKey = highlightKey,
                         onHighlightConsumed = onHighlightConsumed,
                     )
@@ -287,7 +285,6 @@ private fun FeedbackControls(
     system: SystemFeedbackState,
     releaseHaptic: Boolean,
     onReleaseHapticChanged: (Boolean) -> Unit,
-    scrollState: androidx.compose.foundation.ScrollState,
     highlightKey: String?,
     onHighlightConsumed: () -> Unit,
 ) {
@@ -323,7 +320,7 @@ private fun FeedbackControls(
         enabled = hapticsOn,
         onChange = { onChange(value.copy(hapticStrength = it)) },
     )
-    HighlightableSection("release_haptic", highlightKey, scrollState, onHighlightConsumed) {
+    HighlightableSection("release_haptic", highlightKey, onHighlightConsumed) {
         SwitchRow(
             title = stringResource(R.string.options_release_haptic_title),
             subtitle = stringResource(R.string.options_release_haptic_body),

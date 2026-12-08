@@ -10,6 +10,7 @@ import app.songyan.ime.content.SchemeImportProblems
 import app.songyan.ime.deploy.net.DictionaryLinkFetcher
 import app.songyan.ime.deploy.net.HotwordsFetchOutcome
 import app.songyan.ime.deploy.net.HotwordsFetcher
+import app.songyan.ime.deploy.net.LocalHotwords
 import app.songyan.ime.learning.PackageLearning
 import app.songyan.ime.packages.DictionaryImportError
 import app.songyan.ime.packages.DictionarySourceFile
@@ -21,6 +22,7 @@ import app.songyan.ime.packages.SchemePackageLimits
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.GenerationPublisher
+import app.songyan.ime.storage.HotwordsBackup
 import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.PublicationRecord
 import app.songyan.ime.storage.SourceCatalog
@@ -31,6 +33,7 @@ import app.songyan.ime.userconfig.UserConfigStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -602,64 +605,60 @@ class DeployPipeline(
         if (!initial.enabled) {
             return RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
         }
-        val hasLocalDict = hotwordsStore.syncedDictFileOrNull() != null
-        val hasLocalEnDict = hotwordsStore.syncedEnDictFileOrNull() != null
-        val hasCompleteDualCache =
-            hasLocalDict &&
-                hasLocalEnDict &&
-                initial.dictSha256 != null &&
-                initial.enDictSha256 != null
+        val local =
+            LocalHotwords(
+                dictSha256 = initial.dictSha256.takeIf { hotwordsStore.syncedDictFileOrNull() != null },
+                enDictSha256 = initial.enDictSha256.takeIf { hotwordsStore.syncedEnDictFileOrNull() != null },
+                etag = initial.etag,
+                updatedAt = initial.updatedAt,
+            )
         val now = System.currentTimeMillis()
-        return when (
-            val outcome =
-                hotwordsFetcher.fetchIfNewer(
-                    currentDictSha256 = if (hasLocalDict) initial.dictSha256 else null,
-                    // Never send a cached ETag from a pre-English-hotwords sync (enDictSha256 == null):
-                    // otherwise a 304 Not Modified would skip downloading the newly added English hotwords.
-                    currentEtag = if (hasCompleteDualCache) initial.etag else null,
-                    currentEnDictSha256 = if (hasLocalEnDict) initial.enDictSha256 else null,
-                    currentUpdatedAt = initial.updatedAt,
-                    cancelled = cancelled,
-                )
-        ) {
+        return when (val outcome = hotwordsFetcher.fetchIfNewer(local, cancelled)) {
             HotwordsFetchOutcome.NotConfigured ->
                 failed(HOTWORDS_NOT_CONFIGURED)
 
             is HotwordsFetchOutcome.NotModified -> {
-                hotwordsStore.update { it.copy(etag = outcome.etag ?: it.etag, lastCheckedAtMs = now) }
-                RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
+                try {
+                    hotwordsStore.update { it.copy(etag = outcome.etag ?: it.etag, lastCheckedAtMs = now) }
+                } catch (e: IOException) {
+                    Log.w(TAG, "cannot record the hotwords check", e)
+                    return failed(HOTWORDS_WRITE_FAILED, detail = e.message)
+                }
+                // The deploy process may have died after the files were committed but before the
+                // keyboard's generation was built from them; the unchanged hashes would hide that.
+                if (activeSongyanPinyin() && coordinator.activeIsStale()) {
+                    published(coordinator.redeployActive(fallBackToBuiltin = false))
+                } else {
+                    RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
+                }
             }
 
             is HotwordsFetchOutcome.Updated -> {
                 val previous = hotwordsStore.snapshot()
                 val next =
-                    hotwordsStore.writeSyncedDict(outcome.dictBytes, outcome.enDictBytes) {
-                        it.copy(
-                            updatedAt = outcome.manifest.updatedAt,
-                            entryCount = outcome.manifest.totalEntryCount,
-                            dictSha256 = outcome.manifest.dictSha256,
-                            enDictSha256 = outcome.manifest.enDictSha256,
-                            etag = outcome.etag ?: it.etag,
-                            lastCheckedAtMs = now,
-                        )
-                    }
-                val activeSourceId = publisher.readActive()?.sourceId
-                val activeManifest = activeSourceId?.let { catalog.read(it) }
-                if (activeManifest != null &&
-                    next.enabled &&
-                    SongyanPinyinScheme.isSongyanPinyin(activeManifest.schemaIds)
-                ) {
-                    val status = published(coordinator.redeployActive())
-                    if (status.state != RequestState.SUCCEEDED) {
-                        // Roll back only payload metadata; preferences toggled meanwhile stay.
-                        val previousDictBytes = previous.dictBytes
-                        if (previousDictBytes != null) {
-                            hotwordsStore.writeSyncedDict(previousDictBytes, previous.enDictBytes) {
-                                it.withPayloadOf(previous.state)
-                            }
-                        } else {
-                            hotwordsStore.clearSyncedDict { it.withPayloadOf(previous.state) }
+                    try {
+                        hotwordsStore.writeSyncedDict(outcome.dictBytes, outcome.enDictBytes) {
+                            it.copy(
+                                updatedAt = outcome.manifest.updatedAt,
+                                entryCount = outcome.manifest.totalEntryCount,
+                                dictSha256 = outcome.manifest.dictSha256,
+                                enDictSha256 = outcome.manifest.enDictSha256,
+                                etag = outcome.etag,
+                                lastCheckedAtMs = now,
+                            )
                         }
+                    } catch (e: IOException) {
+                        Log.w(TAG, "cannot store the synced hotwords", e)
+                        // A write that failed halfway may have replaced the dictionary but not the state.
+                        runCatching { restoreHotwords(previous) }
+                        return failed(HOTWORDS_WRITE_FAILED, detail = e.message)
+                    }
+                if (next.enabled && activeSongyanPinyin()) {
+                    // No built-in fallback: a dictionary that breaks the deploy must be rolled back, not hidden.
+                    val status = published(coordinator.redeployActive(fallBackToBuiltin = false))
+                    if (status.state != RequestState.SUCCEEDED) {
+                        runCatching { restoreHotwords(previous) }
+                            .onFailure { Log.w(TAG, "cannot restore the earlier hotwords", it) }
                     }
                     status
                 } else {
@@ -680,8 +679,27 @@ class DeployPipeline(
         }
     }
 
+    private fun activeSongyanPinyin(): Boolean {
+        val sourceId = publisher.readActive()?.sourceId ?: return false
+        val manifest = catalog.read(sourceId) ?: return false
+        return SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)
+    }
+
+    /** Puts the earlier payload and its metadata back; preferences toggled meanwhile stay. */
+    private fun restoreHotwords(previous: HotwordsBackup) {
+        val previousDictBytes = previous.dictBytes
+        if (previousDictBytes != null) {
+            hotwordsStore.writeSyncedDict(previousDictBytes, previous.enDictBytes) {
+                it.withPayloadOf(previous.state)
+            }
+        } else {
+            hotwordsStore.clearSyncedDict { it.withPayloadOf(previous.state) }
+        }
+    }
+
     companion object {
         private const val TAG = "DeployPipeline"
+        const val HOTWORDS_WRITE_FAILED = "HOTWORDS_WRITE_FAILED"
         const val HOTWORDS_NOT_CONFIGURED = "HOTWORDS_NOT_CONFIGURED"
         const val HOTWORDS_OFFLINE = "HOTWORDS_OFFLINE"
         const val HOTWORDS_VERIFY_FAILED = "HOTWORDS_VERIFY_FAILED"

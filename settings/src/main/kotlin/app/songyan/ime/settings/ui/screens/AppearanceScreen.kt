@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,12 +142,15 @@ fun AppearanceScreen(
         ) {
             val dark = darkPreview(themeMode)
             val previews = remember(dark) { builtInPalettePreviews(dark) }
+            val colorScheme = MaterialTheme.colorScheme
             val activePreview =
-                if (state.wallpaperSelected) {
-                    dynamicPreviewPalette(MaterialTheme.colorScheme)
-                } else {
-                    state.appearances.firstOrNull { state.isColourSelected(it.id) }?.let { previews[it.id] }
-                        ?: previews[AppearancePresets.SONGYAN_ID]
+                remember(state, previews, colorScheme) {
+                    if (state.wallpaperSelected) {
+                        dynamicPreviewPalette(colorScheme)
+                    } else {
+                        state.appearances.firstOrNull { state.isColourSelected(it.id) }?.let { previews[it.id] }
+                            ?: previews[AppearancePresets.SONGYAN_ID]
+                    }
                 }
             activePreview?.let {
                 AppearanceKeyboardPreviewCard(
@@ -373,6 +377,8 @@ private fun AppearanceKeyboardPreviewCard(
     Column(
         modifier =
             modifier
+                // Decorative mock: its fixed labels would only confuse a screen reader.
+                .clearAndSetSemantics {}
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(bg)

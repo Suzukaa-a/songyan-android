@@ -2,7 +2,6 @@ package app.songyan.ime.settings.ui.screens
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +47,7 @@ import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -152,7 +152,6 @@ fun KeyboardFeelSection(
     onKeyFlickDirection: (String) -> Unit = {},
     onDoubleSpacePeriod: (Boolean) -> Unit = {},
     onDeleteSwipe: (Boolean) -> Unit = {},
-    scrollState: ScrollState? = null,
     highlightKey: String? = null,
     onHighlightConsumed: () -> Unit = {},
 ) {
@@ -197,7 +196,7 @@ fun KeyboardFeelSection(
         )
     }
     Column {
-        HighlightableSection("key_height", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("key_height", highlightKey, onHighlightConsumed) {
             Column {
                 SectionHeader(stringResource(R.string.options_key_height_section))
                 DraggableKeyboardHeightControl(
@@ -207,7 +206,7 @@ fun KeyboardFeelSection(
             }
         }
 
-        HighlightableSection("bottom_gap", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("bottom_gap", highlightKey, onHighlightConsumed) {
             SettingsRow(
                 title = stringResource(R.string.options_bottom_gap_title),
                 subtitle =
@@ -220,7 +219,7 @@ fun KeyboardFeelSection(
             )
         }
 
-        HighlightableSection("one_hand", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("one_hand", highlightKey, onHighlightConsumed) {
             Column {
                 SectionHeader(stringResource(R.string.options_one_hand_section))
                 for (mode in SettingsPreferences.ONE_HAND_MODES) {
@@ -253,7 +252,7 @@ fun KeyboardFeelSection(
             onClick = onOpenLargeScreen,
         )
 
-        HighlightableSection("key_flick", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("key_flick", highlightKey, onHighlightConsumed) {
             Column {
                 SectionHeader(stringResource(R.string.options_key_flick_title))
                 Text(
@@ -280,7 +279,7 @@ fun KeyboardFeelSection(
         }
 
         SectionHeader(stringResource(R.string.options_key_feel_section))
-        HighlightableSection("long_press", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("long_press", highlightKey, onHighlightConsumed) {
             SettingsRow(
                 title = stringResource(R.string.options_long_press_title),
                 subtitle =
@@ -289,7 +288,7 @@ fun KeyboardFeelSection(
                 onClick = { longPressOpen = true },
             )
         }
-        HighlightableSection("double_space", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("double_space", highlightKey, onHighlightConsumed) {
             SwitchRow(
                 title = stringResource(R.string.options_double_space_title),
                 subtitle = stringResource(R.string.options_double_space_body),
@@ -297,7 +296,7 @@ fun KeyboardFeelSection(
                 onCheckedChange = onDoubleSpacePeriod,
             )
         }
-        HighlightableSection("delete_swipe", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("delete_swipe", highlightKey, onHighlightConsumed) {
             SwitchRow(
                 title = stringResource(R.string.options_delete_swipe_title),
                 subtitle = stringResource(R.string.options_delete_swipe_body),
@@ -306,7 +305,7 @@ fun KeyboardFeelSection(
             )
         }
         if (showGlideTyping) {
-            HighlightableSection("glide_typing", highlightKey, scrollState, onHighlightConsumed) {
+            HighlightableSection("glide_typing", highlightKey, onHighlightConsumed) {
                 SwitchRow(
                     title = stringResource(R.string.options_glide_typing_title),
                     subtitle = stringResource(R.string.options_glide_typing_body),
@@ -315,7 +314,7 @@ fun KeyboardFeelSection(
                 )
             }
         }
-        HighlightableSection("cursor_swipe", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("cursor_swipe", highlightKey, onHighlightConsumed) {
             SwitchRow(
                 title = stringResource(R.string.options_cursor_swipe_title),
                 subtitle = stringResource(R.string.options_cursor_swipe_body),
@@ -323,7 +322,7 @@ fun KeyboardFeelSection(
                 onCheckedChange = onCursorSwipeAnywhere,
             )
         }
-        HighlightableSection("key_preview", highlightKey, scrollState, onHighlightConsumed) {
+        HighlightableSection("key_preview", highlightKey, onHighlightConsumed) {
             SwitchRow(
                 title = stringResource(R.string.options_key_preview_title),
                 subtitle = stringResource(R.string.options_key_preview_body),
@@ -567,15 +566,7 @@ private fun BottomGapDialog(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 12.dp),
                     )
-                    Slider(
-                        value = manualValue.toFloat(),
-                        onValueChange = {
-                            manualValue =
-                                (Math.round((it - range.first) / step) * step + range.first).coerceIn(range)
-                        },
-                        valueRange = range.first.toFloat()..range.last.toFloat(),
-                        steps = (range.last - range.first) / step - 1,
-                    )
+                    SteppedSlider(manualValue, range, step) { manualValue = it }
                 }
             }
         },
@@ -594,7 +585,6 @@ private fun BottomGapDialog(
 internal fun HighlightableSection(
     anchor: String,
     highlightKey: String?,
-    @Suppress("UNUSED_PARAMETER") scrollState: ScrollState?,
     onConsumed: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -602,11 +592,15 @@ internal fun HighlightableSection(
     var pulsing by remember { mutableStateOf(false) }
     LaunchedEffect(highlightKey) {
         if (highlightKey == anchor) {
-            requester.bringIntoView()
-            pulsing = true
-            delay(1100)
-            pulsing = false
-            onConsumed()
+            try {
+                requester.bringIntoView()
+                pulsing = true
+                delay(1100)
+            } finally {
+                // Also when leaving mid-pulse, so the next visit does not replay it.
+                pulsing = false
+                onConsumed()
+            }
         }
     }
     val tint by animateColorAsState(
@@ -654,15 +648,7 @@ private fun ValueSliderDialog(
         text = {
             Column {
                 Text(label(value), style = MaterialTheme.typography.titleMedium)
-                Slider(
-                    value = value.toFloat(),
-                    onValueChange = {
-                        value =
-                            (Math.round((it - range.first) / step) * step + range.first).coerceIn(range)
-                    },
-                    valueRange = range.first.toFloat()..range.last.toFloat(),
-                    steps = (range.last - range.first) / step - 1,
-                )
+                SteppedSlider(value, range, step) { value = it }
                 if (resetLabel != null) {
                     TextButton(onClick = {
                         onReset()

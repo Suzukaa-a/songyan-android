@@ -130,8 +130,8 @@ internal fun KeyboardController.noteCommitForEnglishWord(
 ) {
     val active = session
     if (!englishSuggestionsActive(active)) {
-        // Guarded mixed-English learning in Chinese mode: only remember a pure English word when
-        // the user explicitly selected it as a candidate, never raw Enter-committed pinyin typos.
+        // Guarded mixed-English learning in Chinese mode: remember a pure English word only when the
+        // user chose it, by picking it as a candidate or by Enter committing the typed letters as-is.
         if (explicitCandidate && !policy.suppressesLearning && !privateDirectInput) {
             englishNextWords.learnWord(text)
         }
@@ -142,12 +142,15 @@ internal fun KeyboardController.noteCommitForEnglishWord(
     scheduleEnglishSuggestions()
 }
 
-/** The caret moved, the document changed or the editor restarted: forget the word and its context. */
+/**
+ * The caret moved, the document changed or the editor restarted: forget the word and its context.
+ * Runs on the engine queue as well as the UI thread, so it never touches a live glide: that belongs
+ * to a stroke the user may have started after this work was queued.
+ */
 internal fun KeyboardController.resetEnglishWord() {
     doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
-    lastGlideEnglishCommit = null
+    settleGlideEnglishCommit()
     lastGlideStrokeLengths.clear()
-    cancelLiveGlidePreview()
     englishDocumentGeneration++
     englishWords.reset()
     englishQueryJob?.cancel()
@@ -241,7 +244,9 @@ private fun KeyboardController.setEnglishSuggestions(value: List<String>) {
 internal suspend fun KeyboardController.selectEnglishSuggestion(text: String) {
     val active = session.takeIf { ready } ?: return
     if (text !in englishSuggestions || !englishSuggestionsActive(active)) return
-    if (tryReplaceGlideAlternate(active, text)) return
+    if (tryReplaceGlideAlternate(text)) return
+    // A next-word guess after a glided word is a new word: the glide's pending space goes first.
+    typePendingGlideSpace(active, text)
     val typed = englishWords.word
     if (typed.isEmpty()) {
         active.insertLiteral("$text ")

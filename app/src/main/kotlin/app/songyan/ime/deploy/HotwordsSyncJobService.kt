@@ -48,8 +48,14 @@ class HotwordsSyncJobService : JobService() {
                     return@launch
                 }
                 val worker = DeployWorker.of(app)
-                val done = DeployWorker.IdleListener { finished(params) }
                 val requestId = DeployContract.newRequestId()
+                val requests = DeployRequestStore(app.storage)
+                // The worker may go idle after some other request that was already running; only this
+                // job's own request reaching a final state means the sync is done.
+                val done =
+                    DeployWorker.IdleListener {
+                        if (requests.read(requestId)?.state?.isTerminal == true) finished(params)
+                    }
                 listener.set(done)
                 activeRequestId.set(requestId)
                 worker.addIdleListener(done)

@@ -11,6 +11,7 @@ import app.songyan.ime.packages.SongyanPinyinPatch
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.storage.AppStorage
+import app.songyan.ime.storage.HotwordsState
 import app.songyan.ime.storage.HotwordsStore
 import app.songyan.ime.storage.SourceCatalog
 import app.songyan.ime.storage.SourceKind
@@ -40,12 +41,14 @@ internal class DeployOverlay(
 
     /**
      * Identity of [manifest]'s overlay with [features]. It is part of the published revision, so a
-     * stored generation is only reused when it was built with the same overlay.
+     * stored generation is only reused when it was built with the same overlay. A deploy passes the
+     * [hotwords] state it reads once to both this and [write], so the label matches what was built.
      */
     fun digest(
         manifest: SourceManifest,
         features: EngineFeatureSettings,
         config: File? = null,
+        hotwords: HotwordsState? = null,
     ): String {
         val parts = ArrayList<String>()
         parts +=
@@ -59,7 +62,7 @@ internal class DeployOverlay(
             parts += "stack:$revision"
         }
         if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
-            parts += "hotwords:" + HotwordsStore(storage).overlayDigestTag()
+            parts += "hotwords:" + HotwordsStore(storage).overlayDigestTag(hotwords ?: HotwordsStore(storage).read())
         }
         return MessageDigest
             .getInstance("SHA-256")
@@ -80,6 +83,7 @@ internal class DeployOverlay(
         workDir: File,
         config: File? = null,
         features: EngineFeatureSettings = EngineFeatureSettings(),
+        hotwords: HotwordsState? = null,
     ): List<File> {
         val configured = config?.let { UserConfigFiles.copyInto(it, workDir, excluded(manifest, it)) }.orEmpty()
         for ((path, file) in provided(manifest)) {
@@ -103,7 +107,7 @@ internal class DeployOverlay(
                 CompiledReuse.stampConfigTime(it)
             }
             val hotwordsStore = HotwordsStore(storage)
-            val hwState = hotwordsStore.read()
+            val hwState = hotwords ?: hotwordsStore.read()
             val hwTarget = File(workDir, HotwordsContract.DICT_RELATIVE_PATH)
             // Respect a user's hand-edited dicts/songyan_hotwords.dict.yaml in their Rime config folder.
             if (!hwTarget.exists()) {

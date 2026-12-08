@@ -7,9 +7,12 @@ import app.songyan.ime.keyboard.glide.PinyinGlideDecoder
 import app.songyan.ime.keyboard.glide.SongyanGlideProfile
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.support.EnglishNextWordModel
 import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
 import app.songyan.ime.keyboard.support.ShiftState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -28,221 +31,86 @@ internal fun isGlideFieldAllowed(policy: EditorPolicy): Boolean =
  * Xiaohe / Ziranma / Microsoft double-pinyin, and English mode under Songyan Pinyin) so third-party
  * schemes with arbitrary custom speller algebras are never coupled or misdecoded.
  */
-internal fun isSongyanPinyinSession(active: InputSession?): Boolean {
-    if (active == null) return false
-    return SongyanGlideProfile.isSongyanPinyinPackage(active.engine.availableSchemas.map { it.id })
-}
+internal fun isSongyanPinyinSession(active: InputSession?): Boolean =
+    active != null && SongyanGlideProfile.isSongyanPinyinPackage(active.engine.availableSchemas)
 
-/** Keeps [KeyboardView.glideTypingEnabled] gated on user preference, editor type, and Songyan Pinyin. */
+/**
+ * Keeps [KeyboardView.glideTypingEnabled] gated on user preference, editor type, and Songyan Pinyin.
+ * Runs on every render, so it only reads state; the first time glide becomes available the decoders
+ * start loading in the background.
+ */
 internal fun KeyboardController.syncGlideAvailability() {
     val active = session.takeIf { ready }
+    val profile = active?.selectedSchemaID?.let(SongyanGlideProfile::fromSchemaId)
     val allowed =
         glideTypingPref &&
             isGlideFieldAllowed(policy) &&
             isSongyanPinyinSession(active) &&
-            (englishInput || active?.selectedSchemaID?.let(SongyanGlideProfile::fromSchemaId) != null)
+            (englishInput || profile != null)
+    if (allowed) GlideDecoders.prewarm(scope, profile)
     keyboard.glideTypingEnabled = allowed
 }
 
 /**
- * Last English glide commit, so a single Backspace tap deletes the entire swiped word (+ auto-space)
- * and tapping an alternate suggestion swaps it in place.
+ * Decoders shared by every keyboard in the process. Their lexicons come from bundled resources and
+ * take a moment to parse, so they are built once, off the main thread and off the engine queue.
  */
-internal data class LastGlideEnglishCommit(
-    /** Exact text written into the editor (including any automatic leading space). */
-    val inserted: String,
-    /** Whether [inserted] started with an automatic leading space. */
-    val hadLeadingSpace: Boolean,
-    /** Alternate decoded words offered in the suggestion bar for one-tap replacement. */
-    val alternates: List<String>,
-)
-
-/** Lazily loaded off the main thread so StrictMode stays clean and startup pays zero cost when off. */
 internal object GlideDecoders {
-    @Volatile
-    private var english: EnglishGlideDecoder? = null
-
+    private val english = lazy { EnglishGlideDecoder() }
     private val pinyinByProfile = ConcurrentHashMap<SongyanGlideProfile, PinyinGlideDecoder>()
+    private val requested = ConcurrentHashMap.newKeySet<Any>()
+
+    /** Starts building the English decoder and [profile]'s, unless that was already asked for. */
+    fun prewarm(
+        scope: CoroutineScope,
+        profile: SongyanGlideProfile?,
+    ) {
+        val needsEnglish = requested.add(ENGLISH)
+        val pinyinProfile = profile?.takeIf { requested.add(it) }
+        if (!needsEnglish && pinyinProfile == null) return
+        scope.launch(Dispatchers.Default) {
+            if (needsEnglish) english.value
+            if (pinyinProfile != null) pinyinFor(pinyinProfile)
+        }
+    }
 
     suspend fun english(): EnglishGlideDecoder =
-        english ?: withContext(Dispatchers.Default) {
-            english ?: EnglishGlideDecoder().also { english = it }
-        }
+        if (english.isInitialized()) english.value else withContext(Dispatchers.Default) { english.value }
 
     suspend fun pinyin(profile: SongyanGlideProfile): PinyinGlideDecoder =
-        pinyinByProfile[profile] ?: withContext(Dispatchers.Default) {
-            pinyinByProfile.computeIfAbsent(profile) { PinyinGlideDecoder(it) }
-        }
+        pinyinByProfile[profile] ?: withContext(Dispatchers.Default) { pinyinFor(profile) }
+
+    private fun pinyinFor(profile: SongyanGlideProfile): PinyinGlideDecoder =
+        pinyinByProfile.computeIfAbsent(profile) { PinyinGlideDecoder(it) }
+
+    private const val ENGLISH = "english"
 }
 
-/** Called once when a touch enters glide mode: allocates a fresh stroke ID and pauses Tier-3. */
-internal fun KeyboardController.handleGlideBegin() {
-    liveGlideStrokeId++
-    liveGlideActive = true
-    liveGlideCancelled = false
-    liveGlideEnglishActive = false
-    liveGlidePreviewJob?.cancel()
-    liveGlidePreviewJob = null
-    liveGlideBaseRawInput = null
-    liveGlideLastEncoded = null
-    cancelTier3PauseTrigger()
-}
+/** What a live stroke left behind when it ended, for [restoreAfterGlide]. */
+private class EndedGlide(
+    val base: String?,
+    val wasEnglishLive: Boolean,
+)
 
 /**
- * Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets).
- * When [revertRimePreview] is true and a Chinese live preview already mutated Rime's buffer,
- * restores the pre-glide `rawInput` in FIFO order so non-rollover cancellations never leave
- * half-glided input behind.
+ * Ends the live stroke's state. Bumping [KeyboardController.liveGlidePreviewSeq] makes every preview
+ * of the stroke that is still decoding or queued stale.
  */
-internal fun KeyboardController.cancelLiveGlidePreview(revertRimePreview: Boolean = true) {
-    if (!liveGlideActive && liveGlidePreviewJob == null && liveGlideBaseRawInput == null && !liveGlideEnglishActive) {
-        return
-    }
-    val base = liveGlideBaseRawInput
-    if (liveGlideActive) liveGlideCancelled = true
-    liveGlideStrokeId++
+private fun KeyboardController.endLiveGlide(): EndedGlide {
+    val ended = EndedGlide(liveGlideBaseRawInput, liveGlideEnglishActive)
+    liveGlidePreviewSeq++
     liveGlideActive = false
     liveGlideEnglishActive = false
     liveGlidePreviewJob?.cancel()
     liveGlidePreviewJob = null
     liveGlideBaseRawInput = null
     liveGlideLastEncoded = null
-    if (revertRimePreview && base != null && !retired) {
-        enqueue {
-            val current = session.takeIf { ready } ?: return@enqueue
-            current.replaceRawInput(base)
-            render()
-        }
-    }
+    return ended
 }
 
-/**
- * Live candidate preview while gliding: decodes the in-progress trajectory off the main thread
- * and updates English suggestions or Chinese composition candidates atomically without committing.
- */
-internal fun KeyboardController.handleGlideUpdate(
-    points: List<GlidePoint>,
-    keyCenters: List<GlideKeyCenter>,
-) {
-    if (!liveGlideActive || glideFinishInFlight > 0 || points.size < 4 || keyCenters.isEmpty()) return
-    val expectedGeneration = generation
-    val expectedStrokeId = liveGlideStrokeId
-    cancelTier3PauseTrigger()
-    liveGlidePreviewJob?.cancel()
-    liveGlidePreviewJob =
-        scope.launch {
-            val active = session.takeIf { ready } ?: return@launch
-            if (!isGlideFieldAllowed(policy) || !isSongyanPinyinSession(active)) return@launch
-            val isEnglish = active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode
-            if (isEnglish) {
-                if (policy.suppressesPrediction) return@launch
-                val learnedWords = englishNextWords.snapshot().words
-                val bigramBoosts =
-                    englishWords.previous?.let { prev ->
-                        englishNextWords.predictions(prev, limit = 5).mapTo(HashSet()) { it.lowercase() }
-                    } ?: emptySet()
-                val decoder = GlideDecoders.english()
-                val cands =
-                    withContext(Dispatchers.Default) {
-                        decoder.decode(
-                            points = points,
-                            keyCenters = keyCenters,
-                            learnedWords = learnedWords,
-                            bigramBoosts = bigramBoosts,
-                            limit = EnglishSuggestionShaping.LIMIT,
-                        )
-                    }
-                if (retired ||
-                    !liveGlideActive ||
-                    glideFinishInFlight > 0 ||
-                    generation != expectedGeneration ||
-                    liveGlideStrokeId != expectedStrokeId ||
-                    cands.isEmpty()
-                ) {
-                    return@launch
-                }
-                val shift = active.shiftState
-                val shaped =
-                    cands.map { cand ->
-                        when (shift) {
-                            ShiftState.LOCKED -> cand.text.uppercase()
-                            ShiftState.ONCE ->
-                                if (cand.text.drop(1).any { it.isUpperCase() }) {
-                                    cand.text
-                                } else {
-                                    cand.text.replaceFirstChar { it.uppercaseChar() }
-                                }
-                            ShiftState.OFF -> cand.text
-                        }
-                    }
-                liveGlideEnglishActive = true
-                englishSuggestions = shaped
-                render()
-            } else {
-                val profile = SongyanGlideProfile.fromSchemaId(active.selectedSchemaID) ?: return@launch
-                val decoder = GlideDecoders.pinyin(profile)
-                val cands =
-                    withContext(Dispatchers.Default) {
-                        decoder.decode(points = points, keyCenters = keyCenters, limit = 1)
-                    }
-                if (retired ||
-                    !liveGlideActive ||
-                    glideFinishInFlight > 0 ||
-                    generation != expectedGeneration ||
-                    liveGlideStrokeId != expectedStrokeId
-                ) {
-                    return@launch
-                }
-                val top = cands.firstOrNull() ?: return@launch
-                enqueue {
-                    if (retired ||
-                        !liveGlideActive ||
-                        glideFinishInFlight > 0 ||
-                        generation != expectedGeneration ||
-                        liveGlideStrokeId != expectedStrokeId
-                    ) {
-                        return@enqueue
-                    }
-                    val current = session.takeIf { ready } ?: return@enqueue
-                    val encoded = encodeGlideForLayout(top.text, keyCenters)
-                    if (encoded == liveGlideLastEncoded) return@enqueue
-                    if (liveGlideBaseRawInput == null) {
-                        if (current.snapshot.isComposing && current.snapshot.preeditSelStart != 0) return@enqueue
-                        if (!restoreLockBeforeInput(current)) return@enqueue
-                        if (retired ||
-                            !liveGlideActive ||
-                            glideFinishInFlight > 0 ||
-                            generation != expectedGeneration ||
-                            liveGlideStrokeId != expectedStrokeId
-                        ) {
-                            return@enqueue
-                        }
-                        liveGlideBaseRawInput = if (current.snapshot.isComposing) current.snapshot.rawInput else ""
-                    }
-                    val base = liveGlideBaseRawInput ?: return@enqueue
-                    if (current.replaceRawInput(base + encoded)) {
-                        if (liveGlideActive && liveGlideStrokeId == expectedStrokeId) {
-                            liveGlideLastEncoded = encoded
-                        }
-                        render()
-                    }
-                }
-            }
-        }
-}
-
-/** Restores pre-glide composition or English suggestions if an in-progress glide is cancelled. */
-internal fun KeyboardController.handleGlideCancel() {
-    val wasEnglishLive = liveGlideEnglishActive
-    val base = liveGlideBaseRawInput
-    liveGlideStrokeId++
-    liveGlideActive = false
-    liveGlideCancelled = false
-    liveGlideEnglishActive = false
-    liveGlidePreviewJob?.cancel()
-    liveGlidePreviewJob = null
-    liveGlideBaseRawInput = null
-    liveGlideLastEncoded = null
+/** Puts back what the live preview of an [ended] stroke replaced: the composition or the word row. */
+private fun KeyboardController.restoreAfterGlide(ended: EndedGlide) {
+    val base = ended.base
     if (base != null) {
         enqueue {
             val current = session.takeIf { ready } ?: return@enqueue
@@ -250,11 +118,169 @@ internal fun KeyboardController.handleGlideCancel() {
             render()
             scheduleTier3PauseTriggerIfEligible()
         }
-    } else if (wasEnglishLive) {
+    } else if (ended.wasEnglishLive) {
         scheduleEnglishSuggestions()
     } else {
         scheduleTier3PauseTriggerIfEligible()
     }
+}
+
+private fun KeyboardController.hasLiveGlide(): Boolean =
+    liveGlideActive || liveGlidePreviewJob != null || liveGlideBaseRawInput != null || liveGlideEnglishActive
+
+/**
+ * Another input took over while a glide was live (UI thread only): the stroke is dropped and its
+ * finish will do nothing. The composition is left as the preview made it, for callers that are about
+ * to replace it anyway (a candidate pick, a hidden keyboard).
+ */
+internal fun KeyboardController.abandonLiveGlide() {
+    if (!hasLiveGlide()) return
+    if (liveGlideActive) liveGlideCancelled = true
+    endLiveGlide()
+}
+
+/**
+ * Like [abandonLiveGlide], and a Chinese preview's composition goes back to what it was before the
+ * stroke, queued ahead of the input that took over.
+ */
+internal fun KeyboardController.revertLiveGlide() {
+    if (!hasLiveGlide()) return
+    if (liveGlideActive) liveGlideCancelled = true
+    val base = endLiveGlide().base
+    if (base != null && !retired) {
+        enqueue {
+            val current = session.takeIf { ready } ?: return@enqueue
+            current.replaceRawInput(base)
+            render()
+        }
+    }
+}
+
+/** Called once when a touch enters glide mode: starts a fresh stroke and pauses Tier-3. */
+internal fun KeyboardController.handleGlideBegin() {
+    endLiveGlide()
+    liveGlideActive = true
+    liveGlideCancelled = false
+    cancelTier3PauseTrigger()
+}
+
+/** Restores pre-glide composition or English suggestions if an in-progress glide is cancelled. */
+internal fun KeyboardController.handleGlideCancel() {
+    liveGlideCancelled = false
+    restoreAfterGlide(endLiveGlide())
+}
+
+private fun shapeGlideWord(
+    word: String,
+    shift: ShiftState,
+): String =
+    when {
+        shift == ShiftState.LOCKED -> word.uppercase()
+        shift.isActive && word.drop(1).none { it.isUpperCase() } -> EnglishSuggestionShaping.capitalizeFirst(word)
+        else -> word
+    }
+
+/** Learned words and next-word boosts, read on the main thread for a decode on a worker. */
+private class EnglishGlideContext(
+    val learnedWords: List<EnglishNextWordModel.LearnedWord>,
+    val bigramBoosts: Set<String>,
+)
+
+private fun KeyboardController.englishGlideContext(): EnglishGlideContext {
+    if (policy.suppressesPrediction) return EnglishGlideContext(emptyList(), emptySet())
+    val boosts =
+        englishWords.previous?.let { prev ->
+            englishNextWords.predictions(prev, limit = 5).mapTo(HashSet()) { it.lowercase() }
+        } ?: emptySet()
+    return EnglishGlideContext(englishNextWords.learnedWords(), boosts)
+}
+
+private suspend fun decodeEnglish(
+    points: List<GlidePoint>,
+    keyCenters: List<GlideKeyCenter>,
+    context: EnglishGlideContext,
+    limit: Int,
+): List<String> {
+    val decoder = GlideDecoders.english()
+    return withContext(Dispatchers.Default) {
+        val job = coroutineContext.job
+        decoder
+            .decode(points, keyCenters, context.learnedWords, context.bigramBoosts, limit) { !job.isActive }
+            .map { it.text }
+    }
+}
+
+private suspend fun decodePinyin(
+    profile: SongyanGlideProfile,
+    points: List<GlidePoint>,
+    keyCenters: List<GlideKeyCenter>,
+    limit: Int,
+): String? {
+    val decoder = GlideDecoders.pinyin(profile)
+    return withContext(Dispatchers.Default) {
+        val job = coroutineContext.job
+        decoder.decode(points, keyCenters, limit) { !job.isActive }.firstOrNull()?.text
+    }
+}
+
+/**
+ * Live candidate preview while gliding: decodes the in-progress trajectory off the main thread
+ * and updates English suggestions or Chinese composition candidates atomically without committing.
+ * Only the newest update may touch the engine: an older one still decoding or already queued finds
+ * its sequence number superseded and does nothing.
+ */
+internal fun KeyboardController.handleGlideUpdate(
+    points: List<GlidePoint>,
+    keyCenters: List<GlideKeyCenter>,
+) {
+    if (!liveGlideActive || glideFinishInFlight > 0 || points.size < 4 || keyCenters.isEmpty()) return
+    val expectedGeneration = generation
+    val seq = ++liveGlidePreviewSeq
+    val current = {
+        !retired &&
+            liveGlideActive &&
+            glideFinishInFlight == 0 &&
+            generation == expectedGeneration &&
+            liveGlidePreviewSeq == seq
+    }
+    cancelTier3PauseTrigger()
+    liveGlidePreviewJob?.cancel()
+    liveGlidePreviewJob =
+        scope.launch {
+            val active = session.takeIf { ready } ?: return@launch
+            if (!isGlideFieldAllowed(policy) || !isSongyanPinyinSession(active)) return@launch
+            if (active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode) {
+                if (policy.suppressesPrediction) return@launch
+                val words = decodeEnglish(points, keyCenters, englishGlideContext(), EnglishSuggestionShaping.LIMIT)
+                if (!current() || words.isEmpty()) return@launch
+                val shift = active.shiftState
+                liveGlideEnglishActive = true
+                englishSuggestions = words.map { shapeGlideWord(it, shift) }
+                render()
+            } else {
+                val profile = SongyanGlideProfile.fromSchemaId(active.selectedSchemaID) ?: return@launch
+                val top = decodePinyin(profile, points, keyCenters, limit = 1) ?: return@launch
+                if (!current()) return@launch
+                enqueue {
+                    if (!current()) return@enqueue
+                    val engineSession = session.takeIf { ready } ?: return@enqueue
+                    val encoded = encodeGlideForLayout(top, keyCenters)
+                    if (encoded == liveGlideLastEncoded) return@enqueue
+                    if (liveGlideBaseRawInput == null) {
+                        val snapshot = engineSession.snapshot
+                        if (snapshot.isComposing && snapshot.preeditSelStart != 0) return@enqueue
+                        if (!restoreLockBeforeInput(engineSession) || !current()) return@enqueue
+                        liveGlideBaseRawInput =
+                            if (engineSession.snapshot.isComposing) engineSession.snapshot.rawInput else ""
+                    }
+                    val base = liveGlideBaseRawInput ?: return@enqueue
+                    if (engineSession.replaceRawInput(base + encoded)) {
+                        if (current()) liveGlideLastEncoded = encoded
+                        render()
+                    }
+                }
+            }
+        }
 }
 
 private fun encodeGlideForLayout(
@@ -284,30 +310,12 @@ internal fun KeyboardController.handleGlideFinish(
         liveGlideCancelled = false
         return
     }
-    val wasEnglishLive = liveGlideEnglishActive
-    val capturedBase = liveGlideBaseRawInput
-    liveGlideStrokeId++
-    liveGlideActive = false
-    liveGlideEnglishActive = false
-    liveGlidePreviewJob?.cancel()
-    liveGlidePreviewJob = null
-    liveGlideBaseRawInput = null
-    liveGlideLastEncoded = null
     if (points.size < 2 || keyCenters.isEmpty()) {
-        if (capturedBase != null) {
-            enqueue {
-                val current = session.takeIf { ready } ?: return@enqueue
-                current.replaceRawInput(capturedBase)
-                render()
-                scheduleTier3PauseTriggerIfEligible()
-            }
-        } else if (wasEnglishLive) {
-            scheduleEnglishSuggestions()
-        } else {
-            scheduleTier3PauseTriggerIfEligible()
-        }
+        handleGlideCancel()
         return
     }
+    val ended = endLiveGlide()
+    val capturedBase = ended.base
     val expectedGeneration = generation
     glideFinishInFlight++
     enqueue {
@@ -315,57 +323,31 @@ internal fun KeyboardController.handleGlideFinish(
             if (retired || generation != expectedGeneration) return@enqueue
             val active = session.takeIf { ready } ?: return@enqueue
             if (!isGlideFieldAllowed(policy) || !isSongyanPinyinSession(active)) return@enqueue
-            val isEnglish = active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode
-            if (isEnglish) {
-                // Snapshot mutable UI-owned learning state on the main thread before worker decode.
-                val suppress = policy.suppressesPrediction
-                val learnedWords = if (suppress) emptyList() else englishNextWords.snapshot().words
-                val bigramBoosts =
-                    if (suppress) {
-                        emptySet()
-                    } else {
-                        englishWords.previous?.let { prev ->
-                            englishNextWords.predictions(prev, limit = 5).mapTo(HashSet()) { it.lowercase() }
-                        } ?: emptySet()
-                    }
-                val decoder = GlideDecoders.english()
-                val cands =
-                    withContext(Dispatchers.Default) {
-                        decoder.decode(
-                            points = points,
-                            keyCenters = keyCenters,
-                            learnedWords = learnedWords,
-                            bigramBoosts = bigramBoosts,
-                            limit = EnglishSuggestionShaping.LIMIT + 1,
-                        )
-                    }
+            if (active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode) {
+                val words = decodeEnglish(points, keyCenters, englishGlideContext(), EnglishSuggestionShaping.LIMIT + 1)
                 if (retired || generation != expectedGeneration) return@enqueue
-                if (cands.isEmpty()) {
-                    if (wasEnglishLive) scheduleEnglishSuggestions()
+                if (words.isEmpty()) {
+                    if (ended.wasEnglishLive) scheduleEnglishSuggestions()
                     return@enqueue
                 }
                 val current = session.takeIf { ready } ?: return@enqueue
-                applyEnglishGlideResult(current, cands.map { it.text })
+                applyEnglishGlideResult(current, words)
             } else {
                 val profile = SongyanGlideProfile.fromSchemaId(active.selectedSchemaID) ?: return@enqueue
-                val decoder = GlideDecoders.pinyin(profile)
-                val cands =
-                    withContext(Dispatchers.Default) {
-                        decoder.decode(points = points, keyCenters = keyCenters, limit = 3)
-                    }
+                val top = decodePinyin(profile, points, keyCenters, limit = 3)
                 if (retired || generation != expectedGeneration) return@enqueue
                 val current = session.takeIf { ready } ?: return@enqueue
-                val top = cands.firstOrNull()
                 if (top == null) {
-                    if (capturedBase != null) {
-                        current.replaceRawInput(capturedBase)
-                        render()
-                    }
+                    revertToBase(current, capturedBase)
                     scheduleTier3PauseTriggerIfEligible()
                     return@enqueue
                 }
-                val encoded = encodeGlideForLayout(top.text, keyCenters)
-                if (!restoreLockBeforeInput(current)) return@enqueue
+                val encoded = encodeGlideForLayout(top, keyCenters)
+                if (!restoreLockBeforeInput(current)) {
+                    revertToBase(current, capturedBase)
+                    return@enqueue
+                }
+                settleGlideEnglishCommit()
                 if (capturedBase != null) {
                     val targetRaw = capturedBase + encoded
                     val appliedLen =
@@ -374,7 +356,6 @@ internal fun KeyboardController.handleGlideFinish(
                         } else {
                             (current.snapshot.rawInput.length - capturedBase.length).coerceAtLeast(0)
                         }
-                    lastGlideEnglishCommit = null
                     if (current.snapshot.isComposing && appliedLen > 0) {
                         lastGlideStrokeLengths.addLast(appliedLen)
                     } else if (!current.snapshot.isComposing) {
@@ -394,51 +375,51 @@ internal fun KeyboardController.handleGlideFinish(
     }
 }
 
+/** A live preview replaced the composition with [base] + its guess: put [base] back. */
+private suspend fun KeyboardController.revertToBase(
+    active: InputSession,
+    base: String?,
+) {
+    if (base == null) return
+    active.replaceRawInput(base)
+    render()
+}
+
 private suspend fun KeyboardController.applyEnglishGlideResult(
     active: InputSession,
     rawWords: List<String>,
 ) {
     if (rawWords.isEmpty()) return
+    // A second glide confirms the first word before writing its own.
+    settleGlideEnglishCommit()
     val shift = active.shiftState
-    val shapedWords =
-        rawWords.map { word ->
-            when {
-                shift == ShiftState.LOCKED -> word.uppercase()
-                shift.isActive ->
-                    if (word.drop(1).any { it.isUpperCase() }) {
-                        word
-                    } else {
-                        EnglishSuggestionShaping.capitalizeFirst(word)
-                    }
-                else -> word
-            }
-        }
+    val shapedWords = rawWords.map { shapeGlideWord(it, shift) }
     val top = shapedWords.first()
     val before = callbacks.contextBeforeCursor(1)
     val needsLeadingSpace = before != null && before.isNotEmpty() && shouldAutoSpaceBeforeGlide(before.last())
     val inserted = if (needsLeadingSpace) " $top" else top
+    val previousWord = englishWords.previous
 
     // Commit as a single literal edit; then replace the word-tracker state with the completed word
     // and cancel any completion query that noteCommitForEnglishWord just scheduled so our glide
     // alternates stay visible instead of being overwritten 30 ms later.
     active.insertLiteral(inserted)
     active.consumeOneShotShift()
-    val previousWord = englishWords.previous
     englishQueryJob?.cancel()
     englishQueryJob = null
     englishDocumentGeneration++
+    // The tracker sees the word as finished: the space after it is pending (see LastGlideEnglishCommit).
     englishWords.reset()
     englishWords.note("$top ", learn = false)
-    if (!policy.suppressesLearning && !privateDirectInput) {
-        englishNextWords.learnWord(top)
-        previousWord?.let { englishNextWords.learn(it, top) }
-    }
     val alternates = shapedWords.drop(1).distinct().take(EnglishSuggestionShaping.LIMIT)
     lastGlideEnglishCommit =
         LastGlideEnglishCommit(
             inserted = inserted,
             hadLeadingSpace = needsLeadingSpace,
             alternates = alternates,
+            word = top,
+            previousWord = previousWord,
+            learns = !policy.suppressesLearning && !privateDirectInput,
         )
     lastGlideStrokeLengths.clear()
     if (alternates.isNotEmpty() && !policy.suppressesPrediction) {
@@ -459,7 +440,6 @@ private suspend fun KeyboardController.applyPinyinGlideResult(
     if (!active.snapshot.isComposing) {
         lastGlideStrokeLengths.clear()
     }
-    lastGlideEnglishCommit = null
     active.appendRawInput(pinyin)
     if (active.snapshot.isComposing) {
         lastGlideStrokeLengths.addLast(pinyin.length)
@@ -470,9 +450,37 @@ private suspend fun KeyboardController.applyPinyinGlideResult(
 }
 
 /**
+ * The input after an English glide arrived (or the glide's record is dropped for another reason):
+ * the glided word is confirmed and learned. Only [tryUndoGlideOnBackspace] discards it unlearned.
+ */
+internal fun KeyboardController.settleGlideEnglishCommit() {
+    val last = lastGlideEnglishCommit ?: return
+    lastGlideEnglishCommit = null
+    last.learnInto(englishNextWords)
+}
+
+/**
+ * Called on the queue before [text] is typed: settles the glided word, and when [text] starts a new
+ * word in English input it first types the space the glide left pending.
+ */
+internal suspend fun KeyboardController.typePendingGlideSpace(
+    active: InputSession?,
+    text: String,
+) {
+    val last = lastGlideEnglishCommit ?: return
+    settleGlideEnglishCommit()
+    if (active == null || !LastGlideEnglishCommit.startsNewWord(text)) return
+    if (active.mode != InputMode.ENGLISH && !active.snapshot.isAsciiMode) return
+    val context = callbacks.contextBeforeCursor(last.inserted.length)
+    if (context == null || !context.endsWith(last.inserted)) return
+    active.insertLiteral(" ")
+}
+
+/**
  * Single-tap Backspace undo for glide typing:
  * - If a glided Chinese stroke is at the tail of the composition, deletes that stroke at once.
- * - If an English word was just glided, deletes the whole word (plus its automatic leading space).
+ * - If an English word was just glided, deletes the whole word (plus its automatic leading space)
+ *   and forgets it without learning it.
  */
 internal suspend fun KeyboardController.tryUndoGlideOnBackspace(active: InputSession?): Boolean {
     if (active != null && active.snapshot.isComposing && lastGlideStrokeLengths.isNotEmpty()) {
@@ -495,23 +503,18 @@ internal suspend fun KeyboardController.tryUndoGlideOnBackspace(active: InputSes
 
 /**
  * Replaces the just-glided English word when the user taps one of its alternates in the suggestion
- * bar, keeping any automatic leading space intact.
+ * bar, keeping any automatic leading space intact. The alternate becomes the word that is learned
+ * once confirmed.
  */
-internal suspend fun KeyboardController.tryReplaceGlideAlternate(
-    active: InputSession,
-    chosen: String,
-): Boolean {
+internal suspend fun KeyboardController.tryReplaceGlideAlternate(chosen: String): Boolean {
     val lastEn = lastGlideEnglishCommit ?: return false
     if (chosen !in lastEn.alternates) return false
-    val replacement = if (lastEn.hadLeadingSpace) " $chosen" else chosen
-    if (!callbacks.replaceBeforeCursor(lastEn.inserted, replacement)) {
+    val replaced = lastEn.replacedBy(chosen)
+    if (!callbacks.replaceBeforeCursor(lastEn.inserted, replaced.inserted)) {
         lastGlideEnglishCommit = null
         return false
     }
-    lastGlideEnglishCommit = lastEn.copy(inserted = replacement)
-    if (!policy.suppressesLearning && !privateDirectInput) {
-        englishNextWords.learnWord(chosen)
-    }
+    lastGlideEnglishCommit = replaced
     englishWords.reset()
     englishWords.note("$chosen ", learn = false)
     englishSuggestions = emptyList()

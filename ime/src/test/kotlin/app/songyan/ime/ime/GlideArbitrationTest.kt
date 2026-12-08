@@ -1,5 +1,6 @@
 package app.songyan.ime.ime
 
+import app.songyan.ime.keyboard.engine.KeyboardSchemaDescriptor
 import app.songyan.ime.keyboard.glide.SongyanGlideProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,9 +127,10 @@ class GlideArbitrationTest {
         assertNull(SongyanGlideProfile.fromSchemaId("cangjie5"))
         assertNull(SongyanGlideProfile.fromSchemaId("kagiroi"))
 
-        assertTrue(SongyanGlideProfile.isSongyanPinyinPackage(listOf("songyan_pinyin", "songyan_flypy")))
-        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(listOf("songyan_quanpin", "songyan_flypy")))
-        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(listOf("rime_ice")))
+        fun schemas(vararg ids: String) = ids.map { KeyboardSchemaDescriptor(id = it, name = it) }
+        assertTrue(SongyanGlideProfile.isSongyanPinyinPackage(schemas("songyan_pinyin", "songyan_flypy")))
+        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(schemas("songyan_quanpin", "songyan_flypy")))
+        assertFalse(SongyanGlideProfile.isSongyanPinyinPackage(schemas("rime_ice")))
     }
 
     @Test
@@ -195,5 +197,59 @@ class GlideArbitrationTest {
         assertFalse(shouldAutoSpaceBeforeGlide(' '))
         assertFalse(shouldAutoSpaceBeforeGlide('\n'))
         assertFalse(shouldAutoSpaceBeforeGlide('('))
+    }
+
+    @Test
+    fun travelAloneNeverStartsAGlide() {
+        // A sloppy tap that slides far off its key without entering another letter stays a tap,
+        // in any direction and with or without key flicks.
+        for ((dx, dy) in listOf(40f to 0f, 0f to 40f, -30f to 30f, 80f to 5f)) {
+            for (flick in listOf(true, false)) {
+                assertFalse(
+                    "travel ($dx, $dy) flick=$flick",
+                    GlideArbitration.shouldStart(
+                        glideEnabled = true,
+                        startedOnLetter = true,
+                        enteredDifferentLetter = false,
+                        flickEnabled = flick,
+                        flickArmed = false,
+                        flickVoid = false,
+                        dxDp = dx,
+                        dyDp = dy,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun enteringAnotherLetterIsStickyForTheRestOfThePress() {
+        // g -> h -> back onto g: the press has entered h, and that stays true.
+        var first = GlideArbitration.firstOtherLetter(null, 'g', 'g')
+        assertNull(first)
+        first = GlideArbitration.firstOtherLetter(first, 'g', 'h')
+        assertEquals('h', first)
+        first = GlideArbitration.firstOtherLetter(first, 'g', 'g')
+        assertEquals('h', first)
+        first = GlideArbitration.firstOtherLetter(first, 'g', null)
+        assertEquals("off the letters it still counts", 'h', first)
+        assertTrue(
+            "back on the start key, the glide still starts",
+            GlideArbitration.shouldStart(
+                glideEnabled = true,
+                startedOnLetter = true,
+                enteredDifferentLetter = first != null,
+                flickEnabled = true,
+                flickArmed = false,
+                flickVoid = false,
+                dxDp = 16f,
+                dyDp = 3f,
+            ),
+        )
+
+        assertFalse(GlideArbitration.entersSecondLetter(null, 'l', 'o'))
+        assertFalse(GlideArbitration.entersSecondLetter('o', 'l', 'o'))
+        assertFalse(GlideArbitration.entersSecondLetter('o', 'l', 'l'))
+        assertTrue(GlideArbitration.entersSecondLetter('o', 'l', 'v'))
     }
 }

@@ -1,17 +1,18 @@
 package app.songyan.ime.keyboard.glide
 
+import app.songyan.ime.keyboard.engine.KeyboardSchemaDescriptor
+
 /**
  * The four canonical input methods of the dedicated `songyan-pinyin` scheme package supported by
  * Songyan's glide typing engine.
  */
 enum class SongyanGlideProfile(
     val schemaId: String,
-    val isShuangpin: Boolean,
 ) {
-    QUANPIN("songyan_pinyin", isShuangpin = false),
-    FLYPY("songyan_flypy", isShuangpin = true),
-    ZIRANMA("songyan_double_pinyin", isShuangpin = true),
-    MSPY("songyan_mspy", isShuangpin = true),
+    QUANPIN("songyan_pinyin"),
+    FLYPY("songyan_flypy"),
+    ZIRANMA("songyan_double_pinyin"),
+    MSPY("songyan_mspy"),
     ;
 
     companion object {
@@ -20,8 +21,8 @@ enum class SongyanGlideProfile(
         fun fromSchemaId(schemaId: String): SongyanGlideProfile? = entries.firstOrNull { it.schemaId == schemaId }
 
         /** True only when the active deployed scheme package is `songyan-pinyin`. */
-        fun isSongyanPinyinPackage(availableSchemaIds: Collection<String>): Boolean =
-            PACKAGE_PRIMARY_SCHEMA_ID in availableSchemaIds
+        fun isSongyanPinyinPackage(availableSchemas: List<KeyboardSchemaDescriptor>): Boolean =
+            availableSchemas.any { it.id == PACKAGE_PRIMARY_SCHEMA_ID }
     }
 }
 

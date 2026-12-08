@@ -22,7 +22,6 @@ class PinyinGlideDecoder(
     data class Entry(
         val code: String,
         val logFreq: Float,
-        val syllableCount: Int = 1,
     )
 
     internal data class RawLexiconEntry(
@@ -30,10 +29,9 @@ class PinyinGlideDecoder(
         val weight: Int,
     )
 
-    private data class BeamState(
+    private class BeamState(
         val code: String,
         val pathIdx: Int,
-        val syllables: Int,
         val cost: Float,
     )
 
@@ -49,65 +47,35 @@ class PinyinGlideDecoder(
         }
     }
 
+    /**
+     * Decodes [points] over [keyCenters] into up to [limit] key sequences for [profile]. [isCancelled]
+     * is polled between buckets and beam states so a superseded decode stops early; a cancelled decode
+     * returns nothing.
+     */
     fun decode(
         points: List<GlidePoint>,
         keyCenters: List<GlideKeyCenter>,
         limit: Int = 4,
+        isCancelled: () -> Boolean = { false },
     ): List<GlideCandidate> {
-        if (points.size < 2 || keyCenters.isEmpty() || limit <= 0) return emptyList()
-        val keyMap = GlideGeometry.KeyMap(keyCenters)
-        val path = GlideGeometry.resample(points, keyMap) ?: return emptyList()
-
-        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.60f, limit = 5)
-        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.60f, limit = 5)
-        if (startKeys.isEmpty() || endKeys.isEmpty()) return emptyList()
-
-        val m = GlideGeometry.SAMPLE_COUNT
-        val tmpRawX = FloatArray(32)
-        val tmpRawY = FloatArray(32)
-        val tplLocX = FloatArray(m)
-        val tplLocY = FloatArray(m)
-        val tplShapeX = FloatArray(m)
-        val tplShapeY = FloatArray(m)
-
+        if (limit <= 0) return emptyList()
+        val gesture = GlideGeometry.Gesture.prepare(points, keyCenters) ?: return emptyList()
         val scored = ArrayList<GlideCandidate>(64)
         val seen = HashSet<String>(128)
 
         // Stage 1: Fast SHARK2 scoring over frequency-ranked Mandarin Pinyin/Shuangpin buckets.
-        for ((sChar, sDist) in startKeys) {
+        for ((sChar, sDist) in gesture.startKeys) {
             val sIdx = GlideGeometry.keyIndex(sChar)
             if (sIdx !in 0 until GlideGeometry.KEY_COUNT) continue
-            for ((eChar, eDist) in endKeys) {
+            for ((eChar, eDist) in gesture.endKeys) {
                 val eIdx = GlideGeometry.keyIndex(eChar)
                 if (eIdx !in 0 until GlideGeometry.KEY_COUNT) continue
+                if (isCancelled()) return emptyList()
                 val bucket = buckets[sIdx * GlideGeometry.KEY_COUNT + eIdx]
                 for (entry in bucket) {
                     if (!seen.add(entry.code)) continue
-                    val tplLen =
-                        GlideGeometry.buildWordTemplate(
-                            word = entry.code,
-                            keyMap = keyMap,
-                            tmpRawX = tmpRawX,
-                            tmpRawY = tmpRawY,
-                            outLocX = tplLocX,
-                            outLocY = tplLocY,
-                            outShapeX = tplShapeX,
-                            outShapeY = tplShapeY,
-                        )
-                    if (tplLen <= 0f) continue
-                    val geomCost =
-                        GlideGeometry.templateCost(
-                            path = path,
-                            tplLocX = tplLocX,
-                            tplLocY = tplLocY,
-                            tplShapeX = tplShapeX,
-                            tplShapeY = tplShapeY,
-                            tplLengthKeys = tplLen,
-                        )
-                    val totalGeom = geomCost + (sDist + eDist) * 0.28f
-                    if (totalGeom > MAX_PINYIN_COST) continue
-                    val score = -totalGeom + entry.logFreq * FREQ_WEIGHT
-                    scored.add(GlideCandidate(text = entry.code, score = score, syllableCount = entry.syllableCount))
+                    val score = gesture.score(entry.code, entry.logFreq, sDist, eDist, WEIGHTS)
+                    if (!score.isNaN()) scored.add(GlideCandidate(text = entry.code, score = score))
                 }
             }
         }
@@ -115,41 +83,23 @@ class PinyinGlideDecoder(
         // Stage 2: Out-of-lexicon syllable beam fallback when the primary lexicon has no tight match.
         val bestLexiconScore = scored.maxOfOrNull { it.score } ?: Float.NEGATIVE_INFINITY
         if (scored.size < limit || bestLexiconScore < -0.55f) {
-            decodeBeamFallback(
-                path = path,
-                keyMap = keyMap,
-                startKeys = startKeys,
-                endKeys = endKeys,
-                seen = seen,
-                out = scored,
-                tmpRawX = tmpRawX,
-                tmpRawY = tmpRawY,
-                tplLocX = tplLocX,
-                tplLocY = tplLocY,
-                tplShapeX = tplShapeX,
-                tplShapeY = tplShapeY,
-            )
+            if (!decodeBeamFallback(gesture, seen, scored, isCancelled)) return emptyList()
         }
 
         scored.sortByDescending { it.score }
         return scored.take(limit)
     }
 
+    /** Adds out-of-lexicon syllable sequences to [out]; false when cancelled. */
     private fun decodeBeamFallback(
-        path: GlideGeometry.ResampledPath,
-        keyMap: GlideGeometry.KeyMap,
-        startKeys: List<Pair<Char, Float>>,
-        endKeys: List<Pair<Char, Float>>,
+        gesture: GlideGeometry.Gesture,
         seen: HashSet<String>,
         out: MutableList<GlideCandidate>,
-        tmpRawX: FloatArray,
-        tmpRawY: FloatArray,
-        tplLocX: FloatArray,
-        tplLocY: FloatArray,
-        tplShapeX: FloatArray,
-        tplShapeY: FloatArray,
-    ) {
-        val endKeyDist = endKeys.associate { it.first to it.second }
+        isCancelled: () -> Boolean,
+    ): Boolean {
+        val keyMap = gesture.keyMap
+        val path = gesture.path
+        val endKeyDist = gesture.endKeys.associate { it.first to it.second }
         val m = GlideGeometry.SAMPLE_COUNT
         val keyCount = GlideGeometry.KEY_COUNT
         val distTable = Array(keyCount) { FloatArray(m) }
@@ -169,22 +119,23 @@ class PinyinGlideDecoder(
         }
 
         var beam = ArrayList<BeamState>(BEAM_WIDTH * 2)
-        val finished = HashMap<String, Pair<Float, Int>>(48)
+        val finished = HashMap<String, Float>(48)
 
-        for ((sChar, sDist) in startKeys) {
+        for ((sChar, sDist) in gesture.startKeys) {
             val sIdx = GlideGeometry.keyIndex(sChar)
             if (sIdx !in 0 until keyCount) continue
             for (syl in syllablesByFirst[sIdx]) {
-                val aligned = alignSyllable(syl, 0, distTable, m) ?: continue
-                val nextIdx = aligned.first
-                val stepCost = sDist * 0.7f + aligned.second
-                beam.add(BeamState(syl, nextIdx, 1, stepCost))
+                val aligned = alignSyllable(syl, 0, distTable, m)
+                if (aligned == NO_ALIGNMENT) continue
+                val nextIdx = alignedIndex(aligned)
+                val stepCost = sDist * 0.7f + alignedCost(aligned)
+                beam.add(BeamState(syl, nextIdx, stepCost))
                 if (nextIdx >= m - 4) {
                     val eDist = endKeyDist[syl.last()]
                     if (eDist != null) {
                         val total = stepCost + eDist * 0.7f
                         val prev = finished[syl]
-                        if (prev == null || total < prev.first) finished[syl] = total to 1
+                        if (prev == null || total < prev) finished[syl] = total
                     }
                 }
             }
@@ -194,9 +145,11 @@ class PinyinGlideDecoder(
 
         for (step in 2..MAX_SYLLABLES) {
             if (beam.isEmpty()) break
-            val bestPerKey = HashMap<Long, BeamState>(BEAM_WIDTH * 2)
+            // Keyed by the exact (code, path index) state: two states never share a slot.
+            val bestPerKey = HashMap<Pair<String, Int>, BeamState>(BEAM_WIDTH * 2)
             for (st in beam) {
                 if (st.pathIdx >= m - 1) continue
+                if (isCancelled()) return false
                 val searchEnd = min(m - 1, st.pathIdx + 5)
                 for (c in 0 until keyCount) {
                     var bestStartDist = 10f
@@ -210,23 +163,27 @@ class PinyinGlideDecoder(
                     }
                     if (bestStartDist > 1.35f) continue
                     for (syl in syllablesByFirst[c]) {
-                        val aligned = alignSyllable(syl, bestStartIdx, distTable, m) ?: continue
-                        val nextIdx = aligned.first
-                        val newCost = st.cost + aligned.second + SYLLABLE_PENALTY
+                        val aligned = alignSyllable(syl, bestStartIdx, distTable, m)
+                        if (aligned == NO_ALIGNMENT) continue
+                        val nextIdx = alignedIndex(aligned)
+                        val newCost = st.cost + alignedCost(aligned) + SYLLABLE_PENALTY
+                        val finishes = nextIdx >= m - 4
+                        val continues = step < MAX_SYLLABLES && nextIdx < m - 1
+                        if (!finishes && !continues) continue
                         val combined = st.code + syl
-                        if (nextIdx >= m - 4) {
+                        if (finishes) {
                             val eDist = endKeyDist[syl.last()]
                             if (eDist != null) {
                                 val total = newCost + eDist * 0.7f
                                 val prev = finished[combined]
-                                if (prev == null || total < prev.first) finished[combined] = total to step
+                                if (prev == null || total < prev) finished[combined] = total
                             }
                         }
-                        if (step < MAX_SYLLABLES && nextIdx < m - 1) {
-                            val dedupKey = (combined.hashCode().toLong() shl 6) or nextIdx.toLong()
-                            val existing = bestPerKey[dedupKey]
+                        if (continues) {
+                            val key = combined to nextIdx
+                            val existing = bestPerKey[key]
                             if (existing == null || newCost < existing.cost) {
-                                bestPerKey[dedupKey] = BeamState(combined, nextIdx, step, newCost)
+                                bestPerKey[key] = BeamState(combined, nextIdx, newCost)
                             }
                         }
                     }
@@ -237,51 +194,33 @@ class PinyinGlideDecoder(
             beam = if (nextBeam.size > BEAM_WIDTH) ArrayList(nextBeam.subList(0, BEAM_WIDTH)) else nextBeam
         }
 
-        for ((code, meta) in finished.entries.sortedBy { it.value.first }.take(RESCORE_LIMIT)) {
+        for ((code, _) in finished.entries.sortedBy { it.value }.take(RESCORE_LIMIT)) {
             if (!seen.add(code)) continue
-            val tplLen =
-                GlideGeometry.buildWordTemplate(
-                    word = code,
-                    keyMap = keyMap,
-                    tmpRawX = tmpRawX,
-                    tmpRawY = tmpRawY,
-                    outLocX = tplLocX,
-                    outLocY = tplLocY,
-                    outShapeX = tplShapeX,
-                    outShapeY = tplShapeY,
-                )
-            if (tplLen <= 0f) continue
-            val geomCost =
-                GlideGeometry.templateCost(
-                    path = path,
-                    tplLocX = tplLocX,
-                    tplLocY = tplLocY,
-                    tplShapeX = tplShapeX,
-                    tplShapeY = tplShapeY,
-                    tplLengthKeys = tplLen,
-                )
             val sDist = keyMap.keyDistance(path.rawStartX, path.rawStartY, code.first())
             val eDist = keyMap.keyDistance(path.rawEndX, path.rawEndY, code.last())
-            val totalGeom = geomCost + (sDist + eDist) * 0.28f
-            if (totalGeom <= MAX_PINYIN_COST) {
-                // OOV syllable sequences receive a modest prior below known lexicon words.
-                out.add(GlideCandidate(text = code, score = -totalGeom - OOV_PENALTY, syllableCount = meta.second))
-            }
+            val score = gesture.score(code, 0f, sDist, eDist, WEIGHTS)
+            // OOV syllable sequences receive a modest prior below known lexicon words.
+            if (!score.isNaN()) out.add(GlideCandidate(text = code, score = score - OOV_PENALTY))
         }
+        return true
     }
 
+    /**
+     * Walks [syl]'s letters along the path from [startIdx]; returns the end index and summed cost
+     * packed by [packAlignment], or [NO_ALIGNMENT] when a letter is too far from the path.
+     */
     private fun alignSyllable(
         syl: String,
         startIdx: Int,
         distTable: Array<FloatArray>,
         m: Int,
-    ): Pair<Int, Float>? {
+    ): Long {
         var cur = startIdx
         var sumDist = 0f
         val len = syl.length
         for (i in 0 until len) {
             val kIdx = GlideGeometry.keyIndex(syl[i])
-            if (kIdx !in 0 until GlideGeometry.KEY_COUNT) return null
+            if (kIdx !in 0 until GlideGeometry.KEY_COUNT) return NO_ALIGNMENT
             val row = distTable[kIdx]
             val windowEnd = min(m - 1, cur + MAX_STEP_PER_LETTER)
             var bestD = 10f
@@ -293,15 +232,15 @@ class PinyinGlideDecoder(
                     bestI = p
                 }
             }
-            if (bestD > MAX_LETTER_DIST) return null
+            if (bestD > MAX_LETTER_DIST) return NO_ALIGNMENT
             sumDist += bestD + LETTER_STEP_COST
             cur = bestI
         }
-        return cur to sumDist
+        return packAlignment(cur, sumDist)
     }
 
     companion object {
-        private const val FREQ_WEIGHT = 0.25f
+        private val WEIGHTS = GlideGeometry.Weights(anchor = 0.28f, frequency = 0.25f, maxCost = 2.95f)
         private const val OOV_PENALTY = 0.25f
         private const val BEAM_WIDTH = 36
         private const val MAX_SYLLABLES = 4
@@ -310,7 +249,19 @@ class PinyinGlideDecoder(
         private const val LETTER_STEP_COST = 0.08f
         private const val SYLLABLE_PENALTY = 0.16f
         private const val RESCORE_LIMIT = 32
-        private const val MAX_PINYIN_COST = 2.95f
+        private const val NO_ALIGNMENT = Long.MIN_VALUE
+
+        // An alignment travels as one Long (index high, cost bits low) so the beam's inner loop
+        // does not box a pair per syllable.
+        private fun packAlignment(
+            index: Int,
+            cost: Float,
+        ): Long = (index.toLong() shl 32) or (cost.toRawBits().toLong() and 0xFFFFFFFFL)
+
+        private fun alignedIndex(packed: Long): Int = (packed ushr 32).toInt()
+
+        private fun alignedCost(packed: Long): Float = Float.fromBits(packed.toInt())
+
         private const val LEXICON_RESOURCE = "/glide_pinyin_lexicon.txt"
 
         private val rawBundledLexicon: List<RawLexiconEntry> by lazy { loadRawBundledLexicon() }
@@ -351,31 +302,48 @@ class PinyinGlideDecoder(
 
         /** Encodes the shared bundled Pinyin lexicon into [profile]'s key sequences (deduplicated). */
         fun encodeBundledLexicon(profile: SongyanGlideProfile): List<Entry> {
-            val aggregated = LinkedHashMap<String, Pair<Long, Int>>(20000)
+            val aggregated = LinkedHashMap<String, Long>(20000)
             for (raw in rawBundledLexicon) {
-                val code = SongyanShuangpin.encodeSyllables(raw.syllables, profile) ?: continue
-                if (!hasDistinctKeys(code)) continue
-                val existing = aggregated[code]
-                val totalWeight = (existing?.first ?: 0L) + raw.weight.toLong()
-                // Lexicon is sorted descending by weight, so the first entry's syllable count is primary.
-                val sylCount = existing?.second ?: raw.syllables.size
-                aggregated[code] = totalWeight to sylCount
+                for (spelling in spellingsOf(raw.syllables, profile)) {
+                    val code = SongyanShuangpin.encodeSyllables(spelling, profile) ?: continue
+                    if (!hasDistinctKeys(code)) continue
+                    aggregated[code] = (aggregated[code] ?: 0L) + raw.weight.toLong()
+                }
             }
             val out = ArrayList<Entry>(aggregated.size)
-            for ((code, meta) in aggregated) {
-                val logFreq = (ln(meta.first.coerceAtLeast(1L).toDouble()) / 2.8).toFloat()
-                out.add(Entry(code = code, logFreq = logFreq, syllableCount = meta.second))
+            for ((code, weight) in aggregated) {
+                val logFreq = (ln(weight.coerceAtLeast(1L).toDouble()) / 2.8).toFloat()
+                out.add(Entry(code = code, logFreq = logFreq))
             }
             return out
+        }
+
+        /**
+         * Full Pinyin spells 略 and 虐 both `lve`/`nve` and `lue`/`nue`, and the scheme accepts both.
+         * The finger naturally travels l, u, e, so each spelling gets its own template.
+         */
+        private val QUANPIN_ALTERNATE_SPELLINGS = mapOf("lve" to "lue", "nve" to "nue")
+
+        /** [syllables] as written, plus one copy per alternate Full Pinyin spelling it contains. */
+        private fun spellingsOf(
+            syllables: List<String>,
+            profile: SongyanGlideProfile,
+        ): List<List<String>> {
+            if (profile != SongyanGlideProfile.QUANPIN || syllables.none { it in QUANPIN_ALTERNATE_SPELLINGS }) {
+                return listOf(syllables)
+            }
+            return listOf(syllables, syllables.map { QUANPIN_ALTERNATE_SPELLINGS[it] ?: it })
         }
 
         private fun buildSyllablesByFirst(profile: SongyanGlideProfile): Array<List<String>> {
             val groups = Array(GlideGeometry.KEY_COUNT) { LinkedHashSet<String>() }
             for (syl in VALID_SYLLABLES) {
-                val encoded = SongyanShuangpin.encodeSyllable(syl, profile) ?: continue
-                val idx = GlideGeometry.keyIndex(encoded.first())
-                if (idx in 0 until GlideGeometry.KEY_COUNT) {
-                    groups[idx].add(encoded)
+                for (spelling in spellingsOf(listOf(syl), profile)) {
+                    val encoded = SongyanShuangpin.encodeSyllable(spelling.single(), profile) ?: continue
+                    val idx = GlideGeometry.keyIndex(encoded.first())
+                    if (idx in 0 until GlideGeometry.KEY_COUNT) {
+                        groups[idx].add(encoded)
+                    }
                 }
             }
             return Array(GlideGeometry.KEY_COUNT) { groups[it].toList() }

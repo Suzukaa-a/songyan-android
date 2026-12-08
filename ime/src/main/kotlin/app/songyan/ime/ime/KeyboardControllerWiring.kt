@@ -142,7 +142,7 @@ internal fun KeyboardController.wireViews() {
         // so a letter can be fixed in the middle ("lu'di" to "lue'di") without retyping; the caret
         // stops at either end rather than confirming the composition. Otherwise it moves the
         // editor's caret.
-        cancelLiveGlidePreview()
+        revertLiveGlide()
         enqueue {
             // A caret move is never the state the kana model predicted.
             kana12Reset()
@@ -342,7 +342,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
     bar.onCandidate = onCandidate@{ choice ->
         if (bar.suggestionRow && liveGlideEnglishActive) return@onCandidate
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview(revertRimePreview = false)
+        abandonLiveGlide()
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow
         enqueue {
@@ -387,8 +387,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
                     }
                 }
             if (target != null && !(policy.suppressesPrediction && active.snapshot.isPrediction)) {
-                cancelLiveGlidePreview()
-                lastGlideStrokeLengths.clear()
+                settleGlideEnglishCommit()
                 selectingCandidate = true
                 try {
                     ImePerf.commitRunStart()
@@ -410,7 +409,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
     bar.onCandidateCharacter = { pick ->
         // Stop a decoding glide preview now, so it cannot queue a composition update that moves the
         // revision on and drops this pick.
-        cancelLiveGlidePreview(revertRimePreview = false)
+        abandonLiveGlide()
         val revision = session?.compositionRevision
         enqueue {
             val active = session.takeIf { ready }
@@ -427,6 +426,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
             // finishComposingText publish the half-typed spelling as real text.
             kana12Reset()
             lastGlideStrokeLengths.clear()
+            settleGlideEnglishCommit()
             callbacks.commit(pick.text, false)
             active?.discardComposition()
             render()

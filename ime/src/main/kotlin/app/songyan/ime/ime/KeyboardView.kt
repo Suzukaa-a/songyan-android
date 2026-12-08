@@ -274,7 +274,7 @@ class KeyboardView(
     /** Sliding sideways over any key moves the cursor while nothing is being typed (a user choice). */
     var cursorSwipeAnywhere = false
 
-    /** Glide / swipe typing across letter keys (mutually exclusive with [cursorSwipeAnywhere]). */
+    /** Glide / swipe typing across letter keys; on those keys it takes the place of [cursorSwipeAnywhere]. */
     var glideTypingEnabled = false
         set(value) {
             if (field == value) return
@@ -312,6 +312,12 @@ class KeyboardView(
 
     /** Timestamp (uptimeMillis) of the last live glide preview dispatch. */
     internal var lastGlidePreviewAt: Long = 0L
+
+    /** [keys] the glide letters of [glideSlotLetters] were read from; rebuilt when the keys change. */
+    internal var glideLettersKeys: List<LayoutKey>? = null
+
+    /** Glide letters of each slot, so a move never re-derives them from the key's codes and label. */
+    internal var glideSlotLetters: Array<List<Char>> = emptyArray()
 
     /** Cached key centers for the active glide stroke (avoids rebuilding on every move tick). */
     internal var activeGlideCenters: List<GlideKeyCenter> = emptyList()
@@ -611,11 +617,8 @@ class KeyboardView(
         var deleteSwipeAnchorX: Float = 0f,
         /** ASCII letter of the starting key when eligible for glide typing; null otherwise. */
         val glideStartLetter: Char? = null,
-        /** First non-start letter visited before glide engaged (preserves corners on flick override). */
+        /** First non-start letter the press entered; once set the press has left its letter for good. */
         var preGlideOtherLetter: Char? = null,
-        var preGlideMidX: Float = Float.NaN,
-        var preGlideMidY: Float = Float.NaN,
-        var preGlideMidAt: Long = 0L,
         /** This press transitioned into a continuous glide typing gesture. */
         var gliding: Boolean = false,
     ) {

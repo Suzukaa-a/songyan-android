@@ -27,6 +27,9 @@ class EnglishNextWordModel {
     private val learned = HashMap<String, MutableMap<String, Int>>()
     private val learnedOrder = ArrayDeque<String>()
 
+    /** [learnedWords] as last built; dropped whenever a word changes. */
+    private var learnedWordsCache: List<LearnedWord>? = null
+
     /** Invoked after a mutation so the host can schedule an asynchronous disk save. */
     var onChanged: (() -> Unit)? = null
 
@@ -73,13 +76,10 @@ class EnglishNextWordModel {
         if (!isLearnableWord(trimmed)) return false
         val key = normalized(trimmed)
         if (key.isEmpty()) return false
+        learnedWordsCache = null
         val existing = words[key]
         if (existing == null) {
-            wordOrder.addLast(key)
-            if (wordOrder.size > WORD_CAPACITY) {
-                words.remove(wordOrder.removeFirst())
-            }
-            words[key] = LearnedWord(display = preferredDisplay(null, trimmed), count = 1)
+            putNewWord(key, LearnedWord(display = preferredDisplay(null, trimmed), count = 1))
         } else {
             words[key] =
                 LearnedWord(
@@ -99,21 +99,20 @@ class EnglishNextWordModel {
         val key = normalized(previous)
         val value = normalized(next)
         if (key.isEmpty() || value.isEmpty() || value.length > MAX_BIGRAM_LENGTH) return
-        if (learned[key] == null) {
-            learnedOrder.addLast(key)
-            if (learnedOrder.size > LEARNED_CAPACITY) {
-                learned.remove(learnedOrder.removeFirst())
-            }
-        }
-        val followers = learned.getOrPut(key) { HashMap() }
-        val updated = ((followers[value] ?: 0) + 1).coerceAtMost(MAX_COUNT)
-        followers[value] = updated
+        addFollower(followersOf(key), value, 1)
         onChanged?.invoke()
     }
 
+    /**
+     * Learned words, oldest first. The list is shared until the next change, so glide decoding can
+     * read it on every preview without copying the model.
+     */
+    fun learnedWords(): List<LearnedWord> =
+        learnedWordsCache ?: wordOrder.mapNotNull { words[it] }.also { learnedWordsCache = it }
+
     /** Produces an immutable snapshot for off-thread persistence. */
     fun snapshot(): Snapshot {
-        val orderedWords = wordOrder.mapNotNull { words[it] }
+        val orderedWords = learnedWords()
         val orderedBigrams = LinkedHashMap<String, Map<String, Int>>(learnedOrder.size)
         for (key in learnedOrder) {
             val map = learned[key] ?: continue
@@ -124,17 +123,14 @@ class EnglishNextWordModel {
 
     /** Merges a persisted snapshot into memory without discarding words learned during startup. */
     fun load(snapshot: Snapshot) {
+        learnedWordsCache = null
         for (entry in snapshot.words.takeLast(WORD_CAPACITY)) {
             if (!isLearnableWord(entry.display) || entry.count <= 0) continue
             val key = normalized(entry.display)
             if (key.isEmpty()) continue
             val existing = words[key]
             if (existing == null) {
-                wordOrder.addLast(key)
-                if (wordOrder.size > WORD_CAPACITY) {
-                    words.remove(wordOrder.removeFirst())
-                }
-                words[key] = LearnedWord(entry.display, entry.count.coerceAtMost(MAX_COUNT))
+                putNewWord(key, LearnedWord(entry.display, entry.count.coerceAtMost(MAX_COUNT)))
             } else {
                 words[key] =
                     LearnedWord(
@@ -146,19 +142,44 @@ class EnglishNextWordModel {
         for ((prev, nexts) in snapshot.bigrams) {
             val key = normalized(prev)
             if (key.isEmpty() || key.length > MAX_WORD_LENGTH) continue
-            if (learned[key] == null) {
-                learnedOrder.addLast(key)
-                if (learnedOrder.size > LEARNED_CAPACITY) {
-                    learned.remove(learnedOrder.removeFirst())
-                }
-            }
-            val map = learned.getOrPut(key) { HashMap() }
+            val map = followersOf(key)
             for ((next, count) in nexts) {
                 val nKey = normalized(next)
                 if (nKey.isEmpty() || nKey.length > MAX_WORD_LENGTH || count <= 0) continue
-                map[nKey] = ((map[nKey] ?: 0) + count).coerceAtMost(MAX_COUNT)
+                addFollower(map, nKey, count)
             }
         }
+    }
+
+    private fun putNewWord(
+        key: String,
+        word: LearnedWord,
+    ) {
+        wordOrder.addLast(key)
+        if (wordOrder.size > WORD_CAPACITY) words.remove(wordOrder.removeFirst())
+        words[key] = word
+    }
+
+    private fun followersOf(key: String): MutableMap<String, Int> =
+        learned[key] ?: HashMap<String, Int>().also {
+            learnedOrder.addLast(key)
+            if (learnedOrder.size > LEARNED_CAPACITY) learned.remove(learnedOrder.removeFirst())
+            learned[key] = it
+        }
+
+    /**
+     * Adds [count] to [next] after a word. Each word keeps at most [FOLLOWER_CAPACITY] followers, so
+     * the saved memory stays well under the file size limit; the rarest follower makes room.
+     */
+    private fun addFollower(
+        followers: MutableMap<String, Int>,
+        next: String,
+        count: Int,
+    ) {
+        if (next !in followers && followers.size >= FOLLOWER_CAPACITY) {
+            followers.remove(followers.minBy { it.value }.key)
+        }
+        followers[next] = ((followers[next] ?: 0) + count).coerceAtMost(MAX_COUNT)
     }
 
     private fun preferredDisplay(
@@ -187,6 +208,9 @@ class EnglishNextWordModel {
 
         /** Learned pairs kept, oldest dropped first. */
         const val LEARNED_CAPACITY = 512
+
+        /** Followers kept per word. */
+        const val FOLLOWER_CAPACITY = 16
 
         const val MIN_WORD_LENGTH = 2
         const val MAX_WORD_LENGTH = 32

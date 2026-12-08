@@ -13,8 +13,8 @@
     <string name="home_enable_body">三步設定後，就能用松煙打字。</string>
     <string name="home_enable_action">開始設定</string>
     <string name="home_songyan_pinyin_update_title">松煙拼音有新版本</string>
-    <string name="home_songyan_pinyin_update_body">目前為 %1$s，建議更新至 %2$s，以取得最新詞庫與功能支援。</string>
-    <string name="home_songyan_pinyin_update_body_unknown_current">建議更新至 %1$s，以取得最新詞庫與功能支援。</string>
+    <string name="home_songyan_pinyin_update_body">當前為 %1$s，建議更新到 %2$s，以獲得最新詞庫與功能支援。</string>
+    <string name="home_songyan_pinyin_update_body_unknown_current">建議更新到 %1$s，以獲得最新詞庫與功能支援。</string>
     <string name="home_songyan_pinyin_update_action">立即更新</string>
     <string name="home_songyan_pinyin_update_dismiss">暫不提示</string>
     <string name="home_select_title">松煙還不是預設鍵盤</string>

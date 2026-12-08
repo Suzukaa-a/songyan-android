@@ -8,7 +8,7 @@ class KeyboardFeelPreferencesTest {
     fun theBottomGapSnapsToZeroThroughFortyEightInFours() {
         assertEquals(0, KeyboardPreferences.clampBottomGap(-4))
         assertEquals(8, KeyboardPreferences.clampBottomGap(11))
-        assertEquals(48, KeyboardPreferences.clampBottomGap(49))
+        assertEquals(96, KeyboardPreferences.clampBottomGap(100))
         assertEquals(400, KeyboardPreferences.clampSplitWidth(10))
         assertEquals(620, KeyboardPreferences.clampSplitWidth(639))
         assertEquals(1200, KeyboardPreferences.clampSplitWidth(9999))

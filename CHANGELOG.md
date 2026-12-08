@@ -16,6 +16,7 @@
 
 ### 改进
 
+- 「输入选项」中的「底部留白」上限提高至 96 dp。
 - 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，并改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘快捷设置里点按「键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
 - 滑行输入不再自动上屏，改为连续拼写并支持按退格键逐笔撤销。
@@ -74,6 +75,7 @@
 
 ### Improved
 
+- Raised the maximum "Bottom gap" limit in Input options to 96 dp.
 - Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts) and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Keyboard height" in Quick Settings now lets you drag directly on the real keyboard to resize it live in place.
 - Glide typing no longer auto-commits; consecutive strokes stay in composition and Backspace undoes one stroke at a time.

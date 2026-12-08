@@ -839,7 +839,7 @@ class KeyboardPreferences(
         const val ONE_HAND_LEFT = "left"
         const val ONE_HAND_RIGHT = "right"
         const val DEFAULT_KEY_HEIGHT = "standard"
-        const val BOTTOM_GAP_MAX_DP = 48
+        const val BOTTOM_GAP_MAX_DP = 96
         const val BOTTOM_GAP_STEP_DP = 4
         const val SPLIT_WIDTH_MIN_DP = 400
         const val SPLIT_WIDTH_MAX_DP = 1200

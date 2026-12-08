@@ -143,7 +143,7 @@ object KeyboardGeometry {
     }
 
     /** The extra band below the key area is chosen in this range and step (dp). */
-    const val BOTTOM_GAP_MAX_DP = 48
+    const val BOTTOM_GAP_MAX_DP = 96
     const val BOTTOM_GAP_STEP_DP = 4
 
     /**

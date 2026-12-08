@@ -4,7 +4,7 @@
 
 ### 新增
 
-- 设置首页「内容」下新增独立「词库」页，整合「松烟拼音热词库」与「自定义词库」：支持手动更新、停用热词库，以及默认关闭的「热词自动同步」与「仅在 Wi-Fi 下自动同步」（开启前弹窗确认，后台联网与校验严格隔离在部署进程，键盘本身永不联网）。
+- 设置首页「内容」下新增独立「词库」页，整合「松烟拼音热词库」与「自定义词库」：支持手动更新、停用热词库，以及默认关闭的「热词自动同步」与「仅在 Wi-Fi 下自动同步」（开启前弹窗确认，仅由松烟在后台检查更新，键盘本身永不联网）。
 - 使用松烟拼音时，「输入选项」新增「滑行输入」（默认关闭），可在 26 键上连滑字母输入全拼、双拼（小鹤 / 自然码 / 微软）或英文；开启后会关闭「横滑移动光标」。
 - 「常用语与剪贴板」支持自定义剪贴板历史「条目上限」（10–200 条，默认 20 条）。
 - 「松烟拼音设置」中新增「粤语词库」开关（默认关闭），开启后用拼音或双拼可直接输入常见粤语字词。
@@ -54,7 +54,7 @@
 
 ### New
 
-- Added a standalone "Dictionaries" page under Content in Settings combining "Songyan Pinyin hotwords" and "Custom dictionaries": supports manual updates, disabling hotwords, and opt-in "Auto-sync hotwords" with a "Wi-Fi only" toggle (off by default, confirmed before enabling; all networking stays in the deploy process and never in the keyboard).
+- Added a standalone "Dictionaries" page under Content in Settings combining "Songyan Pinyin hotwords" and "Custom dictionaries": supports manual updates, disabling hotwords, and opt-in "Auto-sync hotwords" with a "Wi-Fi only" toggle (off by default, confirmed before enabling; background updates run outside the keyboard, which never connects to the network).
 - Added "Glide typing" in Input options (off by default, available with Songyan Pinyin) to swipe across 26-key layouts for full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English. Turning it on disables cursor swipe.
 - Added a customizable "History limit" (10–200 items, default 20) for clipboard history in Phrases and clipboard.
 - Added a Cantonese lexicon toggle in Songyan Pinyin settings (off by default) so you can type everyday Cantonese words and phrases with full pinyin or double pinyin.

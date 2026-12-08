@@ -197,6 +197,7 @@ data class DeployRequest(
                 DeployMode.REDEPLOY_ACTIVE,
                 DeployMode.COMPLETE_COMPANIONS,
                 DeployMode.APPLY_USER_CONFIG,
+                DeployMode.SYNC_HOTWORDS,
                 -> DeployRequest(id, parsed)
 
                 DeployMode.IMPORT_DICTIONARY -> DeployRequest(id, parsed, sourceId = target(stringExtra))

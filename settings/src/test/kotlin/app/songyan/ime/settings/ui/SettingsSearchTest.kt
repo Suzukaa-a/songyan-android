@@ -62,6 +62,7 @@ class SettingsSearchTest {
                 SettingsRoutes.NINE_KEY_EDITOR,
                 SettingsRoutes.TRY_OUT,
                 SettingsRoutes.SCHEMES,
+                SettingsRoutes.DICTIONARIES,
                 SettingsRoutes.MODELS,
                 SettingsRoutes.ADD_SCHEME,
                 SettingsRoutes.KEYBOARDS,

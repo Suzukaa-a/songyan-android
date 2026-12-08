@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
@@ -295,7 +295,7 @@ fun HomeScreen(
                     SettingsRow(
                         title = stringResource(R.string.row_dictionaries_title),
                         subtitle = stringResource(R.string.row_dictionaries_subtitle),
-                        icon = Icons.Outlined.LibraryBooks,
+                        icon = Icons.AutoMirrored.Outlined.LibraryBooks,
                         onClick = { onOpen(SettingsRoutes.DICTIONARIES) },
                         selected = selectedRoute == SettingsRoutes.DICTIONARIES,
                     )

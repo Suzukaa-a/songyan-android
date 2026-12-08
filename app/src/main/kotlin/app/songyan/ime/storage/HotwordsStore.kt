@@ -1,7 +1,6 @@
 package app.songyan.ime.storage
 
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -10,7 +9,6 @@ import java.nio.file.StandardCopyOption
  * Persistent preferences and verified payload state for Songyan Pinyin's community hotwords
  * dictionary. Shared across the settings process and the `:deploy` process via atomic file writes.
  */
-@Serializable
 data class HotwordsState(
     val enabled: Boolean = true,
     val autoSyncEnabled: Boolean = false,
@@ -25,26 +23,37 @@ data class HotwordsState(
 class HotwordsStore(
     private val storage: AppStorage,
 ) {
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
-
     fun read(): HotwordsState {
         val file = storage.hotwordsStateFile
         if (!file.isFile) return HotwordsState()
         return runCatching {
-            json.decodeFromString(HotwordsState.serializer(), file.readText(Charsets.UTF_8))
+            val obj = JSONObject(file.readText(Charsets.UTF_8))
+            HotwordsState(
+                enabled = obj.optBoolean("enabled", true),
+                autoSyncEnabled = obj.optBoolean("autoSyncEnabled", false),
+                wifiOnly = obj.optBoolean("wifiOnly", true),
+                updatedAt = obj.optString("updatedAt", "").ifBlank { null },
+                entryCount = obj.optInt("entryCount", 0),
+                dictSha256 = obj.optString("dictSha256", "").ifBlank { null },
+                etag = obj.optString("etag", "").ifBlank { null },
+                lastCheckedAtMs = obj.optLong("lastCheckedAtMs", 0L),
+            )
         }.getOrDefault(HotwordsState())
     }
 
     fun write(state: HotwordsState) {
         storage.hotwordsDir.mkdirs()
-        writeAtomic(
-            storage.hotwordsStateFile,
-            json.encodeToString(HotwordsState.serializer(), state).toByteArray(Charsets.UTF_8),
-        )
+        val obj =
+            JSONObject()
+                .put("enabled", state.enabled)
+                .put("autoSyncEnabled", state.autoSyncEnabled)
+                .put("wifiOnly", state.wifiOnly)
+                .put("updatedAt", state.updatedAt.orEmpty())
+                .put("entryCount", state.entryCount)
+                .put("dictSha256", state.dictSha256.orEmpty())
+                .put("etag", state.etag.orEmpty())
+                .put("lastCheckedAtMs", state.lastCheckedAtMs)
+        writeAtomic(storage.hotwordsStateFile, obj.toString().toByteArray(Charsets.UTF_8))
     }
 
     fun writeSyncedDict(

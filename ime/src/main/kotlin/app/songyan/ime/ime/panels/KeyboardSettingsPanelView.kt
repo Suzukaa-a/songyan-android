@@ -50,6 +50,7 @@ class KeyboardSettingsPanelView(
 ) : QuickContentPanelView(context) {
     var onChange: (QuickSettingChange) -> Unit = {}
     var onChooseLayout: () -> Unit = {}
+    var onResizeHeight: (() -> Unit)? = null
     var onOpenQuickContent: () -> Unit = {}
     var onOpenSettings: () -> Unit = {}
 
@@ -185,9 +186,13 @@ class KeyboardSettingsPanelView(
                 when (tile.kind) {
                     QuickTile.Kind.TOGGLE -> QuickSettingsModel.toggled(tile)?.let(::apply)
                     QuickTile.Kind.CHOICE -> {
-                        openSetting = tile.setting
-                        openChoiceGroup = tile.engineOption?.choiceGroup
-                        rebuild()
+                        if (tile.setting == QuickSetting.KEY_HEIGHT && onResizeHeight != null) {
+                            onResizeHeight?.invoke()
+                        } else {
+                            openSetting = tile.setting
+                            openChoiceGroup = tile.engineOption?.choiceGroup
+                            rebuild()
+                        }
                     }
                     QuickTile.Kind.ACTION ->
                         if (tile.setting == QuickSetting.LAYOUT) onChooseLayout() else onOpenQuickContent()

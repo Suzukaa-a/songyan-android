@@ -96,6 +96,9 @@ class QuickContentPanels(
         /** Leaves the panel for the keyboard menu, where the layout is chosen. */
         fun openLayoutChooser()
 
+        /** Leaves the panel and opens live drag-to-resize directly on the keyboard. */
+        fun startHeightResize() = Unit
+
         /** The repeat and date rows of the phrases panel, computed when the panel opens. */
         fun quickInsertState(): QuickInsertState
 
@@ -215,6 +218,10 @@ class QuickContentPanels(
                 onChooseLayout = {
                     close()
                     callbacks.openLayoutChooser()
+                }
+                onResizeHeight = {
+                    close()
+                    callbacks.startHeightResize()
                 }
                 onOpenQuickContent = { openPhrases() }
                 onOpenSettings = {

@@ -153,4 +153,7 @@
     <string name="ime_toolbar_voice_undo">撤销语音输入</string>
     <string name="ime_menu_extensions">扩展</string>
     <string name="ime_menu_extensions_loading">正在加载扩展…</string>
+    <string name="ime_height_resize_reset">恢复默认</string>
+    <string name="ime_height_resize_done">完成</string>
+    <string name="ime_height_resize_hint">上下拖动调整键盘高度</string>
 </resources>

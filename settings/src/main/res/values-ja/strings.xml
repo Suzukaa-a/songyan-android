@@ -158,7 +158,7 @@
     <string name="options_delete_swipe_title">削除キーを左へスライドして選択</string>
     <string name="options_delete_swipe_body">削除キーを押したまま左へスライドすると、消す文字を選択できます。指を離すと削除します。</string>
     <string name="options_glide_typing_title">スライド入力</string>
-    <string name="options_glide_typing_body">26キー上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。</string>
+    <string name="options_glide_typing_body">キーボード上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。</string>
     <string name="search_keywords_glide">スライド なぞり ジェスチャー swipe glide</string>
     <string name="options_large_screen_title">大画面と分割</string>
     <string name="options_large_screen_subtitle">タブレット・折りたたみ端末での位置・分割・左右の余白</string>

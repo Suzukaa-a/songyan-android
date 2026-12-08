@@ -153,4 +153,7 @@
     <string name="ime_toolbar_voice_undo">撤銷語音輸入</string>
     <string name="ime_menu_extensions">擴充功能</string>
     <string name="ime_menu_extensions_loading">正在載入擴充功能…</string>
+    <string name="ime_height_resize_reset">恢復預設</string>
+    <string name="ime_height_resize_done">完成</string>
+    <string name="ime_height_resize_hint">上下拖動調整鍵盤高度</string>
 </resources>

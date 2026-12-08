@@ -159,7 +159,7 @@
     <string name="options_delete_swipe_title">Swipe left on Delete to select</string>
     <string name="options_delete_swipe_body">Hold Delete and slide left to select the text to remove, then lift to delete it.</string>
     <string name="options_glide_typing_title">Glide typing</string>
-    <string name="options_glide_typing_body">Slide across letters on 26-key layouts. Turns off cursor swipe.</string>
+    <string name="options_glide_typing_body">Slide across letters to type. Turns off cursor swipe.</string>
     <string name="search_keywords_glide">swipe slide gesture glide</string>
     <string name="options_large_screen_title">Large screens &amp; split</string>
     <string name="options_large_screen_subtitle">Position, split keyboard, and side margins on tablets and foldables</string>

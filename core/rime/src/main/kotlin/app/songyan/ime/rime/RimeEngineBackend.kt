@@ -298,6 +298,16 @@ class RimeEngineBackend(
         return publish(snapshot)
     }
 
+    override suspend fun setRawInput(input: String): EngineSnapshot? {
+        val snapshot =
+            try {
+                engine.setRawInput(input)
+            } catch (e: RimeException) {
+                throw e.asBackendError()
+            } ?: return null
+        return publish(snapshot)
+    }
+
     override suspend fun wordCompletions(
         prefix: String,
         schemaID: String,

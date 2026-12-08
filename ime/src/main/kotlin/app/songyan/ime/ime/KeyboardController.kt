@@ -263,12 +263,23 @@ class KeyboardController(
             setBackgroundColor(KeyboardPalette.from(context).surface)
         }
     internal val popupLayer = KeyPopupLayer(context)
+    internal val heightResizeOverlay =
+        KeyboardHeightResizeOverlay(
+            context = context,
+            onLivePercent = { percent -> applyKeyHeight(KeyHeight.fromPercent(percent).wire) },
+            onCommit = { percent ->
+                val height = KeyHeight.fromPercent(percent)
+                applyKeyHeight(height.wire)
+                scope.launch { preferences?.setKeyHeight(height.wire) }
+            },
+        )
 
     /** The column and the popup layer above it: a popup may rise over the candidate bar. */
     internal val frame =
         FrameLayout(context).apply {
             addView(content, FrameLayout.LayoutParams(-1, -2))
             addView(popupLayer, FrameLayout.LayoutParams(-1, -1))
+            addView(heightResizeOverlay, FrameLayout.LayoutParams(-1, -1))
         }
     internal val shell = OneHandShell(context, frame)
 
@@ -804,6 +815,10 @@ class KeyboardController(
 
             override fun openLayoutChooser() = openKeyboardMenu()
 
+            override fun startHeightResize() {
+                heightResizeOverlay.show(KeyboardGeometry.keyHeight.percent)
+            }
+
             override fun quickInsertState(): QuickInsertState =
                 quickInsert?.quickInsertState()
                     ?: QuickInsertState()
@@ -1209,6 +1224,7 @@ class KeyboardController(
         readingRow.refreshAppearance()
         content.setBackgroundColor(palette.surface)
         popupLayer.refreshAppearance()
+        heightResizeOverlay.applyPalette(palette)
         shell.setBackgroundColor(palette.surface)
         shell.refreshAppearance(palette)
         candidates.refreshAppearance()
@@ -1531,6 +1547,7 @@ class KeyboardController(
         voiceInput.onEditorChanged()
         keyboard.closePopup()
         popupLayer.clear()
+        heightResizeOverlay.finish()
         candidates.dismissPopup()
         panels?.close()
         closeKeyboardMenu()

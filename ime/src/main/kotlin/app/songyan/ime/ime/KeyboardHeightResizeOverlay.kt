@@ -1,0 +1,279 @@
+package app.songyan.ime.ime
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.roundToInt
+
+/**
+ * In-keyboard live height resize overlay mounted over the real keyboard inside [KeyboardController.frame].
+ *
+ * Dragging the top handle bar (or anywhere on the dimmed key overlay) vertically resizes the real
+ * keyboard in place. Deltas are computed from screen-space [MotionEvent.getRawY] so window resizing
+ * under the user's finger never causes feedback jitter.
+ */
+@SuppressLint("ViewConstructor")
+internal class KeyboardHeightResizeOverlay(
+    context: Context,
+    private val onLivePercent: (Int) -> Unit,
+    private val onCommit: (Int) -> Unit,
+) : FrameLayout(context) {
+    private val density = context.resources.displayMetrics.density
+    private var currentPercent: Int = KeyHeight.DEFAULT_PERCENT
+    private var dragStartRawY: Float = 0f
+    private var dragStartPercent: Int = KeyHeight.DEFAULT_PERCENT
+    private var dragging: Boolean = false
+
+    private val borderPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * density
+        }
+    private val borderRect = RectF()
+
+    private val topBar =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = (12 * density).roundToInt()
+            setPadding(padH, 0, padH, 0)
+        }
+
+    private val resetButton =
+        TextView(context).apply {
+            setText(R.string.ime_height_resize_reset)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            val padH = (10 * density).roundToInt()
+            val padV = (6 * density).roundToInt()
+            setPadding(padH, padV, padH, padV)
+            setOnClickListener {
+                updatePercent(KeyHeight.DEFAULT_PERCENT, notify = true)
+            }
+        }
+
+    private val handlePill =
+        View(context).apply {
+            background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 2f * density
+                }
+        }
+
+    private val percentLabel =
+        TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+
+    private val doneButton =
+        TextView(context).apply {
+            setText(R.string.ime_height_resize_done)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            val padH = (12 * density).roundToInt()
+            val padV = (6 * density).roundToInt()
+            setPadding(padH, padV, padH, padV)
+            setOnClickListener {
+                finish()
+            }
+        }
+
+    private val hintLabel =
+        TextView(context).apply {
+            setText(R.string.ime_height_resize_hint)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            val padH = (14 * density).roundToInt()
+            val padV = (6 * density).roundToInt()
+            setPadding(padH, padV, padH, padV)
+        }
+
+    init {
+        visibility = GONE
+        setWillNotDraw(false)
+        isClickable = true
+        isFocusable = true
+
+        val centerColumn =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                addView(
+                    handlePill,
+                    LinearLayout.LayoutParams((36 * density).roundToInt(), (4 * density).roundToInt()).apply {
+                        bottomMargin = (3 * density).roundToInt()
+                    },
+                )
+                addView(
+                    percentLabel,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+
+        topBar.addView(
+            resetButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        topBar.addView(
+            centerColumn,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
+        )
+        topBar.addView(
+            doneButton,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        val barHeight = (44 * density).roundToInt()
+        addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, barHeight, Gravity.TOP))
+        addView(
+            hintLabel,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
+                topMargin = barHeight / 2
+            },
+        )
+        applyPalette(KeyboardPalette.from(context))
+    }
+
+    fun applyPalette(palette: KeyboardPalette) {
+        setBackgroundColor((palette.background and 0x00FFFFFF) or 0x4D000000)
+        topBar.setBackgroundColor(palette.background)
+        borderPaint.color = palette.accent
+        resetButton.setTextColor(palette.text)
+        percentLabel.setTextColor(palette.accent)
+        (handlePill.background as? GradientDrawable)?.setColor(palette.accent)
+        doneButton.setTextColor(palette.accentText)
+        doneButton.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 14f * density
+                setColor(palette.accent)
+            }
+        hintLabel.setTextColor(palette.text)
+        hintLabel.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 16f * density
+                setColor((palette.key and 0x00FFFFFF) or 0xE6000000.toInt())
+            }
+        invalidate()
+    }
+
+    fun show(initialPercent: Int) {
+        dragging = false
+        updatePercent(initialPercent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT), notify = false)
+        visibility = VISIBLE
+        bringToFront()
+    }
+
+    fun finish() {
+        if (visibility != VISIBLE) return
+        dragging = false
+        visibility = GONE
+        onCommit(currentPercent)
+    }
+
+    fun dismissWithoutCommit() {
+        dragging = false
+        visibility = GONE
+    }
+
+    private fun updatePercent(
+        percent: Int,
+        notify: Boolean,
+    ) {
+        val clamped = percent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT)
+        currentPercent = clamped
+        percentLabel.text = "$clamped%"
+        if (notify) onLivePercent(clamped)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        // Let taps on Reset / Done buttons pass through to those views; intercept drags anywhere else.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (isInsideView(resetButton, ev) || isInsideView(doneButton, ev)) {
+                return false
+            }
+            dragStartRawY = ev.rawY
+            dragStartPercent = currentPercent
+            dragging = true
+            return true
+        }
+        return dragging
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragStartRawY = event.rawY
+                dragStartPercent = currentPercent
+                dragging = true
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return true
+                val deltaDp = (dragStartRawY - event.rawY) / density
+                val next =
+                    (dragStartPercent + (deltaDp / DP_PER_PERCENT).roundToInt())
+                        .coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT)
+                if (next != currentPercent) {
+                    updatePercent(next, notify = true)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val inset = borderPaint.strokeWidth * 0.5f
+        borderRect.set(inset, inset, width - inset, height - inset)
+        canvas.drawRect(borderRect, borderPaint)
+    }
+
+    private fun isInsideView(
+        target: View,
+        ev: MotionEvent,
+    ): Boolean {
+        val loc = IntArray(2)
+        val selfLoc = IntArray(2)
+        target.getLocationInWindow(loc)
+        getLocationInWindow(selfLoc)
+        val x = ev.x + selfLoc[0] - loc[0]
+        val y = ev.y + selfLoc[1] - loc[1]
+        return x >= 0f && x <= target.width && y >= 0f && y <= target.height
+    }
+
+    private companion object {
+        const val DP_PER_PERCENT = 3.5f
+    }
+}

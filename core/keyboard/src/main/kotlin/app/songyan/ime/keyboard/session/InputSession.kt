@@ -521,6 +521,70 @@ class InputSession(
     }
 
     /**
+     * Appends a multi-character raw code sequence (e.g. a glided word) in one atomic `setRawInput`
+     * call when safe, so composition and on-device LM reranking run once instead of per character.
+     */
+    suspend fun appendRawInput(text: String) {
+        if (text.isEmpty() || !inputAvailable()) return
+        if (mode == InputMode.ENGLISH || snapshot.isAsciiMode) {
+            for (ch in text) tap(KeyAction.Code(ch.toString()))
+            return
+        }
+        val canUseAtomic = !snapshot.isComposing || (snapshot.preeditSelStart == 0 && snapshot.rawInput.isNotEmpty())
+        if (canUseAtomic) {
+            val next = if (snapshot.isComposing) snapshot.rawInput + text else text
+            val updated =
+                try {
+                    engine.setRawInput(next)
+                } catch (error: EngineBackendError) {
+                    onError?.invoke(error)
+                    return
+                }
+            if (updated != null) {
+                apply(updated)
+                return
+            }
+        }
+        for (ch in text) {
+            tap(KeyAction.Code(ch.toString()))
+        }
+    }
+
+    /**
+     * Removes [count] trailing raw input characters in one atomic engine step (or clears the
+     * composition when [count] covers the whole buffer), avoiding N separate LM reranks on undo.
+     */
+    suspend fun trimRawInput(count: Int) {
+        if (count <= 0 || !inputAvailable() || !snapshot.isComposing) return
+        if (snapshot.preeditSelStart == 0) {
+            val raw = snapshot.rawInput
+            if (raw.length <= count) {
+                try {
+                    apply(engine.cancelComposition())
+                } catch (error: EngineBackendError) {
+                    onError?.invoke(error)
+                }
+                return
+            }
+            val updated =
+                try {
+                    engine.setRawInput(raw.dropLast(count))
+                } catch (error: EngineBackendError) {
+                    onError?.invoke(error)
+                    return
+                }
+            if (updated != null) {
+                apply(updated)
+                return
+            }
+        }
+        repeat(count) {
+            if (!snapshot.isComposing) return@repeat
+            tap(KeyAction.Backspace)
+        }
+    }
+
+    /**
      * Feeds one hardware key to the engine as it is (keysym plus modifier mask) and applies what
      * the engine did. Returns whether the engine took the key, or null when it could not be asked
      * (no input available, or a backend without raw keys), so the caller leaves the key to the app.

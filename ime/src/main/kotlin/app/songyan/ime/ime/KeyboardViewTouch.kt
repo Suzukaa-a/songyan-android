@@ -1051,24 +1051,59 @@ internal fun KeyboardView.fadeOut(
 }
 
 /**
- * Glide typing is active on 26-key letter pages, including the 26-key English page reached from
- * a 9-key layout (never 9-key Chinese, kana-12, or 123/symbol pages).
+ * Glide typing is layout-agnostic and works on any letter page (26-key, 14-key, 18-key, 9-key,
+ * and custom layouts), excluding kana-12 and 123/symbol pages.
  */
 internal fun KeyboardView.isGlideSurfaceEligible(): Boolean =
     kana12 == null &&
-        (faces.page == null || faces.page == KeyboardPageKind.ENGLISH) &&
-        (!faces.phone || faces.english)
+        (faces.page == null || faces.page == KeyboardPageKind.ENGLISH)
 
-/** Returns the lowercase glide key (`a`..`z` or `;` for MSPY `ing`) for [slot], else null. */
-internal fun KeyboardView.glideLetterOfSlot(slot: Int): Char? {
-    if (slot !in keys.indices || slot in railIndices) return null
-    val action = keys[slot].action
-    if (action.type != LayoutActionKind.CODE && action.type != LayoutActionKind.LITERAL) return null
-    val value = action.value ?: return null
-    if (value.length != 1) return null
-    val ch = value[0].lowercaseChar()
-    return ch.takeIf { it in 'a'..'z' || it == ';' }
+/** Returns all lowercase glide letters (`a`..`z` or `;` for MSPY `ing`) hosted by [slot]. */
+internal fun KeyboardView.glideLettersOfSlot(slot: Int): List<Char> {
+    if (slot !in keys.indices || slot in railIndices) return emptyList()
+    val key = keys[slot]
+    val explicitCodes = key.codes
+    if (!explicitCodes.isNullOrEmpty()) {
+        val letters = explicitCodes.map { it.lowercaseChar() }.filter { it in 'a'..'z' || it == ';' }.distinct()
+        if (letters.isNotEmpty()) return letters
+    }
+    val action = key.action
+    if (action.type != LayoutActionKind.CODE && action.type != LayoutActionKind.LITERAL) return emptyList()
+    val value = action.value ?: return emptyList()
+    if (action.type == LayoutActionKind.CODE && value.length == 1 && value[0] in '2'..'9') {
+        val t9 =
+            when (value[0]) {
+                '2' -> "abc"
+                '3' -> "def"
+                '4' -> "ghi"
+                '5' -> "jkl"
+                '6' -> "mno"
+                '7' -> "pqrs"
+                '8' -> "tuv"
+                '9' -> "wxyz"
+                else -> ""
+            }
+        if (t9.isNotEmpty()) return t9.toList()
+    }
+    if (value.length == 1) {
+        val ch = value[0].lowercaseChar()
+        if (ch in 'a'..'z' || ch == ';') {
+            // Built-in 14-key / 18-key layouts set action.value to the first letter and label to
+            // the grouped letters (e.g. "QW", "ER") when explicit codes are omitted.
+            val labelLetters =
+                key.label
+                    .filter { it in 'a'..'z' || it in 'A'..'Z' }
+                    .map { it.lowercaseChar() }
+                    .distinct()
+            if (labelLetters.size in 2..4 && ch in labelLetters) return labelLetters
+            return listOf(ch)
+        }
+    }
+    return emptyList()
 }
+
+/** Returns the representative lowercase glide letter for [slot], else null. */
+internal fun KeyboardView.glideLetterOfSlot(slot: Int): Char? = glideLettersOfSlot(slot).firstOrNull()
 
 internal fun KeyboardView.startsGlide(
     press: Press,
@@ -1129,19 +1164,20 @@ internal fun KeyboardView.finishGlide(press: Press) {
 }
 
 private fun KeyboardView.buildGlideKeyCenters(): List<GlideKeyCenter> {
-    val centers = ArrayList<GlideKeyCenter>(26)
+    val centers = ArrayList<GlideKeyCenter>(27)
     for (i in keys.indices) {
-        val ch = glideLetterOfSlot(i) ?: continue
+        val letters = glideLettersOfSlot(i)
+        if (letters.isEmpty()) continue
         val box = bounds.getOrNull(i) ?: continue
-        centers.add(
-            GlideKeyCenter(
-                ch = ch,
-                x = (box.left + box.right) * 0.5f,
-                y = (box.top + box.bottom) * 0.5f,
-                width = (box.right - box.left).coerceAtLeast(1f),
-                height = (box.bottom - box.top).coerceAtLeast(1f),
-            ),
-        )
+        val cx = (box.left + box.right) * 0.5f
+        val cy = (box.top + box.bottom) * 0.5f
+        val w = (box.right - box.left).coerceAtLeast(1f)
+        val h = (box.bottom - box.top).coerceAtLeast(1f)
+        val rawValue = keys[i].action.value
+        val keyTransport = if (rawValue != null && rawValue.length == 1) rawValue[0].lowercaseChar() else null
+        for (ch in letters) {
+            centers.add(GlideKeyCenter(ch = ch, x = cx, y = cy, width = w, height = h, transport = keyTransport ?: ch))
+        }
     }
     return centers
 }

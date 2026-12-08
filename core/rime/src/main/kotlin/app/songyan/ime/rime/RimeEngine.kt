@@ -177,6 +177,17 @@ class RimeEngine private constructor(
             RimeActionResult(consumed, actionSnapshot())
         }
 
+    /**
+     * Replaces the raw uncommitted input buffer in one engine step so multi-character insertions
+     * (such as glide typing or stroke undo) trigger composition and neural reranking only once.
+     */
+    suspend fun setRawInput(input: String): RimeSnapshot? =
+        dispatcher.onEngine(onLost = { keepUndelivered(it?.commitText) }) {
+            if (!canAct()) return@onEngine null
+            if (!RimeNative.nativeSetInput(engine, session, input)) return@onEngine null
+            snapshotOnEngine()
+        }
+
     /** Moves the composition caret by [offset] input characters, stopping at either end. */
     suspend fun moveCaret(offset: Int): RimeActionResult =
         dispatcher.onEngine(onLost = { keepUndelivered(it.snapshot.commitText) }) {

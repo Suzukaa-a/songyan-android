@@ -159,7 +159,7 @@
     <string name="options_delete_swipe_title">左滑删除键选择文字</string>
     <string name="options_delete_swipe_body">按住删除键向左滑，选中要删的文字，松手删除。</string>
     <string name="options_glide_typing_title">滑行输入</string>
-    <string name="options_glide_typing_body">在 26 键上连滑字母打字。开启后会关闭「横滑移动光标」。</string>
+    <string name="options_glide_typing_body">在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。</string>
     <string name="search_keywords_glide">滑行 滑动 手势 连续输入 swipe glide</string>
     <string name="options_large_screen_title">大屏与拆分</string>
     <string name="options_large_screen_subtitle">平板与折叠屏的键盘位置、拆分方式与两侧留白</string>

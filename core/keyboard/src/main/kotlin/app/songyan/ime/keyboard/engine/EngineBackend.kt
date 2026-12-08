@@ -89,6 +89,13 @@ interface EngineBackend {
     suspend fun cancelComposition(): EngineSnapshot = processKey(ESC_KEY)
 
     /**
+     * Replaces the raw uncommitted input string in one engine step (single compose + LM pass).
+     * Null means the backend does not expose atomic raw-input replacement and callers should fall
+     * back to per-character keys.
+     */
+    suspend fun setRawInput(input: String): EngineSnapshot? = null
+
+    /**
      * Dismisses post-commit prediction without committing or deleting host text; returns the current
      * snapshot unchanged when there is none.
      */

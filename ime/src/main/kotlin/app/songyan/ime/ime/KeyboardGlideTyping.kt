@@ -5,7 +5,6 @@ import app.songyan.ime.keyboard.glide.GlideKeyCenter
 import app.songyan.ime.keyboard.glide.GlidePoint
 import app.songyan.ime.keyboard.glide.PinyinGlideDecoder
 import app.songyan.ime.keyboard.glide.SongyanGlideProfile
-import app.songyan.ime.keyboard.layout.KeyAction
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
 import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
@@ -129,7 +128,16 @@ internal fun KeyboardController.handleGlideFinish(
             val top = cands.first()
             enqueue {
                 val current = session.takeIf { ready } ?: return@enqueue
-                applyPinyinGlideResult(current, top.text)
+                val encoded =
+                    if (current.layout != app.songyan.ime.keyboard.layout.KeyboardLayoutKind.QWERTY26) {
+                        val transportByLetter = keyCenters.associate { it.ch.lowercaseChar() to it.transport }
+                        buildString(top.text.length) {
+                            for (ch in top.text) append(transportByLetter[ch.lowercaseChar()] ?: ch)
+                        }
+                    } else {
+                        top.text
+                    }
+                applyPinyinGlideResult(current, encoded)
             }
         }
     }
@@ -196,9 +204,7 @@ private suspend fun KeyboardController.applyPinyinGlideResult(
         lastGlideStrokeLengths.clear()
     }
     lastGlideEnglishCommit = null
-    for (ch in pinyin) {
-        active.tap(KeyAction.Code(ch.toString()))
-    }
+    active.appendRawInput(pinyin)
     if (active.snapshot.isComposing) {
         lastGlideStrokeLengths.addLast(pinyin.length)
     } else {
@@ -215,10 +221,7 @@ private suspend fun KeyboardController.applyPinyinGlideResult(
 internal suspend fun KeyboardController.tryUndoGlideOnBackspace(active: InputSession?): Boolean {
     if (active != null && active.snapshot.isComposing && lastGlideStrokeLengths.isNotEmpty()) {
         val count = lastGlideStrokeLengths.removeLast()
-        repeat(count) {
-            if (!active.snapshot.isComposing) return@repeat
-            active.tap(KeyAction.Backspace)
-        }
+        active.trimRawInput(count)
         if (!active.snapshot.isComposing) {
             lastGlideStrokeLengths.clear()
         }

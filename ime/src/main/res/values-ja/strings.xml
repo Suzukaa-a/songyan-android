@@ -153,4 +153,7 @@
     <string name="ime_toolbar_voice_undo">音声入力を元に戻す</string>
     <string name="ime_menu_extensions">拡張機能</string>
     <string name="ime_menu_extensions_loading">拡張機能を読み込み中…</string>
+    <string name="ime_height_resize_reset">標準に戻す</string>
+    <string name="ime_height_resize_done">完了</string>
+    <string name="ime_height_resize_hint">上下にドラッグして高さを調整</string>
 </resources>

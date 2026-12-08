@@ -4,28 +4,22 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,10 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -72,15 +63,11 @@ private fun DraggableKeyboardHeightControl(
     var livePercent by remember { mutableFloatStateOf(storedPercent.toFloat()) }
     LaunchedEffect(storedPercent) { livePercent = storedPercent.toFloat() }
     val currentOnKeyHeight by rememberUpdatedState(onKeyHeight)
-    val currentStoredPercent by rememberUpdatedState(storedPercent)
-    val density = LocalDensity.current
     val currentInt =
         livePercent.roundToInt().coerceIn(
             SettingsPreferences.KEY_HEIGHT_MIN_PERCENT,
             SettingsPreferences.KEY_HEIGHT_MAX_PERCENT,
         )
-    // Scale miniature 4-row keyboard preview directly with livePercent so dragging gives instant visual feedback.
-    val previewRowHeightDp = (26f * (currentInt / 100f)).dp
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(
@@ -102,120 +89,6 @@ private fun DraggableKeyboardHeightControl(
                 ) {
                     Text(stringResource(R.string.options_key_height_standard))
                 }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Top drag handle: drag upward to increase height, downward to decrease.
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(22.dp)
-                            .pointerInput(Unit) {
-                                detectVerticalDragGestures(
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val deltaDp = -dragAmount / density.density
-                                        val next =
-                                            (livePercent + deltaDp * 0.6f).coerceIn(
-                                                SettingsPreferences.KEY_HEIGHT_MIN_PERCENT.toFloat(),
-                                                SettingsPreferences.KEY_HEIGHT_MAX_PERCENT.toFloat(),
-                                            )
-                                        livePercent = next
-                                    },
-                                    onDragEnd = {
-                                        currentOnKeyHeight(
-                                            SettingsPreferences.keyHeightWire(livePercent.roundToInt()),
-                                        )
-                                    },
-                                    onDragCancel = {
-                                        livePercent = currentStoredPercent.toFloat()
-                                    },
-                                )
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
-                    )
-                }
-
-                val keyShape = RoundedCornerShape(5.dp)
-                val keyColor = MaterialTheme.colorScheme.surface
-                val actionColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                val rows = listOf(10, 9, 9)
-                for (count in rows) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(previewRowHeightDp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        repeat(count) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxSize()
-                                        .clip(keyShape)
-                                        .background(keyColor),
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(previewRowHeightDp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1.4f)
-                            .fillMaxSize()
-                            .clip(keyShape)
-                            .background(actionColor),
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clip(keyShape)
-                            .background(actionColor),
-                    )
-                    Box(
-                        Modifier
-                            .weight(4.2f)
-                            .fillMaxSize()
-                            .clip(keyShape)
-                            .background(keyColor),
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                            .clip(keyShape)
-                            .background(actionColor),
-                    )
-                    Box(
-                        Modifier
-                            .weight(1.8f)
-                            .fillMaxSize()
-                            .clip(keyShape)
-                            .background(actionColor),
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
             }
         }
 

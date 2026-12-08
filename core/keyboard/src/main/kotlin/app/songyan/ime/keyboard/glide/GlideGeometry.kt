@@ -62,22 +62,46 @@ object GlideGeometry {
             return if (idx in 0 until KEY_COUNT) centers[idx] else null
         }
 
-        /** Returns keys within [maxDistKeys] key-widths of `(x, y)`, closest first. */
+        /**
+         * Returns keys within [maxDistKeys] key-widths of `(x, y)`, closest first.
+         *
+         * Counts up to [limit] distinct physical key positions so multi-letter layouts (14-key,
+         * 18-key, 9-key) keep all letters sharing each nearby physical key without truncating.
+         */
         fun nearbyKeys(
             x: Float,
             y: Float,
             maxDistKeys: Float = 1.45f,
             limit: Int = 5,
         ): List<Pair<Char, Float>> {
-            val hits = ArrayList<Pair<Char, Float>>(6)
+            val hits = ArrayList<Pair<GlideKeyCenter, Float>>(12)
             for (k in allKeys) {
                 val dx = (x - k.x) / keyWidth
                 val dy = (y - k.y) / keyHeight
                 val d = hypot(dx, dy)
-                if (d <= maxDistKeys) hits.add(k.ch to d)
+                if (d <= maxDistKeys) hits.add(k to d)
             }
             hits.sortBy { it.second }
-            return if (hits.size > limit) hits.subList(0, limit) else hits
+            val result = ArrayList<Pair<Char, Float>>(limit * 2)
+            var distinctPositions = 0
+            var lastX = Float.NaN
+            var lastY = Float.NaN
+            val maxLetters = (limit * 3).coerceAtMost(14)
+            for ((k, d) in hits) {
+                val samePos =
+                    !lastX.isNaN() &&
+                        kotlin.math.abs(k.x - lastX) <= keyWidth * 0.05f &&
+                        kotlin.math.abs(k.y - lastY) <= keyHeight * 0.05f
+                if (!samePos) {
+                    if (distinctPositions >= limit) break
+                    distinctPositions++
+                    lastX = k.x
+                    lastY = k.y
+                }
+                if (result.size >= maxLetters) break
+                result.add(k.ch to d)
+            }
+            return result
         }
 
         /** Normalized distance in key units between point `(x, y)` and key [ch]. */

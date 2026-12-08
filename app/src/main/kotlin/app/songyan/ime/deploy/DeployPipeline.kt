@@ -603,12 +603,15 @@ class DeployPipeline(
             return RequestStatus(RequestState.SUCCEEDED, problem = UP_TO_DATE)
         }
         val hasLocalDict = hotwordsStore.syncedDictFileOrNull() != null
+        val hasLocalEnDict = hotwordsStore.syncedEnDictFileOrNull() != null
+        val enIntact = initial.enDictSha256 == null || hasLocalEnDict
         val now = System.currentTimeMillis()
         return when (
             val outcome =
                 hotwordsFetcher.fetchIfNewer(
                     currentDictSha256 = if (hasLocalDict) initial.dictSha256 else null,
-                    currentEtag = if (hasLocalDict) initial.etag else null,
+                    currentEtag = if (hasLocalDict && enIntact) initial.etag else null,
+                    currentEnDictSha256 = if (hasLocalEnDict) initial.enDictSha256 else null,
                     cancelled = cancelled,
                 )
         ) {
@@ -624,15 +627,17 @@ class DeployPipeline(
             is HotwordsFetchOutcome.Updated -> {
                 val previousState = hotwordsStore.read()
                 val previousDictBytes = hotwordsStore.syncedDictFileOrNull()?.readBytes()
+                val previousEnDictBytes = hotwordsStore.syncedEnDictFileOrNull()?.readBytes()
                 val next =
                     previousState.copy(
                         updatedAt = outcome.manifest.updatedAt,
-                        entryCount = outcome.manifest.entryCount,
+                        entryCount = outcome.manifest.totalEntryCount,
                         dictSha256 = outcome.manifest.dictSha256,
+                        enDictSha256 = outcome.manifest.enDictSha256,
                         etag = outcome.etag ?: previousState.etag,
                         lastCheckedAtMs = now,
                     )
-                hotwordsStore.writeSyncedDict(outcome.dictBytes, next)
+                hotwordsStore.writeSyncedDict(outcome.dictBytes, next, outcome.enDictBytes)
                 val activeSourceId = publisher.readActive()?.sourceId
                 val activeManifest = activeSourceId?.let { catalog.read(it) }
                 if (activeManifest != null &&
@@ -643,9 +648,10 @@ class DeployPipeline(
                     if (status.state != RequestState.SUCCEEDED) {
                         // Roll back so a failed deploy does not leave stale metadata claiming up-to-date.
                         if (previousDictBytes != null) {
-                            hotwordsStore.writeSyncedDict(previousDictBytes, previousState)
+                            hotwordsStore.writeSyncedDict(previousDictBytes, previousState, previousEnDictBytes)
                         } else {
                             hotwordsStore.syncedDictFileOrNull()?.delete()
+                            hotwordsStore.syncedEnDictFileOrNull()?.delete()
                             hotwordsStore.write(previousState)
                         }
                     }

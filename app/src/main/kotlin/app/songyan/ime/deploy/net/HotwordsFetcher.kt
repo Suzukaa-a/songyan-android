@@ -18,6 +18,7 @@ sealed interface HotwordsFetchOutcome {
         val manifest: HotwordsContract.Manifest,
         val dictBytes: ByteArray,
         val etag: String?,
+        val enDictBytes: ByteArray? = null,
     ) : HotwordsFetchOutcome
 
     data class Failed(
@@ -65,6 +66,7 @@ class HotwordsFetcher(
     fun fetchIfNewer(
         currentDictSha256: String?,
         currentEtag: String?,
+        currentEnDictSha256: String? = null,
         cancelled: () -> Boolean = { false },
     ): HotwordsFetchOutcome {
         if (!anchors.configured) {
@@ -83,7 +85,8 @@ class HotwordsFetcher(
             val manifestUri = runCatching { URI("$base/${HotwordsContract.MANIFEST_FILENAME}") }.getOrNull() ?: continue
             if (requireHttps && !manifestUri.scheme.equals("https", ignoreCase = true)) continue
 
-            val attempt = tryBaseUrl(base, manifestUri, currentDictSha256, currentEtag, cancelled)
+            val attempt =
+                tryBaseUrl(base, manifestUri, currentDictSha256, currentEnDictSha256, currentEtag, cancelled)
             when (attempt) {
                 is HotwordsFetchOutcome.NotModified,
                 is HotwordsFetchOutcome.Updated,
@@ -102,6 +105,7 @@ class HotwordsFetcher(
         base: String,
         manifestUri: URI,
         currentDictSha256: String?,
+        currentEnDictSha256: String?,
         currentEtag: String?,
         cancelled: () -> Boolean,
     ): HotwordsFetchOutcome {
@@ -138,9 +142,16 @@ class HotwordsFetcher(
                     it.message ?: "manifest signature invalid",
                 )
             }
-        if (!currentDictSha256.isNullOrBlank() &&
-            currentDictSha256.equals(manifest.dictSha256, ignoreCase = true)
-        ) {
+        val zhUnchanged =
+            !currentDictSha256.isNullOrBlank() &&
+                currentDictSha256.equals(manifest.dictSha256, ignoreCase = true)
+        val enUnchanged =
+            manifest.enDictSha256 == null ||
+                (
+                    !currentEnDictSha256.isNullOrBlank() &&
+                        currentEnDictSha256.equals(manifest.enDictSha256, ignoreCase = true)
+                )
+        if (zhUnchanged && enUnchanged) {
             return HotwordsFetchOutcome.NotModified(manifestEtag ?: currentEtag)
         }
         if (cancelled()) {
@@ -171,9 +182,50 @@ class HotwordsFetcher(
                 "payload HTTP $gzStatus",
             )
         }
-        return when (val verified = HotwordsContract.verifyDownload(manifestBytes, gzBytes, anchors)) {
+
+        val enGzBytes: ByteArray? =
+            manifest.enFile?.let { enFile ->
+                if (cancelled()) {
+                    return HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.NETWORK, "cancelled")
+                }
+                val enUri =
+                    runCatching { URI("$base/$enFile") }.getOrNull()
+                        ?: return HotwordsFetchOutcome.Failed(
+                            HotwordsFetchOutcome.FailureKind.VERIFY,
+                            "invalid en payload file",
+                        )
+                val enResp =
+                    try {
+                        transport.get(enUri, null, HotwordsContract.MAX_GZ_BYTES)
+                    } catch (e: Exception) {
+                        return HotwordsFetchOutcome.Failed(
+                            HotwordsFetchOutcome.FailureKind.NETWORK,
+                            e.message ?: e.javaClass.simpleName,
+                        )
+                    }
+                val enStatus: Int
+                val enBody: ByteArray
+                enResp.use {
+                    enStatus = it.status
+                    enBody = it.bodyBytes
+                }
+                if (enStatus !in 200..299) {
+                    return HotwordsFetchOutcome.Failed(
+                        HotwordsFetchOutcome.FailureKind.NETWORK,
+                        "en payload HTTP $enStatus",
+                    )
+                }
+                enBody
+            }
+
+        return when (val verified = HotwordsContract.verifyDownload(manifestBytes, gzBytes, anchors, enGzBytes)) {
             is HotwordsContract.VerifyResult.Valid ->
-                HotwordsFetchOutcome.Updated(verified.manifest, verified.dictBytes, manifestEtag)
+                HotwordsFetchOutcome.Updated(
+                    verified.manifest,
+                    verified.dictBytes,
+                    manifestEtag,
+                    verified.enDictBytes,
+                )
 
             is HotwordsContract.VerifyResult.Invalid ->
                 HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.VERIFY, verified.reason)

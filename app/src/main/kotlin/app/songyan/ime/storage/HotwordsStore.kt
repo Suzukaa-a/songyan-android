@@ -16,6 +16,7 @@ data class HotwordsState(
     val updatedAt: String? = null,
     val entryCount: Int = 0,
     val dictSha256: String? = null,
+    val enDictSha256: String? = null,
     val etag: String? = null,
     val lastCheckedAtMs: Long = 0L,
 )
@@ -35,6 +36,7 @@ class HotwordsStore(
                 updatedAt = obj.optString("updatedAt", "").ifBlank { null },
                 entryCount = obj.optInt("entryCount", 0),
                 dictSha256 = obj.optString("dictSha256", "").ifBlank { null },
+                enDictSha256 = obj.optString("enDictSha256", "").ifBlank { null },
                 etag = obj.optString("etag", "").ifBlank { null },
                 lastCheckedAtMs = obj.optLong("lastCheckedAtMs", 0L),
             )
@@ -51,6 +53,7 @@ class HotwordsStore(
                 .put("updatedAt", state.updatedAt.orEmpty())
                 .put("entryCount", state.entryCount)
                 .put("dictSha256", state.dictSha256.orEmpty())
+                .put("enDictSha256", state.enDictSha256.orEmpty())
                 .put("etag", state.etag.orEmpty())
                 .put("lastCheckedAtMs", state.lastCheckedAtMs)
         writeAtomic(storage.hotwordsStateFile, obj.toString().toByteArray(Charsets.UTF_8))
@@ -59,20 +62,31 @@ class HotwordsStore(
     fun writeSyncedDict(
         dictBytes: ByteArray,
         state: HotwordsState,
+        enDictBytes: ByteArray? = null,
     ) {
         storage.hotwordsDir.mkdirs()
         writeAtomic(storage.hotwordsDictFile, dictBytes)
+        if (enDictBytes != null) {
+            writeAtomic(storage.hotwordsEnDictFile, enDictBytes)
+        } else if (storage.hotwordsEnDictFile.exists()) {
+            storage.hotwordsEnDictFile.delete()
+        }
         write(state)
     }
 
     fun syncedDictFileOrNull(): File? = storage.hotwordsDictFile.takeIf { it.isFile && it.length() > 0L }
+
+    fun syncedEnDictFileOrNull(): File? = storage.hotwordsEnDictFile.takeIf { it.isFile && it.length() > 0L }
 
     /** Compact revision tag folded into [app.songyan.ime.deploy.DeployOverlay.digest]. */
     fun overlayDigestTag(): String {
         val s = read()
         return when {
             !s.enabled -> "disabled"
-            storage.hotwordsDictFile.isFile -> "synced:${s.dictSha256.orEmpty()}:${storage.hotwordsDictFile.length()}"
+            storage.hotwordsDictFile.isFile -> {
+                val enLen = if (storage.hotwordsEnDictFile.isFile) storage.hotwordsEnDictFile.length() else 0L
+                "synced:${s.dictSha256.orEmpty()}:${storage.hotwordsDictFile.length()}:${s.enDictSha256.orEmpty()}:$enLen"
+            }
             else -> "bundled"
         }
     }

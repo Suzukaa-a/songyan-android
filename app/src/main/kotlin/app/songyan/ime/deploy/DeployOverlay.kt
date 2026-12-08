@@ -124,6 +124,24 @@ internal class DeployOverlay(
                     }
                 }
             }
+            val enHwTarget = File(workDir, HotwordsContract.EN_DICT_RELATIVE_PATH)
+            if (!enHwTarget.exists()) {
+                when {
+                    !hwState.enabled -> {
+                        enHwTarget.parentFile?.mkdirs()
+                        enHwTarget.writeBytes(HotwordsContract.emptyEnStubDict())
+                        CompiledReuse.stampConfigTime(enHwTarget)
+                    }
+                    else -> {
+                        hotwordsStore.syncedEnDictFileOrNull()?.let { syncedEn ->
+                            enHwTarget.parentFile?.mkdirs()
+                            syncedEn.copyTo(enHwTarget, overwrite = true)
+                            CompiledReuse.stampConfigTime(enHwTarget)
+                            ensureEnHotwordsImported(sourceDir, workDir)
+                        }
+                    }
+                }
+            }
         }
         return configured
     }
@@ -153,6 +171,32 @@ internal class DeployOverlay(
                 target.writeText(patched, Charsets.UTF_8)
                 CompiledReuse.stampConfigTime(target)
             }
+        }
+    }
+
+    /**
+     * Backward-compatibility bridge for Songyan Pinyin packages (<= v1.0.5) whose `songyan_en.dict.yaml`
+     * does not yet list `- dicts/songyan_en_hotwords` under `import_tables`.
+     */
+    private fun ensureEnHotwordsImported(
+        sourceDir: File,
+        workDir: File,
+    ) {
+        val dictName = "songyan_en.dict.yaml"
+        val target = File(workDir, dictName)
+        if (target.exists()) return
+        val src = File(sourceDir, dictName)
+        if (!src.isFile) return
+        val raw = src.readText(Charsets.UTF_8)
+        if (raw.contains("dicts/songyan_en_hotwords")) return
+        val patched =
+            raw.replace(
+                Regex("(?m)^(\\s*-\\s*dicts/songyan_en\\s*)$"),
+                "$1\n  - dicts/songyan_en_hotwords",
+            )
+        if (patched != raw) {
+            target.writeText(patched, Charsets.UTF_8)
+            CompiledReuse.stampConfigTime(target)
         }
     }
 

@@ -170,6 +170,79 @@ class HotwordsManifestTest {
         val stub = HotwordsContract.emptyStubDict()
         assertEquals(0, HotwordsContract.countDictEntries(stub))
         assertTrue(stub.toString(Charsets.UTF_8).contains("name: dicts/songyan_hotwords"))
+        val enStub = HotwordsContract.emptyEnStubDict()
+        assertEquals(0, HotwordsContract.countDictEntries(enStub))
+        assertTrue(enStub.toString(Charsets.UTF_8).contains("name: dicts/songyan_en_hotwords"))
+    }
+
+    @Test
+    fun dualPayloadManifestVerifiesZhAndEnAndRejectsEnTamper() {
+        val kp =
+            java.security.KeyPairGenerator
+                .getInstance("Ed25519")
+                .generateKeyPair()
+        val rawPub =
+            kp.public.encoded
+                .takeLast(32)
+                .toByteArray()
+        val anchors = HotwordsContract.TrustAnchors("", Base64.getEncoder().encodeToString(rawPub))
+
+        val zhBytes =
+            "---\nname: dicts/songyan_hotwords\n...\n七日世界\tqi ri shi jie\t4000\n".toByteArray(Charsets.UTF_8)
+        val enBytes =
+            "---\nname: dicts/songyan_en_hotwords\n...\nComfyUI\tcomfyui\t3500\n".toByteArray(Charsets.UTF_8)
+        val zhGz = gzip(zhBytes)
+        val enGz = gzip(enBytes)
+
+        val unsigned =
+            """{"dict_sha256":"${HotwordsContract.sha256Hex(zhBytes)}",""" +
+                """"en_dict_sha256":"${HotwordsContract.sha256Hex(enBytes)}",""" +
+                """"en_entry_count":1,"en_file":"songyan_en_hotwords.dict.yaml.gz",""" +
+                """"en_gz_sha256":"${HotwordsContract.sha256Hex(enGz)}","en_gz_size_bytes":${enGz.size},""" +
+                """"entry_count":1,"file":"songyan_hotwords.dict.yaml.gz",""" +
+                """"gz_sha256":"${HotwordsContract.sha256Hex(zhGz)}","gz_size_bytes":${zhGz.size},""" +
+                """"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,""" +
+                """"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"""
+        val signer = java.security.Signature.getInstance("Ed25519")
+        signer.initSign(kp.private)
+        signer.update(unsigned.toByteArray(Charsets.UTF_8))
+        val sigB64 = Base64.getEncoder().encodeToString(signer.sign())
+        val signedManifest = unsigned.dropLast(1) + ""","ed25519_sig":"$sigB64"}"""
+        val manifestBytes = signedManifest.toByteArray(Charsets.UTF_8)
+
+        val ok = HotwordsContract.verifyDownload(manifestBytes, zhGz, anchors, enGz)
+        assertTrue("Expected Valid, got $ok", ok is HotwordsContract.VerifyResult.Valid)
+        val valid = ok as HotwordsContract.VerifyResult.Valid
+        assertEquals(2, valid.manifest.totalEntryCount)
+        assertTrue(valid.enDictBytes?.toString(Charsets.UTF_8)?.contains("ComfyUI") == true)
+
+        // Missing en payload when manifest declares en_file must fail closed
+        assertTrue(
+            HotwordsContract.verifyDownload(
+                manifestBytes,
+                zhGz,
+                anchors,
+                null,
+            ) is HotwordsContract.VerifyResult.Invalid,
+        )
+        // Tampered en payload must fail closed
+        val badEnGz = enGz.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }
+        assertTrue(
+            HotwordsContract.verifyDownload(
+                manifestBytes,
+                zhGz,
+                anchors,
+                badEnGz,
+            ) is HotwordsContract.VerifyResult.Invalid,
+        )
+    }
+
+    private fun gzip(bytes: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip
+            .GZIPOutputStream(out)
+            .use { it.write(bytes) }
+        return out.toByteArray()
     }
 
     @Test

@@ -176,4 +176,73 @@ class HotwordsFetcherTest {
             )
         assertEquals(HotwordsFetchOutcome.NotConfigured, fetcher.fetchIfNewer(null, null))
     }
+
+    @Test
+    fun dualPayloadDownloadsEnDictAndDetectsEnOnlyChange() {
+        val kp =
+            java.security.KeyPairGenerator
+                .getInstance("Ed25519")
+                .generateKeyPair()
+        val rawPub =
+            kp.public.encoded
+                .takeLast(32)
+                .toByteArray()
+        val edAnchors = HotwordsContract.TrustAnchors("", Base64.getEncoder().encodeToString(rawPub))
+
+        val zhBytes = "---\nname: dicts/songyan_hotwords\n...\n七日世界\tqi ri shi jie\t4000\n".toByteArray(Charsets.UTF_8)
+        val enBytes = "---\nname: dicts/songyan_en_hotwords\n...\nComfyUI\tcomfyui\t3500\n".toByteArray(Charsets.UTF_8)
+        val zhGz = gzip(zhBytes)
+        val enGz = gzip(enBytes)
+        val zhSha = HotwordsContract.sha256Hex(zhBytes)
+        val enSha = HotwordsContract.sha256Hex(enBytes)
+
+        val unsigned =
+            """{"dict_sha256":"$zhSha","en_dict_sha256":"$enSha","en_entry_count":1,""" +
+                """"en_file":"songyan_en_hotwords.dict.yaml.gz",""" +
+                """"en_gz_sha256":"${HotwordsContract.sha256Hex(enGz)}","en_gz_size_bytes":${enGz.size},""" +
+                """"entry_count":1,"file":"songyan_hotwords.dict.yaml.gz",""" +
+                """"gz_sha256":"${HotwordsContract.sha256Hex(zhGz)}","gz_size_bytes":${zhGz.size},""" +
+                """"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,""" +
+                """"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"""
+        val signer = java.security.Signature.getInstance("Ed25519")
+        signer.initSign(kp.private)
+        signer.update(unsigned.toByteArray(Charsets.UTF_8))
+        val sigB64 = Base64.getEncoder().encodeToString(signer.sign())
+        val signedManifest = (unsigned.dropLast(1) + ""","ed25519_sig":"$sigB64"}""").toByteArray(Charsets.UTF_8)
+
+        val transport =
+            HotwordsHttpTransport { uri, _, _ ->
+                when {
+                    uri.path.endsWith("hotwords-manifest.json") -> resp(200, signedManifest, etag = "\"v2\"")
+                    uri.path.endsWith("songyan_hotwords.dict.yaml.gz") -> resp(200, zhGz)
+                    uri.path.endsWith("songyan_en_hotwords.dict.yaml.gz") -> resp(200, enGz)
+                    else -> resp(404)
+                }
+            }
+        val fetcher =
+            HotwordsFetcher(
+                transport = transport,
+                baseUrls = listOf("https://mirror.example/hw"),
+                anchors = edAnchors,
+            )
+
+        // Even if zh SHA already matches, missing en SHA must still download update!
+        val updated = fetcher.fetchIfNewer(currentDictSha256 = zhSha, currentEtag = null, currentEnDictSha256 = null)
+        assertTrue("Expected Updated, got $updated", updated is HotwordsFetchOutcome.Updated)
+        val u = updated as HotwordsFetchOutcome.Updated
+        assertEquals(2, u.manifest.totalEntryCount)
+        assertTrue(u.enDictBytes?.toString(Charsets.UTF_8)?.contains("ComfyUI") == true)
+
+        // When both zh and en SHAs match, returns NotModified
+        val same = fetcher.fetchIfNewer(currentDictSha256 = zhSha, currentEtag = null, currentEnDictSha256 = enSha)
+        assertTrue("Expected NotModified, got $same", same is HotwordsFetchOutcome.NotModified)
+    }
+
+    private fun gzip(bytes: ByteArray): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip
+            .GZIPOutputStream(out)
+            .use { it.write(bytes) }
+        return out.toByteArray()
+    }
 }

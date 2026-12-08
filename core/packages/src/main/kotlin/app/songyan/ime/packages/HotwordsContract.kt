@@ -28,6 +28,7 @@ import java.util.zip.GZIPInputStream
  */
 object HotwordsContract {
     const val DICT_RELATIVE_PATH = "dicts/songyan_hotwords.dict.yaml"
+    const val EN_DICT_RELATIVE_PATH = "dicts/songyan_en_hotwords.dict.yaml"
     const val MANIFEST_FILENAME = "hotwords-manifest.json"
     const val MAX_MANIFEST_BYTES = 64 * 1024
     const val MAX_GZ_BYTES = 2 * 1024 * 1024
@@ -107,11 +108,18 @@ object HotwordsContract {
         @SerialName("dict_sha256") val dictSha256: String,
         @SerialName("gz_sha256") val gzSha256: String,
         @SerialName("gz_size_bytes") val gzSizeBytes: Int,
+        @SerialName("en_file") val enFile: String? = null,
+        @SerialName("en_entry_count") val enEntryCount: Int? = null,
+        @SerialName("en_dict_sha256") val enDictSha256: String? = null,
+        @SerialName("en_gz_sha256") val enGzSha256: String? = null,
+        @SerialName("en_gz_size_bytes") val enGzSizeBytes: Int? = null,
         @SerialName("min_scheme_version") val minSchemeVersion: String = "1.0.0",
         @SerialName("sig_algs") val sigAlgs: List<String> = emptyList(),
         @SerialName("mldsa65_sig") val mldsa65Sig: String? = null,
         @SerialName("ed25519_sig") val ed25519Sig: String? = null,
-    )
+    ) {
+        val totalEntryCount: Int get() = entryCount + (enEntryCount ?: 0)
+    }
 
     data class TrustAnchors(
         val mldsa65PublicKeyB64: String,
@@ -124,6 +132,7 @@ object HotwordsContract {
         data class Valid(
             val manifest: Manifest,
             val dictBytes: ByteArray,
+            val enDictBytes: ByteArray? = null,
         ) : VerifyResult
 
         data class Invalid(
@@ -139,6 +148,20 @@ object HotwordsContract {
         # Songyan Pinyin hotwords disabled by user.
         ---
         name: dicts/songyan_hotwords
+        version: "$versionDate"
+        sort: by_weight
+        use_preset_vocabulary: false
+        ...
+        """.trimIndent().plus("\n").toByteArray(Charsets.UTF_8)
+
+    /** Valid 0-entry English hotwords dictionary stub written when the user disables hotwords. */
+    fun emptyEnStubDict(versionDate: String = "disabled"): ByteArray =
+        """
+        # Rime dictionary
+        # encoding: utf-8
+        # Songyan Pinyin English hotwords disabled by user.
+        ---
+        name: dicts/songyan_en_hotwords
         version: "$versionDate"
         sort: by_weight
         use_preset_vocabulary: false
@@ -185,6 +208,20 @@ object HotwordsContract {
         if (manifest.file.contains("/") || manifest.file.contains("\\") || manifest.file.contains("..")) {
             return Result.failure(IllegalArgumentException("Unsafe manifest file name"))
         }
+        if (manifest.enFile != null) {
+            val ef = manifest.enFile
+            if (ef.isBlank() || ef.contains("/") || ef.contains("\\") || ef.contains("..")) {
+                return Result.failure(IllegalArgumentException("Unsafe manifest en_file name"))
+            }
+            val enGzSize = manifest.enGzSizeBytes
+            val enCount = manifest.enEntryCount
+            if (enGzSize == null || enGzSize <= 0 || enGzSize > MAX_GZ_BYTES || enCount == null || enCount < 0) {
+                return Result.failure(IllegalArgumentException("Invalid manifest English bounds"))
+            }
+            if (manifest.enDictSha256.isNullOrBlank() || manifest.enGzSha256.isNullOrBlank()) {
+                return Result.failure(IllegalArgumentException("Missing manifest English checksums"))
+            }
+        }
         if (!anchors.configured) {
             return Result.failure(IllegalStateException("Hotwords verification keys not configured"))
         }
@@ -230,34 +267,76 @@ object HotwordsContract {
         return Result.success(manifest)
     }
 
-    /** Verifies both [manifestJsonBytes] and the downloaded gzipped dictionary [gzBytes]. */
+    /** Verifies [manifestJsonBytes], the primary gzipped dictionary [gzBytes], and optional [enGzBytes]. */
     fun verifyDownload(
         manifestJsonBytes: ByteArray,
         gzBytes: ByteArray,
         anchors: TrustAnchors,
+        enGzBytes: ByteArray? = null,
     ): VerifyResult {
         val manifest =
             parseAndVerifyManifest(manifestJsonBytes, anchors).getOrElse {
                 return VerifyResult.Invalid(it.message ?: "Manifest verification failed")
             }
-        if (gzBytes.size != manifest.gzSizeBytes) {
-            return VerifyResult.Invalid("Downloaded size mismatch")
+        val dictBytes =
+            verifySingleBlob(
+                gzBytes = gzBytes,
+                expectedGzSize = manifest.gzSizeBytes,
+                expectedGzSha256 = manifest.gzSha256,
+                expectedDictSha256 = manifest.dictSha256,
+                expectedEntryCount = manifest.entryCount,
+                label = "zh",
+            ).getOrElse { return VerifyResult.Invalid(it.message ?: "Dictionary verification failed") }
+
+        val enDictBytes =
+            if (manifest.enFile != null) {
+                val rawEnGz =
+                    enGzBytes
+                        ?: return VerifyResult.Invalid("Missing English hotwords payload declared by manifest")
+                verifySingleBlob(
+                    gzBytes = rawEnGz,
+                    expectedGzSize = manifest.enGzSizeBytes!!,
+                    expectedGzSha256 = manifest.enGzSha256!!,
+                    expectedDictSha256 = manifest.enDictSha256!!,
+                    expectedEntryCount = manifest.enEntryCount!!,
+                    label = "en",
+                ).getOrElse { return VerifyResult.Invalid(it.message ?: "English dictionary verification failed") }
+            } else {
+                null
+            }
+        return VerifyResult.Valid(manifest, dictBytes, enDictBytes)
+    }
+
+    private fun verifySingleBlob(
+        gzBytes: ByteArray,
+        expectedGzSize: Int,
+        expectedGzSha256: String,
+        expectedDictSha256: String,
+        expectedEntryCount: Int,
+        label: String,
+    ): Result<ByteArray> {
+        if (gzBytes.size != expectedGzSize) {
+            return Result.failure(IllegalArgumentException("[$label] Downloaded size mismatch"))
         }
-        if (!sha256Hex(gzBytes).equals(manifest.gzSha256, ignoreCase = true)) {
-            return VerifyResult.Invalid("Downloaded gzip SHA-256 mismatch")
+        if (!sha256Hex(gzBytes).equals(expectedGzSha256, ignoreCase = true)) {
+            return Result.failure(SecurityException("[$label] Downloaded gzip SHA-256 mismatch"))
         }
         val dictBytes =
             runCatching { gunzipBounded(gzBytes, MAX_DICT_BYTES) }.getOrElse {
-                return VerifyResult.Invalid("Gzip decompression failed: ${it.message}")
+                return Result.failure(IllegalArgumentException("[$label] Gzip decompression failed: ${it.message}"))
             }
-        if (!sha256Hex(dictBytes).equals(manifest.dictSha256, ignoreCase = true)) {
-            return VerifyResult.Invalid("Dictionary SHA-256 mismatch")
+        if (!sha256Hex(dictBytes).equals(expectedDictSha256, ignoreCase = true)) {
+            return Result.failure(SecurityException("[$label] Dictionary SHA-256 mismatch"))
         }
         val actualCount = countDictEntries(dictBytes)
-        if (actualCount != manifest.entryCount) {
-            return VerifyResult.Invalid("Dictionary entry count mismatch ($actualCount != ${manifest.entryCount})")
+        if (actualCount != expectedEntryCount) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "[$label] Dictionary entry count mismatch ($actualCount != $expectedEntryCount)",
+                ),
+            )
         }
-        return VerifyResult.Valid(manifest, dictBytes)
+        return Result.success(dictBytes)
     }
 
     /** Produces the exact compact sorted-key UTF-8 JSON signed by Python (`sort_keys=True, separators=(',',':')`). */

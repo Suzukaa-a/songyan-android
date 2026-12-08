@@ -129,6 +129,12 @@ internal class GlideTrail(
         visTime[0] = timeMs
     }
 
+    /** Non-destructive snapshot of the in-progress raw trajectory for live candidate preview. */
+    fun snapshot(): List<GlidePoint> {
+        if (rawCount < 2) return emptyList()
+        return List(rawCount) { i -> GlidePoint(rawX[i], rawY[i], rawTime[i]) }
+    }
+
     fun add(
         x: Float,
         y: Float,

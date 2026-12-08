@@ -551,6 +551,34 @@ class InputSession(
     }
 
     /**
+     * Replaces the entire uncommitted raw input buffer in one atomic engine step (used by live
+     * glide preview so candidates update smoothly while sliding with a single compose + LM pass).
+     */
+    suspend fun replaceRawInput(fullText: String): Boolean {
+        if (!inputAvailable() || mode == InputMode.ENGLISH || snapshot.isAsciiMode) return false
+        if (fullText.isEmpty()) {
+            if (!snapshot.isComposing) return true
+            try {
+                apply(engine.cancelComposition())
+                return true
+            } catch (error: EngineBackendError) {
+                onError?.invoke(error)
+                return false
+            }
+        }
+        if (snapshot.isComposing && snapshot.preeditSelStart != 0) return false
+        val updated =
+            try {
+                engine.setRawInput(fullText)
+            } catch (error: EngineBackendError) {
+                onError?.invoke(error)
+                return false
+            } ?: return false
+        apply(updated)
+        return true
+    }
+
+    /**
      * Removes [count] trailing raw input characters in one atomic engine step (or clears the
      * composition when [count] covers the whole buffer), avoiding N separate LM reranks on undo.
      */

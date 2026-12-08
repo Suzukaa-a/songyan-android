@@ -274,16 +274,47 @@ class KeyboardView(
     /** Sliding sideways over any key moves the cursor while nothing is being typed (a user choice). */
     var cursorSwipeAnywhere = false
 
-    /** Glide / swipe typing across 26-key letter keys (mutually exclusive with [cursorSwipeAnywhere]). */
+    /** Glide / swipe typing across letter keys (mutually exclusive with [cursorSwipeAnywhere]). */
     var glideTypingEnabled = false
         set(value) {
             if (field == value) return
             field = value
-            if (!value) glideTrail.cancel()
+            if (!value) {
+                var wasGliding = false
+                for (i in pointers.size() - 1 downTo 0) {
+                    val press = pointers.valueAt(i)
+                    if (press.gliding) {
+                        press.gliding = false
+                        pointers.removeAt(i)
+                        wasGliding = true
+                    }
+                }
+                glideTrail.cancel()
+                activeGlideCenters = emptyList()
+                if (wasGliding) {
+                    onGlideCancel()
+                    invalidate()
+                }
+            }
         }
 
     /** Zero-GC comet-ribbon trail drawn over keys during and right after a glide gesture. */
     internal val glideTrail = GlideTrail(density)
+
+    /** Called once when a touch promotes into an active glide gesture. */
+    var onGlideBegin: () -> Unit = {}
+
+    /** Throttled in-progress glide trajectory for live candidate preview while sliding. */
+    var onGlideUpdate: (points: List<GlidePoint>, keyCenters: List<GlideKeyCenter>) -> Unit = { _, _ -> }
+
+    /** Called when an in-progress glide gesture is cancelled without lifting cleanly. */
+    var onGlideCancel: () -> Unit = {}
+
+    /** Timestamp (uptimeMillis) of the last live glide preview dispatch. */
+    internal var lastGlidePreviewAt: Long = 0L
+
+    /** Cached key centers for the active glide stroke (avoids rebuilding on every move tick). */
+    internal var activeGlideCenters: List<GlideKeyCenter> = emptyList()
 
     /** Completed glide trajectory and current letter key centers for geometric decoding. */
     var onGlideFinish: (points: List<GlidePoint>, keyCenters: List<GlideKeyCenter>) -> Unit = { _, _ -> }

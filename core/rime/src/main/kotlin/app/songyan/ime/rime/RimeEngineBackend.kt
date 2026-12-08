@@ -301,6 +301,7 @@ class RimeEngineBackend(
     override suspend fun setRawInput(input: String): EngineSnapshot? {
         val snapshot =
             try {
+                if (engine.snapshot.value.hasPredictionComposition) dismissPrediction()
                 engine.setRawInput(input)
             } catch (e: RimeException) {
                 throw e.asBackendError()

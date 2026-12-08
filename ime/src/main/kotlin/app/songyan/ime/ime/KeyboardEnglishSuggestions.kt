@@ -60,7 +60,7 @@ internal fun KeyboardController.englishSuggestionRow(
 ): EnglishSuggestionRow? {
     if (!englishSuggestionsActive(active) || snapshot.isComposing) return null
     val slots =
-        if (policy.suppressesPrediction) {
+        if (policy.suppressesPrediction || liveGlideEnglishActive) {
             emptyList()
         } else {
             ABCSuggestionSlots.enginePredictions(snapshot, EnglishSuggestionShaping.LIMIT)
@@ -147,6 +147,7 @@ internal fun KeyboardController.resetEnglishWord() {
     doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
     lastGlideEnglishCommit = null
     lastGlideStrokeLengths.clear()
+    cancelLiveGlidePreview()
     englishDocumentGeneration++
     englishWords.reset()
     englishQueryJob?.cancel()

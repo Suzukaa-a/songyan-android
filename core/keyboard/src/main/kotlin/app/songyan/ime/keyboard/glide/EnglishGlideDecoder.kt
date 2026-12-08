@@ -73,8 +73,8 @@ class EnglishGlideDecoder(
         val keyMap = GlideGeometry.KeyMap(keyCenters)
         val path = GlideGeometry.resample(points, keyMap) ?: return emptyList()
 
-        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.35f, limit = 4)
-        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.35f, limit = 4)
+        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.60f, limit = 5)
+        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.60f, limit = 5)
         if (startKeys.isEmpty() || endKeys.isEmpty()) return emptyList()
 
         // Scratch arrays reused across all candidate templates (zero GC churn inside scoring loop).
@@ -107,7 +107,7 @@ class EnglishGlideDecoder(
                     outShapeX = tplShapeX,
                     outShapeY = tplShapeY,
                 )
-            if (tplLen < 0f) return
+            if (tplLen < 0f || (tplLen <= 0f && path.totalLengthKeys > 0.5f)) return
             val geomCost =
                 GlideGeometry.templateCost(
                     path = path,
@@ -159,8 +159,8 @@ class EnglishGlideDecoder(
     }
 
     companion object {
-        private const val FREQ_WEIGHT = 0.22f
-        private const val MAX_ACCEPTED_COST = 2.65f
+        private const val FREQ_WEIGHT = 0.24f
+        private const val MAX_ACCEPTED_COST = 3.05f
         private const val LEXICON_RESOURCE = "/glide_en_lexicon.txt"
 
         private fun bucketIndex(norm: String): Int {

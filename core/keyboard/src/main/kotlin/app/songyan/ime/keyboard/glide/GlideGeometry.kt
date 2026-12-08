@@ -86,7 +86,7 @@ object GlideGeometry {
             var distinctPositions = 0
             var lastX = Float.NaN
             var lastY = Float.NaN
-            val maxLetters = (limit * 3).coerceAtMost(14)
+            val maxLetters = (limit * 2).coerceAtMost(10)
             for ((k, d) in hits) {
                 val samePos =
                     !lastX.isNaN() &&
@@ -198,7 +198,7 @@ object GlideGeometry {
      * Computes geometric cost (lower is better) between a user [path] and a candidate template.
      *
      * Combines:
-     * - Weighted Location distance (with 2.2x anchor weight on start and end points),
+     * - Weighted Location distance (with 1.8x anchor weight on start and end points),
      * - Shape distance (translation- and scale-invariant),
      * - Path-length ratio penalty (prevents short 2-key gestures matching sprawling multi-row words).
      */
@@ -219,8 +219,8 @@ object GlideGeometry {
             val lDist = hypot(ldx, ldy)
             val w =
                 when {
-                    i == 0 || i == SAMPLE_COUNT - 1 -> 2.4f
-                    i == 1 || i == SAMPLE_COUNT - 2 -> 1.5f
+                    i == 0 || i == SAMPLE_COUNT - 1 -> 1.8f
+                    i == 1 || i == SAMPLE_COUNT - 2 -> 1.35f
                     else -> 1.0f
                 }
             locSum += lDist * w
@@ -240,7 +240,7 @@ object GlideGeometry {
             } else {
                 0f
             }
-        return meanLoc * 1.15f + meanShape * 0.65f + lenRatio * 0.35f
+        return meanLoc * 0.90f + meanShape * 0.85f + lenRatio * 0.22f
     }
 
     /** Resamples an N-point polyline into [SAMPLE_COUNT] equidistant points, returning total arc length. */

@@ -138,6 +138,7 @@ internal suspend fun KeyboardController.dispatch(
         // Any key but a second space ends the double-space window.
         val spaceArmedAt = doubleSpaceArmedAt
         doubleSpaceArmedAt = DoubleSpacePeriod.NOT_ARMED
+        cancelLiveGlidePreview()
         when (action.type) {
             LayoutActionKind.GLOBE -> callbacks.inputMethods.switchToOther()
             LayoutActionKind.PAGE_SWITCH -> {
@@ -170,6 +171,10 @@ internal suspend fun KeyboardController.dispatch(
                 active?.discardComposition()
             }
             LayoutActionKind.BACKSPACE -> {
+                if (active?.snapshot?.isComposing == true && undoRailChoice(active)) {
+                    BackspaceTrace.record(BackspaceTrace.Event.RAIL_CHOICE_UNDONE, composing = true)
+                    return
+                }
                 if (tryUndoGlideOnBackspace(active)) {
                     BackspaceTrace.record(
                         BackspaceTrace.Event.EDITOR_DELETE,
@@ -181,21 +186,16 @@ internal suspend fun KeyboardController.dispatch(
                 if (active?.snapshot?.isComposing ==
                     true
                 ) {
-                    // The newest rail choice (a chosen reading, a locked spelling) is undone first.
-                    if (undoRailChoice(active)) {
-                        BackspaceTrace.record(BackspaceTrace.Event.RAIL_CHOICE_UNDONE, composing = true)
-                    } else {
-                        val before = active.snapshot
-                        active.tap(KeyAction.Backspace)
-                        BackspaceTrace.record(
-                            if (active.snapshot !== before) {
-                                BackspaceTrace.Event.ENGINE_DELETE
-                            } else {
-                                BackspaceTrace.Event.ENGINE_NO_CHANGE
-                            },
-                            composing = true,
-                        )
-                    }
+                    val before = active.snapshot
+                    active.tap(KeyAction.Backspace)
+                    BackspaceTrace.record(
+                        if (active.snapshot !== before) {
+                            BackspaceTrace.Event.ENGINE_DELETE
+                        } else {
+                            BackspaceTrace.Event.ENGINE_NO_CHANGE
+                        },
+                        composing = true,
+                    )
                 } else {
                     // A failed dismissal is reported by the session and must not swallow the delete;
                     // only an editor that changed meanwhile stops it.

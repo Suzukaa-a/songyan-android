@@ -58,8 +58,8 @@ class PinyinGlideDecoder(
         val keyMap = GlideGeometry.KeyMap(keyCenters)
         val path = GlideGeometry.resample(points, keyMap) ?: return emptyList()
 
-        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.35f, limit = 4)
-        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.35f, limit = 4)
+        val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = 1.60f, limit = 5)
+        val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = 1.60f, limit = 5)
         if (startKeys.isEmpty() || endKeys.isEmpty()) return emptyList()
 
         val m = GlideGeometry.SAMPLE_COUNT
@@ -104,7 +104,7 @@ class PinyinGlideDecoder(
                             tplShapeY = tplShapeY,
                             tplLengthKeys = tplLen,
                         )
-                    val totalGeom = geomCost + (sDist + eDist) * 0.45f
+                    val totalGeom = geomCost + (sDist + eDist) * 0.28f
                     if (totalGeom > MAX_PINYIN_COST) continue
                     val score = -totalGeom + entry.logFreq * FREQ_WEIGHT
                     scored.add(GlideCandidate(text = entry.code, score = score, syllableCount = entry.syllableCount))
@@ -262,7 +262,7 @@ class PinyinGlideDecoder(
                 )
             val sDist = keyMap.keyDistance(path.rawStartX, path.rawStartY, code.first())
             val eDist = keyMap.keyDistance(path.rawEndX, path.rawEndY, code.last())
-            val totalGeom = geomCost + (sDist + eDist) * 0.45f
+            val totalGeom = geomCost + (sDist + eDist) * 0.28f
             if (totalGeom <= MAX_PINYIN_COST) {
                 // OOV syllable sequences receive a modest prior below known lexicon words.
                 out.add(GlideCandidate(text = code, score = -totalGeom - OOV_PENALTY, syllableCount = meta.second))
@@ -301,7 +301,7 @@ class PinyinGlideDecoder(
     }
 
     companion object {
-        private const val FREQ_WEIGHT = 0.20f
+        private const val FREQ_WEIGHT = 0.25f
         private const val OOV_PENALTY = 0.25f
         private const val BEAM_WIDTH = 36
         private const val MAX_SYLLABLES = 4
@@ -310,7 +310,7 @@ class PinyinGlideDecoder(
         private const val LETTER_STEP_COST = 0.08f
         private const val SYLLABLE_PENALTY = 0.16f
         private const val RESCORE_LIMIT = 32
-        private const val MAX_PINYIN_COST = 2.55f
+        private const val MAX_PINYIN_COST = 2.95f
         private const val LEXICON_RESOURCE = "/glide_pinyin_lexicon.txt"
 
         private val rawBundledLexicon: List<RawLexiconEntry> by lazy { loadRawBundledLexicon() }

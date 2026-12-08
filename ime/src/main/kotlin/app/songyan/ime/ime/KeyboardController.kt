@@ -478,6 +478,14 @@ class KeyboardController(
     internal var committingRawEnter: Boolean = false
     internal var lastGlideEnglishCommit: LastGlideEnglishCommit? = null
     internal val lastGlideStrokeLengths = ArrayDeque<Int>()
+    internal var liveGlideBaseRawInput: String? = null
+    internal var liveGlideLastEncoded: String? = null
+    internal var liveGlideEnglishActive: Boolean = false
+    internal var liveGlideStrokeId: Long = 0L
+    internal var liveGlideActive: Boolean = false
+    internal var liveGlideCancelled: Boolean = false
+    internal var liveGlidePreviewJob: kotlinx.coroutines.Job? = null
+    internal var glideFinishInFlight: Int = 0
 
     /** Merges persisted English learning into memory without blocking the caller's thread. */
     fun loadEnglishMemory(snapshot: EnglishNextWordModel.Snapshot) {
@@ -696,7 +704,7 @@ class KeyboardController(
         cancelTier3PauseTrigger()
         if (retired || !ready) return
         if (policy.privateInput || policy.suppressesLearning || policy.ascii) return
-        if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return
+        if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0 || liveGlideActive) return
         val active = session ?: return
         if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
         if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
@@ -708,12 +716,18 @@ class KeyboardController(
             scope.launch {
                 delay(tier3PauseDelayMs)
                 if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) return@launch
-                if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return@launch
+                if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0 || liveGlideActive) return@launch
                 enqueue {
                     if (retired || !ready || keyEpoch != expectedEpoch || generation != expectedGeneration) {
                         return@enqueue
                     }
-                    if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0) return@enqueue
+                    if (queuedPresses > 0 ||
+                        queuedRepeats > 0 ||
+                        pendingHardwareKeys > 0 ||
+                        liveGlideActive
+                    ) {
+                        return@enqueue
+                    }
                     if (policy.privateInput || policy.suppressesLearning || policy.ascii) return@enqueue
                     val current = session.takeIf { ready } ?: return@enqueue
                     if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
@@ -923,6 +937,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
+        cancelLiveGlidePreview()
         val epoch = keyEpoch
         queuedPresses++
         syncPendingKeyCount()
@@ -952,6 +967,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
+        cancelLiveGlidePreview()
         val epoch = keyEpoch
         queuedRepeats++
         syncPendingKeyCount()
@@ -1120,6 +1136,11 @@ class KeyboardController(
 
     fun unbind() {
         cancelTier3PauseTrigger()
+        cancelLiveGlidePreview()
+        liveGlideCancelled = false
+        glideFinishInFlight = 0
+        lastGlideStrokeLengths.clear()
+        lastGlideEnglishCommit = null
         callbacks.swipeSelectEnd(false)
         generation++
         ready = false
@@ -1183,6 +1204,7 @@ class KeyboardController(
         // A voice take and its undo offer belong to the editor they were made in.
         voiceInput.onEditorChanged()
         generation++
+        glideFinishInFlight = 0
         // Reads queued under the old generation are dropped without running.
         candidates.abandonLoad()
         ready = false
@@ -1290,6 +1312,9 @@ class KeyboardController(
 
     fun discardComposition() {
         cancelTier3PauseTrigger()
+        cancelLiveGlidePreview()
+        lastGlideStrokeLengths.clear()
+        lastGlideEnglishCommit = null
         enqueue {
             kana12Reset()
             session?.discardComposition()
@@ -1315,6 +1340,7 @@ class KeyboardController(
         callbacks.swipeSelectEnd(false)
         inlineSuggestions.clear()
         generation++
+        glideFinishInFlight = 0
         keyEpoch++
         heldKeys.clear()
         pendingHardwareKeys = 0

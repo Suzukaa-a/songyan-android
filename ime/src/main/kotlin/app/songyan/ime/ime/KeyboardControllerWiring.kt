@@ -77,6 +77,15 @@ internal fun KeyboardController.wireViews() {
     keyboard.onTouchOffset = { ch, dxPct, dyPct ->
         recordTouchOffset(ch, dxPct, dyPct)
     }
+    keyboard.onGlideBegin = {
+        handleGlideBegin()
+    }
+    keyboard.onGlideUpdate = { points, keyCenters ->
+        handleGlideUpdate(points, keyCenters)
+    }
+    keyboard.onGlideCancel = {
+        handleGlideCancel()
+    }
     keyboard.onGlideFinish = { points, keyCenters ->
         candidates.dismissPopup()
         handleGlideFinish(points, keyCenters)
@@ -136,6 +145,8 @@ internal fun KeyboardController.wireViews() {
         enqueue {
             // A caret move is never the state the kana model predicted.
             kana12Reset()
+            cancelLiveGlidePreview()
+            lastGlideStrokeLengths.clear()
             val active = session.takeIf { ready }
             when {
                 active == null -> callbacks.moveCursor(delta)
@@ -328,13 +339,17 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
             )
         }
     }
-    bar.onCandidate = { choice ->
+    bar.onCandidate = onCandidate@{ choice ->
+        if (bar.suggestionRow && liveGlideEnglishActive) return@onCandidate
         cancelTier3PauseTrigger()
+        cancelLiveGlidePreview()
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow
         enqueue {
             // Every candidate selection ends the composition the kana model claimed a tail of.
             kana12Reset()
+            cancelLiveGlidePreview()
+            lastGlideStrokeLengths.clear()
             if (suggested) {
                 if (panelSearch !=
                     null
@@ -373,6 +388,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
                     }
                 }
             if (target != null && !(policy.suppressesPrediction && active.snapshot.isPrediction)) {
+                cancelLiveGlidePreview()
                 lastGlideStrokeLengths.clear()
                 selectingCandidate = true
                 try {
@@ -408,6 +424,8 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
             // commitText replaces that region; clearing the engine composition first would make
             // finishComposingText publish the half-typed spelling as real text.
             kana12Reset()
+            cancelLiveGlidePreview()
+            lastGlideStrokeLengths.clear()
             callbacks.commit(pick.text, false)
             active?.discardComposition()
             render()

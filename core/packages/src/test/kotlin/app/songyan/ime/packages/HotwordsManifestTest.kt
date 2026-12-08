@@ -171,4 +171,13 @@ class HotwordsManifestTest {
         assertEquals(0, HotwordsContract.countDictEntries(stub))
         assertTrue(stub.toString(Charsets.UTF_8).contains("name: dicts/songyan_hotwords"))
     }
+
+    @Test
+    fun defaultTrustAnchorsAreConfiguredWithValidKeyLengths() {
+        val anchors = HotwordsContract.defaultTrustAnchors
+        assertTrue(anchors.mldsa65PublicKeyB64.isNotBlank())
+        assertTrue(anchors.ed25519PublicKeyB64.isNotBlank())
+        assertEquals(1952, Base64.getDecoder().decode(anchors.mldsa65PublicKeyB64).size)
+        assertEquals(32, Base64.getDecoder().decode(anchors.ed25519PublicKeyB64).size)
+    }
 }

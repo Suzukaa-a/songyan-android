@@ -162,13 +162,34 @@ class KeyboardSettingsPanelDeviceTest {
             host.start()
             host.openPanel()
             host.tile(R.string.ime_qs_key_height)
-            host.tap(host.string(R.string.ime_qs_height_tall), KeyboardSettingsPanelView::class.java)
-            assertEquals("tall", host.keyHeightFlow.value)
-            assertTrue(host.await { KeyboardGeometry.keyHeight == KeyHeight.TALL })
-            host.tile(R.string.ime_qs_key_height)
-            host.tap(host.string(R.string.ime_qs_height_compact), KeyboardSettingsPanelView::class.java)
-            assertTrue(host.await { KeyboardGeometry.keyHeight == KeyHeight.COMPACT })
-            assertEquals("compact", host.keyHeightFlow.value)
+            assertTrue(
+                "expected live height resize overlay visible",
+                host.await {
+                    host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.VISIBLE }
+                },
+            )
+            // Dragging upward on the live overlay increases keyboard height and commits on finish.
+            host.main {
+                val overlay = host.controller.heightResizeOverlay
+                val down = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 200f, 300f, 0)
+                val move = android.view.MotionEvent.obtain(0L, 50L, android.view.MotionEvent.ACTION_MOVE, 200f, 160f, 0)
+                val up = android.view.MotionEvent.obtain(0L, 80L, android.view.MotionEvent.ACTION_UP, 200f, 160f, 0)
+                overlay.onTouchEvent(down)
+                overlay.onTouchEvent(move)
+                overlay.onTouchEvent(up)
+                down.recycle()
+                move.recycle()
+                up.recycle()
+                overlay.finish()
+            }
+            assertTrue(
+                "expected taller height after upward drag, got ${KeyboardGeometry.keyHeight}",
+                host.await { KeyboardGeometry.keyHeight.percent > KeyHeight.DEFAULT_PERCENT },
+            )
+            assertTrue(
+                "expected stored height percent, got ${host.keyHeightFlow.value}",
+                host.await { (host.keyHeightFlow.value.toIntOrNull() ?: 0) > KeyHeight.DEFAULT_PERCENT },
+            )
             KeyboardGeometry.keyHeight = KeyHeight.DEFAULT
         }
 
@@ -197,7 +218,7 @@ class KeyboardSettingsPanelDeviceTest {
         withHost { host ->
             host.start()
             host.openPanel()
-            host.tile(R.string.ime_qs_key_height)
+            host.tile(R.string.ime_qs_appearance)
             assertTrue(host.main2 { host.controller.closePanels() })
             assertNotNull(host.findOrNullOnMain(KeyboardSettingsPanelView::class.java))
             assertTrue(

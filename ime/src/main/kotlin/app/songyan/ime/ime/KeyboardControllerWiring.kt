@@ -142,10 +142,10 @@ internal fun KeyboardController.wireViews() {
         // so a letter can be fixed in the middle ("lu'di" to "lue'di") without retyping; the caret
         // stops at either end rather than confirming the composition. Otherwise it moves the
         // editor's caret.
+        cancelLiveGlidePreview()
         enqueue {
             // A caret move is never the state the kana model predicted.
             kana12Reset()
-            cancelLiveGlidePreview()
             lastGlideStrokeLengths.clear()
             val active = session.takeIf { ready }
             when {
@@ -342,13 +342,13 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
     bar.onCandidate = onCandidate@{ choice ->
         if (bar.suggestionRow && liveGlideEnglishActive) return@onCandidate
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview()
+        cancelLiveGlidePreview(revertRimePreview = false)
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow
         enqueue {
             // Every candidate selection ends the composition the kana model claimed a tail of.
             kana12Reset()
-            cancelLiveGlidePreview()
+            cancelLiveGlidePreview(revertRimePreview = false)
             lastGlideStrokeLengths.clear()
             if (suggested) {
                 if (panelSearch !=
@@ -424,7 +424,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
             // commitText replaces that region; clearing the engine composition first would make
             // finishComposingText publish the half-typed spelling as real text.
             kana12Reset()
-            cancelLiveGlidePreview()
+            cancelLiveGlidePreview(revertRimePreview = false)
             lastGlideStrokeLengths.clear()
             callbacks.commit(pick.text, false)
             active?.discardComposition()

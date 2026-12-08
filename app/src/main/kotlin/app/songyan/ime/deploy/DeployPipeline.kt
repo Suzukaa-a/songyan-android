@@ -618,6 +618,7 @@ class DeployPipeline(
                     // otherwise a 304 Not Modified would skip downloading the newly added English hotwords.
                     currentEtag = if (hasCompleteDualCache) initial.etag else null,
                     currentEnDictSha256 = if (hasLocalEnDict) initial.enDictSha256 else null,
+                    currentUpdatedAt = initial.updatedAt,
                     cancelled = cancelled,
                 )
         ) {
@@ -652,13 +653,23 @@ class DeployPipeline(
                 ) {
                     val status = published(coordinator.redeployActive())
                     if (status.state != RequestState.SUCCEEDED) {
-                        // Roll back so a failed deploy does not leave stale metadata claiming up-to-date.
+                        // Roll back only payload metadata so concurrent user preference toggles
+                        // (enabled / autoSyncEnabled / wifiOnly) are never overwritten.
+                        val rolledBack =
+                            hotwordsStore.read().copy(
+                                updatedAt = previousState.updatedAt,
+                                entryCount = previousState.entryCount,
+                                dictSha256 = previousState.dictSha256,
+                                enDictSha256 = previousState.enDictSha256,
+                                etag = previousState.etag,
+                                lastCheckedAtMs = previousState.lastCheckedAtMs,
+                            )
                         if (previousDictBytes != null) {
-                            hotwordsStore.writeSyncedDict(previousDictBytes, previousState, previousEnDictBytes)
+                            hotwordsStore.writeSyncedDict(previousDictBytes, rolledBack, previousEnDictBytes)
                         } else {
                             hotwordsStore.syncedDictFileOrNull()?.delete()
                             hotwordsStore.syncedEnDictFileOrNull()?.delete()
-                            hotwordsStore.write(previousState)
+                            hotwordsStore.write(rolledBack)
                         }
                     }
                     status

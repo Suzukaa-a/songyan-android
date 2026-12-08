@@ -94,6 +94,53 @@ class CandidatePagesTest {
     }
 
     @Test
+    fun expandedFillLoadsPastTheLastVisibleRowSoWideScreensDoNotStallHalfEmpty() {
+        // Expanded grid on a wide screen: 6 visible rows of 44 dp (264 dp viewport), fillMargin = 44 dp.
+        val rowPitch = 44f
+        val lookAhead = rowPitch * 2
+        // When a single candidate lands on row 6 (contentExtent == 264 dp), row 6 is mostly blank
+        // and maxScroll() is 0; automatic fill must keep loading until row 7 starts (308 dp).
+        assertTrue(
+            loadMoreDue(
+                visibleEnd = 264f,
+                contentExtent = 264f,
+                lookAhead = lookAhead,
+                userBrowsing = false,
+                fillMargin = rowPitch,
+            ),
+        )
+        // Once row 7 starts below the viewport (308 dp), row 6 is completely full and scrollable.
+        assertFalse(
+            loadMoreDue(
+                visibleEnd = 264f,
+                contentExtent = 308f,
+                lookAhead = lookAhead,
+                userBrowsing = false,
+                fillMargin = rowPitch,
+            ),
+        )
+        // If viewport is 270 dp (row 7 peeks 6 dp at the bottom), keep loading until row 8 starts.
+        assertTrue(
+            loadMoreDue(
+                visibleEnd = 270f,
+                contentExtent = 308f,
+                lookAhead = lookAhead,
+                userBrowsing = false,
+                fillMargin = rowPitch,
+            ),
+        )
+        assertFalse(
+            loadMoreDue(
+                visibleEnd = 270f,
+                contentExtent = 352f,
+                lookAhead = lookAhead,
+                userBrowsing = false,
+                fillMargin = rowPitch,
+            ),
+        )
+    }
+
+    @Test
     fun laterCandidatesKeepTheirAbsoluteIndex() {
         val pages = CandidatePages()
         pages.update(snapshot(), browsable = true)

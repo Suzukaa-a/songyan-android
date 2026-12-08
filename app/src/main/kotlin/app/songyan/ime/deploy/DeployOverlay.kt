@@ -86,9 +86,10 @@ internal class DeployOverlay(
             val target = File(workDir, path)
             if (!target.exists()) link(file, target)
         }
-        stackOf(manifest)?.let { writeStack(sourceDir, manifest, it, workDir) }
         // Schema Settings Contract v1: write ONLY songyan_app_settings.yaml before librime compiles;
         // hand-edited <schema_id>.custom.yaml files are never touched and always override on top.
+        // Run hotwords overlay BEFORE writeStack so stacked custom dicts layer cleanly on top of
+        // any v1.0.5 hotwords import bridge copy instead of short-circuiting it.
         if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
             workDir.mkdirs()
             val yueAvailable =
@@ -143,6 +144,7 @@ internal class DeployOverlay(
                 }
             }
         }
+        stackOf(manifest)?.let { writeStack(sourceDir, manifest, it, workDir) }
         return configured
     }
 

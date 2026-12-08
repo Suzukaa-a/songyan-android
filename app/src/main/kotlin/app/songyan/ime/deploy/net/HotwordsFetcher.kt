@@ -67,6 +67,7 @@ class HotwordsFetcher(
         currentDictSha256: String?,
         currentEtag: String?,
         currentEnDictSha256: String? = null,
+        currentUpdatedAt: String? = null,
         cancelled: () -> Boolean = { false },
     ): HotwordsFetchOutcome {
         if (!anchors.configured) {
@@ -86,7 +87,15 @@ class HotwordsFetcher(
             if (requireHttps && !manifestUri.scheme.equals("https", ignoreCase = true)) continue
 
             val attempt =
-                tryBaseUrl(base, manifestUri, currentDictSha256, currentEnDictSha256, currentEtag, cancelled)
+                tryBaseUrl(
+                    base,
+                    manifestUri,
+                    currentDictSha256,
+                    currentEnDictSha256,
+                    currentEtag,
+                    currentUpdatedAt,
+                    cancelled,
+                )
             when (attempt) {
                 is HotwordsFetchOutcome.NotModified,
                 is HotwordsFetchOutcome.Updated,
@@ -107,6 +116,7 @@ class HotwordsFetcher(
         currentDictSha256: String?,
         currentEnDictSha256: String?,
         currentEtag: String?,
+        currentUpdatedAt: String?,
         cancelled: () -> Boolean,
     ): HotwordsFetchOutcome {
         val manifestResp =
@@ -142,6 +152,14 @@ class HotwordsFetcher(
                     it.message ?: "manifest signature invalid",
                 )
             }
+        val currentInstant = currentUpdatedAt?.let(HotwordsContract::parseUpdatedAt)
+        val incomingInstant = HotwordsContract.parseUpdatedAt(manifest.updatedAt)
+        if (currentInstant != null && incomingInstant != null && incomingInstant.isBefore(currentInstant)) {
+            return HotwordsFetchOutcome.Failed(
+                HotwordsFetchOutcome.FailureKind.VERIFY,
+                "manifest rollback rejected",
+            )
+        }
         val zhUnchanged =
             !currentDictSha256.isNullOrBlank() &&
                 currentDictSha256.equals(manifest.dictSha256, ignoreCase = true)

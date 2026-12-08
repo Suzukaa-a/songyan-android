@@ -88,11 +88,17 @@ internal fun KeyboardController.handleGlideBegin() {
     cancelTier3PauseTrigger()
 }
 
-/** Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets). */
-internal fun KeyboardController.cancelLiveGlidePreview() {
+/**
+ * Cancels any in-flight live glide preview (called on non-glide keys, candidate picks, or resets).
+ * When [revertRimePreview] is true and a Chinese live preview already mutated Rime's buffer,
+ * restores the pre-glide `rawInput` in FIFO order so non-rollover cancellations never leave
+ * half-glided input behind.
+ */
+internal fun KeyboardController.cancelLiveGlidePreview(revertRimePreview: Boolean = true) {
     if (!liveGlideActive && liveGlidePreviewJob == null && liveGlideBaseRawInput == null && !liveGlideEnglishActive) {
         return
     }
+    val base = liveGlideBaseRawInput
     if (liveGlideActive) liveGlideCancelled = true
     liveGlideStrokeId++
     liveGlideActive = false
@@ -101,6 +107,13 @@ internal fun KeyboardController.cancelLiveGlidePreview() {
     liveGlidePreviewJob = null
     liveGlideBaseRawInput = null
     liveGlideLastEncoded = null
+    if (revertRimePreview && base != null && !retired) {
+        enqueue {
+            val current = session.takeIf { ready } ?: return@enqueue
+            current.replaceRawInput(base)
+            render()
+        }
+    }
 }
 
 /**

@@ -77,6 +77,7 @@ internal fun EditorConnection.swipeSelectEnd(delete: Boolean) {
             BackspaceTrace.record(BackspaceTrace.Event.EDITOR_SWIPE_DELETED)
             selection.moved(start, start)
             forgetText()
+            onAfterEditorMutation?.invoke()
             return
         }
     }

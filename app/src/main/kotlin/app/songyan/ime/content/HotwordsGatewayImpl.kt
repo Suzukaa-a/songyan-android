@@ -98,7 +98,10 @@ internal class HotwordsGatewayImpl(
                     client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
                 val ok = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
                 if (!ok) {
-                    withContext(Dispatchers.IO) { store.write(previous) }
+                    withContext(Dispatchers.IO) {
+                        val current = store.read()
+                        store.write(current.copy(enabled = previous.enabled))
+                    }
                     return@withLock HotwordsActionResult.Failed(appContext.getString(R.string.features_error_save))
                 }
                 syncJobSchedule(next)
@@ -123,7 +126,7 @@ internal class HotwordsGatewayImpl(
 
     private fun syncJobSchedule(state: HotwordsState) {
         if (state.enabled && state.autoSyncEnabled) {
-            HotwordsSyncJobService.schedule(appContext, state.wifiOnly)
+            HotwordsSyncJobService.schedule(appContext, state.wifiOnly, replaceExisting = true)
         } else {
             HotwordsSyncJobService.cancel(appContext)
         }

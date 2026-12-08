@@ -184,6 +184,14 @@ object HotwordsContract {
         return count
     }
 
+    /** Parses a strict ISO-8601 timestamp with offset (`updated_at`) for rollback/downgrade protection. */
+    fun parseUpdatedAt(value: String): java.time.Instant? =
+        runCatching {
+            java.time.OffsetDateTime
+                .parse(value.trim())
+                .toInstant()
+        }.getOrNull()
+
     /** Parses and cryptographically verifies [manifestJsonBytes] before downloading the payload. */
     fun parseAndVerifyManifest(
         manifestJsonBytes: ByteArray,
@@ -201,6 +209,9 @@ object HotwordsContract {
                 ?: return Result.failure(IllegalArgumentException("Manifest missing required fields"))
         if (manifest.schemaVersion != 1 || manifest.id != "songyan_hotwords") {
             return Result.failure(IllegalArgumentException("Unsupported manifest version or id"))
+        }
+        if (parseUpdatedAt(manifest.updatedAt) == null) {
+            return Result.failure(IllegalArgumentException("Invalid manifest updated_at timestamp"))
         }
         if (manifest.gzSizeBytes <= 0 || manifest.gzSizeBytes > MAX_GZ_BYTES || manifest.entryCount < 0) {
             return Result.failure(IllegalArgumentException("Invalid manifest bounds"))

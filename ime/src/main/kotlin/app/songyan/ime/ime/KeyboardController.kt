@@ -271,6 +271,7 @@ class KeyboardController(
                 val height = KeyHeight.fromPercent(percent)
                 applyKeyHeight(height.wire)
                 scope.launch { preferences?.setKeyHeight(height.wire) }
+                syncBackOwnership()
             },
         )
 
@@ -831,6 +832,7 @@ class KeyboardController(
 
             override fun startHeightResize() {
                 heightResizeOverlay.show(KeyboardGeometry.keyHeight.percent)
+                syncBackOwnership()
             }
 
             override fun quickInsertState(): QuickInsertState =
@@ -1118,7 +1120,8 @@ class KeyboardController(
                 panels?.isShowing == true ||
                 keyboard.popupOpen ||
                 candidates.popupOpen ||
-                panelSearch != null,
+                panelSearch != null ||
+                heightResizeOverlay.visibility == View.VISIBLE,
         )
     }
 
@@ -1136,7 +1139,7 @@ class KeyboardController(
 
     fun unbind() {
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview()
+        cancelLiveGlidePreview(revertRimePreview = false)
         liveGlideCancelled = false
         glideFinishInFlight = 0
         lastGlideStrokeLengths.clear()
@@ -1312,7 +1315,7 @@ class KeyboardController(
 
     fun discardComposition() {
         cancelTier3PauseTrigger()
-        cancelLiveGlidePreview()
+        cancelLiveGlidePreview(revertRimePreview = false)
         lastGlideStrokeLengths.clear()
         lastGlideEnglishCommit = null
         enqueue {
@@ -1587,6 +1590,11 @@ class KeyboardController(
      * the menu or the expanded candidates. Returns whether anything was open.
      */
     fun closePanels(): Boolean {
+        if (heightResizeOverlay.visibility == View.VISIBLE) {
+            heightResizeOverlay.finish()
+            syncBackOwnership()
+            return true
+        }
         val popupClosed = keyboard.closePopup()
         val characterPopupClosed = candidates.dismissPopup()
         if (popupClosed || characterPopupClosed) {

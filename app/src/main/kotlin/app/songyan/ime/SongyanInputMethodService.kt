@@ -1248,16 +1248,12 @@ class SongyanInputMethodService : InputMethodService() {
     }
 
     /**
-     * Immediately reads the post-delete context before the next keystroke starts a composition,
-     * so deleting a committed word never leaves the deleted suffix in SongyanLM's context.
+     * Coalesces post-delete / cursor-move context reads off the hot key/repeat/swipe frame so
+     * held Backspace or spacebar cursor swipes never block the main thread on Binder IPC per tick.
      */
     private fun syncNeuralContextAfterDelete() {
         if (policy.privateInput || controller?.isComposing == true) return
-        cancelNeuralContextSync()
-        val beforeCursor = currentInputConnection?.getTextBeforeCursor(NEURAL_CONTEXT_WINDOW, 0)?.toString()
-        if (beforeCursor != null) {
-            runtime?.setNeuralContext(beforeCursor)
-        }
+        scheduleNeuralContextRead(delayMs = 40L)
     }
 
     /**

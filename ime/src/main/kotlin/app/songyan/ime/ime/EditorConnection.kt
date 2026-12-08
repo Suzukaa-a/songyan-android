@@ -544,16 +544,18 @@ class EditorConnection(
         val ic = connection() ?: return false
         if (keyEventEditor || composing || expected.isEmpty()) return false
         ic.beginBatchEdit()
+        var replaced = false
         try {
             if (ic.getSelectedText(0)?.toString() != expected) return false
             if (!ic.commitText(replacement, 1)) return false
             selection.forget()
             forgetText()
-            onAfterEditorMutation?.invoke()
-            return true
+            replaced = true
         } finally {
             ic.endBatchEdit()
         }
+        if (replaced) onAfterEditorMutation?.invoke()
+        return replaced
     }
 
     /** Whether the field is exactly [before], a bare caret, then [after]. */

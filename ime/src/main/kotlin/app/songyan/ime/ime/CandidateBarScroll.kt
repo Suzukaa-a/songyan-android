@@ -35,27 +35,37 @@ internal fun CandidateBarView.scrollTo(target: Float) {
  * Whether the next engine page is due at [visibleEnd] (where the viewport ends in content
  * coordinates) for content running to [contentExtent].
  *
- * A call caused by the view itself (a new list, a page that landed, a size change) only fills what
- * can be seen: it asks while the content still ends before the viewport does, so a list that already
- * runs past the viewport reads nothing off screen. A real scroll keeps the [lookAhead] lead, so the
- * page lands before the finger gets there.
+ * A call caused by the view itself (a new list, a page that landed, a size change) fills what can
+ * be seen plus [fillMargin]: for a collapsed strip [fillMargin] is 0 so it reads nothing off
+ * screen; for an expanded multi-row grid [fillMargin] is one row pitch so the bottom visible row is
+ * completely filled (never left mostly blank on a wide screen with `maxScroll() == 0`). A real
+ * scroll keeps the [lookAhead] lead, so the page lands before the finger gets there.
  */
 internal fun loadMoreDue(
     visibleEnd: Float,
     contentExtent: Float,
     lookAhead: Float,
     userBrowsing: Boolean,
-): Boolean = if (userBrowsing) visibleEnd >= contentExtent - lookAhead else visibleEnd > contentExtent
+    fillMargin: Float = 0f,
+): Boolean = if (userBrowsing) visibleEnd >= contentExtent - lookAhead else visibleEnd + fillMargin > contentExtent
 
 /**
  * Asks the owner for the next engine page the view can put to use: an automatic refresh (see
- * [loadMoreDue]) only fills the visible area, while a scroll, drag, fling or reveal by the user
- * reads [LOAD_AHEAD_ROWS] row heights ahead, along the strip or down the grid. A list that does not
- * even fill the viewport is filled at once either way.
+ * [loadMoreDue]) fills the visible area (plus one row in expanded mode so the last visible row on a
+ * wide screen is never left half-empty), while a scroll, drag, fling or reveal by the user reads
+ * [LOAD_AHEAD_ROWS] row heights ahead, along the strip or down the grid.
  */
 internal fun CandidateBarView.maybeLoadMore(userBrowsing: Boolean = false) {
     if (width <= 0 || entries.isEmpty() || !pages.hasMore) return
-    val nearEnd = loadMoreDue(scroll + viewportExtent(), contentExtent, barPx * LOAD_AHEAD_ROWS, userBrowsing)
+    val fillMargin = if (expanded) barPx + style.rowGapDp * density else 0f
+    val nearEnd =
+        loadMoreDue(
+            scroll + viewportExtent(),
+            contentExtent,
+            barPx * LOAD_AHEAD_ROWS,
+            userBrowsing,
+            fillMargin,
+        )
     val page = pages.nextRead(nearEnd) ?: return
     onLoadMore(listRevision, page)
 }

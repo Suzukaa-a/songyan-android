@@ -241,7 +241,8 @@ class KeyboardSettingsPanelView(
                 context.getString(
                     if (tile.enabled) optionLabel(tile.setting, tile.valueKey) else R.string.ime_qs_unavailable,
                 )
-            QuickSetting.KEY_HEIGHT, QuickSetting.APPEARANCE ->
+            QuickSetting.KEY_HEIGHT -> "${KeyHeight.resolve(tile.valueKey).percent}%"
+            QuickSetting.APPEARANCE ->
                 context.getString(optionLabel(tile.setting, tile.valueKey))
             QuickSetting.LAYOUT -> state.layoutName ?: context.getString(layoutName(tile.valueKey))
             QuickSetting.KEY_SOUND ->

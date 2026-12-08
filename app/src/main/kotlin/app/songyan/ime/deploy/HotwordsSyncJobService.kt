@@ -90,8 +90,10 @@ class HotwordsSyncJobService : JobService() {
         fun schedule(
             context: Context,
             wifiOnly: Boolean,
+            replaceExisting: Boolean = false,
         ): Boolean {
             val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
+            if (!replaceExisting && scheduler.getPendingJob(JOB_ID) != null) return true
             val network =
                 if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
             val info =

@@ -40,6 +40,7 @@
 
 ### 修复
 
+- 修复大屏展开多行候选时末行未填满且停止继续加载导致看似没有更多候选的问题，并修复在键盘高度拖动界面按返回键会直接收起整个键盘、快捷设置「键盘高度」未显示百分比，以及热词库同步与自定义词库叠加时的偶发冲突。
 - 修复删除已上屏文字或移动光标后，重新输入相同读音时候选异常的问题。
 - 修复在 Telegram 等聊天软件中点按发送后，刚发出的文字在输入框内短暂滞留卡顿的问题。
 - 修复切换深浅色模式后重置英文输入状态、连续输入大写字母误触大写锁定，以及无输入方案时点按键盘「设置」未直达「添加输入方案」的问题。
@@ -99,6 +100,7 @@
 
 ### Fixed
 
+- Fixed expanded multi-row candidates on large screens stopping before filling the bottom visible row (making it look like no more candidates exist), pressing Back during live keyboard height resize dismissing the whole keyboard, Quick Settings "Keyboard height" not showing the exact percentage, and edge-case conflicts between hotwords sync and stacked custom dictionaries.
 - Fixed unexpected candidates when retyping the same spelling right after deleting committed text or moving the cursor.
 - Fixed sent messages briefly lingering in the text field after tapping Send in chat apps such as Telegram.
 - Fixed toggling light/dark theme resetting English input mode, typing consecutive capitals accidentally triggering Caps Lock, and tapping Settings on the empty-keyboard banner not opening Add Input Scheme directly.

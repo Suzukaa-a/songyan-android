@@ -235,6 +235,24 @@ class HotwordsManifestTest {
                 badEnGz,
             ) is HotwordsContract.VerifyResult.Invalid,
         )
+
+        // Unsafe query/fragment/dot-prefix filenames must fail closed even if signed
+        for (unsafeName in listOf("a.gz?x=1", "a.gz#frag", ".hidden.gz", "../escape.gz")) {
+            val badUnsigned =
+                unsigned.replace(
+                    """"en_file":"songyan_en_hotwords.dict.yaml.gz"""",
+                    """"en_file":"$unsafeName"""",
+                )
+            val badSigner = java.security.Signature.getInstance("Ed25519")
+            badSigner.initSign(kp.private)
+            badSigner.update(badUnsigned.toByteArray(Charsets.UTF_8))
+            val badSig = Base64.getEncoder().encodeToString(badSigner.sign())
+            val badManifest = (badUnsigned.dropLast(1) + ""","ed25519_sig":"$badSig"}""").toByteArray(Charsets.UTF_8)
+            assertTrue(
+                "Expected $unsafeName to be rejected",
+                HotwordsContract.parseAndVerifyManifest(badManifest, anchors).isFailure,
+            )
+        }
     }
 
     private fun gzip(bytes: ByteArray): ByteArray {

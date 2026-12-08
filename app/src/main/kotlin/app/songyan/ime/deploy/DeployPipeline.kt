@@ -604,13 +604,19 @@ class DeployPipeline(
         }
         val hasLocalDict = hotwordsStore.syncedDictFileOrNull() != null
         val hasLocalEnDict = hotwordsStore.syncedEnDictFileOrNull() != null
-        val enIntact = initial.enDictSha256 == null || hasLocalEnDict
+        val hasCompleteDualCache =
+            hasLocalDict &&
+                hasLocalEnDict &&
+                !initial.dictSha256.isNullOrBlank() &&
+                !initial.enDictSha256.isNullOrBlank()
         val now = System.currentTimeMillis()
         return when (
             val outcome =
                 hotwordsFetcher.fetchIfNewer(
                     currentDictSha256 = if (hasLocalDict) initial.dictSha256 else null,
-                    currentEtag = if (hasLocalDict && enIntact) initial.etag else null,
+                    // Never send a cached ETag from a pre-English-hotwords sync (enDictSha256 == null):
+                    // otherwise a 304 Not Modified would skip downloading the newly added English hotwords.
+                    currentEtag = if (hasCompleteDualCache) initial.etag else null,
                     currentEnDictSha256 = if (hasLocalEnDict) initial.enDictSha256 else null,
                     cancelled = cancelled,
                 )

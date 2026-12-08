@@ -205,12 +205,12 @@ object HotwordsContract {
         if (manifest.gzSizeBytes <= 0 || manifest.gzSizeBytes > MAX_GZ_BYTES || manifest.entryCount < 0) {
             return Result.failure(IllegalArgumentException("Invalid manifest bounds"))
         }
-        if (manifest.file.contains("/") || manifest.file.contains("\\") || manifest.file.contains("..")) {
+        if (!isSafePayloadFilename(manifest.file)) {
             return Result.failure(IllegalArgumentException("Unsafe manifest file name"))
         }
         if (manifest.enFile != null) {
             val ef = manifest.enFile
-            if (ef.isBlank() || ef.contains("/") || ef.contains("\\") || ef.contains("..")) {
+            if (!isSafePayloadFilename(ef)) {
                 return Result.failure(IllegalArgumentException("Unsafe manifest en_file name"))
             }
             val enGzSize = manifest.enGzSizeBytes
@@ -410,6 +410,11 @@ object HotwordsContract {
 
     fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun isSafePayloadFilename(name: String): Boolean {
+        if (name.isEmpty() || name.startsWith(".") || name.contains("..")) return false
+        return name.all { c -> c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '.' || c == '_' || c == '-' }
+    }
 
     private fun gunzipBounded(
         gz: ByteArray,

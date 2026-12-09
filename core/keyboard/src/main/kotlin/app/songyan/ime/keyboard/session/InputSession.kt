@@ -389,6 +389,15 @@ class InputSession(
     suspend fun revalidateCurrentSchema() = revalidateCurrentSchemaImpl()
 
     /**
+     * Whether the engine's actual running schema matches what [sourceSchemaID] should run on
+     * [layout]. Returns true when the engine reports no schema id (stub backends in tests).
+     */
+    fun isEngineAligned(
+        layout: KeyboardLayoutKind,
+        sourceSchemaID: String = selectedSchemaID,
+    ): Boolean = isEngineAlignedImpl(layout, sourceSchemaID)
+
+    /**
      * Repairs a running layout the current schema's family cannot use, keeping the schema. Called on
      * editor start, where a stored pair can match the preference and still be a forbidden one.
      */

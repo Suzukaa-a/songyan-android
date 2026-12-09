@@ -15,38 +15,42 @@ import app.songyan.ime.layout.UserKeyboards
 
 internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean = false) {
     val backend = pendingBackend ?: return
-    if (session?.engine !== backend) {
-        session?.retire()
-        val created = InputSession(backend, layoutKind, resourceSet(backend))
-        session = created
-        created.onDispatchCommit =
-            { text ->
-                val delivered =
-                    dispatchGeneration == generation &&
-                        !retired &&
-                        !preparing &&
-                        callbacks.commit(text, selectingCandidate)
-                if (delivered) {
-                    deliveredCommits++
-                    noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate || committingRawEnter)
-                }
-                delivered
-            }
-        created.onUpdate = { if (dispatchGeneration == generation && !retired && !preparing) render() }
-        created.onMoveCursor = { if (dispatchGeneration == generation && !retired) callbacks.moveCursor(it) }
-        created.onError = { callbacks.error(it) }
-        created.confirmationTarget = { confirmationTargetOf(created) }
-    }
-    val active = session ?: return
+    val active: InputSession
     preparing = true
     try {
         readPreferences()
+        if (dispatchGeneration != generation || retired || pendingBackend !== backend) return
+        if (session?.engine !== backend) {
+            session?.retire()
+            val resources = resourceSet(backend)
+            val created = InputSession(backend, actualLayoutOf(backend, resources) ?: layoutKind, resources)
+            session = created
+            created.onDispatchCommit =
+                { text ->
+                    val delivered =
+                        dispatchGeneration == generation &&
+                            !retired &&
+                            !preparing &&
+                            callbacks.commit(text, selectingCandidate)
+                    if (delivered) {
+                        deliveredCommits++
+                        noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate || committingRawEnter)
+                    }
+                    delivered
+                }
+            created.onUpdate = { if (dispatchGeneration == generation && !retired && !preparing) render() }
+            created.onMoveCursor = { if (dispatchGeneration == generation && !retired) callbacks.moveCursor(it) }
+            created.onError = { callbacks.error(it) }
+            created.confirmationTarget = { confirmationTargetOf(created) }
+        }
+        active = session ?: return
         active.refresh()
         if (!keepComposition || !active.snapshot.isComposing) {
             check(active.discardComposition()) { "Engine composition could not be cleared" }
         }
         applyEditorMode(active, preserveUserMode = keepComposition)
         active.setAutomaticShift(automaticShift)
+        followDrawnFold(active)
         applyPreferences(active)
         // Also applies the saved scheme switches, so a change made in the settings app reaches this editor.
         active.reloadOptions()
@@ -142,6 +146,33 @@ internal fun KeyboardController.resourceSet(backend: EngineBackend): KeyboardRes
     )
 
 /**
+ * The layout shape [backend] is actually running right now, derived from its active schema id.
+ * Returns null when the backend reports no schema id (stub backends in tests). For a real engine
+ * this prevents a fresh session after an engine swap or view rebuild from claiming a folded layout
+ * while the engine is still running the 26-key source schema, or vice versa.
+ */
+internal fun actualLayoutOf(
+    backend: EngineBackend,
+    resources: KeyboardResourceSet?,
+): KeyboardLayoutKind? {
+    val running = backend.currentSnapshot().schemaID
+    if (running.isEmpty()) return null
+    val adapters = resources?.encodingAdapters ?: BuiltinTemplateSchemas.ADAPTERS
+    adapters.firstOrNull { it.schemaID == running }?.let { return it.layout }
+    if (KeyboardResourceSet.EncodingAdapter.isGeneratedID(running)) {
+        val count = running.substringAfterLast('_').substringBefore('u')
+        return when (count) {
+            "9" -> KeyboardLayoutKind.PHONE9
+            "14" -> KeyboardLayoutKind.MERGED14
+            "18" -> KeyboardLayoutKind.MERGED18
+            else -> KeyboardLayoutKind.QWERTY26
+        }
+    }
+    resources?.layoutEntries?.firstOrNull { it.schemaID == running }?.let { return it.layout }
+    return KeyboardLayoutKind.QWERTY26
+}
+
+/**
  * The fold of the layout the keyboard draws on its preferred shape, when that layout is not the
  * bundled one: the engine must run that grouping's companion (see [KeyboardResourceSet.folds]).
  * Other shapes draw their bundled layout, as the renderer does.
@@ -187,7 +218,9 @@ internal suspend fun KeyboardController.chooseKeyboard(keyboard: PublishedKeyboa
             active.selectLayout(keyboard.layout, keyboard.schemaID)
             syncSelection(active)
             updateSwipe(active)
-            active.layout == keyboard.layout && active.selectedSchemaID == keyboard.schemaID
+            active.layout == keyboard.layout &&
+                active.selectedSchemaID == keyboard.schemaID &&
+                active.isEngineAligned(keyboard.layout, keyboard.schemaID)
         } else {
             layoutKind = keyboard.layout
             schemaId = keyboard.schemaID

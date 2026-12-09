@@ -224,6 +224,30 @@ class KeyboardsScreenTest {
     }
 
     @Test
+    fun otherPackageInputMethodsWithoutAddedKeyboardsStayHidden() {
+        val songyan =
+            StoredSourceInfo(
+                id = "scheme-songyan",
+                name = "松烟拼音",
+                kind = StoredSourceKind.SCHEME,
+                inUse = false,
+                schemes =
+                    listOf(
+                        InstalledScheme("songyan_pinyin", "松烟拼音"),
+                        InstalledScheme("songyan_flypy", "松烟双拼·小鹤"),
+                    ),
+            )
+        stored =
+            UserKeyboards.Stored(
+                keyboards = listOf(k("songyan_pinyin:qwerty26#qwerty26")),
+                schemes = setOf("songyan_pinyin", "songyan_flypy"),
+            )
+        show(listOf(japanese), k("kagiroi:qwerty26"), otherSources = listOf(songyan))
+        compose.onNodeWithContentDescription(removeLabel("松烟拼音", str(R.string.layout_name_26))).assertExists()
+        compose.onNodeWithText("松烟双拼·小鹤").assertDoesNotExist()
+    }
+
+    @Test
     fun aShapeCodeSchemeShowsWhatPlain26LacksAndOffersTheBoardThatHasIt() {
         val letters = ('a'..'z').map { it.toString() }
         val wubi =

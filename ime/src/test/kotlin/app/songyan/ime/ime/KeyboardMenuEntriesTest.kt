@@ -208,4 +208,26 @@ class KeyboardMenuEntriesTest {
         assertEquals(2, twins.map { it.menuId }.toSet().size)
         assertEquals(true, twins.all { it.label.endsWith(" · Other") })
     }
+
+    @Test
+    fun otherPackageInputMethodsRespectUserKeyboardsList() {
+        val songyanPinyin = OtherInputMethod("scheme-songyan", "songyan_pinyin", "松烟拼音", "松烟拼音")
+        val songyanFlypy = OtherInputMethod("scheme-songyan", "songyan_flypy", "松烟双拼·小鹤", "松烟拼音")
+        val songyanZrm = OtherInputMethod("scheme-songyan", "songyan_double_pinyin", "松烟双拼·自然码", "松烟拼音")
+        val songyanMspy = OtherInputMethod("scheme-songyan", "songyan_mspy", "松烟双拼·微软", "松烟拼音")
+        val stored =
+            UserKeyboards.Stored(
+                keyboards = listOf(k("songyan_pinyin:qwerty26#qwerty26"), k("songyan_pinyin:phone9#phone9")),
+                schemes = setOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+            )
+        val chips =
+            KeyboardMenuEntries.otherSchemas(
+                others = listOf(songyanPinyin, songyanFlypy, songyanZrm, songyanMspy),
+                hidden = emptySet(),
+                running = setOf("kagiroi"),
+                own = listOf("kagiroi" to "カギロイ"),
+                stored = stored,
+            )
+        assertEquals(listOf(songyanPinyin), chips.map { it.method })
+    }
 }

@@ -15,7 +15,7 @@ internal suspend fun InputSession.selectLayoutImpl(requested: KeyboardLayoutKind
     if (retired) return
     val resource = resourceSet
     val newLayout = resource?.let { legalLayoutFor(requested, selectedSchemaID, it) } ?: requested
-    if (newLayout == currentLayout) return
+    if (newLayout == currentLayout && isEngineAlignedForLayout(newLayout)) return
     val previousCompact = compactSpellingLayout
     compactSpellingLayout = false
     var succeeded = false
@@ -81,18 +81,26 @@ internal suspend fun InputSession.selectLayoutImpl(requested: KeyboardLayoutKind
 }
 
 internal suspend fun InputSession.selectSchemaImpl(schemaID: String) {
-    if (retired || schemaID == selectedSchemaID) return
+    if (retired) return
     val set = resourceSet
     if (set != null) {
         val pairs = set.availableCombinations.filter { it.schemaID == schemaID }
         val pair = pairs.firstOrNull { it.layout == currentLayout } ?: pairs.firstOrNull()
         if (pair == null) {
+            if (schemaID == selectedSchemaID) return
             onError?.invoke(EngineBackendError.UnsupportedSchema("this scheme has no usable keyboard layout"))
+            return
+        }
+        if (schemaID == selectedSchemaID &&
+            pair.layout == currentLayout &&
+            isEngineAlignedImpl(pair.layout, schemaID)
+        ) {
             return
         }
         selectLayout(pair.layout, schemaID)
         return
     }
+    if (schemaID == selectedSchemaID && isEngineAlignedImpl(currentLayout, schemaID)) return
     try {
         val target = schemaID
         validateSelection(target)
@@ -115,7 +123,12 @@ internal suspend fun InputSession.selectLayoutBoundImpl(
     if (retired) return
     val resource = resourceSet
     val newLayout = resource?.let { legalLayoutFor(requested, boundSchemaID, it) } ?: requested
-    if (newLayout == currentLayout && boundSchemaID == selectedSchemaID) return
+    if (newLayout == currentLayout &&
+        boundSchemaID == selectedSchemaID &&
+        isEngineAlignedImpl(newLayout, boundSchemaID)
+    ) {
+        return
+    }
     val previousCompact = compactSpellingLayout
     compactSpellingLayout = false
     var succeeded = false
@@ -164,6 +177,31 @@ internal fun InputSession.engineSchemaFor(
     val resources = resourceSet ?: return sourceID
     return resources.logicalSchemaID(sourceID, layout)
         ?: throw EngineBackendError.UnsupportedSchema(UserTerminology.layoutUnavailableReason(layout))
+}
+
+internal fun InputSession.isEngineAlignedImpl(
+    layout: KeyboardLayoutKind,
+    sourceSchemaID: String,
+): Boolean {
+    val running = engine.currentSnapshot().schemaID
+    if (running.isEmpty()) return true
+    val expected = runCatching { engineSchemaFor(sourceSchemaID, layout) }.getOrNull() ?: return false
+    return running == expected
+}
+
+private fun InputSession.isEngineAlignedForLayout(layout: KeyboardLayoutKind): Boolean {
+    val running = engine.currentSnapshot().schemaID
+    if (running.isEmpty()) return true
+    val set = resourceSet
+    val expected =
+        if (set != null && set.usesIndependentSelection) {
+            set.combination(layout, selectedSchemaID)?.engineSchemaID
+        } else if (set != null) {
+            set.schemaIDFor(layout)
+        } else {
+            BuiltinTemplateSchemas.defaultSchemaID(layout)
+        }
+    return expected != null && running == expected
 }
 
 internal suspend fun InputSession.validateSelection(schemaID: String) {

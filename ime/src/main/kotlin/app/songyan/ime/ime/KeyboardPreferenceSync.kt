@@ -316,7 +316,7 @@ internal suspend fun KeyboardController.applyPreferences(active: InputSession) {
     // companion and select again on its first key.
     val layout = if (hardwareTyping) KeyboardLayoutKind.QWERTY26 else preferredLayout
     val schema = preferredSchema
-    if (active.layout == layout && active.selectedSchemaID == schema) {
+    if (active.layout == layout && active.selectedSchemaID == schema && active.isEngineAligned(layout, schema)) {
         // A stored layout the new scheme's family cannot use is repaired here as well: the pair can
         // match the preference and still be one the family forbids.
         active.repairFamilyLayout()
@@ -378,7 +378,13 @@ internal fun KeyboardController.syncMenu() {
     val keyboards = menuKeyboards(listed.map { it.first })
     val own = KeyboardMenuEntries.schemas(listed, keyboards, setOf(schemaId, preferredSchema))
     val others =
-        KeyboardMenuEntries.otherSchemas(otherInputMethods, menuHiddenSchemas, listed.map { it.first }.toSet(), own)
+        KeyboardMenuEntries.otherSchemas(
+            otherInputMethods,
+            menuHiddenSchemas,
+            listed.map { it.first }.toSet(),
+            own,
+            storedKeyboards,
+        )
     menu.setSchemas(own + others.map { it.menuId to it.label }, others.associate { it.menuId to it.method })
     val registry = KeyboardLayoutCatalog.snapshot.value.registry
     menu.setKeyboards(
@@ -528,18 +534,23 @@ internal object KeyboardMenuEntries {
     )
 
     /**
-     * The chips for [others], after the running package's [own] chips. Ones the user hid in settings
-     * are dropped by plain schema id, and so are ones whose id the running engine already lists, so
-     * a chip never stands for two input methods. A name that would read the same as another chip
-     * gets the package name appended.
+     * The chips for [others], after the running package's [own] chips. Input methods covered by
+     * [stored] appear only when they have at least one added keyboard; others fall back to [hidden]
+     * by plain schema id. Ones whose id the running engine already lists are dropped so a chip
+     * never stands for two input methods. A name that would read the same as another chip gets the
+     * package name appended.
      */
     fun otherSchemas(
         others: List<OtherInputMethod>,
         hidden: Set<String>,
         running: Set<String>,
         own: List<Pair<String, String>>,
+        stored: UserKeyboards.Stored = UserKeyboards.Stored(),
     ): List<OtherChip> {
-        val offered = others.filter { it.schemaId !in hidden && it.schemaId !in running }
+        val offered =
+            others.filter {
+                it.schemaId !in running && UserKeyboards.isOffered(it.schemaId, stored, hidden)
+            }
         val ownNames = own.map { (id, name) -> name.ifBlank { BuiltinTemplateSchemas.NAMES[id] ?: id } }
         val counts = (ownNames + offered.map { it.name }).groupingBy { it }.eachCount()
         return offered.map {

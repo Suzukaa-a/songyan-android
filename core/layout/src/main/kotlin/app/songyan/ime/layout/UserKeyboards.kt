@@ -100,6 +100,22 @@ object UserKeyboards {
     )
 
     /**
+     * Whether an input method of another (non-running) package should be offered in the keyboard
+     * switcher menu and settings: once [stored] speaks for [schemaId], it is offered only if it
+     * still has at least one keyboard; otherwise the legacy [hidden] set decides.
+     */
+    fun isOffered(
+        schemaId: String,
+        stored: Stored,
+        hidden: Set<String>,
+    ): Boolean =
+        if (schemaId in stored.schemes) {
+            stored.keyboards.any { it.schemaID == schemaId }
+        } else {
+            schemaId !in hidden
+        }
+
+    /**
      * The keyboards in menu order: input methods as [schemes] lists them, each with its stored
      * keyboards when the user has edited them and its [legacy] ones otherwise.
      */

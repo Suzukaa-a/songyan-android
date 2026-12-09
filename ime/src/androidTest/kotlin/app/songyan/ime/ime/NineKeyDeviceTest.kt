@@ -387,6 +387,56 @@ class NineKeyDeviceTest {
             host.assertText("丙")
         }
 
+    @Test
+    fun nineKeyComposesInsteadOfTypingDigitsAfterEngineSwap() {
+        val firstBackend = engine.backend()
+        val host = FeatureHost(firstBackend, "phone9")
+        var activeBackend = firstBackend
+        try {
+            host.start()
+            host.tap("WXYZ", prefix = true)
+            host.tap("MNO", prefix = true)
+            assertTrue(
+                "initial nine-key session must compose: ${host.text()}",
+                host.await {
+                    host.main2 { host.controller.isComposing } &&
+                        host.text().isNotEmpty() &&
+                        host.text().none(Char::isDigit)
+                },
+            )
+            host.tapControl(ControlKey.CLEAR_INPUT)
+            host.awaitIdle()
+
+            // Simulate an engine reload (update rebuild, background companion deploy, or exclusive
+            // engine use): unbind leaves the controller on PHONE9 while the fresh engine boots on
+            // the 26-key default schema.
+            host.main { host.controller.unbind() }
+            kotlinx.coroutines.runBlocking { firstBackend.shutdown() }
+            val replacement = engine.backend()
+            activeBackend = replacement
+            host.main { host.controller.bind(replacement) }
+            host.awaitIdle()
+
+            host.tap("WXYZ", prefix = true)
+            host.tap("MNO", prefix = true)
+            assertTrue(
+                "nine-key after engine swap must reselect the 9-key companion instead of committing raw digits: ${host.text()}",
+                host.await {
+                    host.main2 { host.controller.isComposing } &&
+                        host.text().isNotEmpty() &&
+                        host.text().none(Char::isDigit)
+                },
+            )
+            assertFalse(
+                "editor must not receive literal digits '96'",
+                host.text().contains("9") || host.text().contains("6"),
+            )
+        } finally {
+            host.close()
+            kotlinx.coroutines.runBlocking { activeBackend.shutdown() }
+        }
+    }
+
     private fun <T> withHost(
         layout: String = "phone9",
         block: (FeatureHost) -> T,

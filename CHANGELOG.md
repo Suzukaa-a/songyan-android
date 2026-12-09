@@ -42,6 +42,8 @@
 
 ### 修复
 
+- 修复使用 9 键、14 键或 18 键布局时，更新应用或重载输入方案后按键直接输出数字或无法拼写的问题。
+- 修复切换到其他输入方案后，键盘切换菜单与「我的键盘」会把未添加键盘的输入方式全部列出的问题。
 - 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起、长距离滑行识别变差，以及点按时手指略微滑开被当成滑行的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
 - 修复键盘重新载入后英文记忆丢失最近学到的词、记住的词较多后不再保存，以及滑行认错的英文词被记住的问题。
 - 修复热词库更新时遇到存储空间不足或新词库无法使用，可能损坏词库或改用内置输入方案的问题。
@@ -107,6 +109,8 @@
 
 ### Fixed
 
+- Fixed 9-, 14-, and 18-key layouts typing raw digits or failing to compose after an app update or input scheme reload.
+- Fixed the keyboard switcher menu and My Keyboards listing all input methods of another input scheme even when only specific ones had keyboards added.
 - Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, long glides being recognized poorly, and taps that slid slightly being treated as glides; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.
 - Fixed English memory losing recently learned words after the keyboard reloads, no longer saving once it holds many words, and remembering misrecognized glided words.
 - Fixed hotwords updates possibly damaging the dictionary or switching to the built-in input scheme when storage is full or the new dictionary cannot be used.

@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.songyan.ime.keyboard.engine.KeyboardResourceSet
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.layout.LayoutDefinition
+import app.songyan.ime.layout.UserKeyboards
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.KeyboardGroup
 import app.songyan.ime.settings.state.KeyboardLayoutOption
@@ -187,17 +189,38 @@ fun KeyboardsScreen(
             for (source in otherSources) {
                 OtherSourceKeyboards(
                     source = source,
+                    stored = list.stored,
                     hidden = hiddenSchemas,
                     onChange = { shown, id ->
                         scope.launch {
-                            preferences.setMenuHiddenSchemas(
-                                if (shown) {
-                                    hiddenSchemas - id
-                                } else {
-                                    hiddenSchemas +
-                                        id
-                                },
-                            )
+                            if (id in list.stored.schemes) {
+                                val updated =
+                                    if (shown) {
+                                        list.stored.copy(
+                                            keyboards =
+                                                PublishedKeyboard.adding(
+                                                    PublishedKeyboard(id, KeyboardLayoutKind.QWERTY26),
+                                                    list.stored.keyboards,
+                                                ),
+                                        )
+                                    } else {
+                                        list.stored.copy(
+                                            keyboards = list.stored.keyboards.filterNot { it.schemaID == id },
+                                        )
+                                    }
+                                preferences.setMyKeyboards(updated)
+                                if (shown && id in hiddenSchemas) {
+                                    preferences.setMenuHiddenSchemas(hiddenSchemas - id)
+                                }
+                            } else {
+                                preferences.setMenuHiddenSchemas(
+                                    if (shown) {
+                                        hiddenSchemas - id
+                                    } else {
+                                        hiddenSchemas + id
+                                    },
+                                )
+                            }
                         }
                     },
                 )
@@ -399,6 +422,7 @@ internal fun AddKeyboardDialog(
 @Composable
 private fun OtherSourceKeyboards(
     source: StoredSourceInfo,
+    stored: UserKeyboards.Stored,
     hidden: Set<String>,
     onChange: (shown: Boolean, schemeId: String) -> Unit,
 ) {
@@ -407,7 +431,7 @@ private fun OtherSourceKeyboards(
     var adding by rememberSaveable(source.name) { mutableStateOf(false) }
     val layout = layoutDisplayName(null, KeyboardLayoutOption.QWERTY26).text()
     SectionHeader(source.name)
-    for (scheme in schemes.filter { it.id !in hidden }) {
+    for (scheme in schemes.filter { UserKeyboards.isOffered(it.id, stored, hidden) }) {
         SettingsRow(
             title = scheme.name,
             subtitle = layout,
@@ -426,7 +450,7 @@ private fun OtherSourceKeyboards(
             },
         )
     }
-    val removed = schemes.filter { it.id in hidden }
+    val removed = schemes.filterNot { UserKeyboards.isOffered(it.id, stored, hidden) }
     if (removed.isNotEmpty()) {
         SettingsRow(
             title = stringResource(R.string.keyboards_add),

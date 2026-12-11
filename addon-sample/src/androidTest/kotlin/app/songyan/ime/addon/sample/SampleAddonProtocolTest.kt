@@ -91,8 +91,8 @@ class SampleAddonProtocolTest {
         assertTrue(client.startVoice("voice#1"))
         val finalText = recorder.awaitVoiceFinal(5_000)
         assertEquals(sampleString("voice_final"), finalText)
+        assertTrue(recorder.awaitVoiceState(AddonVoiceState.FINISHED, 5_000))
         assertTrue(recorder.voiceStates.contains(AddonVoiceState.LISTENING))
-        assertTrue(recorder.voiceStates.contains(AddonVoiceState.FINISHED))
         assertTrue(recorder.voiceTexts.any { it.second.not() })
     }
 

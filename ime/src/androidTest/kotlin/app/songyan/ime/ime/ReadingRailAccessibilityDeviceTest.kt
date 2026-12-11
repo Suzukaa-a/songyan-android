@@ -17,8 +17,8 @@ import org.junit.runner.RunWith
  * screen reader cannot drag, so the surface has to expose the same one-slot step as an accessibility
  * scroll action and report the choices the window then holds.
  *
- * The real full-pinyin engine proves more than four choices for `94`, so scrolling forward reveals
- * hidden readings and scrolling back restores the initial four-slot window.
+ * The real full-pinyin engine proves more than four choices for `54264`, so scrolling forward
+ * reveals hidden readings and scrolling back restores the initial four-slot window.
  */
 @RunWith(AndroidJUnit4::class)
 class ReadingRailAccessibilityDeviceTest {
@@ -70,7 +70,7 @@ class ReadingRailAccessibilityDeviceTest {
     fun theRailOffersAccessibilityScrollingOnlyWhileAnotherChoiceIsHidden() =
         withHost { host ->
             host.start()
-            typeDigits(host, "94")
+            typeDigits(host, "54264")
             assertTrue("initial 4-slot window: ${host.railWindow()}", host.awaitInitialWindow())
             val initialWindow = host.railWindow()
             val first = host.surfaceScrollActions()
@@ -116,7 +116,7 @@ class ReadingRailAccessibilityDeviceTest {
     fun aRevealedReadingIsSelectableAndCommitsItsFirstWord() =
         withHost { host ->
             host.start()
-            typeDigits(host, "94")
+            typeDigits(host, "54264")
             assertTrue("initial window: ${host.railWindow()}", host.awaitInitialWindow())
             val initialWindow = host.railWindow()
             assertTrue(

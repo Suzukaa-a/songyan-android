@@ -141,8 +141,7 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
             host.start()
             for (key in "9426") host.tapKeyFor(key)
             host.awaitComposing()
-            // The full spelling set has a second lockable spelling now, so xi starts just below the window.
-            host.scrollReadingRailUp()
+            // The four-slot rail shows all four readings of 9426, including xi.
             host.awaitKey("xi")
             val engineFirst =
                 host.backend
@@ -168,14 +167,12 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
             host.start()
             for (key in "9426") host.tapKeyFor(key)
             host.awaitComposing()
-            // The full spelling set has a second lockable spelling now, so xi starts just below the window.
-            host.scrollReadingRailUp()
+            // The four-slot rail shows all four readings of 9426, including xi.
             host.awaitKey("xi")
             host.tap("xi")
             host.awaitKey(host.context.getString(R.string.ime_rail_chosen, "xi"))
             host.tapDelete()
-            // Deleting restores the typed input, so the reading window resets to the same three slots.
-            host.scrollReadingRailUp()
+            // Deleting restores the typed input, so xi returns to the four-slot reading window.
             host.awaitKey("xi")
             assertEquals("9426", host.backend.currentSnapshot().rawInput)
             assertTrue("the engine's own first word is back", host.barLabels().first().startsWith("小"))

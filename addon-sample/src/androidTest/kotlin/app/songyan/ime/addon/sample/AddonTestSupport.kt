@@ -79,6 +79,18 @@ internal class CallbackRecorder : AddonHostClient.Listener {
         return null
     }
 
+    fun awaitVoiceState(
+        state: AddonVoiceState,
+        timeoutMillis: Long = 5_000,
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (voiceStates.contains(state)) return true
+            Thread.sleep(20)
+        }
+        return false
+    }
+
     private fun latchFor(requestId: String): CountDownLatch = toolLatches.getOrPut(requestId) { CountDownLatch(1) }
 
     override fun onToolResults(

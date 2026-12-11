@@ -252,8 +252,8 @@ class PhoneShellRenderTest {
                 shift = false,
                 enterLabel = "换行",
                 faces = KeyboardFaces(phone = true),
-                // More readings than the three slots show, so the column has somewhere to scroll.
-                railChoices = listOf("ni", "mi", "ne", "nie", "mie"),
+                // More readings than the four slots show, so the column can scroll over two full slots.
+                railChoices = listOf("ni", "mi", "ne", "nie", "mie", "na", "ma"),
                 railSelected = applied,
             )
             view.measure(

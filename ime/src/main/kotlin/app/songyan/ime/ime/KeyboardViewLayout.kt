@@ -628,6 +628,7 @@ internal fun KeyboardView.rebuildPhone(model: ShellModel) {
     }
     this.keys = keys
     shellRegions = regions
+    unifiedIdleLeadingRail = built.unifiedIdleLeadingRail
     t9FirstKeyIndex = firstKeyIndex
     bounds = boxes
     railIndices = rails

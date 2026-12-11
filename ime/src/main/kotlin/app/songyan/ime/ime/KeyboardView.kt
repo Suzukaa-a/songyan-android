@@ -566,6 +566,9 @@ class KeyboardView(
     /** The shell region of each of [keys] while the phone shell is drawn, index for index. */
     internal var shellRegions: List<PhoneKeypadLayout.Region> = emptyList()
 
+    /** True only when the active phone shell renders its idle leading rail as one unified card. */
+    internal var unifiedIdleLeadingRail: Boolean = false
+
     /** Every engine-backed rail choice, top to bottom; the column scrolls through them. */
     internal var railChoices: List<String> = emptyList()
 
@@ -687,6 +690,8 @@ class KeyboardView(
             return
         }
         shell = null
+        shellRegions = emptyList()
+        unifiedIdleLeadingRail = false
         t9FirstKeyIndex = -1
         railIndices = emptySet()
         railChoices = emptyList()
@@ -797,6 +802,10 @@ class KeyboardView(
         kana12 = null
         rails = null
         shell = ShellModel(pad, numeric = true) { width, height -> EditorDigitLayouts.build(pad, width, height) }
+        shellRegions = emptyList()
+        unifiedIdleLeadingRail = false
+        t9FirstKeyIndex = -1
+        railIndices = emptySet()
         railChoices = emptyList()
         railSelectedCount = 0
         railOffset = 0f
@@ -946,7 +955,9 @@ class KeyboardView(
                     (key.action.type == LayoutActionKind.SHIFT && shifted) ||
                     (key.action.type == LayoutActionKind.SYMBOL_LOCK && faces.symbolLocked)
             val isIdleLeadingRail =
-                railChoices.isEmpty() && shellRegions.getOrNull(i) == PhoneKeypadLayout.Region.LEADING_RAIL
+                unifiedIdleLeadingRail &&
+                    railChoices.isEmpty() &&
+                    shellRegions.getOrNull(i) == PhoneKeypadLayout.Region.LEADING_RAIL
             val railKey = i in railIndices
             val railChosen = railKey && railPosition(i) < railSelectedCount
             val baseColor =
@@ -1097,7 +1108,7 @@ class KeyboardView(
             drawRailItems(canvas, column, railPressedItem, paint, drawBounds)
             return
         }
-        if (railChoices.isNotEmpty() || shellRegions.isEmpty()) return
+        if (!unifiedIdleLeadingRail || railChoices.isNotEmpty() || shellRegions.isEmpty()) return
         var left = Float.POSITIVE_INFINITY
         var top = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY

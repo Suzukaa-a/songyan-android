@@ -333,6 +333,124 @@ class PhoneShellRenderTest {
     }
 
     @Test
+    fun switchingFromPhoneShellToRowPageClearsUnifiedRailCard() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        lateinit var view: KeyboardView
+        val qwerty = app.songyan.ime.layout.BuiltinLayouts.qwerty26
+        val pixelBetweenQW = IntArray(1)
+        val surfaceColor = IntArray(1)
+        val keyColor = IntArray(1)
+        var regionsAfterSwitch: List<PhoneKeypadLayout.Region> = emptyList()
+        var unifiedAfterSwitch = true
+        instrumentation.runOnMainSync {
+            view = KeyboardView(instrumentation.targetContext)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST),
+            )
+            view.layout(0, 0, 1080, view.measuredHeight)
+            view.updatePhone(config(), shift = false, enterLabel = "换行", faces = KeyboardFaces(phone = true))
+            assertTrue("phone shell populates regions", view.shellRegions.isNotEmpty())
+            assertTrue("idle bundled 9-key enables unified rail card", view.unifiedIdleLeadingRail)
+
+            view.update(definition = qwerty, shift = false, enterLabel = "换行", faces = KeyboardFaces(english = true))
+            regionsAfterSwitch = view.shellRegions
+            unifiedAfterSwitch = view.unifiedIdleLeadingRail
+            surfaceColor[0] = view.palette.surface
+            keyColor[0] = view.palette.key
+
+            val bitmap =
+                android.graphics.Bitmap.createBitmap(
+                    view.width,
+                    view.height,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+            view.draw(android.graphics.Canvas(bitmap))
+            val q = view.bounds[0]
+            val w = view.bounds[1]
+            val gapX = ((q.right + w.left) / 2f).toInt()
+            val midY = ((q.top + q.bottom) / 2f).toInt()
+            pixelBetweenQW[0] = bitmap.getPixel(gapX, midY)
+            bitmap.recycle()
+        }
+        assertTrue("row layout clears phone shell regions: $regionsAfterSwitch", regionsAfterSwitch.isEmpty())
+        assertTrue("row layout disables unified idle rail", !unifiedAfterSwitch)
+        assertEquals(
+            "gap between Q and W must show surface background, not a stale unified card",
+            surfaceColor[0],
+            pixelBetweenQW[0],
+        )
+        assertTrue(surfaceColor[0] != keyColor[0])
+    }
+
+    @Test
+    fun numericPadDrawsSeparateLeadingRailKeycapsWhileNineKeyLettersDrawsUnifiedCard() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val lettersGapPixel = IntArray(1)
+        val numericGapPixel = IntArray(1)
+        val surfaceColor = IntArray(1)
+        val keyColor = IntArray(1)
+        instrumentation.runOnMainSync {
+            val view = KeyboardView(instrumentation.targetContext)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.AT_MOST),
+            )
+            view.layout(0, 0, 1080, view.measuredHeight)
+            surfaceColor[0] = view.palette.surface
+            keyColor[0] = view.palette.key
+
+            view.updatePhone(
+                config(numeric = false),
+                shift = false,
+                enterLabel = "换行",
+                faces = KeyboardFaces(phone = true),
+            )
+            assertTrue(view.unifiedIdleLeadingRail)
+            val lettersBitmap =
+                android.graphics.Bitmap.createBitmap(
+                    view.width,
+                    view.height,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+            view.draw(android.graphics.Canvas(lettersBitmap))
+            val l0 = view.bounds[0]
+            val l1 = view.bounds[1]
+            lettersGapPixel[0] =
+                lettersBitmap.getPixel(
+                    ((l0.left + l0.right) / 2f).toInt(),
+                    ((l0.bottom + l1.top) / 2f).toInt(),
+                )
+            lettersBitmap.recycle()
+
+            view.updatePhone(
+                config(numeric = true),
+                shift = false,
+                enterLabel = "换行",
+                faces = KeyboardFaces(phone = true),
+            )
+            assertTrue(!view.unifiedIdleLeadingRail)
+            val numericBitmap =
+                android.graphics.Bitmap.createBitmap(
+                    view.width,
+                    view.height,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+            view.draw(android.graphics.Canvas(numericBitmap))
+            val n0 = view.bounds[0]
+            val n1 = view.bounds[1]
+            numericGapPixel[0] =
+                numericBitmap.getPixel(
+                    ((n0.left + n0.right) / 2f).toInt(),
+                    ((n0.bottom + n1.top) / 2f).toInt(),
+                )
+            numericBitmap.recycle()
+        }
+        assertEquals("9-key letter rail merges into one key-colored card", keyColor[0], lettersGapPixel[0])
+        assertEquals("123 numeric rail keeps surface gap between separate keys", surfaceColor[0], numericGapPixel[0])
+    }
+
+    @Test
     fun draggingTheRailScrollsItAndNeverSelects() {
         val view = railView(applied = 0)
         val taps = mutableListOf<Pair<Int, String>>()

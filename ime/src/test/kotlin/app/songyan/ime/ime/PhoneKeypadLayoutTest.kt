@@ -597,6 +597,18 @@ class PhoneKeypadLayoutTest {
     }
 
     @Test
+    fun unifiedIdleLeadingRailAppliesOnlyToBundledNineKeyLetters() {
+        val letters = requireNotNull(PhoneKeypadLayout.build(config()))
+        assertTrue(letters.unifiedIdleLeadingRail)
+
+        val numeric = requireNotNull(PhoneKeypadLayout.build(config(numeric = true)))
+        assertFalse(numeric.unifiedIdleLeadingRail)
+
+        val custom = requireNotNull(PhoneKeypadLayout.build(config(definition = iosAuthored())))
+        assertFalse(custom.unifiedIdleLeadingRail)
+    }
+
+    @Test
     fun anIosAuthoredNineKeyLayoutIsDrawnFromItsData() {
         val shell = requireNotNull(PhoneKeypadLayout.build(config(definition = iosAuthored())))
         val main = shell.region(PhoneKeypadLayout.Region.MAIN)

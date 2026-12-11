@@ -104,6 +104,11 @@ object PhoneKeypadLayout {
         val keys: List<PlacedKey>,
         /** Total shell height in dp (grid + control row). */
         val height: Float,
+        /**
+         * Whether the idle leading rail renders as one unified rounded card without gaps (the
+         * bundled nine-key letter pad's four quick symbols), rather than separate buttons.
+         */
+        val unifiedIdleLeadingRail: Boolean = false,
     )
 
     /** The four bands every page shares: three grid rows and the bottom row. */
@@ -154,7 +159,12 @@ object PhoneKeypadLayout {
             } else {
                 bottomRow(metrics, config, pitch)
             }
-        return Shell(metrics, keys, (pitch * BAND_COUNT).toFloat())
+        return Shell(
+            metrics = metrics,
+            keys = keys,
+            height = (pitch * BAND_COUNT).toFloat(),
+            unifiedIdleLeadingRail = bundledRails,
+        )
     }
 
     /**

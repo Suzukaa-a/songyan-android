@@ -57,19 +57,19 @@ class T9RailItemsTest {
 
     @Test
     fun theColumnScrollsThroughEveryReadingByPixel() {
-        // A 300 px column shows three 100 px readings of five.
-        assertEquals(100f, RailColumn.pitch(300f))
-        assertEquals(200f, RailColumn.maxOffset(5, 300f))
-        assertEquals(0f, RailColumn.maxOffset(2, 300f))
+        // A 400 px column shows four 100 px readings of six.
+        assertEquals(100f, RailColumn.pitch(400f))
+        assertEquals(200f, RailColumn.maxOffset(6, 400f))
+        assertEquals(0f, RailColumn.maxOffset(3, 400f))
         // Unscrolled, a touch reads the reading under it; scrolled 150 px, the list moved by 1.5 readings.
-        assertEquals(0, RailColumn.itemAt(1050f, 0f, 5, 1000f, 300f))
-        assertEquals(2, RailColumn.itemAt(1250f, 0f, 5, 1000f, 300f))
-        assertEquals(1, RailColumn.itemAt(1000f, 150f, 5, 1000f, 300f))
-        assertEquals(3, RailColumn.itemAt(1220f, 150f, 5, 1000f, 300f))
+        assertEquals(0, RailColumn.itemAt(1050f, 0f, 6, 1000f, 400f))
+        assertEquals(3, RailColumn.itemAt(1350f, 0f, 6, 1000f, 400f))
+        assertEquals(1, RailColumn.itemAt(1000f, 150f, 6, 1000f, 400f))
+        assertEquals(3, RailColumn.itemAt(1220f, 150f, 6, 1000f, 400f))
         // Below the last reading is nothing.
-        assertEquals(-1, RailColumn.itemAt(1250f, 0f, 2, 1000f, 300f))
+        assertEquals(-1, RailColumn.itemAt(1350f, 0f, 2, 1000f, 400f))
         // A slot is named after the reading at its centre.
-        assertEquals(listOf(2, 3, 4), (0..2).map { RailColumn.itemAtSlot(it, 200f, 5, 300f) })
-        assertEquals(listOf(1, 2, 3), (0..2).map { RailColumn.itemAtSlot(it, 120f, 5, 300f) })
+        assertEquals(listOf(2, 3, 4, 5), (0..3).map { RailColumn.itemAtSlot(it, 200f, 6, 400f) })
+        assertEquals(listOf(1, 2, 3, 4), (0..3).map { RailColumn.itemAtSlot(it, 120f, 6, 400f) })
     }
 }

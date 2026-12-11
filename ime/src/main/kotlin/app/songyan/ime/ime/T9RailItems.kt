@@ -28,12 +28,12 @@ internal data class RailItem(
 }
 
 /**
- * The nine-key leading rail: three slots that replace the quick symbols while composing. Choices
+ * The nine-key leading rail: four slots that replace the quick symbols while composing. Choices
  * come only from live engine reports and complete candidate readings ([SpellingRailChoices]); more
  * choices than slots scroll vertically.
  */
 internal object T9RailPolicy {
-    const val VISIBLE_SLOTS = 3
+    const val VISIBLE_SLOTS = 4
 
     /** Every item in display order: what is chosen first, then spelling locks, then readings. */
     fun items(choices: SpellingRailChoices): List<RailItem> =

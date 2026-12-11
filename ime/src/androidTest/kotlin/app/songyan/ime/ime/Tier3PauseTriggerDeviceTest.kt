@@ -68,19 +68,28 @@ class Tier3PauseTriggerDeviceTest {
         }
 
     @Test
-    fun backspaceOrWindowHideCancelsPendingPauseTrigger() =
+    fun backspaceWhileComposingReschedulesAndEmptyOrWindowHideCancelsPauseTrigger() =
         withHost { host, backend ->
             host.start()
-            host.main { host.controller.tier3PauseDelayMs = 200L }
+            host.main { host.controller.tier3PauseDelayMs = 150L }
             host.type("ni")
             host.tapControl(ControlKey.DELETE)
-            Thread.sleep(300L)
+            // Still composing "n": backspace must keep LM Tier-3 active after the pause.
+            assertTrue(
+                "backspace while composing must reschedule Tier-3 trigger",
+                host.await { backend.properties.isNotEmpty() },
+            )
+            backend.properties.clear()
+
+            // Deleting the last composing character leaves no composition: no Tier-3 trigger fires.
+            host.tapControl(ControlKey.DELETE)
+            Thread.sleep(250L)
             host.awaitIdle()
-            assertTrue("backspace must cancel pending pause trigger", backend.properties.isEmpty())
+            assertTrue("emptying composition via backspace must not fire Tier-3 trigger", backend.properties.isEmpty())
 
             host.type("hao")
             host.main { host.controller.onWindowHidden() }
-            Thread.sleep(300L)
+            Thread.sleep(250L)
             host.awaitIdle()
             assertTrue("onWindowHidden must cancel pending pause trigger", backend.properties.isEmpty())
         }

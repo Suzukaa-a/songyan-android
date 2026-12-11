@@ -8,8 +8,8 @@ import kotlin.math.abs
  * gestures feel alike and the feel is unit-tested.
  */
 internal object DeleteSwipe {
-    /** Base horizontal travel per selected character (dp). */
-    const val BASE_STEP_DP = 14f
+    /** Base horizontal travel per selected character (dp), matching slow caret drag precision. */
+    const val BASE_STEP_DP = 24f
     const val MIN_STEP_DP = 4f
 
     /** Whether a move of ([dxDp], [dyDp]) from the press point turns the held Delete into a swipe. */
@@ -20,8 +20,8 @@ internal object DeleteSwipe {
 
     /**
      * Progressive acceleration for swipe-left delete: faster drags and longer leftward travel
-     * shrink the per-character step so deleting a sentence takes one smooth swipe, while dragging
-     * back right keeps [BASE_STEP_DP] for precise rollback.
+     * shrink the per-character step so deleting a sentence takes one smooth swipe, while slow
+     * drags and dragging back right keep [BASE_STEP_DP] for single-character precision.
      */
     fun stepDp(
         speedDpPerMs: Float,
@@ -31,9 +31,9 @@ internal object DeleteSwipe {
         if (!movingLeft) return BASE_STEP_DP
         val speedStep =
             when {
-                speedDpPerMs >= 1.4f -> 5f
-                speedDpPerMs >= 0.8f -> 7.5f
-                speedDpPerMs >= 0.4f -> 10.5f
+                speedDpPerMs >= 1.3f -> 5.5f
+                speedDpPerMs >= 0.75f -> 9f
+                speedDpPerMs >= 0.35f -> 14f
                 else -> BASE_STEP_DP
             }
         val distanceFactor =

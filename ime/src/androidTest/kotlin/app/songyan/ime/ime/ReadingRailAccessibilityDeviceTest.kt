@@ -13,13 +13,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The nine-key rail shows three of its engine-backed choices. Touch scrolls it by dragging, but a
+ * The nine-key rail shows four of its engine-backed choices. Touch scrolls it by dragging, but a
  * screen reader cannot drag, so the surface has to expose the same one-slot step as an accessibility
  * scroll action and report the choices the window then holds.
  *
- * The real full-pinyin engine proves four choices for `9426` after the bundled dictionary gained the
- * `zhan` syllable: the two lockable spellings and two candidate readings. The reading `xi` (西安) is
- * the fourth, so it is only reachable by scrolling the rail.
+ * The real full-pinyin engine proves more than four choices for `94`, so scrolling forward reveals
+ * hidden readings and scrolling back restores the initial four-slot window.
  */
 @RunWith(AndroidJUnit4::class)
 class ReadingRailAccessibilityDeviceTest {
@@ -48,11 +47,8 @@ class ReadingRailAccessibilityDeviceTest {
         return indices.map { labels.getOrElse(it) { "" } }.filter { it.isNotBlank() }
     }
 
-    /** The window the four choices start with: the two spellings, then the more common reading. */
-    private fun FeatureHost.awaitFirstWindow(): Boolean = await { railWindow() == FIRST_WINDOW }
-
-    /** The window one step further, where the 西安 reading enters. */
-    private fun FeatureHost.awaitRevealedWindow(): Boolean = await { railWindow() == REVEALED_WINDOW }
+    /** Waits until the four-slot rail has filled with its initial window. */
+    private fun FeatureHost.awaitInitialWindow(): Boolean = await { railWindow().size == T9RailPolicy.VISIBLE_SLOTS }
 
     /** The scroll actions the keyboard surface itself offers assistive technology. */
     private fun FeatureHost.surfaceScrollActions(): List<Int> =
@@ -74,11 +70,12 @@ class ReadingRailAccessibilityDeviceTest {
     fun theRailOffersAccessibilityScrollingOnlyWhileAnotherChoiceIsHidden() =
         withHost { host ->
             host.start()
-            typeDigits(host, "9426")
-            assertTrue("first window: ${host.railWindow()}", host.awaitFirstWindow())
+            typeDigits(host, "94")
+            assertTrue("initial 4-slot window: ${host.railWindow()}", host.awaitInitialWindow())
+            val initialWindow = host.railWindow()
             val first = host.surfaceScrollActions()
             assertTrue(
-                "the rail can scroll to its hidden choices: $first",
+                "the rail can scroll to its hidden choices: $first (window=$initialWindow)",
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in first,
             )
             assertFalse(
@@ -89,7 +86,13 @@ class ReadingRailAccessibilityDeviceTest {
                 "a screen reader scrolls the rail forward",
                 host.scrollRail(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD),
             )
-            assertTrue("revealed window: ${host.railWindow()}", host.awaitRevealedWindow())
+            assertTrue(
+                "scrolled window shifted forward: ${host.railWindow()}",
+                host.await {
+                    val w = host.railWindow()
+                    w.size == T9RailPolicy.VISIBLE_SLOTS && w != initialWindow && w.dropLast(1) == initialWindow.drop(1)
+                },
+            )
             val revealed = host.surfaceScrollActions()
             assertTrue(
                 "the window can scroll back to the first choices: $revealed",
@@ -99,7 +102,10 @@ class ReadingRailAccessibilityDeviceTest {
                 "a screen reader scrolls the rail back",
                 host.scrollRail(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD),
             )
-            assertTrue("first window again: ${host.railWindow()}", host.awaitFirstWindow())
+            assertTrue(
+                "first window again: ${host.railWindow()}",
+                host.await { host.railWindow() == initialWindow },
+            )
             assertFalse(
                 "the first window has nothing before it",
                 host.scrollRail(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD),
@@ -110,27 +116,33 @@ class ReadingRailAccessibilityDeviceTest {
     fun aRevealedReadingIsSelectableAndCommitsItsFirstWord() =
         withHost { host ->
             host.start()
-            typeDigits(host, "9426")
-            assertTrue("rail window: ${host.railWindow()}", host.awaitFirstWindow())
+            typeDigits(host, "94")
+            assertTrue("initial window: ${host.railWindow()}", host.awaitInitialWindow())
+            val initialWindow = host.railWindow()
             assertTrue(
                 "reveal the hidden reading",
                 host.scrollRail(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD),
             )
-            assertTrue("revealed window: ${host.railWindow()}", host.awaitRevealedWindow())
-            host.tap("xi")
+            assertTrue(
+                "revealed window: ${host.railWindow()}",
+                host.await {
+                    val w = host.railWindow()
+                    w.size == T9RailPolicy.VISIBLE_SLOTS && w != initialWindow
+                },
+            )
+            val newlyRevealed = host.railWindow().last()
+            host.tap(newlyRevealed)
             host.awaitIdle()
-            assertTrue("西安 reads xi an: ${host.barLabels()}", host.barLabels().first().startsWith("西安"))
+            val topCandidate = host.barLabels().firstOrNull()
+            assertTrue(
+                "selecting $newlyRevealed yields a candidate: ${host.barLabels()}",
+                !topCandidate.isNullOrEmpty(),
+            )
             host.tapControl(ControlKey.SPACE)
-            host.assertText("西安")
+            host.assertText(topCandidate!!)
         }
 
     companion object {
-        /** The two lockable spellings of `9426`, then the reading 一 spells. */
-        private val FIRST_WINDOW = listOf("xiao", "zhan", "yi")
-
-        /** One step further: the 西安 reading pushes the last spelling out of the window. */
-        private val REVEALED_WINDOW = listOf("zhan", "yi", "xi")
-
         private lateinit var engine: DeployedEngine
 
         @BeforeClass

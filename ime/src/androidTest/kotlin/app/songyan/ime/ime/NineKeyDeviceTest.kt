@@ -199,7 +199,7 @@ class NineKeyDeviceTest {
                     rows = rows,
                     auxiliaryAreas = areas,
                     t9FirstKeyBehavior = app.songyan.ime.layout.T9FirstKeyBehavior.QUICK_SYMBOLS,
-                    t9QuickSymbols = "；：！、",
+                    t9QuickSymbols = "；：！~、，",
                 ),
             )
             host.quickSymbolsFlow.value = "？"

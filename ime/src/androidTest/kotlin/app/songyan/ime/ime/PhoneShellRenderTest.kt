@@ -120,8 +120,8 @@ class PhoneShellRenderTest {
         val controls = mutableListOf<LayoutKey>()
         val keys = render(config(), captureName = "9key-letters", controls = controls)
         val descriptions = keys.map { it.first }
-        // Locale-free labels first: the symbols, the letter groups and the authored editing keys.
-        assertTrue(descriptions.toString(), descriptions.containsAll(listOf("，", "。", "？")))
+        // Locale-free labels first: the four rail symbols, the letter groups and the authored editing keys.
+        assertTrue(descriptions.toString(), descriptions.containsAll(listOf("，", "。", "？", "！")))
         // The 9-key grid shows the letter groups; the digit is the corner badge, spoken with the key.
         assertTrue(
             descriptions.toString(),
@@ -140,8 +140,8 @@ class PhoneShellRenderTest {
             assertTrue("no $action key on $descriptions", at >= 0)
             assertEquals("$action caption", caption, keys[at].first)
         }
-        // 3 rail symbols + 9 grid keys + 3 editing rail keys + 4 bottom keys (123 中/英 space 0).
-        assertEquals(descriptions.toString(), 19, keys.size)
+        // 4 rail symbols + 9 grid keys + 3 editing rail keys + 4 bottom keys (123 中/英 space 0).
+        assertEquals(descriptions.toString(), 20, keys.size)
         // Every key has a real hit rectangle inside the shell.
         assertTrue(keys.all { it.second.width() > 0 && it.second.height() > 0 })
         assertTrue(keys.maxOf { it.second.bottom } <= 2000)

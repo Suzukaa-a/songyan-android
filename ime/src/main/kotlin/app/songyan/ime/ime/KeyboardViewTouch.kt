@@ -570,6 +570,8 @@ internal fun KeyboardView.dragDeleteSwipe(
         press.moved = true
         press.lastX = press.startX
         press.deleteSwipeAnchorX = press.startX
+        press.cursorSampleX = x
+        press.cursorSampleAt = eventTime
         press.task?.let { timers.removeCallbacks(it) }
         popupLayer?.hidePreview(0)
         endFlick(press.key)
@@ -578,13 +580,11 @@ internal fun KeyboardView.dragDeleteSwipe(
         onDeleteSwipeBegin()
     }
     // Speed comes from the events' own times, with progressive acceleration by speed and distance.
-    if (press.cursorSampleAt == 0L) {
-        press.cursorSampleX = press.lastX
-        press.cursorSampleAt = eventTime
-    }
-    val elapsedMs = (eventTime - press.cursorSampleAt).coerceAtLeast(1L)
+    // On the initial transition frame or zero-elapsed synthetic moves, treat speed as 0 so slow
+    // single-step drags keep full precision instead of jumping straight to max acceleration.
+    val elapsedMs = eventTime - press.cursorSampleAt
     val deltaX = x - press.cursorSampleX
-    val speedDpPerMs = (abs(deltaX) / density) / elapsedMs
+    val speedDpPerMs = if (elapsedMs > 0L) (abs(deltaX) / density) / elapsedMs else 0f
     val movingLeft = deltaX <= 0f
     val totalLeftTravelDp = ((press.startX - x) / density).coerceAtLeast(0f)
     press.cursorSampleX = x

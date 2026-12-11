@@ -44,8 +44,8 @@ class T9QuickSymbolsViewModelTest {
 
     @Test fun thePreviewSplitsTheListIntoTheSideRailAndTheFirstKeyCycle() {
         val (rail, cycle) = T9QuickSymbolsDraft.preview("；：")
-        assertEquals(listOf("；", "：", "，"), rail)
-        assertEquals("。？！、…", cycle.take(5).joinToString(""))
+        assertEquals(listOf("；", "：", "，", "。"), rail)
+        assertEquals("？！、…", cycle.take(4).joinToString(""))
     }
 
     @Test fun aFirstKeyEditThatLeavesTheNineKeyShapeStillSaves() =

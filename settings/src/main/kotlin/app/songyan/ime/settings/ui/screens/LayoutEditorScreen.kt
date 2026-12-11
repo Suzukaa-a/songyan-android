@@ -912,7 +912,7 @@ private fun selectedKeyCodes(
     val kind = LayoutFold.kindOf(draft.layout) ?: return null
     if (draft.rail != null || draft.bottom != null) return null
     val key = draft.selectedKey ?: return null
-    if (key.action.type != LayoutActionKind.CODE) return null
+    if (key.action.type != LayoutActionKind.CODE || key.action.value == "'") return null
     return KeyCodesField(LayoutFold.codesOn(draft.layout, kind, key).joinToString("")) { onChange(kind, it) }
 }
 

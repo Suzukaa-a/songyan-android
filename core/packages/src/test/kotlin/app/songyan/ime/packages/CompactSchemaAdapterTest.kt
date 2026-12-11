@@ -105,5 +105,18 @@ class CompactSchemaAdapterTest {
         assertEquals(1, aux14.size)
         assertEquals("en_ext", aux14[0].namespace)
         assertTrue(aux14[0].body.decodeToString().contains("xlit/"))
+
+        val generated9 =
+            CompactSchemaAdapter.generate(
+                compiled = compiled,
+                sourceID = "songyan_quanpin",
+                compactFold = CompactFold.PHONE9,
+                displayCapability = null,
+                adaptedAuxiliaryPrisms = mapOf(aux9[0].namespace to aux9[0].schemaId),
+            )
+        val generatedText = generated9.decodeToString()
+        assertTrue(generatedText, generatedText.contains("folded_en_filter"))
+        assertTrue(generatedText, generatedText.contains("initial_quality:") && generatedText.contains("2.5"))
+        assertTrue(generatedText, generatedText.contains("enable_completion: false"))
     }
 }

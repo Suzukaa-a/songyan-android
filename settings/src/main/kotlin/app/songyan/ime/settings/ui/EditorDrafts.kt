@@ -8,10 +8,13 @@ import app.songyan.ime.layout.KeyboardPageChrome
 import app.songyan.ime.layout.KeyboardPageDefinition
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.KeyboardSymbolPresentation
+import app.songyan.ime.layout.LayoutAction
+import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutAuxiliaryArea
 import app.songyan.ime.layout.LayoutBottomRow
 import app.songyan.ime.layout.LayoutDefinition
 import app.songyan.ime.layout.LayoutFold
+import app.songyan.ime.layout.LayoutInput
 import app.songyan.ime.layout.LayoutKey
 import app.songyan.ime.layout.LayoutResourceBudget
 import app.songyan.ime.layout.LayoutRow
@@ -78,7 +81,7 @@ data class LayoutDraft(
     fun selectBottom(index: Int): LayoutDraft =
         if (index in bottomKeys.indices) copy(bottom = index, selection = null, rail = null) else this
 
-    /** Materializes a shell-injected function key (Shift, separator, Delete) into the last letter row and selects it. */
+    /** Materializes shell-injected function keys (Shift/separator and Delete) into the last letter row and selects the tapped one. */
     fun materializeShellKey(
         key: LayoutKey,
         leading: Boolean,
@@ -87,14 +90,39 @@ data class LayoutDraft(
         val rows = letterRows.toMutableList()
         if (rows.isEmpty()) return this
         val lastIndex = rows.lastIndex
-        val lastKeys = rows[lastIndex].keys
-        val insertIndex = if (leading) 0 else lastKeys.size
-        val updatedKeys = lastKeys.toMutableList().apply { add(insertIndex, key) }
+        val allKeys = rows.flatMap { it.keys }
+        val isMerged =
+            layout.input.builtinLayout == LayoutInput.Builtin.MERGED14 ||
+                layout.input.builtinLayout == LayoutInput.Builtin.MERGED18
+        val leadingKey =
+            if (leading) {
+                key
+            } else if (isMerged) {
+                LayoutKey(label = "分词", width = 1.5, action = LayoutAction.code("'"))
+            } else {
+                LayoutKey(label = "⇧", width = 1.5, action = LayoutAction(LayoutActionKind.SHIFT))
+            }
+        val trailingKey =
+            if (leading) {
+                LayoutKey(label = "⌫", width = 1.5, action = LayoutAction(LayoutActionKind.BACKSPACE))
+            } else {
+                key
+            }
+        val hasLeading =
+            allKeys.any {
+                it.action.type == LayoutActionKind.SHIFT ||
+                    (it.action.type == LayoutActionKind.CODE && it.action.value == "'")
+            }
+        val hasTrailing = allKeys.any { it.action.type == LayoutActionKind.BACKSPACE }
+        val updatedKeys = rows[lastIndex].keys.toMutableList()
+        if (!hasLeading) updatedKeys.add(0, leadingKey)
+        if (!hasTrailing) updatedKeys.add(trailingKey)
+        val selectedIndex = if (leading) 0 else updatedKeys.lastIndex
         rows[lastIndex] = LayoutRow(updatedKeys)
         val combined = rows + controlRows
         return copy(
             layout = layout.copy(rows = combined),
-            selection = KeySelection(lastIndex, insertIndex),
+            selection = KeySelection(lastIndex, selectedIndex),
             rail = null,
             bottom = null,
             splitView = false,

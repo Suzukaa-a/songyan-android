@@ -770,11 +770,24 @@ object CompactSchemaAdapter {
         for ((auxNamespace, auxPrismId) in adaptedAuxiliaryPrisms) {
             val auxSection = root[auxNamespace].asStringMap()?.toMutableMap() ?: continue
             auxSection["prism"] = auxPrismId
-            // On 9-key, disable prefix completions on auxiliary English tables so 2-digit taps do
-            // not flood Chinese candidates; exact-length English words (e.g. 65 -> ok, 43556 -> hello)
-            // still surface cleanly.
-            if (nineKey) auxSection["enable_completion"] = false
+            // Folded keyboards match many Chinese acronyms for any short English word; disable
+            // prefix completions and lift exact table matches ahead of script_translator so
+            // `folded_en_filter` can frequency-sort and interleave top English words in O(1).
+            auxSection["enable_completion"] = false
+            auxSection["initial_quality"] = 2.5
             root[auxNamespace] = auxSection
+        }
+        if (adaptedAuxiliaryPrisms.isNotEmpty()) {
+            val engine = root["engine"].asStringMap()?.toMutableMap()
+            if (engine != null) {
+                val filters = ArrayList(engine["filters"].asStringList() ?: emptyList())
+                if ("folded_en_filter" !in filters) {
+                    val uniq = filters.indexOf("uniquifier")
+                    if (uniq >= 0) filters.add(uniq, "folded_en_filter") else filters.add("folded_en_filter")
+                }
+                engine["filters"] = filters
+                root["engine"] = engine
+            }
         }
         val algebra = ArrayList(speller["algebra"].asStringList() ?: emptyList())
         val preserveCanonical = nineKey && canonicalTelephoneDerive

@@ -20,11 +20,11 @@ object T9QuickSymbolsDraft {
             else -> null
         }
 
-    /** The keys the nine-key keyboard draws for [symbols]: the first three on the side rail, the rest on the first key. */
+    /** The keys the nine-key keyboard draws for [symbols]: the first four on the side rail, the rest on the first key. */
     fun preview(symbols: String): Pair<List<String>, List<String>> {
         val values = BuiltinLayouts.t9QuickSymbolValues(symbols, ascii = false)
         return values.take(RAIL_SLOTS) to values.drop(RAIL_SLOTS)
     }
 
-    private const val RAIL_SLOTS = 3
+    private const val RAIL_SLOTS = 4
 }

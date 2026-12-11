@@ -2,6 +2,7 @@ package app.songyan.ime.ime
 
 import app.songyan.ime.candidate.AmbiguitySpellingPicker
 import app.songyan.ime.keyboard.display.ReadingInputCoverage
+import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
@@ -87,6 +88,34 @@ internal fun KeyboardController.clearRail() {
     pageReadings = emptyList()
 }
 
+/**
+ * The unconfirmed tail of [snapshot.rawInput] that the active candidate list spells.
+ * After a partial selection on 9-key (e.g. confirming `思` from `744264`), `rawInput` still holds
+ * all 6 digits while candidate readings only spell the remaining `4264` segment.
+ */
+internal fun activeSegmentRawInput(
+    snapshot: EngineSnapshot,
+    report: AmbiguitySpellingsReport?,
+): String {
+    val raw = snapshot.rawInput
+    if (raw.isEmpty()) return raw
+    if (report != null && report.revisionInput == raw && report.segment.first in 0 until raw.length) {
+        return raw.substring(report.segment.first)
+    }
+    if (snapshot.preeditSelStart > 0 && snapshot.preedit.isNotEmpty()) {
+        val bytes = snapshot.preedit.toByteArray(Charsets.UTF_8)
+        if (snapshot.preeditSelStart < bytes.size) {
+            val tail =
+                String(bytes, snapshot.preeditSelStart, bytes.size - snapshot.preeditSelStart, Charsets.UTF_8)
+                    .filterNot { it == ' ' || it == '\'' }
+            if (tail.isNotEmpty() && tail.all { it.code < 0x80 } && raw.endsWith(tail)) {
+                return tail
+            }
+        }
+    }
+    return raw
+}
+
 /** What the typed 9-key input can be read as: the keys each letter is on, for [input]. */
 internal fun KeyboardController.readingCoverage(input: String): ReadingInputCoverage? {
     val keys = readingKeyMaps.getOrPut(layoutKind) { CompactSpellingLayout.readingKeyMap(mainDefinition()) }
@@ -148,7 +177,7 @@ internal suspend fun KeyboardController.refreshReadingRail(active: InputSession)
     if (readingFilter.revision != revision) {
         readingFilter.reset(revision)
     }
-    readingFilter.setCoverage(readingCoverage(snapshot.rawInput))
+    readingFilter.setCoverage(readingCoverage(activeSegmentRawInput(snapshot, ambiguityPicker.report)))
     val lock = ambiguityPicker.lock
     // A lock in force keeps its restore token until the input moves on.
     val locked = ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.LOCKED && lock != null
@@ -181,7 +210,10 @@ internal suspend fun KeyboardController.refreshReadingRail(active: InputSession)
             ),
         )
     if (active.compositionRevision != revision) return
-    if (!locked) ambiguityPicker.update(read.spellings?.getOrThrow(), revision, isEligible = true)
+    if (!locked) {
+        ambiguityPicker.update(read.spellings?.getOrThrow(), revision, isEligible = true)
+        readingFilter.setCoverage(readingCoverage(activeSegmentRawInput(snapshot, ambiguityPicker.report)))
+    }
     read.readings?.let { appendReadings(it, revision, prefetch) }
     loadReadings(active, revision)
     val pageReads =

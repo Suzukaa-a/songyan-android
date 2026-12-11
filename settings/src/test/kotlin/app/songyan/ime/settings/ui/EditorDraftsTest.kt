@@ -453,13 +453,21 @@ class EditorDraftsTest {
         val sep = LayoutKey("分词", action = LayoutAction.code("'"))
         val withSep = draft.materializeShellKey(key = sep, leading = true)
         assertEquals(
-            initialLastRowSize + 1,
+            initialLastRowSize + 2,
             withSep.letterRows
                 .last()
                 .keys.size,
         )
         assertEquals(LayoutAction.code("'"), withSep.selectedKey?.action)
         assertEquals(KeySelection(withSep.letterRows.lastIndex, 0), withSep.selection)
+        assertEquals(
+            LayoutActionKind.BACKSPACE,
+            withSep.letterRows
+                .last()
+                .keys
+                .last()
+                .action.type,
+        )
         val backspace = LayoutKey("⌫", action = LayoutAction(LayoutActionKind.BACKSPACE))
         val withDelete = withSep.materializeShellKey(key = backspace, leading = false)
         assertEquals(

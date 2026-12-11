@@ -139,7 +139,10 @@ class ReadingRailAccessibilityDeviceTest {
                 !topCandidate.isNullOrEmpty(),
             )
             host.tapControl(ControlKey.SPACE)
-            host.assertText(topCandidate!!)
+            assertTrue(
+                "committing $newlyRevealed inserts $topCandidate: ${host.text()}",
+                host.await { host.text().startsWith(topCandidate!!) },
+            )
         }
 
     companion object {

@@ -72,7 +72,7 @@ class KeyboardLayoutPoliciesTest {
                 "width " + width,
             )
         }
-        for (width in listOf(320.0, 331.9)) {
+        for (width in listOf(240.0, 259.9)) {
             assertFalse(
                 KeyboardOneHandLayoutPolicy.isAvailable(
                     width,
@@ -139,7 +139,7 @@ class KeyboardLayoutPoliciesTest {
     fun standardPortraitWidthsProduceExactContentAndGutter() {
         val cases =
             listOf(
-                332.0 to 288.0, // 282.2 floored is 282, so the 288 floor wins; gutter 44
+                332.0 to 282.0, // 282.2 floored is 282, above the 216 floor; gutter 50
                 340.0 to 289.0,
                 // The common Android phone width, also what a 393 dp phone becomes at a larger display size.
                 360.0 to 306.0,

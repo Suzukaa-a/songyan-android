@@ -281,8 +281,8 @@ class BuiltinLayoutsTest {
     @Test
     fun t9QuickSymbolOrderingIsSingleSourced() {
         val values = BuiltinLayouts.t9QuickSymbolValues(saved = "", ascii = false)
-        assertEquals(values.take(3), BuiltinLayouts.t9QuickRailValues(saved = "", ascii = false))
-        assertEquals(values.drop(3), BuiltinLayouts.t9QuickCycleValues(saved = "", ascii = false))
+        assertEquals(values.take(4), BuiltinLayouts.t9QuickRailValues(saved = "", ascii = false))
+        assertEquals(values.drop(4), BuiltinLayouts.t9QuickCycleValues(saved = "", ascii = false))
         assertEquals(values.size, values.toSet().size)
         assertEquals("，。？", BuiltinLayouts.t9QuickSymbolValues("", ascii = false).take(3).joinToString(""))
         val ascii = BuiltinLayouts.t9QuickSymbolValues("", ascii = true)

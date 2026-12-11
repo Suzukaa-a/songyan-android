@@ -794,6 +794,7 @@ private fun NavGraphBuilder.settingsGraph(
                 onKeyFlickDirection = viewModel::setKeyFlickDirection,
                 onDoubleSpacePeriodChanged = viewModel::setDoubleSpacePeriod,
                 onDeleteSwipeChanged = viewModel::setDeleteSwipe,
+                onSwipeUpDeleteClearsPreeditChanged = viewModel::setSwipeUpDeleteClearsPreedit,
                 onReleaseHapticChanged = viewModel::setReleaseHaptic,
                 onReadingPlacementChanged = viewModel::setReadingPlacement,
                 onBack = topBack(navController),

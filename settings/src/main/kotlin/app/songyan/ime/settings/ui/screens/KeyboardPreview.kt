@@ -113,6 +113,7 @@ private fun KeyTarget(
                 stringResource(R.string.layout_editor_key_description, rowCount + 1, target.index + 1, key.label)
             // The side columns are listed below the preview, where they are spoken and selected.
             is PreviewTarget.Rail -> null
+            is PreviewTarget.Shell -> key.label
         }
     val shape = RoundedCornerShape(with(density) { key.radius.toDp() })
     val outline = MaterialTheme.colorScheme.primary

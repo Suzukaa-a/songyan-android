@@ -163,6 +163,7 @@
     <string name="ime_one_hand_swap">Move to the other side</string>
     <string name="ime_side_candidates_swap">Move the candidates to the other side</string>
     <string name="ime_one_hand_restore">Use full width</string>
+    <string name="ime_one_hand_width_drag">Drag to resize one-handed width</string>
     <string name="ime_symbol_lock">Lock</string>
     <string name="ime_symbol_locked">Locked</string>
     <string name="ime_panel_recent_empty">No recent symbols yet.</string>

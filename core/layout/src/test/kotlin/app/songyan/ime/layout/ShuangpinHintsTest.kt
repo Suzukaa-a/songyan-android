@@ -188,4 +188,27 @@ class ShuangpinHintsTest {
         val space = LayoutKey("空格", action = LayoutAction(LayoutActionKind.SPACE))
         assertTrue(ShuangpinHintOverlay.hints(space, null, labels, preservingSecondaryLabel = false).isEmpty())
     }
+
+    @Test
+    fun coversAllLettersAcceptsCustomizedLayoutsAndExcludesPhone9() {
+        val numberRow =
+            LayoutRow(listOf("1", "2", "3", "4", "5").map { LayoutKey(it, action = LayoutAction.literal(it)) })
+        val custom =
+            BuiltinLayouts.qwerty26.copy(
+                id = "custom.qwerty.num",
+                rows = listOf(numberRow) + BuiltinLayouts.qwerty26.rows,
+            )
+        assertTrue(ShuangpinHintOverlay.coversAllLetters(custom))
+        assertTrue(ShuangpinHintOverlay.coversAllLetters(BuiltinLayouts.merged14))
+        assertFalse(ShuangpinHintOverlay.coversAllLetters(BuiltinLayouts.phone9))
+        val missingZ =
+            BuiltinLayouts.qwerty26.copy(
+                id = "custom.missing.z",
+                rows =
+                    BuiltinLayouts.qwerty26.rows.map { row ->
+                        row.copy(keys = row.keys.filterNot { it.action.value == "z" })
+                    },
+            )
+        assertFalse(ShuangpinHintOverlay.coversAllLetters(missingZ))
+    }
 }

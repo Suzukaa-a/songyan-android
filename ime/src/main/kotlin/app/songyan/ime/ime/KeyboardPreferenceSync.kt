@@ -121,6 +121,7 @@ internal fun KeyboardController.observePreferences() {
     scope.launch { source.keyFlickDirection.collect { keyboard.flickDirection = FlickDirection.resolve(it) } }
     scope.launch { source.doubleSpacePeriod.collect { doubleSpacePeriodEnabled = it } }
     scope.launch { source.deleteSwipe.collect { keyboard.deleteSwipeEnabled = it } }
+    scope.launch { source.swipeUpDeleteClearsPreedit.collect { keyboard.swipeUpDeleteClearsPreedit = it } }
     scope.launch { source.keyPreview.collect { keyboard.keyPreviewEnabled = it } }
     scope.launch { source.cursorSwipeAnywhere.collect { keyboard.cursorSwipeAnywhere = it } }
     scope.launch {
@@ -274,6 +275,9 @@ internal suspend fun KeyboardController.readPreferences() {
     }
     runCatching { source.doubleSpacePeriod.first() }.getOrNull()?.let { doubleSpacePeriodEnabled = it }
     runCatching { source.deleteSwipe.first() }.getOrNull()?.let { keyboard.deleteSwipeEnabled = it }
+    runCatching { source.swipeUpDeleteClearsPreedit.first() }.getOrNull()?.let {
+        keyboard.swipeUpDeleteClearsPreedit = it
+    }
     runCatching { source.keyPreview.first() }.getOrNull()?.let { keyboard.keyPreviewEnabled = it }
     runCatching { source.cursorSwipeAnywhere.first() }.getOrNull()?.let { keyboard.cursorSwipeAnywhere = it }
     runCatching { source.glideTyping.first() }.getOrNull()?.let {

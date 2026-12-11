@@ -131,6 +131,7 @@
     <string name="ime_one_hand_swap">反対側に移す</string>
     <string name="ime_side_candidates_swap">候補エリアを反対側へ</string>
     <string name="ime_one_hand_restore">全幅に戻す</string>
+    <string name="ime_one_hand_width_drag">ドラッグして片手モードの幅を調整</string>
     <string name="ime_symbol_lock">ロック</string>
     <string name="ime_symbol_locked">ロック中</string>
     <string name="ime_panel_recent_empty">最近使った記号はまだありません。</string>

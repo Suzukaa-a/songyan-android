@@ -500,6 +500,7 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
                 }
             }
             press.deleteSwipe || startsDeleteSwipe(press, x, y) -> dragDeleteSwipe(press, x, event.eventTime)
+            startsDeleteClearUp(press, x, y) -> triggerDeleteClearUp(press)
             press.snapshot.isSpace -> dragCursor(press, x, y, event.eventTime)
             press.cursorEntered -> {
                 if (!press.cursorDragBlocked) dragCursor(press, x, y, event.eventTime)
@@ -576,16 +577,19 @@ internal fun KeyboardView.dragDeleteSwipe(
         feedback(press.snapshot, FeedbackKind.HOLD)
         onDeleteSwipeBegin()
     }
-    // Speed comes from the events' own times, as in the space bar's caret drag.
+    // Speed comes from the events' own times, with progressive acceleration by speed and distance.
     if (press.cursorSampleAt == 0L) {
         press.cursorSampleX = press.lastX
         press.cursorSampleAt = eventTime
     }
-    press.cursorFast =
-        CursorDrag.fast(press.cursorFast, abs(x - press.cursorSampleX) / density, eventTime - press.cursorSampleAt)
+    val elapsedMs = (eventTime - press.cursorSampleAt).coerceAtLeast(1L)
+    val deltaX = x - press.cursorSampleX
+    val speedDpPerMs = (abs(deltaX) / density) / elapsedMs
+    val movingLeft = deltaX <= 0f
+    val totalLeftTravelDp = ((press.startX - x) / density).coerceAtLeast(0f)
     press.cursorSampleX = x
     press.cursorSampleAt = eventTime
-    val stepPx = (if (press.cursorFast) CursorDrag.FAST_STEP_DP else CursorDrag.STEP_DP) * density
+    val stepPx = DeleteSwipe.stepDp(speedDpPerMs, totalLeftTravelDp, movingLeft) * density
     val next =
         DeleteSwipe.move(
             DeleteSwipe.State(press.deleteSwipeCount, press.deleteSwipeAnchorX),
@@ -603,6 +607,39 @@ internal fun KeyboardView.dragDeleteSwipe(
     if (CursorDrag.tickDue(now, lastTick)) {
         lastTick = now
         feedback(press.snapshot, FeedbackKind.TICK)
+    }
+}
+
+/** Optional gesture: swipe up on Delete while composing clears all uncommitted preedit text. */
+internal fun KeyboardView.startsDeleteClearUp(
+    press: Press,
+    x: Float,
+    y: Float,
+): Boolean {
+    if (!swipeUpDeleteClearsPreedit ||
+        !press.snapshot.isBackspace ||
+        !press.startedComposing ||
+        press.deleteSwipe ||
+        press.deleteSwipeUpTriggered ||
+        popupKey >= 0 ||
+        touchExploring
+    ) {
+        return false
+    }
+    val dxDp = (x - press.startX) / density
+    val dyDp = (y - press.startY) / density
+    return dyDp <= -KeyboardView.BACKSPACE_CLEAR_UP_DP && abs(dyDp) > abs(dxDp)
+}
+
+internal fun KeyboardView.triggerDeleteClearUp(press: Press) {
+    press.deleteSwipeUpTriggered = true
+    press.moved = true
+    press.task?.let { timers.removeCallbacks(it) }
+    popupLayer?.hidePreview(0)
+    endFlick(press.key)
+    feedback(press.snapshot, FeedbackKind.HOLD)
+    if (composing()) {
+        onAction(LayoutAction(LayoutActionKind.CLEAR_INPUT))
     }
 }
 

@@ -49,6 +49,11 @@ class SymbolPagePanelView(
 
     // Panel chrome follows the app language; the key faces below follow the input language.
     override val titleText: String get() = context.getString(R.string.ime_panel_symbols_title)
+    override val showTitleBar: Boolean = false
+    override val horizontalMarginDp: Double = 4.0
+    override val topMarginDp: Double = 6.0
+    override val bottomMarginDp: Double = 8.0
+    override val cardStyleRail: Boolean = true
 
     /**
      * Pushes the categories to show. The page opens on the first one; a refresh while it is open
@@ -126,38 +131,52 @@ class SymbolPagePanelView(
         drawSymbolCap(canvas, cell, keys().getOrNull(index)?.face(asciiMarks) ?: return)
     }
 
-    override fun bottomKeys(): List<BottomKey> =
-        listOf(
-            BottomKey(
-                context.getString(R.string.ime_back_chinese),
-                context.getString(R.string.ime_return_to_letters),
-                BOTTOM_SIDE_WEIGHT,
-            ) { onAction(LayoutAction.pageSwitch(LayoutPageTarget.LETTERS)) },
+    override fun bottomKeys(): List<BottomKey> {
+        val locked = isLocked()
+        return listOf(
             BottomKey(
                 keyNames.chinese().getString(R.string.ime_numbers),
                 context.getString(R.string.ime_open_numbers_page),
                 BOTTOM_SIDE_WEIGHT,
+                role = BottomKeyRole.CONTROL,
             ) { onAction(LayoutAction.pageSwitch(LayoutPageTarget.NUMERIC)) },
             BottomKey(
-                keyNames.chinese().getString(R.string.ime_space),
-                context.getString(R.string.ime_space),
-                BOTTOM_SPACE_WEIGHT,
-            ) { onAction(LayoutAction(LayoutActionKind.SPACE)) },
-            BottomKey(
-                keyNames.chinese().getString(if (isLocked()) R.string.ime_symbol_locked else R.string.ime_symbol_lock),
-                context.getString(if (isLocked()) R.string.ime_symbol_locked else R.string.ime_symbol_lock),
+                keyNames.chinese().getString(if (locked) R.string.ime_symbol_locked else R.string.ime_symbol_lock),
+                context.getString(if (locked) R.string.ime_symbol_locked else R.string.ime_symbol_lock),
                 BOTTOM_SIDE_WEIGHT,
+                role = if (locked) BottomKeyRole.ACCENT else BottomKeyRole.CONTROL,
             ) {
                 onAction(LayoutAction(LayoutActionKind.SYMBOL_LOCK))
                 invalidate()
             },
             BottomKey(
+                keyNames.chinese().getString(R.string.ime_space),
+                context.getString(R.string.ime_space),
+                BOTTOM_SPACE_WEIGHT,
+                role = BottomKeyRole.KEY,
+            ) { onAction(LayoutAction(LayoutActionKind.SPACE)) },
+            // Placed right of Space so Return sits directly over the 9-key 符 trigger key.
+            BottomKey(
+                context.getString(R.string.ime_back_chinese),
+                context.getString(R.string.ime_return_to_letters),
+                BOTTOM_SIDE_WEIGHT,
+                role = BottomKeyRole.CONTROL,
+            ) { onAction(LayoutAction.pageSwitch(LayoutPageTarget.LETTERS)) },
+            BottomKey(
                 keyNames.chinese().getString(R.string.ime_glyph_delete),
                 context.getString(R.string.ime_delete),
                 BOTTOM_SIDE_WEIGHT,
+                role = BottomKeyRole.CONTROL,
+                repeatable = true,
             ) { onAction(LayoutAction(LayoutActionKind.BACKSPACE)) },
-            BottomKey(enterLabel, enterLabel, BOTTOM_ENTER_WEIGHT) { onAction(LayoutAction(LayoutActionKind.ENTER)) },
+            BottomKey(
+                enterLabel,
+                enterLabel,
+                BOTTOM_ENTER_WEIGHT,
+                role = BottomKeyRole.ACCENT,
+            ) { onAction(LayoutAction(LayoutActionKind.ENTER)) },
         )
+    }
 
     override fun emptyMessage(): String? =
         if (open()?.source == KeyboardPageCategory.Source.RECENT) {

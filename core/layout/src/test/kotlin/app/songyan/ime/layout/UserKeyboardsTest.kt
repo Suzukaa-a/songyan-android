@@ -191,6 +191,22 @@ class UserKeyboardsTest {
                     families,
                 ).map { it.id },
         )
+        assertEquals(
+            listOf("rime_ice:merged14#mine"),
+            UserKeyboards
+                .runnable(
+                    all,
+                    listOf(
+                        KeyboardScheme(
+                            "rime_ice",
+                            setOf(KeyboardLayoutKind.QWERTY26, KeyboardLayoutKind.PHONE9),
+                            builtFolds = setOf(fold.id),
+                        ),
+                    ),
+                    registry,
+                    families,
+                ).map { it.id },
+        )
         assertEquals("merged14:" + fold.id, LayoutFold.shapeWire(registry, k("rime_ice:merged14#mine")))
         assertEquals("merged14", LayoutFold.shapeWire(registry, k("rime_ice:merged14#merged14")))
         assertNull(LayoutFold.shapeWire(registry, k("rime_ice:merged14#broken")))

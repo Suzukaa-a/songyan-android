@@ -347,17 +347,17 @@ object BuiltinLayouts {
         return (userOrdered + t9PunctuationSymbols()).filter { seen.add(it) }
     }
 
-    /** The first three items typed directly by the leading rail, top to bottom. */
+    /** The first four items typed directly by the leading rail, top to bottom. */
     fun t9QuickRailValues(
         saved: String,
         ascii: Boolean,
-    ): List<String> = t9QuickSymbolValues(saved, ascii).take(3)
+    ): List<String> = t9QuickSymbolValues(saved, ascii).take(4)
 
-    /** From the 4th item on: cycled by repeated taps on the first key of the main area. */
+    /** From the 5th item on: cycled by repeated taps on the first key of the main area. */
     fun t9QuickCycleValues(
         saved: String,
         ascii: Boolean,
-    ): List<String> = t9QuickSymbolValues(saved, ascii).drop(3)
+    ): List<String> = t9QuickSymbolValues(saved, ascii).drop(4)
 
     /** Full-width to half-width punctuation, used only in ASCII mode. */
     private val T9_ASCII_PUNCTUATION: Map<String, String> =

@@ -1,5 +1,8 @@
 package app.songyan.ime.settings.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +74,7 @@ import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.openWebPage
 import app.songyan.ime.settings.ui.theme.ThemeMode
 import app.songyan.ime.settings.ui.theme.ThemePreferencesHolder
+import kotlinx.coroutines.launch
 
 /**
  * 键盘外观: light/dark and one list of keyboard colours (the wallpaper palette plus the colour schemes).
@@ -102,6 +108,10 @@ fun AppearanceScreen(
     val importText = importOutcome?.let { importMessage(it) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<AppearanceOption?>(null) }
+    var pasteOpen by rememberSaveable { mutableStateOf(false) }
+    var pasteJson by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val copiedMessage = stringResource(R.string.appearance_copied_json)
     val importer =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) viewModel.importFrom(uri)
@@ -199,6 +209,13 @@ fun AppearanceScreen(
                             exportId = option.id
                             exporter.launch(viewModel.exportFileName(option.id))
                         },
+                        onCopyJson = {
+                            viewModel.copyJson(option.id) { json ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(option.name, json))
+                                scope.launch { snackbar.showSnackbar(copiedMessage) }
+                            }
+                        },
                         onDelete = { deleting = option },
                     )
                 }
@@ -231,11 +248,60 @@ fun AppearanceScreen(
                 onClick = { importer.launch(arrayOf("*/*")) },
             )
             SettingsRow(
+                title = stringResource(R.string.appearance_paste_title),
+                subtitle = stringResource(R.string.appearance_paste_body),
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clipText =
+                        clipboard
+                            ?.primaryClip
+                            ?.getItemAt(0)
+                            ?.coerceToText(context)
+                            ?.toString()
+                            .orEmpty()
+                    if (clipText.trimStart().startsWith("{")) {
+                        pasteJson = clipText
+                    }
+                    pasteOpen = true
+                },
+            )
+            SettingsRow(
                 title = stringResource(R.string.appearance_web_editor_title),
                 subtitle = null,
                 onClick = { openWebPage(context, THEME_EDITOR_URL) },
             )
         }
+    }
+
+    if (pasteOpen) {
+        AlertDialog(
+            onDismissRequest = { pasteOpen = false },
+            title = { Text(stringResource(R.string.appearance_paste_title)) },
+            text = {
+                OutlinedTextField(
+                    value = pasteJson,
+                    onValueChange = { pasteJson = it },
+                    placeholder = { Text(stringResource(R.string.appearance_paste_placeholder)) },
+                    minLines = 5,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = pasteJson.isNotBlank(),
+                    onClick = {
+                        val content = pasteJson
+                        pasteOpen = false
+                        pasteJson = ""
+                        viewModel.importText(content)
+                    },
+                ) { Text(stringResource(R.string.appearance_paste_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pasteOpen = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
     }
 
     deleting?.let { option ->
@@ -302,6 +368,7 @@ private fun AppearanceRow(
     preview: KeyboardPalette?,
     onClick: () -> Unit,
     onExport: () -> Unit,
+    onCopyJson: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val name = appearanceName(option)
@@ -312,7 +379,13 @@ private fun AppearanceRow(
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 preview?.let { KeyboardPaletteSample(it) }
-                AppearanceMenu(name, builtIn = option.builtIn, onExport = onExport, onDelete = onDelete)
+                AppearanceMenu(
+                    name,
+                    builtIn = option.builtIn,
+                    onExport = onExport,
+                    onCopyJson = onCopyJson,
+                    onDelete = onDelete,
+                )
             }
         },
     )
@@ -324,6 +397,7 @@ private fun AppearanceMenu(
     name: String,
     builtIn: Boolean,
     onExport: () -> Unit,
+    onCopyJson: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -340,6 +414,13 @@ private fun AppearanceMenu(
                 onClick = {
                     open = false
                     onExport()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.appearance_action_copy_json)) },
+                onClick = {
+                    open = false
+                    onCopyJson()
                 },
             )
             if (!builtIn) {

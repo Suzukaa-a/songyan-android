@@ -53,6 +53,7 @@ object KeyboardLayoutPreview : LayoutPreviewFactory {
                     is LayoutPreviewKeyboard.Target.Grid -> PreviewTarget.Grid(KeySelection(at.row, at.index))
                     is LayoutPreviewKeyboard.Target.Bottom -> PreviewTarget.Bottom(at.index)
                     is LayoutPreviewKeyboard.Target.Rail -> PreviewTarget.Rail(RailSelection(at.position, at.index))
+                    is LayoutPreviewKeyboard.Target.Shell -> PreviewTarget.Shell(at.key, at.leading)
                 },
             label = label,
             cap = cap,

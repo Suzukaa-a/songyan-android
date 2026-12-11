@@ -53,10 +53,10 @@ object KeyboardOneHandLayoutPolicy {
     fun clampedWidthPercent(value: Int): Int = value.coerceIn(MINIMUM_WIDTH_PERCENT, MAXIMUM_WIDTH_PERCENT)
 
     /**
-     * Lower bound of the narrowed content so alphabetic keys stay usable: ten columns of about
-     * 29 dp, close to what a 360 dp phone's keys get with the usual 85% narrowing.
+     * Lower bound of the narrowed content so the full 60%..90% range works on 360 dp phones
+     * (60% of 360 dp = 216 dp) while keeping alphabetic keys tappable.
      */
-    const val MINIMUM_CONTENT_WIDTH: Double = 288.0
+    const val MINIMUM_CONTENT_WIDTH: Double = 216.0
 
     /** The gutter carries the restore control, which needs a 44 dp target. */
     const val MINIMUM_GUTTER_WIDTH: Double = 44.0

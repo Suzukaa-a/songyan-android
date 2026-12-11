@@ -201,12 +201,13 @@ object PhoneKeypadLayout {
 
     private const val MINIMUM_SPAN = 0.5
 
-    /** Deterministic row spans for a rail with [keyCount] keys, at most one key per row. */
+    /** Deterministic row spans for a rail with [keyCount] keys filling the 3 main digit bands. */
     private fun railSpans(keyCount: Int): List<Double> {
         val count = max(0, keyCount)
         if (count == 0) return emptyList()
-        if (count >= BAND_COUNT - 1) return List(count) { 1.0 }
-        return listOf((BAND_COUNT - 1 - (count - 1)).toDouble()) + List(count - 1) { 1.0 }
+        val mainBands = (BAND_COUNT - 1).toDouble()
+        if (count >= BAND_COUNT - 1) return List(count) { mainBands / count }
+        return listOf(mainBands - (count - 1)) + List(count - 1) { 1.0 }
     }
 
     /**

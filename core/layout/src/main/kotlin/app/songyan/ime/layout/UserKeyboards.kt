@@ -206,8 +206,25 @@ object UserKeyboards {
         val byId = schemes.associateBy { it.id }
         return all.filter {
             val scheme = byId[it.schemaID] ?: return@filter false
-            it.layout in scheme.shapes && drawsItsLayout(it, registry, families) && hasItsFold(it, scheme, registry)
+            drawsItsLayout(it, registry, families) && shapeAndFoldReady(it, scheme, registry, families)
         }
+    }
+
+    private fun shapeAndFoldReady(
+        keyboard: PublishedKeyboard,
+        scheme: KeyboardScheme,
+        registry: LayoutRegistry,
+        families: LayoutFamilyContext,
+    ): Boolean {
+        if (keyboard.layout.compactFold == null) return keyboard.layout in scheme.shapes
+        val fold = LayoutFold.of(registry, keyboard.layout, keyboard.board) ?: return false
+        if (fold.isBuiltin) return keyboard.layout in scheme.shapes
+        // Custom-folded layout: ready once its own companion fold is built and the scheme allows
+        // folding on that shape, even when the bundled fold for that shape was never built.
+        val family = families.familyOf(scheme.id)
+        return fold.id in scheme.builtFolds &&
+            InputLayoutPolicy.allows(keyboard.layout, family) &&
+            (scheme.profile?.allowsFolding ?: true)
     }
 
     /**

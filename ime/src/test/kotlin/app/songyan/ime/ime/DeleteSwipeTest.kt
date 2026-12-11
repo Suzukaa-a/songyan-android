@@ -69,4 +69,19 @@ class DeleteSwipeTest {
         val back = move(clamped, startX - step * 9, max = 2)
         assertEquals(1, back.count)
     }
+
+    @Test
+    fun stepDpAcceleratesWithSpeedAndLeftTravelAndResetsMovingRight() {
+        val base = DeleteSwipe.BASE_STEP_DP
+        assertEquals(base, DeleteSwipe.stepDp(0.1f, 20f, movingLeft = true), 0.001f)
+        val fast = DeleteSwipe.stepDp(1.5f, 20f, movingLeft = true)
+        assertTrue("fast drag shrinks step", fast < base)
+        val far = DeleteSwipe.stepDp(0.2f, 200f, movingLeft = true)
+        assertTrue("long drag shrinks step", far < base)
+        val fastAndFar = DeleteSwipe.stepDp(1.6f, 220f, movingLeft = true)
+        assertTrue("clamped at minimum step", fastAndFar >= DeleteSwipe.MIN_STEP_DP)
+        assertTrue("speed and distance combine", fastAndFar < fast)
+        // Moving right always uses the base step for precise rollback.
+        assertEquals(base, DeleteSwipe.stepDp(2.0f, 250f, movingLeft = false), 0.001f)
+    }
 }

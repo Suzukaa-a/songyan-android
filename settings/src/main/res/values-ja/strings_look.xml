@@ -26,7 +26,13 @@
     <string name="appearance_import_title">外観ファイルをインポート</string>
     <string name="appearance_web_editor_title">Webで外観を編集</string>
     <string name="appearance_import_body">外観、配色、候補バーのファイルを選んでください。</string>
+    <string name="appearance_paste_title">JSON を貼り付けて読み込み</string>
+    <string name="appearance_paste_body">コピーした外観・配色・候補バーの JSON を貼り付けて読み込みます。</string>
+    <string name="appearance_paste_placeholder">ここに外観 JSON を貼り付け</string>
+    <string name="appearance_paste_confirm">読み込む</string>
     <string name="appearance_action_export">エクスポート</string>
+    <string name="appearance_action_copy_json">JSON をコピー</string>
+    <string name="appearance_copied_json">外観 JSON をコピーしました。</string>
     <string name="appearance_action_delete">削除</string>
     <string name="appearance_more_actions">「%1$s」のその他の操作</string>
     <string name="appearance_delete_title">この外観を削除しますか？</string>

@@ -15,7 +15,7 @@ data class KeyHeight(
         get() = ((pitchDp / STANDARD_PITCH_DP) * 100f).roundToInt().coerceIn(MIN_PERCENT, MAX_PERCENT)
 
     companion object {
-        const val MIN_PERCENT = 80
+        const val MIN_PERCENT = 60
         const val MAX_PERCENT = 125
         const val DEFAULT_PERCENT = 100
         private const val STANDARD_PITCH_DP = 60f
@@ -67,7 +67,7 @@ object KeyboardGeometry {
     private const val FULL_SIZE_WINDOW_DP = 750f
     private const val AREA_MIN_DP = 200f
     private const val AREA_MAX_DP = 256f
-    private const val CUSTOM_AREA_MIN_DP = 184f
+    private const val CUSTOM_AREA_MIN_DP = 144f
     private const val CUSTOM_AREA_MAX_DP = 296f
 
     /** The least row pitch difference between two neighbouring presets on a portrait window. */

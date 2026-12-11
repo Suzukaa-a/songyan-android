@@ -703,7 +703,7 @@ class KeyboardController(
      * and composing in a non-private editor. Any subsequent keystroke, backspace, commit, clear,
      * or view hide cancels it immediately.
      */
-    internal fun scheduleTier3PauseTriggerIfEligible() {
+    internal fun scheduleTier3PauseTriggerIfEligible(afterBackspace: Boolean = false) {
         cancelTier3PauseTrigger()
         if (retired || !ready) return
         if (policy.privateInput || policy.suppressesLearning || policy.ascii) return
@@ -711,7 +711,7 @@ class KeyboardController(
         val active = session ?: return
         if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
         if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
-        if (!active.engine.supportsOnDemandTier3) return
+        if (!afterBackspace && !active.engine.supportsOnDemandTier3) return
         val expectedEpoch = keyEpoch
         val expectedGeneration = generation
         val expectedInput = active.snapshot.rawInput
@@ -735,7 +735,7 @@ class KeyboardController(
                     val current = session.takeIf { ready } ?: return@enqueue
                     if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
                     if (!current.snapshot.isComposing || current.snapshot.rawInput != expectedInput) return@enqueue
-                    if (!current.engine.supportsOnDemandTier3) return@enqueue
+                    if (!afterBackspace && !current.engine.supportsOnDemandTier3) return@enqueue
                     val nonce = ++tier3TriggerNonce
                     current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())
                 }

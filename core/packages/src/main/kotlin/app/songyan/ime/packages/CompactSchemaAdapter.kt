@@ -28,7 +28,7 @@ import kotlinx.serialization.json.jsonObject
  */
 object CompactSchemaAdapter {
     /** Generation / adapter behaviour version; any change to generated artifacts must bump it. */
-    const val DISPLAY_GENERATOR_VERSION = 11
+    const val DISPLAY_GENERATOR_VERSION = 12
 
     /** The wire version of `keyboard_adapter` (iOS `SchemaDisplayCapability.supportedVersion`). */
     private const val DISPLAY_WIRE_VERSION = app.songyan.ime.keyboard.display.SchemaDisplayCapability.SUPPORTED_VERSION
@@ -617,6 +617,116 @@ object CompactSchemaAdapter {
         return Parsed(root.toMutableMap(), producer)
     }
 
+    /**
+     * A generated dependency schema whose sole job is compiling a folded `.prism.bin` for an
+     * auxiliary English/ASCII `table_translator@<namespace>` (such as `songyan_en` or `melt_eng`)
+     * so 9-key and 14/18-key companions support mixed English input without re-building the table.
+     */
+    data class AuxiliaryPrismCompanion(
+        val schemaId: String,
+        val namespace: String,
+        val dictionary: String,
+        val body: ByteArray,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            this === other ||
+                (
+                    other is AuxiliaryPrismCompanion &&
+                        schemaId == other.schemaId &&
+                        namespace == other.namespace &&
+                        dictionary == other.dictionary &&
+                        body.contentEquals(other.body)
+                )
+
+        override fun hashCode(): Int {
+            var result = schemaId.hashCode()
+            result = 31 * result + namespace.hashCode()
+            result = 31 * result + dictionary.hashCode()
+            result = 31 * result + body.contentHashCode()
+            return result
+        }
+    }
+
+    /**
+     * Builds folded prism dependency schemas for qualifying auxiliary word-table translators
+     * (`table_translator@<ns>` with a separate dictionary, `abc` tag, and `enable_sentence: false`,
+     * e.g. `songyan_en` / `melt_eng`). Uses single-pass `xlit` rules (one spelling per entry) so
+     * compilation stays O(N) with zero combinatorial blowup on long English words.
+     */
+    fun auxiliaryPrismCompanions(
+        compiled: ByteArray,
+        sourceID: String,
+        compactFold: CompactFold,
+        availableDictionaries: Set<String>? = null,
+    ): List<AuxiliaryPrismCompanion> {
+        val text = if (compiled.size <= RecipeResourceBudget.SOURCE_FILE) decodeUtf8(compiled) else null
+        val root = text?.let { YamsYaml.load(it).asStringMap() } ?: return emptyList()
+        val producer = autoAdaptableProducer(compiled) ?: return emptyList()
+        if (producer.klass != ProducerClass.SCRIPT) return emptyList()
+        val primaryDict = root[producer.namespace].asStringMap()?.get("dictionary") as? String
+        val translators = root["engine"].asStringMap()?.get("translators").asStringList() ?: return emptyList()
+        val target = identifier(sourceID, compactFold)
+        val foldMap = compactFold.map
+        val foldTarget = FOLDABLE_LETTERS.map { foldMap[it] ?: it }.joinToString("")
+        val auxAlphabet = foldTarget.toSet().sorted().joinToString("")
+        val result = ArrayList<AuxiliaryPrismCompanion>()
+        val seenNamespaces = HashSet<String>()
+        for (entry in translators) {
+            if (!entry.startsWith("table_translator@")) continue
+            val ns = entry.removePrefix("table_translator@")
+            if (ns.isEmpty() || ns == producer.namespace || !seenNamespaces.add(ns)) continue
+            if (!ns.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }) continue
+            val section = root[ns].asStringMap() ?: continue
+            val auxDict = section["dictionary"] as? String
+            if (auxDict.isNullOrEmpty() || auxDict == primaryDict) continue
+            if (availableDictionaries != null && auxDict !in availableDictionaries) continue
+            val tag = section["tag"] as? String
+            if (tag != null && tag != "abc") continue
+            if (section["enable_sentence"] != false) continue
+            val auxSchemaId = "${target}_$ns"
+            val doc =
+                linkedMapOf<String, Any?>(
+                    "schema" to
+                        linkedMapOf(
+                            "schema_id" to auxSchemaId,
+                            "name" to auxSchemaId,
+                            "version" to "1",
+                        ),
+                    "engine" to
+                        linkedMapOf(
+                            "processors" to listOf("speller"),
+                            "segmentors" to listOf("abc_segmentor"),
+                            "translators" to listOf("table_translator"),
+                        ),
+                    "speller" to
+                        linkedMapOf(
+                            "alphabet" to auxAlphabet,
+                            "algebra" to
+                                listOf(
+                                    "xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/",
+                                    "xlit/$FOLDABLE_LETTERS/$foldTarget/",
+                                ),
+                        ),
+                    "translator" to
+                        linkedMapOf(
+                            "dictionary" to auxDict,
+                            "prism" to auxSchemaId,
+                            "enable_user_dict" to false,
+                            "enable_sentence" to false,
+                            "enable_encoder" to false,
+                        ),
+                )
+            result +=
+                AuxiliaryPrismCompanion(
+                    schemaId = auxSchemaId,
+                    namespace = ns,
+                    dictionary = auxDict,
+                    body = YamsYaml.dump(doc).toByteArray(Charsets.UTF_8),
+                )
+        }
+        return result
+    }
+
     private fun generateScript(
         compiled: ByteArray,
         sourceID: String,
@@ -625,6 +735,7 @@ object CompactSchemaAdapter {
         prependAlgebra: List<String>?,
         extraAlphabet: String,
         eraseSourceDigitSpellings: Boolean = false,
+        adaptedAuxiliaryPrisms: Map<String, String> = emptyMap(),
     ): ByteArray {
         val failure = "scheme is not an auto-adaptable pinyin or double-pinyin configuration"
         val parsed = parseCompiled(compiled, sourceID, ProducerClass.SCRIPT, failure)
@@ -656,6 +767,15 @@ object CompactSchemaAdapter {
         if (translator[TypoCorrection.CONFIG_LEAF] != null) translator[TypoCorrection.CONFIG_LEAF] = false
         if (!nineKey) addExactTokenPreedit(fold.exactTokenPreedit, translator)
         root[producer.namespace] = translator
+        for ((auxNamespace, auxPrismId) in adaptedAuxiliaryPrisms) {
+            val auxSection = root[auxNamespace].asStringMap()?.toMutableMap() ?: continue
+            auxSection["prism"] = auxPrismId
+            // On 9-key, disable prefix completions on auxiliary English tables so 2-digit taps do
+            // not flood Chinese candidates; exact-length English words (e.g. 65 -> ok, 43556 -> hello)
+            // still surface cleanly.
+            if (nineKey) auxSection["enable_completion"] = false
+            root[auxNamespace] = auxSection
+        }
         val algebra = ArrayList(speller["algebra"].asStringList() ?: emptyList())
         val preserveCanonical = nineKey && canonicalTelephoneDerive
         // The alias layer goes BEFORE the untouched source algebra so every source key stays identical.
@@ -1469,6 +1589,7 @@ object CompactSchemaAdapter {
         compactFold: CompactFold,
         displayCapability: DisplayCapability?,
         sourceProjection: SourceProjection? = null,
+        adaptedAuxiliaryPrisms: Map<String, String> = emptyMap(),
     ): ByteArray {
         val producer =
             autoAdaptableProducer(compiled)
@@ -1519,6 +1640,7 @@ object CompactSchemaAdapter {
                 prependAlgebra = prependAlgebra,
                 extraAlphabet = if (aliasRewrite) tokenAliasCharacters(sourceProjection) else "",
                 eraseSourceDigitSpellings = sourceProjection?.let(::erasesSourceDigitSpellings) ?: false,
+                adaptedAuxiliaryPrisms = adaptedAuxiliaryPrisms,
             )
         val target = identifier(sourceID, compactFold)
         // Authorized only when the companion's own baked layer is exactly what was intended.
@@ -1608,7 +1730,10 @@ object CompactSchemaAdapter {
          * of this source's spellings (a numeric key space only fits the 9-key layout), so the
          * layout is skipped.
          */
-        fun companion(fold: CompactFold): ByteArray? {
+        fun companion(
+            fold: CompactFold,
+            adaptedAuxiliaryPrisms: Map<String, String> = emptyMap(),
+        ): ByteArray? {
             val physical = physicalFold(projection.alphabet, fold) ?: return null
             if (!hasReachableSpelling(projection, physical, fold)) return null
             return generate(
@@ -1617,6 +1742,7 @@ object CompactSchemaAdapter {
                 fold,
                 displayCapability = if (fold.isPhoneDigits) phoneDisplay else letterGroupDisplay,
                 sourceProjection = projection,
+                adaptedAuxiliaryPrisms = adaptedAuxiliaryPrisms,
             )
         }
 

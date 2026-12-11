@@ -80,6 +80,7 @@ fun InputOptionsScreen(
     onKeyFlickDirection: (String) -> Unit = {},
     onDoubleSpacePeriodChanged: (Boolean) -> Unit = {},
     onDeleteSwipeChanged: (Boolean) -> Unit = {},
+    onSwipeUpDeleteClearsPreeditChanged: (Boolean) -> Unit = {},
     onReleaseHapticChanged: (Boolean) -> Unit,
     onReadingPlacementChanged: (String) -> Unit = {},
     keyFeedback: KeyFeedbackSettings,
@@ -123,6 +124,7 @@ fun InputOptionsScreen(
                 onKeyFlickDirection = onKeyFlickDirection,
                 onDoubleSpacePeriod = onDoubleSpacePeriodChanged,
                 onDeleteSwipe = onDeleteSwipeChanged,
+                onSwipeUpDeleteClearsPreedit = onSwipeUpDeleteClearsPreeditChanged,
                 highlightKey = highlightKey,
                 onHighlightConsumed = onHighlightConsumed,
             )

@@ -71,4 +71,39 @@ class CompactSchemaAdapterTest {
         assertNull(CompactSchemaAdapter.primaryProducer(listOf("punct_translator", "lua_translator@x")))
         assertNull(CompactSchemaAdapter.primaryProducer(emptyList()))
     }
+
+    @Test
+    fun auxiliaryEnglishPrismsAreRewrittenForPhone9AndMerged14() {
+        val yaml =
+            """
+            schema:
+              schema_id: songyan_quanpin
+              name: 松烟拼音
+            engine:
+              translators:
+                - script_translator
+                - table_translator@en_ext
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+            en_ext:
+              dictionary: en_ext
+              enable_sentence: false
+              enable_completion: true
+            """.trimIndent()
+        val compiled = yaml.toByteArray()
+        val aux9 = CompactSchemaAdapter.auxiliaryPrismCompanions(compiled, "songyan_quanpin", CompactFold.PHONE9)
+        assertEquals(1, aux9.size)
+        assertEquals("en_ext", aux9[0].namespace)
+        assertEquals("en_ext", aux9[0].dictionary)
+        assertTrue(aux9[0].schemaId.contains("en_ext"))
+        assertTrue(aux9[0].body.decodeToString().contains("xlit/"))
+
+        val aux14 = CompactSchemaAdapter.auxiliaryPrismCompanions(compiled, "songyan_quanpin", CompactFold.MERGED14)
+        assertEquals(1, aux14.size)
+        assertEquals("en_ext", aux14[0].namespace)
+        assertTrue(aux14[0].body.decodeToString().contains("xlit/"))
+    }
 }

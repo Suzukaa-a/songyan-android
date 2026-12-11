@@ -115,6 +115,7 @@ data class KeyboardFeelState(
     val keyFlickDirection: String = SettingsPreferences.DEFAULT_FLICK_DIRECTION,
     val doubleSpacePeriod: Boolean = true,
     val deleteSwipe: Boolean = false,
+    val swipeUpDeleteClearsPreedit: Boolean = false,
     val hideIdleToolbar: Boolean = false,
     val releaseHaptic: Boolean = false,
     val oneHand: String = "off",
@@ -152,6 +153,7 @@ fun KeyboardFeelSection(
     onKeyFlickDirection: (String) -> Unit = {},
     onDoubleSpacePeriod: (Boolean) -> Unit = {},
     onDeleteSwipe: (Boolean) -> Unit = {},
+    onSwipeUpDeleteClearsPreedit: (Boolean) -> Unit = {},
     highlightKey: String? = null,
     onHighlightConsumed: () -> Unit = {},
 ) {
@@ -302,6 +304,14 @@ fun KeyboardFeelSection(
                 subtitle = stringResource(R.string.options_delete_swipe_body),
                 checked = state.deleteSwipe,
                 onCheckedChange = onDeleteSwipe,
+            )
+        }
+        HighlightableSection("swipe_up_delete_clear", highlightKey, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_swipe_up_delete_clear_title),
+                subtitle = stringResource(R.string.options_swipe_up_delete_clear_body),
+                checked = state.swipeUpDeleteClearsPreedit,
+                onCheckedChange = onSwipeUpDeleteClearsPreedit,
             )
         }
         if (showGlideTyping) {

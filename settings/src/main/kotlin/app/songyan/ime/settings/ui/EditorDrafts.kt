@@ -78,6 +78,29 @@ data class LayoutDraft(
     fun selectBottom(index: Int): LayoutDraft =
         if (index in bottomKeys.indices) copy(bottom = index, selection = null, rail = null) else this
 
+    /** Materializes a shell-injected function key (Shift, separator, Delete) into the last letter row and selects it. */
+    fun materializeShellKey(
+        key: LayoutKey,
+        leading: Boolean,
+    ): LayoutDraft {
+        if (isNineKey) return this
+        val rows = letterRows.toMutableList()
+        if (rows.isEmpty()) return this
+        val lastIndex = rows.lastIndex
+        val lastKeys = rows[lastIndex].keys
+        val insertIndex = if (leading) 0 else lastKeys.size
+        val updatedKeys = lastKeys.toMutableList().apply { add(insertIndex, key) }
+        rows[lastIndex] = LayoutRow(updatedKeys)
+        val combined = rows + controlRows
+        return copy(
+            layout = layout.copy(rows = combined),
+            selection = KeySelection(lastIndex, insertIndex),
+            rail = null,
+            bottom = null,
+            splitView = false,
+        )
+    }
+
     val hasChanges: Boolean get() = layout != original
 
     /** The split arrangement of every layout row, the control row included: the saved one, else the rows cut. */

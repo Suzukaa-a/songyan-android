@@ -98,7 +98,7 @@ internal fun KeyboardView.labelTextSizeSp(
     key: LayoutKey,
     label: String,
 ): Float =
-    KeyGapScale.label(boardColumnScale).toFloat() *
+    effectiveLabelScale() *
         when (if (KeyboardPages.isMergedSeparator(key)) LayoutActionKind.SHIFT else key.action.type) {
             LayoutActionKind.SPACE -> metrics.spaceKeyTextSizeSp
             LayoutActionKind.LANGUAGE_SWITCH -> metrics.languageKeyTextSizeSp

@@ -72,15 +72,23 @@ class AppearanceScreenSettings(
                 } catch (error: IOException) {
                     return@withContext AppearanceImportOutcome.Rejected(AppearanceImportOutcome.Reason.UNREADABLE, null)
                 }
-            try {
-                val document = repository.import(text)
-                load()
-                AppearanceImportOutcome.Imported(document.name)
-            } catch (error: AppearanceError) {
-                rejected(error)
-            } catch (error: IOException) {
-                AppearanceImportOutcome.Rejected(AppearanceImportOutcome.Reason.STORAGE, null)
-            }
+            importTextInternal(text)
+        }
+
+    override suspend fun importText(text: String): AppearanceImportOutcome =
+        withContext(Dispatchers.IO) {
+            importTextInternal(text)
+        }
+
+    private suspend fun importTextInternal(text: String): AppearanceImportOutcome =
+        try {
+            val document = repository.import(text)
+            load()
+            AppearanceImportOutcome.Imported(document.name)
+        } catch (error: AppearanceError) {
+            rejected(error)
+        } catch (error: IOException) {
+            AppearanceImportOutcome.Rejected(AppearanceImportOutcome.Reason.STORAGE, null)
         }
 
     override suspend fun exportTo(
@@ -92,6 +100,11 @@ class AppearanceScreenSettings(
                 val text = repository.export(id)
                 context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.encodeToByteArray()) }
             }.isSuccess
+        }
+
+    override suspend fun exportText(id: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching { repository.export(id) }.getOrNull()
         }
 
     override suspend fun delete(id: String): Boolean =

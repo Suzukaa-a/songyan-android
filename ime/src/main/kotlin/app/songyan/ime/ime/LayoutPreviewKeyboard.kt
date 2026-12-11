@@ -38,6 +38,12 @@ class LayoutPreviewKeyboard(
             val position: LayoutAuxiliaryArea.Position,
             val index: Int,
         ) : Target
+
+        /** A shell-injected function key (Shift, merged separator, or Delete) materialized on tap. */
+        data class Shell(
+            val key: LayoutKey,
+            val leading: Boolean,
+        ) : Target
     }
 
     /** A drawn key the editor can select: what it stands for, its face and its keycap in view pixels. */
@@ -207,9 +213,18 @@ class LayoutPreviewKeyboard(
             val drawn = band.filterNot { isShellKey(view.keys[it]) }
             val source = if (isBottom) sourceBottom else sourceRows[row].keys
             val shown = source.indices.filter { drawnByPreview(source[it]) }
-            if (drawn.size != shown.size) continue
-            for ((n, index) in drawn.withIndex()) {
-                targets[index] = if (isBottom) Target.Bottom(shown[n]) else Target.Grid(row, shown[n])
+            if (drawn.size == shown.size) {
+                for ((n, index) in drawn.withIndex()) {
+                    targets[index] = if (isBottom) Target.Bottom(shown[n]) else Target.Grid(row, shown[n])
+                }
+            }
+            if (!isBottom) {
+                for (index in band) {
+                    val k = view.keys[index]
+                    if (isShellKey(k)) {
+                        targets[index] = Target.Shell(k, leading = k !== LetterPageKeys.DELETE)
+                    }
+                }
             }
         }
         return targets.toList()

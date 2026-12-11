@@ -157,6 +157,7 @@ class SongyanInputMethodService : InputMethodService() {
             override val keyFlickDirection = store.keyFlickDirection
             override val doubleSpacePeriod = store.doubleSpacePeriod
             override val deleteSwipe = store.deleteSwipe
+            override val swipeUpDeleteClearsPreedit = store.swipeUpDeleteClearsPreedit
             override val hideIdleToolbar = store.hideIdleToolbar
             override val toolbarLayout = store.toolbarLayout
             override val releaseHaptic = store.releaseHaptic
@@ -179,6 +180,8 @@ class SongyanInputMethodService : InputMethodService() {
             override val menuHiddenLayouts = store.menuHiddenLayouts
 
             override suspend fun setOneHand(value: String) = store.setOneHand(value)
+
+            override suspend fun setOneHandWidthPercent(value: Int) = store.setOneHandWidthPercent(value)
 
             override suspend fun setNineKeyCandidateSide(value: String) = store.setNineKeyCandidateSide(value)
 

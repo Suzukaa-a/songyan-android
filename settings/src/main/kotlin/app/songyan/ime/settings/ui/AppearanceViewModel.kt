@@ -59,6 +59,24 @@ class AppearanceViewModel(
         viewModelScope.launch { mutableImport.value = source.importFrom(uri) }
     }
 
+    fun importText(text: String) {
+        viewModelScope.launch { mutableImport.value = source.importText(text) }
+    }
+
+    fun copyJson(
+        id: String,
+        onReady: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val text = source.exportText(id)
+            if (text != null) {
+                onReady(text)
+            } else {
+                mutableFailure.value = AppearanceFailure.EXPORT_FAILED
+            }
+        }
+    }
+
     fun consumeImport() {
         mutableImport.value = null
     }

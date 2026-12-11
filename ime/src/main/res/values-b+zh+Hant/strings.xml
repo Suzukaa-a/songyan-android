@@ -129,6 +129,7 @@
     <string name="ime_one_hand_swap">切換到另一側</string>
     <string name="ime_side_candidates_swap">候選區換到另一側</string>
     <string name="ime_one_hand_restore">恢復全寬</string>
+    <string name="ime_one_hand_width_drag">拖動調整單手寬度</string>
     <string name="ime_symbol_lock">鎖定</string>
     <string name="ime_symbol_locked">已鎖定</string>
     <string name="ime_panel_recent_empty">還沒有最近使用的符號。</string>

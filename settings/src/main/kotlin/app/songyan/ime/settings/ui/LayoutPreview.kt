@@ -58,6 +58,11 @@ sealed interface PreviewTarget {
     data class Rail(
         val at: RailSelection,
     ) : PreviewTarget
+
+    data class Shell(
+        val key: LayoutKey,
+        val leading: Boolean,
+    ) : PreviewTarget
 }
 
 /** A drawn key: what it stands for, its face, and its keycap in the view's pixels. */

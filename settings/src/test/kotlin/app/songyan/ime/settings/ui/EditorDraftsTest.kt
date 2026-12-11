@@ -442,4 +442,36 @@ class EditorDraftsTest {
         assertEquals("九键数字", retargeted.label)
         assertEquals(toNineKeySymbols, retargeted.action.layoutPageJump)
     }
+
+    @Test
+    fun materializingShellKeyAddsItToTheLastLetterRowForEditingAndMoving() {
+        val draft = LayoutDraft(BuiltinLayouts.merged14)
+        val initialLastRowSize =
+            draft.letterRows
+                .last()
+                .keys.size
+        val sep = LayoutKey("分词", action = LayoutAction.code("'"))
+        val withSep = draft.materializeShellKey(key = sep, leading = true)
+        assertEquals(
+            initialLastRowSize + 1,
+            withSep.letterRows
+                .last()
+                .keys.size,
+        )
+        assertEquals(LayoutAction.code("'"), withSep.selectedKey?.action)
+        assertEquals(KeySelection(withSep.letterRows.lastIndex, 0), withSep.selection)
+        val backspace = LayoutKey("⌫", action = LayoutAction(LayoutActionKind.BACKSPACE))
+        val withDelete = withSep.materializeShellKey(key = backspace, leading = false)
+        assertEquals(
+            initialLastRowSize + 2,
+            withDelete.letterRows
+                .last()
+                .keys.size,
+        )
+        assertEquals(LayoutActionKind.BACKSPACE, withDelete.selectedKey?.action?.type)
+        assertEquals(
+            KeySelection(withDelete.letterRows.lastIndex, initialLastRowSize + 1),
+            withDelete.selection,
+        )
+    }
 }

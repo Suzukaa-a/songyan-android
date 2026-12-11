@@ -27,8 +27,8 @@ import app.songyan.ime.layout.LayoutRegistry
 import app.songyan.ime.layout.LayoutRow
 import app.songyan.ime.layout.LayoutSplitConfiguration
 import app.songyan.ime.layout.LayoutSplitRow
-import app.songyan.ime.layout.LetterGroupLayout
 import app.songyan.ime.layout.PhoneKeypadRailPolicy
+import app.songyan.ime.layout.ShuangpinHintOverlay
 
 /**
  * Builds the key area of every built-in page from the :core:layout page data.
@@ -358,7 +358,7 @@ internal object KeyboardPages {
         ) {
             return emptyMap()
         }
-        return if (LetterGroupLayout.groups(mainLayout(config)) != null) hints else emptyMap()
+        return if (ShuangpinHintOverlay.coversAllLetters(mainLayout(config))) hints else emptyMap()
     }
 
     /**
@@ -698,13 +698,15 @@ internal object KeyboardPages {
         if (rows.isEmpty()) return rows
         // A pad taller than the shipped shapes edits through its own footer instead of the shell.
         if (!LetterPageKeys.shellEditsLastLetterRow(base, footer, isKanaBoard(base))) return rows
-        // A layout that carries its own Shift or Delete keeps them; the bundled ones do not.
+        // A layout that carries its own Shift/separator or Delete anywhere keeps them; the bundled ones do not.
+        val allKeys = rows.flatMap { it.keys } + footer
+        val hasLeading =
+            allKeys.any { it.action.type == LayoutActionKind.SHIFT || isMergedSeparator(it) }
+        val hasDelete = allKeys.any { it.action.type == LayoutActionKind.BACKSPACE }
         val last = rows.last().keys
-        val hasShift = last.any { it.action.type == LayoutActionKind.SHIFT }
-        val hasDelete = last.any { it.action.type == LayoutActionKind.BACKSPACE }
         rows[rows.lastIndex] =
             LayoutRow(
-                (if (hasShift) emptyList() else listOf(LetterPageKeys.leadingControl(layout))) + last +
+                (if (hasLeading) emptyList() else listOf(LetterPageKeys.leadingControl(layout))) + last +
                     if (hasDelete) emptyList() else listOf(LetterPageKeys.DELETE),
             )
         return rows

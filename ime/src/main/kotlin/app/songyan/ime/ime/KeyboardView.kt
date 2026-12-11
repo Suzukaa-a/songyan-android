@@ -214,8 +214,21 @@ class KeyboardView(
         set(value) {
             if (field == value) return
             field = value
-            onBoardScaleChanged(KeyGapScale.label(value).toFloat())
+            onBoardScaleChanged(effectiveLabelScale())
         }
+
+    /** Proportional label shrink while narrowed in one-handed mode (1f at full width). */
+    internal var narrowLabelScale = 1f
+        set(value) {
+            val clamped = value.coerceIn(0.72f, 1f)
+            if (kotlin.math.abs(field - clamped) < 0.005f) return
+            field = clamped
+            onBoardScaleChanged(effectiveLabelScale())
+            fitLabels()
+            invalidate()
+        }
+
+    internal fun effectiveLabelScale(): Float = KeyGapScale.label(boardColumnScale).toFloat() * narrowLabelScale
 
     /** The labels' growth on this board changed ([KeyGapScale.label]); the candidate bar follows it. */
     var onBoardScaleChanged: (Float) -> Unit = {}
@@ -478,6 +491,9 @@ class KeyboardView(
     /** The setting: without it a slide on Delete does nothing beyond the ordinary press. */
     var deleteSwipeEnabled = false
 
+    /** Optional gesture (default off): swiping up on Delete while composing clears uncommitted preedit. */
+    var swipeUpDeleteClearsPreedit = false
+
     /** A Delete swipe began; it selects nothing yet. */
     var onDeleteSwipeBegin: () -> Unit = {}
 
@@ -615,6 +631,7 @@ class KeyboardView(
         var deleteSwipe: Boolean = false,
         var deleteSwipeCount: Int = 0,
         var deleteSwipeAnchorX: Float = 0f,
+        var deleteSwipeUpTriggered: Boolean = false,
         /** ASCII letter of the starting key when eligible for glide typing; null otherwise. */
         val glideStartLetter: Char? = null,
         /** First non-start letter the press entered; once set the press has left its letter for good. */
@@ -928,6 +945,8 @@ class KeyboardView(
                 key.action.type == LayoutActionKind.ENTER ||
                     (key.action.type == LayoutActionKind.SHIFT && shifted) ||
                     (key.action.type == LayoutActionKind.SYMBOL_LOCK && faces.symbolLocked)
+            val isIdleLeadingRail =
+                railChoices.isEmpty() && shellRegions.getOrNull(i) == PhoneKeypadLayout.Region.LEADING_RAIL
             val railKey = i in railIndices
             val railChosen = railKey && railPosition(i) < railSelectedCount
             val baseColor =
@@ -938,9 +957,10 @@ class KeyboardView(
                 }
             // The pressed fill appears with the finger and fades out over 120 ms after the release.
             val fade = if (pressed) 1f else KeyMotion.releaseColor(now, releases[i], motionScale)
-            // A reading sits on the rail column's one surface; only a press or the chosen reading
-            // gets a cap of its own.
-            val columnBase = if (railKey && !railChosen) Color.TRANSPARENT else baseColor
+            // A reading or idle 9-key quick symbol sits on the rail column's unified card surface;
+            // only a press or chosen reading gets a cap of its own.
+            val onUnifiedCard = (railKey && !railChosen) || isIdleLeadingRail
+            val columnBase = if (onUnifiedCard) Color.TRANSPARENT else baseColor
             val fill = if (pressed) palette.pressed else ColorUtils.blendARGB(columnBase, palette.pressed, fade)
             drawBounds.set(
                 box.left + insetX,
@@ -954,7 +974,7 @@ class KeyboardView(
             if (scale < 1f) scaleAroundCenter(drawBounds, scale)
             val radius = keyRadiusPx()
             // A translucent cap would show its own shadow through itself.
-            if (metrics.keyShadowOpacity > 0f && !(railKey && !railChosen) && Color.alpha(baseColor) == 0xFF) {
+            if (metrics.keyShadowOpacity > 0f && !onUnifiedCard && Color.alpha(baseColor) == 0xFF) {
                 // The shadow tightens while the key is pressed, as on iOS: less opacity, half the offset.
                 val tighten = if (pressed) 1f else fade
                 val alpha = (metrics.keyShadowOpacity * (1f - SHADOW_PRESS_OPACITY_DROP * tighten) * 255f).toInt()
@@ -965,11 +985,13 @@ class KeyboardView(
                     canvas.drawRoundRect(shadowBounds, radius, radius, shadowPaint)
                 }
             }
-            paint.style = Paint.Style.FILL
-            paint.color = fill
-            canvas.drawRoundRect(drawBounds, radius, radius, paint)
+            if (!onUnifiedCard || pressed || fade > 0f) {
+                paint.style = Paint.Style.FILL
+                paint.color = fill
+                canvas.drawRoundRect(drawBounds, radius, radius, paint)
+            }
             val border = if (isLetter || isSpace) palette.keyBorder else palette.controlBorder
-            if (border != 0 && (!railKey || railChosen)) {
+            if (border != 0 && !onUnifiedCard) {
                 paint.style = Paint.Style.STROKE
                 val stroke = metrics.keyBorderWidthDp * density
                 paint.strokeWidth = stroke
@@ -1060,17 +1082,62 @@ class KeyboardView(
     }
 
     /**
-     * The composing nine-key rail as one control-coloured column behind its readings, as iOS draws
-     * it: readings rarely fill all three slots, and separate caps would leave empty keys below.
+     * Draws the nine-key leading rail as one unified rounded card: control-colored while showing
+     * scrollable readings during composition, or key-colored (with shadow and border) while idle
+     * showing the 4 quick symbols stacked without individual button gaps.
      */
     private fun drawRailColumn(canvas: Canvas) {
-        val column = railColumn() ?: return
-        drawBounds.set(column.left + insetX, column.top + insetY, column.right - insetX, column.bottom - insetY)
+        val column = railColumn()
+        if (column != null) {
+            drawBounds.set(column.left + insetX, column.top + insetY, column.right - insetX, column.bottom - insetY)
+            val radius = keyRadiusPx()
+            paint.style = Paint.Style.FILL
+            paint.color = palette.control
+            canvas.drawRoundRect(drawBounds, radius, radius, paint)
+            drawRailItems(canvas, column, railPressedItem, paint, drawBounds)
+            return
+        }
+        if (railChoices.isNotEmpty() || shellRegions.isEmpty()) return
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        var found = false
+        for (i in shellRegions.indices) {
+            if (i >= bounds.size || shellRegions[i] != PhoneKeypadLayout.Region.LEADING_RAIL) continue
+            val box = bounds[i]
+            left = minOf(left, box.left)
+            top = minOf(top, box.top)
+            right = maxOf(right, box.right)
+            bottom = maxOf(bottom, box.bottom)
+            found = true
+        }
+        if (!found) return
+        drawBounds.set(left + insetX, top + insetY, right - insetX, bottom - insetY)
         val radius = keyRadiusPx()
+        if (metrics.keyShadowOpacity > 0f && Color.alpha(palette.key) == 0xFF) {
+            val alpha = (metrics.keyShadowOpacity * 255f).toInt()
+            if (alpha > 0) {
+                shadowPaint.alpha = alpha
+                shadowBounds.set(drawBounds)
+                shadowBounds.offset(0f, density)
+                canvas.drawRoundRect(shadowBounds, radius, radius, shadowPaint)
+            }
+        }
         paint.style = Paint.Style.FILL
-        paint.color = palette.control
+        paint.color = palette.key
         canvas.drawRoundRect(drawBounds, radius, radius, paint)
-        drawRailItems(canvas, column, railPressedItem, paint, drawBounds)
+        if (palette.keyBorder != 0) {
+            paint.style = Paint.Style.STROKE
+            val stroke = metrics.keyBorderWidthDp * density
+            paint.strokeWidth = stroke
+            paint.color = palette.keyBorder
+            strokeBounds.set(drawBounds)
+            strokeBounds.inset(stroke / 2f, stroke / 2f)
+            val strokeRadius = (radius - stroke / 2f).coerceAtLeast(0f)
+            canvas.drawRoundRect(strokeBounds, strokeRadius, strokeRadius, paint)
+            paint.style = Paint.Style.FILL
+        }
     }
 
     override fun computeScroll() {
@@ -1411,6 +1478,7 @@ class KeyboardView(
 
         /** Sideways finger travel that turns a press on the space bar into a caret drag (dp). */
         const val CURSOR_START_DP = 14f
+        const val BACKSPACE_CLEAR_UP_DP = 28f
 
         /** A flick: travel needed (dp), share of the key's height, and the way back that disarms it (dp). */
         const val FLICK_DISTANCE_DP = 24f

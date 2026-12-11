@@ -76,8 +76,39 @@ internal class KeyboardCompanions(
             val shapes = requested?.get(source)?.toList() ?: BUILTIN_SHAPES
             if (shapes.isEmpty()) continue
             if (source in reuse) {
-                adapters += existing.filter { it.sourceSchemaID == source }
-                earlier[source]?.let { unavailable[source] = it }
+                val kept = existing.filter { it.sourceSchemaID == source }
+                val knownUnavailable = earlier[source].orEmpty()
+                val missing =
+                    shapes.filter { shape ->
+                        kept.none { shape.isBuiltBy(it) } && shape.wire !in knownUnavailable
+                    }
+                adapters += kept
+                if (missing.isEmpty()) {
+                    if (knownUnavailable.isNotEmpty()) unavailable[source] = knownUnavailable
+                    continue
+                }
+                val family =
+                    InputLayoutPolicy.familyOf(
+                        source,
+                        engine.schemaValue(source, "speller/alphabet").orEmpty(),
+                    )
+                val builtMissing =
+                    if (missing.none { InputLayoutPolicy.allows(it.layout, family) } ||
+                        !profileOf(source, engine).allowsFolding
+                    ) {
+                        emptyList()
+                    } else {
+                        companionsOf(source, engine, missing)
+                    }
+                adapters += builtMissing
+                val refusedMissing = missing.filter { shape -> builtMissing.none { shape.isBuiltBy(it) } }
+                val combinedUnavailable =
+                    LinkedHashSet(knownUnavailable).apply {
+                        refusedMissing.forEach { add(it.wire) }
+                    }
+                if (requested != null && combinedUnavailable.isNotEmpty()) {
+                    unavailable[source] = combinedUnavailable
+                }
                 continue
             }
             val family = InputLayoutPolicy.familyOf(source, engine.schemaValue(source, "speller/alphabet").orEmpty())
@@ -169,21 +200,48 @@ internal class KeyboardCompanions(
             } catch (error: Exception) {
                 throw KeyboardCompanionException("cannot plan the companions of $source", error)
             }
+        val availableDicts =
+            engine.compiledDir
+                .listFiles()
+                ?.mapNotNull { f ->
+                    f.name.takeIf { it.endsWith(".table.bin") }?.removeSuffix(".table.bin")
+                }?.toSet()
+                .orEmpty()
         for (shape in shapes) {
             if (nativeDigits && shape == nativeShape) continue
             if (cancelled()) throw InterruptedException("companion generation cancelled")
             val layout = shape.layout
             val fold = shape.fold
-            val body =
-                try {
-                    plan.companion(fold)
-                } catch (error: RecipeInstallError) {
-                    throw KeyboardCompanionException("cannot generate the ${fold.id}-key companion of $source", error)
-                } ?: continue
             val target = CompactSchemaAdapter.identifier(source, fold)
             if (!replaceBundled && (File(sourceDir, "$target.schema.yaml").exists() || target in packageSchemaIds)) {
                 throw KeyboardCompanionException("the package already has a schema named $target")
             }
+            val adaptedAux = LinkedHashMap<String, String>()
+            val auxPrisms =
+                CompactSchemaAdapter.auxiliaryPrismCompanions(compiled, source, fold, availableDicts)
+            for (aux in auxPrisms) {
+                if (File(sourceDir, "${aux.schemaId}.schema.yaml").exists() || aux.schemaId in packageSchemaIds) {
+                    continue
+                }
+                val auxFile = File(workDir, "${aux.schemaId}.schema.yaml")
+                auxFile.writeBytes(aux.body)
+                CompiledReuse.stampConfigTime(auxFile)
+                val compiledOk =
+                    timed("aux prism compile") { engine.deploySchema(auxFile) } &&
+                        File(engine.compiledDir, "${aux.schemaId}.prism.bin").isFile
+                if (compiledOk) {
+                    adaptedAux[aux.namespace] = aux.schemaId
+                } else {
+                    Log.w(TAG, "skipped auxiliary prism ${aux.schemaId} for $source")
+                    auxFile.delete()
+                }
+            }
+            val body =
+                try {
+                    plan.companion(fold, adaptedAux)
+                } catch (error: RecipeInstallError) {
+                    throw KeyboardCompanionException("cannot generate the ${fold.id}-key companion of $source", error)
+                } ?: continue
             val file = File(workDir, "$target.schema.yaml")
             file.writeBytes(body)
             CompiledReuse.stampConfigTime(file)

@@ -62,7 +62,7 @@ class PhoneKeypadLayoutTest {
     fun shellHasOneGridTwoRailsAndOneBottomRow() {
         val shell = requireNotNull(PhoneKeypadLayout.build(config()))
         assertEquals(9, shell.region(PhoneKeypadLayout.Region.MAIN).size)
-        assertEquals(3, shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).size)
+        assertEquals(4, shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).size)
         assertEquals(3, shell.region(PhoneKeypadLayout.Region.TRAILING_RAIL).size)
         assertEquals(4, shell.region(PhoneKeypadLayout.Region.BOTTOM).size)
         val metrics = shell.metrics
@@ -121,13 +121,13 @@ class PhoneKeypadLayoutTest {
 
     @Test
     fun idleFirstKeyCyclesAndComposingFirstKeySeparates() {
-        // The leading rail types the first three symbols directly, so the cycle starts at the fourth.
+        // The leading rail types the first four symbols directly, so the cycle starts at the fifth.
         val idle = PhoneKeypadLayout.firstKey(composing = false, savedQuickSymbols = "", asciiPunctuation = false)
         assertEquals(LayoutActionKind.LITERAL, idle.action.type)
-        assertEquals("！", idle.action.value)
+        assertEquals("、", idle.action.value)
         assertEquals("1", idle.longPress?.single()?.label)
         assertEquals(
-            "！",
+            "、",
             PhoneKeypadLayout.firstKeyLiteral(composing = false, savedQuickSymbols = "", asciiPunctuation = false),
         )
         assertEquals(
@@ -139,13 +139,16 @@ class PhoneKeypadLayoutTest {
         assertEquals("'", composing.action.value)
         val local =
             BuiltinLayouts.phone9.copy(
-                t9QuickSymbols = "；：！、",
+                t9QuickSymbols = "；：！、…",
                 t9FirstKeyBehavior = app.songyan.ime.layout.T9FirstKeyBehavior.QUICK_SYMBOLS,
             )
         val shell = requireNotNull(PhoneKeypadLayout.build(config(saved = "？", definition = local)))
-        assertEquals(listOf("；", "：", "！"), shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).map { it.key.label })
         assertEquals(
-            "、",
+            listOf("；", "：", "！", "、"),
+            shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).map { it.key.label },
+        )
+        assertEquals(
+            "…",
             shell.keys
                 .single { it.t9FirstKey }
                 .key.action.value,
@@ -175,11 +178,11 @@ class PhoneKeypadLayoutTest {
     fun asciiEditorsGetHalfWidthQuickSymbols() {
         val shell = requireNotNull(PhoneKeypadLayout.build(config(ascii = true)))
         assertEquals(
-            listOf(",", ".", "?"),
+            listOf(",", ".", "?", "!"),
             shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).map { it.key.label },
         )
         assertEquals(
-            "!",
+            "...",
             shell
                 .region(PhoneKeypadLayout.Region.MAIN)
                 .first()
@@ -191,11 +194,11 @@ class PhoneKeypadLayoutTest {
     fun savedQuickSymbolsReorderTheRailAndTheCycle() {
         val shell = requireNotNull(PhoneKeypadLayout.build(config(saved = "？！")))
         assertEquals(
-            listOf("？", "！", "，"),
+            listOf("？", "！", "，", "。"),
             shell.region(PhoneKeypadLayout.Region.LEADING_RAIL).map { it.key.label },
         )
         assertEquals(
-            "。",
+            "、",
             shell
                 .region(PhoneKeypadLayout.Region.MAIN)
                 .first()
@@ -234,12 +237,12 @@ class PhoneKeypadLayoutTest {
         val state = T9FirstKeyState()
         assertTrue(state.tap(true, "", false, null, 0.0, 1) is T9FirstKeyState.Decision.Separator)
         val first = (state.tap(false, "", false, "", 1.0, 1) as T9FirstKeyState.Decision.Cycle).edit
-        assertEquals("！", first.text)
+        assertEquals("、", first.text)
         assertNull(first.replacing)
         state.recordAccepted(first.text, accepted = true, now = 1.0, revision = 1)
-        val second = (state.tap(false, "", false, "！", 1.4, 1) as T9FirstKeyState.Decision.Cycle).edit
-        assertEquals("、", second.text)
-        assertEquals("！", second.replacing)
+        val second = (state.tap(false, "", false, "、", 1.4, 1) as T9FirstKeyState.Decision.Cycle).edit
+        assertEquals("…", second.text)
+        assertEquals("、", second.replacing)
     }
 
     @Test
@@ -247,8 +250,8 @@ class PhoneKeypadLayoutTest {
         val state = T9FirstKeyState()
         val edit = (state.tap(false, "", false, "", 1.0, 1) as T9FirstKeyState.Decision.Cycle).edit
         state.recordAccepted(edit.text, accepted = true, now = 1.0, revision = 1)
-        val late = (state.tap(false, "", false, "！", 2.0, 1) as T9FirstKeyState.Decision.Cycle).edit
-        assertEquals("！", late.text)
+        val late = (state.tap(false, "", false, "、", 2.0, 1) as T9FirstKeyState.Decision.Cycle).edit
+        assertEquals("、", late.text)
         assertNull(late.replacing)
     }
 
@@ -259,12 +262,12 @@ class PhoneKeypadLayoutTest {
         state.recordAccepted(first.text, accepted = true, now = 1.0, revision = 1)
         // A host that cannot report its text still gets the in-place replacement.
         val second = (state.tap(false, "", false, null, 1.3, 1) as T9FirstKeyState.Decision.Cycle).edit
-        assertEquals("、", second.text)
-        assertEquals("！", second.replacing)
+        assertEquals("…", second.text)
+        assertEquals("、", second.replacing)
         // A rejected write is never replaced.
-        state.recordAccepted("、", accepted = false, now = 1.5, revision = 1)
+        state.recordAccepted("…", accepted = false, now = 1.5, revision = 1)
         val fresh = (state.tap(false, "", false, null, 1.6, 1) as T9FirstKeyState.Decision.Cycle).edit
-        assertEquals("！", fresh.text)
+        assertEquals("、", fresh.text)
         assertNull(fresh.replacing)
     }
 
@@ -480,7 +483,7 @@ class PhoneKeypadLayoutTest {
                 PhoneKeypadLayout.build(config(definition = definition)),
             ).region(PhoneKeypadLayout.Region.MAIN).first()
         assertEquals("标点", idle.key.label)
-        assertEquals("！", idle.key.action.value)
+        assertEquals("、", idle.key.action.value)
         val composing =
             requireNotNull(PhoneKeypadLayout.build(config(definition = definition, composing = true)))
                 .region(PhoneKeypadLayout.Region.MAIN)

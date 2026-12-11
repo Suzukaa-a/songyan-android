@@ -25,7 +25,6 @@ import app.songyan.ime.layout.LayoutLanguageSwitchBehavior
 import app.songyan.ime.layout.LayoutPageTarget
 import app.songyan.ime.layout.LayoutRow
 import app.songyan.ime.layout.LayoutSplitConfiguration
-import app.songyan.ime.layout.LetterGroupLayout
 import app.songyan.ime.layout.ShuangpinHintOverlay
 import kotlin.math.max
 
@@ -737,7 +736,7 @@ internal fun KeyboardView.fitLabels() {
                 )
             }
         inkCentre(i)
-        syllableLines[i] = solveSyllableHint(key, capWidth)
+        syllableLines[i] = solveSyllableHint(key, capWidth, narrowLabelScale)
         val hint = key.secondaryLabel
         val hintRoom = capWidth - metrics.secondaryLabelInsetDp * density * 2
         hintBreaks[i] = -1
@@ -745,7 +744,9 @@ internal fun KeyboardView.fitLabels() {
             if (hint.isNullOrEmpty()) {
                 0f
             } else {
-                val single = fitSize(hint, metrics.keySecondaryLabelTextSizeSp, hintRoom, MIN_HINT_TEXT_SIZE_SP)
+                val hintSp = metrics.keySecondaryLabelTextSizeSp * narrowLabelScale
+                val minHintSp = MIN_HINT_TEXT_SIZE_SP * narrowLabelScale
+                val single = fitSize(hint, hintSp, hintRoom, minHintSp)
                 measurePaint.textSize = single
                 // A shuangpin hint with alternatives ("iang/uang") or a merged key's pair ("iu ei")
                 // wraps onto a second line rather than running past the keycap, as iOS wraps it.
@@ -753,7 +754,7 @@ internal fun KeyboardView.fitLabels() {
                 if (measurePaint.measureText(hint) > hintRoom && slash in 1 until hint.length - 1) {
                     hintBreaks[i] = slash + 1
                     val longer = maxOf(hint.substring(0, slash + 1), hint.substring(slash + 1), compareBy { it.length })
-                    fitSize(longer, metrics.keySecondaryLabelTextSizeSp, hintRoom, MIN_HINT_TEXT_SIZE_SP)
+                    fitSize(longer, hintSp, hintRoom, minHintSp)
                 } else {
                     single
                 }
@@ -782,7 +783,11 @@ private fun KeyboardView.shrinkStacks() {
         labelSizes[i] *= scale
         hintSizes[i] *= scale
         // Re-solved rather than scaled: at the smaller size a wrapped hint may fit on one line again.
-        if (syllableLines[i] != null) syllableLines[i] = solveSyllableHint(keys[i], capWidth(i), scale)
+        if (syllableLines[i] !=
+            null
+        ) {
+            syllableLines[i] = solveSyllableHint(keys[i], capWidth(i), scale * narrowLabelScale)
+        }
         inkCentre(i)
     }
 }
@@ -1059,7 +1064,7 @@ internal fun KeyboardView.solveSyllableHint(
 ): SyllableHintLine? {
     if (syllableHints.isEmpty()) return null
     // A letter without a hint still gets an (empty) line, so every letter in a row shares one baseline.
-    val group = layout?.let { LetterGroupLayout.groupOf(it, key) }
+    val group = layout?.let { ShuangpinHintOverlay.letterGroup(it, key) }
     val columns = ShuangpinHintOverlay.hints(key, group, syllableHints, preservingSecondaryLabel = false)
     if (columns.isEmpty()) return null
     val room = capWidth / columns.size - 2 * density

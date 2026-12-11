@@ -56,6 +56,9 @@ class SymbolPanelView(
     // Panel chrome (title, rail, empty states) is app UI, so it follows the app language; only
     // the key faces of the bottom bar follow the input language.
     override val titleText: String get() = context.getString(R.string.ime_panel_symbols_title)
+    override val horizontalMarginDp: Double = 4.0
+    override val bottomMarginDp: Double = 8.0
+    override val cardStyleRail: Boolean = true
 
     /**
      * Pushes the current catalog and recent symbols.
@@ -190,11 +193,14 @@ class SymbolPanelView(
                 keyNames.chinese().getString(R.string.ime_space),
                 context.getString(R.string.ime_space),
                 BOTTOM_SPACE_WEIGHT,
+                role = BottomKeyRole.KEY,
             ) { onSpace() },
             BottomKey(
                 context.getString(R.string.ime_glyph_delete),
                 context.getString(R.string.ime_delete),
                 BOTTOM_SIDE_WEIGHT,
+                role = BottomKeyRole.CONTROL,
+                repeatable = true,
             ) { onBackspace() },
         )
 

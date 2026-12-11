@@ -139,6 +139,7 @@ fun LayoutEditorScreen(
                                 is PreviewTarget.Grid -> it.select(target.at)
                                 is PreviewTarget.Bottom -> it.selectBottom(target.index)
                                 is PreviewTarget.Rail -> it.selectRail(target.at)
+                                is PreviewTarget.Shell -> it.materializeShellKey(target.key, target.leading)
                             }
                         }
                     },

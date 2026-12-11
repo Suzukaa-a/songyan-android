@@ -46,6 +46,9 @@ interface KeyboardPreferencesSource {
     /** Swipe left on Delete selects text before the caret; off unless the user turns it on. */
     val deleteSwipe: Flow<Boolean> get() = flowOf(false)
 
+    /** Swipe up on Delete clears uncommitted preedit while composing; off by default. */
+    val swipeUpDeleteClearsPreedit: Flow<Boolean> get() = flowOf(false)
+
     /** Magnified preview of the pressed key. */
     val keyPreview: Flow<Boolean> get() = flowOf(true)
 
@@ -136,6 +139,8 @@ interface KeyboardPreferencesSource {
     }
 
     suspend fun setOneHand(value: String) = Unit
+
+    suspend fun setOneHandWidthPercent(value: Int) = Unit
 
     suspend fun setNineKeyCandidateSide(value: String) = Unit
 

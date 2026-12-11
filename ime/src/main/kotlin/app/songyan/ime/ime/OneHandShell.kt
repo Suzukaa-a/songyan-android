@@ -1,11 +1,14 @@
 package app.songyan.ime.ime
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
@@ -71,6 +74,12 @@ internal class OneHandShell(
     /** Called when [appliedSideMarginPx] changes during measure, before children lay out. */
     var onSideMarginApplied: (Double) -> Unit = {}
 
+    /** Called when the narrowed content ratio changes so key labels scale proportionally. */
+    var onNarrowScaleChanged: (Float) -> Unit = {}
+
+    /** Called when the user finishes dragging the gutter handle to a new width percent. */
+    var onWidthPercentCommit: (Int) -> Unit = {}
+
     /** Called after a width change, once laid out; whether narrowing is possible may have changed. */
     var onWidthChanged: () -> Unit = {}
 
@@ -78,13 +87,37 @@ internal class OneHandShell(
     var onSwapSide: () -> Unit = {}
     var onRestore: () -> Unit = {}
 
+    private var appliedNarrowScale: Float = 1f
+
     init {
         orientation = HORIZONTAL
         gutter.visibility = GONE
         gutter.onSwap = { onSwapSide() }
         gutter.onRestore = { onRestore() }
+        gutter.onDragWidth = { deltaPx, commit -> handleWidthDrag(deltaPx, commit) }
         addView(content, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(gutter, LayoutParams(0, LayoutParams.MATCH_PARENT))
+    }
+
+    private var dragStartPercent: Int? = null
+
+    private fun handleWidthDrag(
+        deltaPx: Float,
+        commit: Boolean,
+    ) {
+        val totalPx = width.takeIf { it > 0 } ?: return
+        val start = dragStartPercent ?: widthPercent.also { dragStartPercent = it }
+        // Gutter on left (RIGHT one-hand mode): dragging left widens the keyboard; gutter on right: dragging right widens it.
+        val sign = if (mode == KeyboardOneHandMode.RIGHT) -1f else 1f
+        val deltaPct = ((sign * deltaPx / totalPx) * 100f).roundToInt()
+        val next = KeyboardOneHandLayoutPolicy.clampedWidthPercent(start + deltaPct)
+        if (next != widthPercent) {
+            widthPercent = next
+        }
+        if (commit) {
+            dragStartPercent = null
+            onWidthPercentCommit(widthPercent)
+        }
     }
 
     /** Re-reads the colours after a theme change. */
@@ -113,7 +146,18 @@ internal class OneHandShell(
         } else {
             gutter.visibility = GONE
         }
-        val columnWidthDp = if (plan.active) plan.contentWidth else totalWidthPx / density.toDouble()
+        val totalWidthDp = totalWidthPx / density.toDouble()
+        val narrowScale =
+            if (plan.active && totalWidthDp > 0.0) {
+                (plan.contentWidth / totalWidthDp).toFloat().coerceIn(0.74f, 1f)
+            } else {
+                1f
+            }
+        if (kotlin.math.abs(appliedNarrowScale - narrowScale) >= 0.005f) {
+            appliedNarrowScale = narrowScale
+            onNarrowScaleChanged(narrowScale)
+        }
+        val columnWidthDp = if (plan.active) plan.contentWidth else totalWidthDp
         val marginDp = WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
         val marginPx = (marginDp * density).roundToInt()
         val contentParams = content.layoutParams as LayoutParams
@@ -158,19 +202,22 @@ internal class OneHandShell(
         widthPercent = widthPercent,
     )
 
-    /** The restore column: a side-swap and an expand button, each a real 48 dp view. */
+    /** The restore column: a drag-to-resize grip above the side-swap and expand buttons. */
     private class Gutter(
         context: Context,
     ) : LinearLayout(context) {
         var onSwap: () -> Unit = {}
         var onRestore: () -> Unit = {}
+        var onDragWidth: (deltaPx: Float, commit: Boolean) -> Unit = { _, _ -> }
         var palette: KeyboardPalette = KeyboardPalette.from(context)
             set(value) {
                 field = value
                 setBackgroundColor(value.surface)
+                grip.palette = value
                 swap.palette = value
                 restore.palette = value
             }
+        private val grip = ResizeGrip(context)
         private val swap = IconButton(context, swapSide = true, label = R.string.ime_one_hand_swap)
         private val restore = IconButton(context, swapSide = false, label = R.string.ime_one_hand_restore)
 
@@ -179,10 +226,70 @@ internal class OneHandShell(
             gravity = Gravity.BOTTOM
             setBackgroundColor(palette.surface)
             val target = (TARGET_DP * resources.displayMetrics.density).toInt()
+            grip.onDrag = { delta, commit -> onDragWidth(delta, commit) }
+            addView(grip, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             addView(swap, LayoutParams(LayoutParams.MATCH_PARENT, target))
             addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, target))
             swap.setOnClickListener { onSwap() }
             restore.setOnClickListener { onRestore() }
+        }
+    }
+
+    /** Vertical grip pill in the upper gutter area: drag horizontally to resize one-handed width. */
+    private class ResizeGrip(
+        context: Context,
+    ) : View(context) {
+        var onDrag: (deltaPx: Float, commit: Boolean) -> Unit = { _, _ -> }
+        var palette: KeyboardPalette = KeyboardPalette.from(context)
+            set(value) {
+                field = value
+                invalidate()
+            }
+        private val density = resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pill = RectF()
+        private var startRawX = 0f
+        private var active = false
+
+        init {
+            contentDescription = context.getString(R.string.ime_one_hand_width_drag)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            paint.style = Paint.Style.FILL
+            paint.color = if (active) palette.accent else palette.muted
+            paint.alpha = if (active) 220 else 110
+            val w = 4f * density
+            val h = minOf(36f * density, height * 0.45f)
+            if (h <= 0f) return
+            val cx = width / 2f
+            val cy = height / 2f
+            pill.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+            canvas.drawRoundRect(pill, w / 2f, w / 2f, paint)
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    active = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    onDrag(event.rawX - startRawX, false)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    onDrag(event.rawX - startRawX, true)
+                    active = false
+                    invalidate()
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
         }
     }
 

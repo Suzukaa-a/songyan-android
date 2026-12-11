@@ -342,6 +342,49 @@ data class ShuangpinHintSnapshot(
  * authored or imported, so hints never cover what its author wrote.
  */
 object ShuangpinHintOverlay {
+    /**
+     * Resolves the a-z letters a key stands for when placing shuangpin hints: falls back to
+     * declared `codes` or a single-letter `CODE` action so customized layouts (with added number
+     * rows, punctuation, or edited key labels) still show hints on every letter key.
+     */
+    fun letterGroup(
+        definition: LayoutDefinition,
+        key: LayoutKey,
+    ): List<Char>? {
+        // Only letter-code keys (a-z) participate; numeric phone9 keys (CODE "2".."9") never show shuangpin hints.
+        if (key.action.type != LayoutActionKind.CODE) return null
+        val value = key.action.value
+        val codeChar =
+            if (value != null && value.length == 1) {
+                value[0].lowercaseChar().takeIf { it in LetterGroupLayout.ALPHABET }
+            } else {
+                null
+            } ?: return null
+        LetterGroupLayout.groupOf(definition, key)?.let { return it }
+        val explicit = key.codes
+        if (!explicit.isNullOrBlank()) {
+            val letters =
+                explicit
+                    .lowercase()
+                    .filter { it in LetterGroupLayout.ALPHABET }
+                    .toList()
+                    .distinct()
+            if (letters.isNotEmpty()) return letters
+        }
+        return listOf(codeChar)
+    }
+
+    /** True when the layout's code keys cover all 26 a-z letters (regardless of extra non-letter keys). */
+    fun coversAllLetters(definition: LayoutDefinition): Boolean {
+        val seen = HashSet<Char>(26)
+        for (row in definition.rows) {
+            for (key in row.keys) {
+                letterGroup(definition, key)?.let { seen.addAll(it) }
+            }
+        }
+        return seen.size == LetterGroupLayout.ALPHABET.size
+    }
+
     fun hints(
         key: LayoutKey,
         group: List<Char>?,

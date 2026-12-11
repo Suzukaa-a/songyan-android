@@ -4,6 +4,9 @@
 
 ### 新增
 
+- 「输入选项」新增「上滑删除键清空输入」（默认关闭）：打字时在删除键上向上滑即可清空尚未上屏的内容。
+- 「键盘外观」新增「粘贴外观 JSON」导入和「复制 JSON」导出，可以直接粘贴分享的外观文本。
+- 9 键、14 键与 18 键支持中英混输。
 - 应用内自带最新「松烟拼音」版本号：若已安装的松烟拼音低于推荐版本，设置首页顶部会给出更新建议卡片，可一键更新或暂不提示。
 - 设置首页「内容」下新增「词库」页，整合「松烟拼音热词库」与「自定义词库」，支持手动更新、停用以及默认关闭的后台自动同步。
 - 使用松烟拼音时，「输入选项」新增专属「滑行输入」（默认关闭）：在 26 键（含九键切出的英文页）上连滑字母即可输入全拼、双拼（小鹤 / 自然码 / 微软）或英文，支持智能连续组词、自动补空格、备选替换与轻点退格整词撤销；与「横滑移动光标」互斥，空格拖动移动光标保持可用。
@@ -17,6 +20,12 @@
 
 ### 改进
 
+- 9 键左侧常用标点改为四行无分割整卡样式（`，。？！`），分类符号页将「返回」移至空格右侧以便顺手返回，并完善边距与按钮样式。
+- 单手模式支持直接在侧边空白区拖动实时调节宽度，按键与候选栏字号也会随键盘宽度同步缩放。
+- 「输入选项」的键盘高度下限放宽至 60%，键盘上直接拖动调节同样可缩至更低高度。
+- 「左滑删除键选择文字」支持随滑动速度与距离渐进加速，向右回拉仍按单字微调。
+- 任意包含完整 26 个字母的自定义布局现均可正常显示双拼提示；在「键盘布局」编辑器里可以直接点按、移动或删除自带的分词、上档和退格键。
+- 错键纠正现与语言模型整句重排衔接，改善 `t` 与 `y` 等邻键误触后的候选表现；退格后也会继续启用语言模型重排。
 - 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
 - 「输入选项」中的「底部留白」上限提高至 96 dp。
 - 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
@@ -42,6 +51,8 @@
 
 ### 修复
 
+- 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
+- 修复复制并自定义多编码布局（如 14 键副本）后在「我的键盘」里一直卡在「正在准备…」的问题。
 - 修复使用 9 键、14 键或 18 键布局时，更新应用或重载输入方案后按键直接输出数字或无法拼写的问题。
 - 修复切换到其他输入方案后，键盘切换菜单与「我的键盘」会把未添加键盘的输入方式全部列出的问题。
 - 修复滑行输入在快速连续输入时偶尔丢掉后一段滑行、英文滑行后接着点字母会和上一个词连在一起、长距离滑行识别变差，以及点按时手指略微滑开被当成滑行的问题；全拼滑行现在也能用 lue、nue 拼法，首次滑行不再卡顿。
@@ -71,6 +82,9 @@
 
 ### New
 
+- Added "Swipe up on Delete to clear input" in Input options (off by default): swipe up on Delete while composing to discard uncommitted input.
+- Added "Paste appearance JSON" import and "Copy JSON" export in Keyboard appearance so shared appearance JSON can be imported directly from the clipboard.
+- Added mixed English input support on 9-key, 14-key, and 18-key layouts.
 - Bundled the recommended Songyan Pinyin version in the app: when an older Songyan Pinyin is installed, Settings Home now displays an update suggestion card at the top with one-tap Update and Not now options.
 - Added a "Dictionaries" page under Content in Settings combining Songyan Pinyin hotwords and custom dictionaries, with manual updates, a disable toggle, and opt-in background auto-sync (off by default).
 - Added Songyan Pinyin–exclusive "Glide typing" in Input options (off by default, shown while Songyan Pinyin is active): trace across letters on 26-key layouts to type full pinyin, double pinyin (Xiaohe / Ziranma / Microsoft), or English with automatic spacing, alternate-word replacement, and single-tap Backspace word undo; mutually exclusive with "Swipe across keys to move cursor", while spacebar cursor drag stays available.
@@ -84,6 +98,12 @@
 
 ### Improved
 
+- Styled the 9-key left quick-punctuation column as a unified 4-row card (`，。？！`), moved Return to the right of Space on the categorized symbol panel for one-thumb reach, and polished its margins and key styling.
+- One-handed mode now supports dragging the side handle to resize keyboard width live, and scales key and candidate font sizes down proportionally with the narrower width.
+- Lowered the minimum keyboard height to 60% in both Input options and live on-keyboard height resizing.
+- Added progressive speed- and distance-based acceleration to "Swipe left on Delete to select", while keeping single-character precision when sliding back right.
+- Shuangpin hints now display on any custom layout covering all 26 letters, and built-in separator, Shift, and Delete keys can be tapped, moved, or removed directly in the Keyboard layouts editor.
+- Unified broken-keystroke typo repair with language-model sentence scoring (including `t`/`y` slips) and kept language-model reranking active after Backspace.
 - Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
 - Raised the maximum "Bottom gap" limit in Input options to 96 dp.
 - Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
@@ -109,6 +129,8 @@
 
 ### Fixed
 
+- Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
+- Fixed duplicated or custom multi-code layouts (such as a 14-key copy) getting stuck on "Preparing…" in My Keyboards.
 - Fixed 9-, 14-, and 18-key layouts typing raw digits or failing to compose after an app update or input scheme reload.
 - Fixed the keyboard switcher menu and My Keyboards listing all input methods of another input scheme even when only specific ones had keyboards added.
 - Fixed glide typing occasionally dropping the next glide during fast input, a letter tapped after an English glide joining the previous word, long glides being recognized poorly, and taps that slid slightly being treated as glides; Full Pinyin glides now accept lue and nue, and the first glide no longer stalls.

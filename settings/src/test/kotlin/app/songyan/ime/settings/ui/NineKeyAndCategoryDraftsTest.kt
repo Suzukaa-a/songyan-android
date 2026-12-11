@@ -85,6 +85,12 @@ class NineKeyAndCategoryDraftsTest {
     @Test
     fun railKeysAreAddedMovedEditedAndRemovedWithinTheirColumn() {
         var draft = nine().declareRails()
+        // Leading rail now starts at MAX_RAIL_KEYS (4); adding past the limit is a no-op.
+        assertEquals(PhoneKeypadRailPolicy.MAX_RAIL_KEYS, draft.railKeys(leading).size)
+        assertEquals(draft, draft.addRailKey(leading, key("#")))
+        // Removing one opens a slot to add, edit and move within the column.
+        draft = draft.selectRail(RailSelection(leading, 3)).removeSelectedRailKey()
+        assertEquals(3, draft.railKeys(leading).size)
         draft = draft.addRailKey(leading, key("@"))
         assertEquals(RailSelection(leading, 3), draft.rail)
         assertNull(draft.selection)
@@ -94,9 +100,7 @@ class NineKeyAndCategoryDraftsTest {
         draft = draft.moveSelectedRailKey(-1)
         assertEquals(RailSelection(leading, 2), draft.rail)
         assertEquals("＠", draft.railKeys(leading)[2].label)
-        // The column is full at its limit.
         assertEquals(PhoneKeypadRailPolicy.MAX_RAIL_KEYS, draft.railKeys(leading).size)
-        assertEquals(draft, draft.addRailKey(leading, key("#")))
         draft = draft.removeSelectedRailKey()
         assertEquals(3, draft.railKeys(leading).size)
         assertEquals(RailSelection(leading, 2), draft.rail)

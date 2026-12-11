@@ -87,11 +87,18 @@ interface AppearanceSettingsSource {
     suspend fun importFrom(uri: android.net.Uri): AppearanceImportOutcome =
         AppearanceImportOutcome.Rejected(AppearanceImportOutcome.Reason.STORAGE, null)
 
+    /** Decodes raw JSON text (e.g. pasted from the web editor) and adds it to the list. */
+    suspend fun importText(text: String): AppearanceImportOutcome =
+        AppearanceImportOutcome.Rejected(AppearanceImportOutcome.Reason.STORAGE, null)
+
     /** Writes the appearance [id] to the document the user chose; false when it could not be written. */
     suspend fun exportTo(
         id: String,
         uri: android.net.Uri,
     ): Boolean = false
+
+    /** Serializes the appearance [id] to JSON text for copying; null when unavailable. */
+    suspend fun exportText(id: String): String? = null
 
     /** Removes a user appearance; false for a built-in or when it could not be removed. */
     suspend fun delete(id: String): Boolean = false

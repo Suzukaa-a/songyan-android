@@ -300,10 +300,11 @@ internal suspend fun KeyboardController.dispatch(
     session.takeIf { ready }?.let { enforceLostLearningProtection(it) }
     val mayTriggerTier3 =
         action.type == LayoutActionKind.CODE ||
+            action.type == LayoutActionKind.BACKSPACE ||
             action.type == LayoutActionKind.KANA ||
             action.type == LayoutActionKind.KANA_MODIFIER
     if (mayTriggerTier3) {
-        scheduleTier3PauseTriggerIfEligible()
+        scheduleTier3PauseTriggerIfEligible(afterBackspace = action.type == LayoutActionKind.BACKSPACE)
     } else {
         cancelTier3PauseTrigger()
     }

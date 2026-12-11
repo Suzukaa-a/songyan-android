@@ -208,4 +208,16 @@ class KeyboardGeometryTest {
         assertEquals(300L, HoldDelay.resolve(349, 400L, 0.35))
         assertEquals(null, HoldDelay.clamp(null))
     }
+
+    @Test
+    fun keyboardHeightAllowsDownToSixtyPercent() {
+        assertEquals(60, KeyHeight.MIN_PERCENT)
+        assertEquals(60, KeyHeight.resolve("60").percent)
+        assertEquals(60, KeyHeight.resolve("40").percent)
+        assertEquals(36f, KeyHeight.fromPercent(60).pitchDp, 0.001f)
+        assertTrue(
+            KeyboardGeometry.rowPitchDp(KeyHeight.fromPercent(60), 800, 40f, 5f) <
+                KeyboardGeometry.rowPitchDp(KeyHeight.fromPercent(80), 800, 40f, 5f),
+        )
+    }
 }

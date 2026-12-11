@@ -124,12 +124,27 @@ abstract class QuickContentPanelView(
     /** The held cell whose repeat is running, or -1; its release or cancel stops it. */
     private var repeatingCell = -1
 
+    /** The held bottom key whose repeat is running, or -1; its release or cancel stops it. */
+    private var repeatingBottomKey = -1
+
     /** Bumped when a held cell ends: a step queued by that hold must not run for the next one. */
     private var repeatToken = 0
 
     private val repeatTick =
         object : Runnable {
             override fun run() {
+                val bottom = repeatingBottomKey
+                if (bottom >= 0) {
+                    val item = pressedItem
+                    val keys = bottomKeys()
+                    if (item != bottom + bottomItemBase() || bottom !in keys.indices || !keys[bottom].repeatable) {
+                        return
+                    }
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    keys[bottom].action()
+                    ui.postDelayed(this, BACKSPACE_REPEAT_INTERVAL_MS)
+                    return
+                }
                 val cell = repeatingCell
                 val item = pressedItem
                 if (cell < 0 || item != cell + cellItemBase() || !cellEnabled(cell)) return
@@ -146,15 +161,36 @@ abstract class QuickContentPanelView(
         ui.removeCallbacks(repeatTick)
         repeatToken++
         repeatingCell = -1
+        repeatingBottomKey = -1
     }
 
     protected abstract val titleText: String
+
+    /** Whether the top title + close bar is shown; false gives keyboard-style pages full room. */
+    protected open val showTitleBar: Boolean = true
+
+    /** Horizontal outer margin around rail, grid, and bottom bar, matching the keyboard frame. */
+    protected open val horizontalMarginDp: Double = 0.0
+
+    /** Top margin above the rail and grid when [showTitleBar] is false. */
+    protected open val topMarginDp: Double = 0.0
+
+    /** Extra bottom margin under the bottom bar, matching [KeyboardDesignTokens.keyAreaBottomGapDp]. */
+    protected open val bottomMarginDp: Double = 0.0
+
+    /** Draws the category rail as a rounded control card separated from the symbol grid. */
+    protected open val cardStyleRail: Boolean = false
+
+    /** Visual role of a key in the optional bottom bar. */
+    protected enum class BottomKeyRole { CONTROL, KEY, ACCENT }
 
     /** One key of the optional bar along the panel's bottom edge. */
     protected class BottomKey(
         val label: String,
         val spokenLabel: String,
         val weight: Double,
+        val role: BottomKeyRole = BottomKeyRole.CONTROL,
+        val repeatable: Boolean = false,
         val action: () -> Unit,
     )
 
@@ -164,7 +200,8 @@ abstract class QuickContentPanelView(
     /** The drawn names of the bottom keys, left to right. */
     internal fun bottomKeyLabels(): List<String> = bottomKeys().map { it.label }
 
-    private fun bottomBarDp(): Double = if (bottomKeys().isEmpty()) 0.0 else BOTTOM_BAR_DP.toDouble()
+    private fun bottomBarDp(): Double =
+        if (bottomKeys().isEmpty()) bottomMarginDp else BOTTOM_BAR_DP.toDouble() + bottomMarginDp
 
     /** The y (px) where the content ends and the bottom bar begins. */
     private fun contentBottomPx(): Float = height - px(bottomBarDp())
@@ -173,11 +210,12 @@ abstract class QuickContentPanelView(
         val keys = bottomKeys()
         if (keys.isEmpty()) return emptyList()
         val gap = BOTTOM_GAP_DP * density
+        val margin = px(horizontalMarginDp).coerceAtLeast(gap)
         val total = keys.sumOf { it.weight }.toFloat()
-        val unit = (width - gap * (keys.size + 1)) / total
+        val unit = (width - margin * 2 - gap * (keys.size - 1)) / total
         val top = contentBottomPx() + gap / 2
-        val bottom = height - gap / 2
-        var x = gap
+        val bottom = height - px(bottomMarginDp) - gap / 2
+        var x = margin
         return keys.map { key ->
             val box = RectF(x, top, x + key.weight.toFloat() * unit, bottom)
             x = box.right + gap
@@ -188,6 +226,7 @@ abstract class QuickContentPanelView(
     private fun drawBottomBar(canvas: Canvas) {
         val keys = bottomKeys()
         if (keys.isEmpty()) return
+        paint.style = Paint.Style.FILL
         paint.color = palette.background
         canvas.drawRect(0f, contentBottomPx(), width.toFloat(), height.toFloat(), paint)
         val radius = metrics.keyRadiusDp * density
@@ -195,12 +234,40 @@ abstract class QuickContentPanelView(
         paint.textSize = BOTTOM_TEXT_SP * textScale
         val boxes = bottomKeyRects()
         for (index in keys.indices) {
+            val key = keys[index]
             val box = boxes[index]
-            paint.color = palette.control
+            val fill =
+                when (key.role) {
+                    BottomKeyRole.KEY -> palette.key
+                    BottomKeyRole.ACCENT -> palette.accent
+                    BottomKeyRole.CONTROL -> palette.control
+                }
+            val textColor =
+                when (key.role) {
+                    BottomKeyRole.ACCENT -> palette.accentText
+                    else -> palette.text
+                }
+            val border =
+                when (key.role) {
+                    BottomKeyRole.KEY -> palette.keyBorder
+                    BottomKeyRole.CONTROL -> palette.controlBorder
+                    BottomKeyRole.ACCENT -> 0
+                }
+            paint.style = Paint.Style.FILL
+            paint.color = fill
             canvas.drawRoundRect(box, radius, radius, paint)
-            paint.color = palette.text
+            if (border != 0) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = metrics.keyBorderWidthDp * density
+                paint.color = border
+                val half = paint.strokeWidth / 2f
+                rect.set(box.left + half, box.top + half, box.right - half, box.bottom - half)
+                canvas.drawRoundRect(rect, (radius - half).coerceAtLeast(0f), (radius - half).coerceAtLeast(0f), paint)
+                paint.style = Paint.Style.FILL
+            }
+            paint.color = textColor
             canvas.drawText(
-                keys[index].label,
+                key.label,
                 box.centerX(),
                 box.centerY() - (paint.ascent() + paint.descent()) / 2,
                 paint,
@@ -251,6 +318,23 @@ abstract class QuickContentPanelView(
             px(cell.bottom) - SYMBOL_CAP_INSET_DP * density,
         )
         canvas.drawRoundRect(rect, radius, radius, paint)
+        if (palette.keyBorder != 0) {
+            paint.style = Paint.Style.STROKE
+            val stroke = metrics.keyBorderWidthDp * density
+            paint.strokeWidth = stroke
+            paint.color = palette.keyBorder
+            val half = stroke / 2f
+            canvas.drawRoundRect(
+                rect.left + half,
+                rect.top + half,
+                rect.right - half,
+                rect.bottom - half,
+                (radius - half).coerceAtLeast(0f),
+                (radius - half).coerceAtLeast(0f),
+                paint,
+            )
+            paint.style = Paint.Style.FILL
+        }
         paint.color = palette.text
         paint.textAlign = Paint.Align.CENTER
         val wholePhrase = text.codePointCount(0, text.length) > 2
@@ -377,16 +461,25 @@ abstract class QuickContentPanelView(
 
     protected fun px(dp: Double): Float = (dp * density).toFloat()
 
-    protected fun titleBarHeightDp(): Double = layoutNow().titleBarHeight
+    protected fun titleBarHeightDp(): Double = if (showTitleBar) layoutNow().titleBarHeight else 0.0
 
-    protected fun contentTopDp(): Double = layoutNow().let { it.titleBarHeight + it.separatorHeight }
+    protected fun contentTopDp(): Double =
+        if (showTitleBar) layoutNow().let { it.titleBarHeight + it.separatorHeight } else topMarginDp
 
     protected fun railWidthDp(): Double = if (railLabels.isEmpty()) 0.0 else layoutNow().railWidth
+
+    private fun railLeftDp(): Double = horizontalMarginDp
+
+    private fun railRightDp(): Double = horizontalMarginDp + railWidthDp()
+
+    private fun contentLeftDp(): Double =
+        if (railLabels.isEmpty()) horizontalMarginDp else railRightDp() + (if (cardStyleRail) 4.0 else 0.0)
 
     protected fun contentHeightDp(): Double =
         (height / density.toDouble() - contentTopDp() - bottomBarDp()).coerceAtLeast(0.0)
 
-    protected fun contentWidthDp(): Double = (width / density.toDouble() - railWidthDp()).coerceAtLeast(0.0)
+    protected fun contentWidthDp(): Double =
+        (width / density.toDouble() - contentLeftDp() - horizontalMarginDp).coerceAtLeast(0.0)
 
     /** Where the activation came from, so a wide cell can offer a secondary hit zone (a delete button). */
     protected fun activationX(): Float = lastTapX
@@ -407,8 +500,9 @@ abstract class QuickContentPanelView(
     private fun railBoxes(): List<PanelBox> {
         if (railLabels.isEmpty()) return emptyList()
         val slots = PanelGeometry.railSlots(railLabels.size, contentTopDp(), layoutNow().railSlotHeight, railScrollDp)
-        val right = railWidthDp()
-        return slots.map { it.copy(right = right) }
+        val left = railLeftDp()
+        val right = railRightDp()
+        return slots.map { it.copy(left = left, right = right) }
     }
 
     /** Boxes of a panel whose keys do not tile a uniform grid (and never scroll); null uses the grid. */
@@ -426,15 +520,15 @@ abstract class QuickContentPanelView(
     private fun cellBoxes(): List<PanelBox> {
         fixedCellBoxes()?.let { return it }
         val layout = layoutNow()
-        val rail = railWidthDp()
+        val left = contentLeftDp()
         return PanelGeometry.gridCells(
             itemCount = cellCount(),
             columns = contentColumns(layout).coerceAtLeast(1),
-            contentWidthDp = (width / density.toDouble() - rail).coerceAtLeast(0.0),
+            contentWidthDp = contentWidthDp(),
             topDp = contentTopDp(),
             cellHeightDp = cellHeightDp(layout),
             scrollDp = contentScrollDp,
-            leftDp = rail,
+            leftDp = left,
             sectionStart = sectionStart(),
             sectionTitleDp = SECTION_TITLE_DP,
         )
@@ -486,11 +580,11 @@ abstract class QuickContentPanelView(
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(palette.background)
         val layout = layoutNow()
-        drawTitleBar(canvas)
+        if (showTitleBar) drawTitleBar(canvas)
         drawRail(canvas, layout)
-        if (railLabels.isNotEmpty()) {
+        if (railLabels.isNotEmpty() && !cardStyleRail) {
             paint.color = palette.divider
-            canvas.drawRect(px(railWidthDp()), px(contentTopDp()), px(railWidthDp()) + 1f, height.toFloat(), paint)
+            canvas.drawRect(px(railRightDp()), px(contentTopDp()), px(railRightDp()) + 1f, contentBottomPx(), paint)
         }
         val cells = cellBoxes()
         if (cells.isEmpty()) {
@@ -501,7 +595,7 @@ abstract class QuickContentPanelView(
             return
         }
         canvas.save()
-        canvas.clipRect(px(railWidthDp()), px(contentTopDp()), width.toFloat(), contentBottomPx())
+        canvas.clipRect(px(contentLeftDp()), px(contentTopDp()), width - px(horizontalMarginDp), contentBottomPx())
         val bottomDp = height / density.toDouble() - bottomBarDp()
         for (index in cells.indices) {
             val cell = cells[index]
@@ -532,18 +626,19 @@ abstract class QuickContentPanelView(
         val top = px(contentTopDp())
         val bottom = contentBottomPx()
         if (top + railMask > bottom) return
-        val railRight = px(railWidthDp())
+        val railLeft = px(railLeftDp())
+        val railRight = px(railRightDp())
         if (railScrollDp > 0.0) {
             scrimTop?.let { shader ->
                 scrimPaint.shader = shader
-                canvas.drawRect(0f, top, railRight, top + railMask, scrimPaint)
+                canvas.drawRect(railLeft, top, railRight, top + railMask, scrimPaint)
                 scrimPaint.shader = null
             }
         }
         if (railScrollDp < maxRailScrollDp()) {
             scrimBottom?.let { shader ->
                 scrimPaint.shader = shader
-                canvas.drawRect(0f, bottom - railMask, railRight, bottom, scrimPaint)
+                canvas.drawRect(railLeft, bottom - railMask, railRight, bottom, scrimPaint)
                 scrimPaint.shader = null
             }
         }
@@ -734,12 +829,39 @@ abstract class QuickContentPanelView(
         layout: QuickContentPanelLayout,
     ) {
         if (railLabels.isEmpty()) return
+        val leftPx = px(railLeftDp())
+        val topPx = px(contentTopDp())
+        val rightPx = px(railRightDp())
+        val bottomPx = contentBottomPx() - (if (cardStyleRail) SYMBOL_CAP_INSET_DP * density else 0f)
+        val radius = metrics.keyRadiusDp * density
+        if (cardStyleRail) {
+            paint.style = Paint.Style.FILL
+            paint.color = palette.control
+            rect.set(leftPx, topPx + SYMBOL_CAP_INSET_DP * density, rightPx, bottomPx)
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            if (palette.controlBorder != 0) {
+                paint.style = Paint.Style.STROKE
+                val stroke = metrics.keyBorderWidthDp * density
+                paint.strokeWidth = stroke
+                paint.color = palette.controlBorder
+                val half = stroke / 2f
+                canvas.drawRoundRect(
+                    rect.left + half,
+                    rect.top + half,
+                    rect.right - half,
+                    rect.bottom - half,
+                    (radius - half).coerceAtLeast(0f),
+                    (radius - half).coerceAtLeast(0f),
+                    paint,
+                )
+                paint.style = Paint.Style.FILL
+            }
+        }
         canvas.save()
-        canvas.clipRect(0f, px(contentTopDp()), px(railWidthDp()), contentBottomPx())
+        canvas.clipRect(leftPx, topPx, rightPx, bottomPx)
         val slots = railBoxes()
         paint.textAlign = Paint.Align.CENTER
-        val radius = metrics.keyRadiusDp * density
-        val labelRoom = px(railWidthDp()) - RAIL_LABEL_PADDING_DP * density * 2
+        val labelRoom = (rightPx - leftPx) - RAIL_LABEL_PADDING_DP * density * 2
         for (index in slots.indices) {
             val slot = slots[index]
             val label = railLabels[index]
@@ -803,6 +925,8 @@ abstract class QuickContentPanelView(
                 ui.removeCallbacks(longPress)
                 stopRepeat()
                 val heldCell = pressedItem - cellItemBase()
+                val heldBottom = pressedItem - bottomItemBase()
+                val bKeys = bottomKeys()
                 if (heldCell in 0 until cellCount() && cellRepeatsWhenHeld(heldCell)) {
                     // Like Backspace: the press acts at once, the hold repeats it, the release does nothing more.
                     lastTapX = event.x
@@ -811,6 +935,13 @@ abstract class QuickContentPanelView(
                     longPressHandled = true
                     activateTouchedItem(pressedItem)
                     ui.postDelayed(repeatTick, cellRepeatDelayMs())
+                } else if (heldBottom in bKeys.indices && bKeys[heldBottom].repeatable) {
+                    lastTapX = event.x
+                    lastTapY = event.y
+                    repeatingBottomKey = heldBottom
+                    longPressHandled = true
+                    activateTouchedItem(pressedItem)
+                    ui.postDelayed(repeatTick, BACKSPACE_FIRST_DELAY_MS)
                 } else if (pressedItem in cellItemBase() until bottomItemBase()) {
                     ui.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 }
@@ -821,7 +952,7 @@ abstract class QuickContentPanelView(
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
                 val dy = event.y - downY
-                if (!dragging && repeatingCell < 0 && abs(dy) > touchSlop) dragging = true
+                if (!dragging && repeatingCell < 0 && repeatingBottomKey < 0 && abs(dy) > touchSlop) dragging = true
                 if (dragging) {
                     ui.removeCallbacks(longPress)
                     if (pressedItem >= 0) {
@@ -830,7 +961,7 @@ abstract class QuickContentPanelView(
                     }
                     val previousRail = railScrollDp
                     val previousContent = contentScrollDp
-                    if (railLabels.isNotEmpty() && downX < px(railWidthDp())) {
+                    if (railLabels.isNotEmpty() && downX < px(railRightDp())) {
                         railScrollDp = (downRailScrollDp - dy / density).coerceIn(0.0, maxRailScrollDp())
                     } else {
                         contentScrollDp = (downContentScrollDp - dy / density).coerceIn(0.0, maxContentScrollDp())
@@ -883,7 +1014,7 @@ abstract class QuickContentPanelView(
         tracker.computeCurrentVelocity(1000)
         val velocity = -tracker.yVelocity
         if (abs(velocity) < minimumFlingVelocity) return
-        flingingRail = railLabels.isNotEmpty() && downX < px(railWidthDp())
+        flingingRail = railLabels.isNotEmpty() && downX < px(railRightDp())
         val maximum = if (flingingRail) maxRailScrollDp() else maxContentScrollDp()
         if (maximum <= 0.0) return
         val from = ((if (flingingRail) railScrollDp else contentScrollDp) * density).toInt()
@@ -984,6 +1115,8 @@ abstract class QuickContentPanelView(
         private const val EMPTY_ACTION_PADDING_DP = 20f
         private const val EMPTY_ACTION_GAP_DP = 16f
         private const val EMPTY_ACTION_OFFSET_DP = 46f
+        private const val BACKSPACE_FIRST_DELAY_MS = 350L
+        private const val BACKSPACE_REPEAT_INTERVAL_MS = 65L
     }
 
     override fun performClick(): Boolean {
@@ -1010,7 +1143,11 @@ abstract class QuickContentPanelView(
             return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
         }
         if (index == 0) {
-            return Rect((width - 48f * density).toInt(), 0, width, px(titleBarHeightDp()).toInt())
+            return if (showTitleBar) {
+                Rect((width - 48f * density).toInt(), 0, width, px(titleBarHeightDp()).toInt())
+            } else {
+                Rect()
+            }
         }
         if (index == actionItemIndex()) return emptyActionRect()
         val railIndex = index - railItemBase()
@@ -1052,8 +1189,8 @@ abstract class QuickContentPanelView(
             val hit = bottomKeyRects().indexOfFirst { x >= it.left && x <= it.right }
             return if (hit >= 0) bottomItemBase() + hit else -1
         }
-        if (y < px(titleBarHeightDp()) && x >= width - 48f * density) return 0
-        if (railLabels.isNotEmpty() && x < px(railWidthDp()) && y >= px(contentTopDp())) {
+        if (showTitleBar && y < px(titleBarHeightDp()) && x >= width - 48f * density) return 0
+        if (railLabels.isNotEmpty() && x >= px(railLeftDp()) && x < px(railRightDp()) && y >= px(contentTopDp())) {
             val hit = PanelGeometry.hitIndex(railBoxes(), x / density.toDouble(), y / density.toDouble())
             if (hit >= 0) return railItemBase() + hit
         }

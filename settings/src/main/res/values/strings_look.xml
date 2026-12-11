@@ -27,7 +27,13 @@
     <string name="appearance_import_title">Import appearance file</string>
     <string name="appearance_web_editor_title">Edit appearance on the web</string>
     <string name="appearance_import_body">Pick an appearance, color scheme or candidate bar file.</string>
+    <string name="appearance_paste_title">Paste JSON</string>
+    <string name="appearance_paste_body">Import an appearance, color scheme or candidate bar from copied JSON.</string>
+    <string name="appearance_paste_placeholder">Paste appearance JSON here</string>
+    <string name="appearance_paste_confirm">Import</string>
     <string name="appearance_action_export">Export</string>
+    <string name="appearance_action_copy_json">Copy JSON</string>
+    <string name="appearance_copied_json">Appearance JSON copied.</string>
     <string name="appearance_action_delete">Delete</string>
     <string name="appearance_more_actions">More actions for %1$s</string>
     <string name="appearance_delete_title">Delete this appearance?</string>

@@ -131,7 +131,7 @@ private const val READING_QUANTUM = 8
 
 /** A filtered read keeps scanning until this many matches exist, but never past [READING_SCAN_LIMIT]. */
 private const val FILTERED_ROW_TARGET = 16
-private const val READING_SCAN_LIMIT = 96
+private const val READING_SCAN_LIMIT = 192
 
 internal suspend fun KeyboardController.refreshReadingRail(active: InputSession) {
     if (!railEligible(active)) return

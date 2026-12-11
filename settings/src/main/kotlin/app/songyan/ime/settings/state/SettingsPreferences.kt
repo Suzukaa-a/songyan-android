@@ -68,6 +68,10 @@ interface SettingsPreferences {
 
     suspend fun setDeleteSwipe(value: Boolean)
 
+    val swipeUpDeleteClearsPreedit: Flow<Boolean>
+
+    suspend fun setSwipeUpDeleteClearsPreedit(value: Boolean)
+
     /** Magnified preview above a pressed key. */
     val keyPreview: Flow<Boolean>
 
@@ -241,7 +245,7 @@ interface SettingsPreferences {
 
         val KEY_HEIGHTS = listOf("compact", "standard", "tall")
         const val DEFAULT_KEY_HEIGHT = "standard"
-        const val KEY_HEIGHT_MIN_PERCENT = 80
+        const val KEY_HEIGHT_MIN_PERCENT = 60
         const val KEY_HEIGHT_MAX_PERCENT = 125
         const val KEY_HEIGHT_DEFAULT_PERCENT = 100
 
@@ -342,6 +346,7 @@ class InMemorySettingsPreferences(
     private val flick = MutableStateFlow(SettingsPreferences.DEFAULT_FLICK_DIRECTION)
     private val doubleSpace = MutableStateFlow(true)
     private val deleteSwipeState = MutableStateFlow(false)
+    private val swipeUpDeleteClearsPreeditState = MutableStateFlow(false)
     private val hideToolbar = MutableStateFlow(false)
     private val release = MutableStateFlow(false)
     private val bottomGap = MutableStateFlow<Int?>(null)
@@ -449,6 +454,12 @@ class InMemorySettingsPreferences(
 
     override suspend fun setDeleteSwipe(value: Boolean) {
         deleteSwipeState.value = value
+    }
+
+    override val swipeUpDeleteClearsPreedit: Flow<Boolean> = swipeUpDeleteClearsPreeditState.asStateFlow()
+
+    override suspend fun setSwipeUpDeleteClearsPreedit(value: Boolean) {
+        swipeUpDeleteClearsPreeditState.value = value
     }
 
     override val hideIdleToolbar: Flow<Boolean> = hideToolbar.asStateFlow()

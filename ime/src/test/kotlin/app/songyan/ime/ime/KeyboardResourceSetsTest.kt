@@ -170,4 +170,38 @@ class KeyboardResourceSetsTest {
         assertEquals(imported, set.sourceSchemaID(companion14))
         assertTrue(set.inputSchemeChoices.none { it.id == companion14 })
     }
+
+    @Test
+    fun customFoldCompanionOnBundledSchemeIsAdmitted() {
+        val groups = listOf("qwe", "rty", "uio", "pas", "dfg", "hjk", "lz", "xcv", "bnm")
+        val foldMap = groups.flatMap { g -> g.map { it to g.first() } }.toMap()
+        val customFold =
+            requireNotNull(
+                app.songyan.ime.keyboard.layout.CompactFold
+                    .of(KeyboardLayoutKind.MERGED14, foldMap),
+            )
+        val companion = "keyboard_custom9_14"
+        val adapters =
+            listOf(
+                KeyboardResourceSet.EncodingAdapter(
+                    BuiltinTemplateSchemas.QUANPIN,
+                    companion,
+                    KeyboardLayoutKind.MERGED14,
+                    null,
+                    fold = customFold.id,
+                ),
+            )
+        val set =
+            requireNotNull(
+                KeyboardResourceSets.forEngineSchemas(
+                    listOf(schema(BuiltinTemplateSchemas.QUANPIN), schema(companion)),
+                    adapters,
+                    folds = mapOf(KeyboardLayoutKind.MERGED14 to customFold),
+                ),
+            )
+
+        assertEquals(companion, set.logicalSchemaID(BuiltinTemplateSchemas.QUANPIN, KeyboardLayoutKind.MERGED14))
+        assertEquals(BuiltinTemplateSchemas.QUANPIN, set.sourceSchemaID(companion))
+        assertTrue(set.inputSchemeChoices.none { it.id == companion })
+    }
 }

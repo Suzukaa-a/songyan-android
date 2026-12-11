@@ -254,6 +254,54 @@ class CompanionOrderTest {
         }
 
     @Test
+    fun aBuiltInSourceBuildsCustomFoldCompanionsOnCompletion() =
+        runTest {
+            // Seed a built-in deployment whose songyan_quanpin schema can be folded, then ask for a
+            // custom QWERTY-merged 9-key fold on songyan_quanpin.
+            val assets =
+                DeployFixtures.assets().apply {
+                    put("builtin/songyan_quanpin.schema.yaml", quanpin)
+                }
+            val builtinCoordinator = DeployFixtures.coordinator(storage, runner, assets = assets)
+            val builtin = builtinCoordinator.deployBuiltin(force = true).getOrThrow()
+            assertFalse(builtinCoordinator.companionsPending())
+
+            val groups = listOf("qwe", "rty", "uio", "pas", "dfg", "hjk", "lz", "xcv", "bnm")
+            val foldMap = groups.flatMap { g -> g.map { it to g.first() } }.toMap()
+            val customFold =
+                requireNotNull(
+                    app.songyan.ime.keyboard.layout.CompactFold
+                        .of(KeyboardLayoutKind.MERGED14, foldMap),
+                )
+            val customBoard = PublishedKeyboard("songyan_quanpin", KeyboardLayoutKind.MERGED14, "custom_qwerty9")
+            val encodedFold =
+                app.songyan.ime.layout.LayoutFold
+                    .encode(customFold)
+            storage.keyboardCompanionsFile.writeText(
+                CompanionRequests(
+                    UserKeyboards.Stored(listOf(customBoard), setOf("songyan_quanpin")),
+                    folds = mapOf(customBoard.id to encodedFold),
+                ).encode(),
+            )
+            assertTrue(builtinCoordinator.companionsPending())
+
+            val complete = builtinCoordinator.completeCompanions().getOrThrow()!!
+
+            assertFalse(builtinCoordinator.companionsPending())
+            val build = File(storage.generationDir(complete.generation), "build")
+            val adapters = EncodingAdapterRegistry.read(build, setOf("songyan_quanpin"))
+            assertTrue(
+                "custom fold companion should be compiled and registered for built-in schema",
+                adapters.any {
+                    it.sourceSchemaID == "songyan_quanpin" &&
+                        it.layout == KeyboardLayoutKind.MERGED14 &&
+                        it.fold == customFold.id
+                },
+            )
+            assertTrue(complete.generation != builtin.generation)
+        }
+
+    @Test
     fun thePendingMarkSurvivesTheRecordsRoundTrip() {
         val record =
             PublicationRecord(2, "g", "s", "a", "r", 0L, companionsPending = true)

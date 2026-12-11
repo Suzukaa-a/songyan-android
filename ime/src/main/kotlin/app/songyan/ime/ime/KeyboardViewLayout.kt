@@ -723,8 +723,9 @@ internal fun KeyboardView.fitLabels() {
     if (bounds.size < keys.size) return
     for (i in keys.indices) {
         val capWidth = bounds[i].right - bounds[i].left - 2 * insetX
+        val capHeight = bounds[i].bottom - bounds[i].top - 2 * insetY
         val key = keys[i]
-        labelSizes[i] =
+        val fitted =
             if (i in railIndices) {
                 // Readings are what the user picks from, so they read at candidate size.
                 fitSize(labels[i], metrics.candidateTextSizeSp, capWidth - 6 * density)
@@ -735,6 +736,8 @@ internal fun KeyboardView.fitLabels() {
                     capWidth - metrics.keyLabelPaddingDp * density,
                 )
             }
+        // Short keycaps (e.g. 60% keyboard height) clamp vertical font size so glyphs don't clip.
+        labelSizes[i] = if (capHeight > 0f) minOf(fitted, capHeight * 0.62f) else fitted
         inkCentre(i)
         syllableLines[i] = solveSyllableHint(key, capWidth, narrowLabelScale)
         val hint = key.secondaryLabel
@@ -771,8 +774,9 @@ internal fun KeyboardView.fitLabels() {
 private fun KeyboardView.shrinkStacks() {
     val stacked = keys.indices.filter { isCharacterKey(it) && (syllableLines[it] != null || hintSizes[it] > 0f) }
     if (stacked.isEmpty()) return
-    // Never below the default font's size: the shrink only takes back what the system font added.
-    val floor = minOf(1f, density / textScale)
+    // Allow shrinking down to 68% so 60% height keycaps never collide with corner/shuangpin hints,
+    // and still reclaim anything an enlarged system font scale added.
+    val floor = minOf(0.68f, density / textScale)
     var scale = 1f
     while (scale > floor && stacked.any { stackCollides(it, scale) }) {
         scale = maxOf(scale - STACK_SCALE_STEP, floor)
@@ -814,7 +818,7 @@ internal fun KeyboardView.stackCollides(
         ) {
             syllableLines[i]
         } else {
-            syllableLines[i]?.let { solveSyllableHint(keys[i], capWidth, scale) }
+            syllableLines[i]?.let { solveSyllableHint(keys[i], capWidth, scale * narrowLabelScale) }
         }
     val label = labels[i]
     if (label.isEmpty()) return false

@@ -201,7 +201,17 @@ internal object CompanionWork {
         active: PublicationRecord,
         manifest: SourceManifest,
     ): Boolean {
-        val requested = CompanionRequests.read(storage.keyboardCompanionsFile).requested(manifest.schemaIds)
+        val raw = CompanionRequests.read(storage.keyboardCompanionsFile).requested(manifest.schemaIds)
+        // Built-in / dictionary sources already ship standard 14/18/9 templates; only custom user folds
+        // (e.g. a duplicated/edited 14-key or merged 9-key layout) need companion compilation.
+        val requested =
+            if (manifest.kind == SourceKind.SCHEME) {
+                raw
+            } else {
+                raw
+                    .mapValues { (_, shapes) -> shapes.filterTo(LinkedHashSet()) { !it.fold.isBuiltin } }
+                    .filterValues { it.isNotEmpty() }
+            }
         if (requested.isEmpty()) return false
         val build = File(storage.generationDir(active.generation), "build")
         return CompanionStatus.missing(requested, build).isNotEmpty()
@@ -216,7 +226,7 @@ internal object CompanionWork {
         if (record == null) return false
         if (record.companionsPending) return true
         val manifest = catalog.read(record.sourceId) ?: return false
-        return manifest.kind == SourceKind.SCHEME && requestedMissing(storage, record, manifest)
+        return requestedMissing(storage, record, manifest)
     }
 }
 

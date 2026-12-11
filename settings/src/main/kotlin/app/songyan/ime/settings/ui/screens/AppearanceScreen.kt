@@ -132,6 +132,7 @@ fun AppearanceScreen(
     }
     LaunchedEffect(importText) {
         if (importText != null) {
+            if (importOutcome is AppearanceImportOutcome.Imported) pasteJson = ""
             snackbar.showSnackbar(importText)
             viewModel.consumeImport()
         }
@@ -259,7 +260,8 @@ fun AppearanceScreen(
                             ?.coerceToText(context)
                             ?.toString()
                             .orEmpty()
-                    if (clipText.trimStart().startsWith("{")) {
+                    val candidate = clipText.removePrefix("\uFEFF").trim()
+                    if (candidate.startsWith("{") || (candidate.startsWith("```") && candidate.contains("{"))) {
                         pasteJson = clipText
                     }
                     pasteOpen = true
@@ -293,7 +295,6 @@ fun AppearanceScreen(
                     onClick = {
                         val content = pasteJson
                         pasteOpen = false
-                        pasteJson = ""
                         viewModel.importText(content)
                     },
                 ) { Text(stringResource(R.string.appearance_paste_confirm)) }

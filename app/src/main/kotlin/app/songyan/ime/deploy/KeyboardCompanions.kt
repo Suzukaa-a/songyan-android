@@ -285,7 +285,7 @@ internal class KeyboardCompanions(
         fold = fold,
     )
 
-    private companion object {
+    internal companion object {
         const val TAG = "KeyboardCompanions"
         val BUILTIN_SHAPES = KeyboardLayoutKind.entries.mapNotNull(CompanionShape::builtin)
     }

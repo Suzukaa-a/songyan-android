@@ -28,16 +28,18 @@ object KeyboardResourceSets {
         if (schemas.isEmpty()) return null
         val base = KeyboardResourceSet.builtin("", "")
         val known = base.layoutEntries.map { it.schemaID }.toSet()
-        // The bundled schemes keep their bundled companions; a generation cannot rebind them.
-        val generated = adapters.filter { it.sourceSchemaID !in known }
+        // The bundled schemes keep their bundled companions (fold == null); custom user-defined folds
+        // (fold != null) generated for a bundled scheme are admitted alongside extra schemes' adapters.
+        val generated = adapters.filter { it.sourceSchemaID !in known || it.fold != null }
         val companions = companions() + generated.filter { it.schemaID != it.sourceSchemaID }.map { it.schemaID }
         val extra =
             schemas
                 .map { it.id }
                 .filter { it.isNotEmpty() && it !in companions && it !in known }
                 .distinct()
-        val offered = generated.filter { it.sourceSchemaID in extra }
-        if (extra.isEmpty()) return base.copy(keyProfiles = profiles, folds = folds)
+        val offered =
+            generated.filter { it.sourceSchemaID in extra || (it.sourceSchemaID in known && it.fold != null) }
+        if (extra.isEmpty() && offered.isEmpty()) return base.copy(keyProfiles = profiles, folds = folds)
         return base.copy(
             layoutEntries =
                 base.layoutEntries + extra.map { KeyboardResourceSet.LayoutEntry(KeyboardLayoutKind.QWERTY26, it) },

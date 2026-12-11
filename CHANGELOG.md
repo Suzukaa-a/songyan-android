@@ -51,6 +51,7 @@
 
 ### 修复
 
+- 修复自定义折叠布局（如复制并编辑的 14 键或自定义合并 9 键）搭配内置输入方案时一直卡在「正在准备…」的问题；修复低键盘高度下角标与双拼提示拥挤的问题，并支持「粘贴外观 JSON」自动去除代码块包裹且导入失败时保留编辑内容。
 - 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
 - 修复复制并自定义多编码布局（如 14 键副本）后在「我的键盘」里一直卡在「正在准备…」的问题。
 - 修复使用 9 键、14 键或 18 键布局时，更新应用或重载输入方案后按键直接输出数字或无法拼写的问题。
@@ -129,6 +130,7 @@
 
 ### Fixed
 
+- Fixed custom folded layouts (such as duplicated/edited 14-key or merged 9-key layouts) getting stuck on "Preparing…" with built-in input schemes, prevented keycap labels and corner/Shuangpin hints from crowding at 60% keyboard height, and updated "Paste appearance JSON" to unwrap fenced JSON snippets and preserve the text on import failure.
 - Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
 - Fixed duplicated or custom multi-code layouts (such as a 14-key copy) getting stuck on "Preparing…" in My Keyboards.
 - Fixed 9-, 14-, and 18-key layouts typing raw digits or failing to compose after an app update or input scheme reload.

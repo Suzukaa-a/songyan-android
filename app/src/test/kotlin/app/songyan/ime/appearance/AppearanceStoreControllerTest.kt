@@ -150,6 +150,9 @@ class AppearanceStoreControllerTest {
         // A built-in's own file is imported as a copy, never over the built-in.
         val builtIn = controller.import(AppearancePresets.androidDefault.encode())
         assertTrue(builtIn.id != AppearancePresets.androidDefault.id)
+        // Markdown code fences and UTF-8 BOM from pasted chat snippets are unwrapped cleanly.
+        val fenced = controller.import("\uFEFF```json\n${AppearancePresets.androidDefault.encode()}\n```")
+        assertTrue(fenced.id != AppearancePresets.androidDefault.id)
     }
 
     @Test

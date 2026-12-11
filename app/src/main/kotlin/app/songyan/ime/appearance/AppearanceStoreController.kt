@@ -76,11 +76,22 @@ class AppearanceStoreController(
      * gets a fresh one so an import never overwrites what the user has.
      */
     fun import(text: String): AppearanceDocument {
-        val decoded = AppearanceDocument.decodeImported(text)
+        val decoded = AppearanceDocument.decodeImported(unwrapJsonPayload(text))
         val taken = list().map { it.id }.toSet()
         val document = if (decoded.id in taken) decoded.duplicate("") else decoded
         store.save(document)
         return document
+    }
+
+    private fun unwrapJsonPayload(raw: String): String {
+        var text = raw.removePrefix("\uFEFF").trim()
+        if (text.startsWith("```") && text.endsWith("```") && text.length > 6) {
+            val firstNewline = text.indexOf('\n')
+            if (firstNewline > 0) {
+                text = text.substring(firstNewline + 1, text.length - 3).trim()
+            }
+        }
+        return text
     }
 
     /** The exported text of one stored appearance; the same strict form the importer reads. */

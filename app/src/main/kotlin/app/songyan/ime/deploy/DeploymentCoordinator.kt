@@ -157,8 +157,7 @@ class DeploymentCoordinator(
         locked {
             val active = publisher.usablePublication()
             if (active == null) return@locked active
-            val manifest = catalog.read(active.sourceId)
-            if (manifest?.kind != SourceKind.SCHEME) return@locked active
+            val manifest = catalog.read(active.sourceId) ?: return@locked active
             if (!active.companionsPending &&
                 !CompanionWork.requestedMissing(storage, active, manifest)
             ) {
@@ -702,20 +701,29 @@ class DeploymentCoordinator(
                     .filterValues { it.isFile }
             val revision = effectiveRevision(manifest, features.settings, config, hotwords)
             requireIdentifier("revision", revision, REVISION_PATTERN)
-            // A scheme package gets the folded keyboards the user asked for, not every layout of every input method.
+            // A scheme package gets all asked-for folded keyboards; built-in / dictionary sources
+            // already ship the bundled folds and only need companions for custom user-defined folds.
             val requested =
                 if (manifest.kind == SourceKind.SCHEME) {
                     CompanionRequests.read(storage.keyboardCompanionsFile).requested(manifest.schemaIds)
                 } else {
-                    null
+                    CompanionRequests
+                        .read(storage.keyboardCompanionsFile)
+                        .requested(manifest.schemaIds)
+                        .mapValues { (_, shapes) -> shapes.filterTo(LinkedHashSet()) { !it.fold.isBuiltin } }
+                        .filterValues { it.isNotEmpty() }
+                        .takeIf { it.isNotEmpty() }
                 }
             val companionSchemas =
                 when {
                     requested == null -> manifest.schemaIds
-                    allCompanions -> requested.keys.toList()
+                    manifest.kind != SourceKind.SCHEME || allCompanions -> requested.keys.toList()
                     else -> listOf(schemaInUse(manifest)).filter { it in requested }
                 }
-            val companionsPending = requested != null && requested.keys.any { it !in companionSchemas }
+            val companionsPending =
+                manifest.kind == SourceKind.SCHEME &&
+                    requested != null &&
+                    requested.keys.any { it !in companionSchemas }
             val engineStart = SystemClock.elapsedRealtime()
             var afterDeployStart = 0L
             // Native maintenance and engine teardown must finish before rollback can remove their files.
@@ -967,9 +975,26 @@ class DeploymentCoordinator(
             return
         }
         val bundled = changed.filter { it in BuiltinTemplateSchemas.SOURCE_SCHEMA_IDS }
-        if (bundled.isNotEmpty()) {
-            KeyboardCompanions(scope.sourceDir, scope.workDir, bundled, replaceBundled = true, timer = scope.timer)
-                .generate(engine)
+        val builtinRequested = LinkedHashMap<String, Set<CompanionShape>>()
+        for (schema in bundled) {
+            builtinRequested[schema] = LinkedHashSet(KeyboardCompanions.BUILTIN_SHAPES)
+        }
+        scope.requested?.forEach { (schema, shapes) ->
+            val merged = LinkedHashSet(builtinRequested[schema].orEmpty())
+            merged.addAll(shapes)
+            builtinRequested[schema] = merged
+        }
+        if (builtinRequested.isNotEmpty()) {
+            KeyboardCompanions(
+                scope.sourceDir,
+                scope.workDir,
+                builtinRequested.keys.toList(),
+                replaceBundled = true,
+                cancelled = { cancellation?.isCancelled == true },
+                packageSchemaIds = manifest.schemaIds,
+                timer = scope.timer,
+                requested = builtinRequested,
+            ).generate(engine)
         }
     }
 

@@ -496,11 +496,11 @@ class KeyboardPreferences(
             .map { it[KEY_SWIPE_UP_DELETE_CLEARS_PREEDIT] ?: false }
             .distinctUntilChanged()
 
-    /** Briefly offers an Undo chip after committing Chinese text to restore its pinyin; on by default. */
+    /** Briefly offers an Undo chip after committing Chinese text to restore its pinyin; off by default. */
     val commitUndo: Flow<Boolean> =
         appContext.keyboardDataStore.data
             .orDefaultsOnIoError()
-            .map { it[KEY_COMMIT_UNDO] ?: true }
+            .map { it[KEY_COMMIT_UNDO] ?: false }
             .distinctUntilChanged()
 
     /** Whether the idle candidate row hides its toolbar; off by default, the toolbar shows. */

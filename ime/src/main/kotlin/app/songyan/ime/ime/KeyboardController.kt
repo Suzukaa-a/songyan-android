@@ -630,7 +630,7 @@ class KeyboardController(
     internal var selectingCandidate = false
     internal var preparing = false
     internal var ready = false
-    internal var commitUndoEnabled = true
+    internal var commitUndoEnabled = false
     internal var commitUndoOffer: CommitUndoOffer? = null
     internal var lastComposingRawInput: String = ""
     internal var pendingCommitForUndo: Pair<String, String>? = null

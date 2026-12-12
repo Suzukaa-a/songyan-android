@@ -49,8 +49,8 @@ interface KeyboardPreferencesSource {
     /** Swipe up on Delete clears uncommitted preedit while composing; off by default. */
     val swipeUpDeleteClearsPreedit: Flow<Boolean> get() = flowOf(false)
 
-    /** Briefly offers an Undo chip after committing Chinese text to restore its pinyin; on by default. */
-    val commitUndo: Flow<Boolean> get() = flowOf(true)
+    /** Briefly offers an Undo chip after committing Chinese text to restore its pinyin; off by default. */
+    val commitUndo: Flow<Boolean> get() = flowOf(false)
 
     /** Magnified preview of the pressed key. */
     val keyPreview: Flow<Boolean> get() = flowOf(true)

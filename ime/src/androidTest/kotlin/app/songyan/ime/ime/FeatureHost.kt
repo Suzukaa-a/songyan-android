@@ -295,7 +295,7 @@ internal class FeatureHost(
     val switchKeyFlow = MutableStateFlow(false)
     val keyFlickFlow = MutableStateFlow(FlickDirection.UP.wire)
     val doubleSpacePeriodFlow = MutableStateFlow(true)
-    val commitUndoFlow = MutableStateFlow(true)
+    val commitUndoFlow = MutableStateFlow(false)
 
     /** The user's nine-key quick symbols as the store would hold them; empty is the default sequence. */
     val quickSymbolsFlow = MutableStateFlow("")

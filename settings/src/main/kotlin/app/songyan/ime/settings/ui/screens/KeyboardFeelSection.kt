@@ -116,7 +116,7 @@ data class KeyboardFeelState(
     val doubleSpacePeriod: Boolean = true,
     val deleteSwipe: Boolean = false,
     val swipeUpDeleteClearsPreedit: Boolean = false,
-    val commitUndo: Boolean = true,
+    val commitUndo: Boolean = false,
     val hideIdleToolbar: Boolean = false,
     val releaseHaptic: Boolean = false,
     val oneHand: String = "off",

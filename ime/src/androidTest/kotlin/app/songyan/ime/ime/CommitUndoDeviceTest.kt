@@ -30,6 +30,7 @@ class CommitUndoDeviceTest {
     @Test
     fun undoRestoresCompositionAndSurvivesDelayedDeleteSelectionReport() =
         host { host ->
+            host.commitUndoFlow.value = true
             host.start()
             host.type("nihao")
             val candidates = host.barLabels()

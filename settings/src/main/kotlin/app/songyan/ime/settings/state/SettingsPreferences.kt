@@ -351,7 +351,7 @@ class InMemorySettingsPreferences(
     private val doubleSpace = MutableStateFlow(true)
     private val deleteSwipeState = MutableStateFlow(false)
     private val swipeUpDeleteClearsPreeditState = MutableStateFlow(false)
-    private val commitUndoState = MutableStateFlow(true)
+    private val commitUndoState = MutableStateFlow(false)
     private val hideToolbar = MutableStateFlow(false)
     private val release = MutableStateFlow(false)
     private val bottomGap = MutableStateFlow<Int?>(null)

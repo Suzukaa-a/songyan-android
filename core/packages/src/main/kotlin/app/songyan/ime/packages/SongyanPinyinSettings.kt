@@ -34,7 +34,7 @@ object SongyanPinyinScheme {
     private val ALL_SCHEMA_SET: Set<String> = ALL_SCHEMA_IDS.toSet()
 
     /** Schemas whose key layout supports broken-input neighbor typo repair inside `songyan_lm_filter`. */
-    val TYPO_REPAIR_SCHEMA_IDS: Set<String> = setOf("songyan_pinyin", "songyan_flypy")
+    val TYPO_REPAIR_SCHEMA_IDS: Set<String> = ALL_SCHEMA_SET
 
     /** True only when the scheme package explicitly includes the `songyan_pinyin` primary schema. */
     fun isSongyanPinyin(schemaIds: Collection<String>): Boolean = PRIMARY_SCHEMA_ID in schemaIds

@@ -511,17 +511,19 @@ class EngineFeaturesTest {
                     settings = settings,
                     sourceDir = dirs.source,
                     workDir = dirs.work,
-                    schemaIds = listOf("songyan_pinyin", "songyan_flypy", "songyan_mspy"),
+                    schemaIds = listOf("songyan_pinyin", "songyan_flypy", "songyan_mspy", id),
                     predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(engine)
 
-            assertEquals(setOf("songyan_pinyin", "songyan_flypy"), changed)
+            assertEquals(setOf("songyan_pinyin", "songyan_flypy", "songyan_mspy"), changed)
             val spCustom = File(dirs.work, "songyan_pinyin.custom.yaml").readText()
             assertTrue(spCustom, spCustom.contains("engine/filters/@after last: songyan_lm_filter"))
             assertFalse(spCustom, spCustom.contains("translator/max_sentences"))
             assertFalse(spCustom, spCustom.contains("songyan_lm_predictor"))
-            assertFalse(File(dirs.work, "songyan_mspy.custom.yaml").exists())
+            val mspyCustom = File(dirs.work, "songyan_mspy.custom.yaml").readText()
+            assertTrue(mspyCustom, mspyCustom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertFalse(File(dirs.work, "$id.custom.yaml").exists())
         }
 
     @Test

@@ -31,21 +31,29 @@ internal fun KeyboardController.wireViews() {
     inlineSuggestions.onChanged = { syncBand() }
     copiedChipSource?.onChanged = { syncBand() }
     toolbar.onChipPaste = { chip ->
-        copiedChipSource?.used()
-        if (chip.kind == ToolbarChipKind.MEDIA) {
-            callbacks.commitContent(
-                chip.mediaUri.orEmpty(),
-                chip.mediaMimeType.orEmpty(),
-                toolbar.chipDisplayText(chip),
-            )
+        if (chip.kind == ToolbarChipKind.UNDO_COMMIT) {
+            enqueue { undoLastCommit() }
         } else {
-            insertText(chip.text)
+            copiedChipSource?.used()
+            if (chip.kind == ToolbarChipKind.MEDIA) {
+                callbacks.commitContent(
+                    chip.mediaUri.orEmpty(),
+                    chip.mediaMimeType.orEmpty(),
+                    toolbar.chipDisplayText(chip),
+                )
+            } else {
+                insertText(chip.text)
+            }
+            syncBand()
         }
-        syncBand()
     }
-    toolbar.onChipDismiss = {
-        copiedChipSource?.dismiss()
-        syncBand()
+    toolbar.onChipDismiss = { chip ->
+        if (chip.kind == ToolbarChipKind.UNDO_COMMIT) {
+            clearCommitUndo()
+        } else {
+            copiedChipSource?.dismiss()
+            syncBand()
+        }
     }
     readingRow.visibility = View.GONE
     barRow.addView(readingRow, LinearLayout.LayoutParams(-1, -2))
@@ -145,6 +153,7 @@ internal fun KeyboardController.wireViews() {
         // stops at either end rather than confirming the composition. Otherwise it moves the
         // editor's caret.
         revertLiveGlide()
+        clearCommitUndo()
         enqueue {
             // A caret move is never the state the kana model predicted.
             kana12Reset()
@@ -366,6 +375,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
     bar.onCandidate = onCandidate@{ choice ->
         if (bar.suggestionRow && liveGlideEnglishActive) return@onCandidate
         cancelTier3PauseTrigger()
+        if (session?.snapshot?.isPrediction == true) clearCommitUndo()
         abandonLiveGlide()
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow

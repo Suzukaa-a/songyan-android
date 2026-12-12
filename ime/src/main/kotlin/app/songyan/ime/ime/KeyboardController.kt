@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -39,9 +40,11 @@ import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.SpellingRailChoices
 import app.songyan.ime.keyboard.layout.BuiltinTemplateSchemas
+import app.songyan.ime.keyboard.layout.KeyAction
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.support.CommitUndoOffer
 import app.songyan.ime.keyboard.support.EnglishNextWordModel
 import app.songyan.ime.keyboard.support.EnglishWordTracker
 import app.songyan.ime.keyboard.support.SettingsTarget
@@ -628,6 +631,70 @@ class KeyboardController(
     internal var selectingCandidate = false
     internal var preparing = false
     internal var ready = false
+    internal var commitUndoOffer: CommitUndoOffer? = null
+    internal var lastComposingRawInput: String = ""
+    internal var pendingCommitForUndo: Pair<String, String>? = null
+    internal var commitUndoExpiryJob: Job? = null
+
+    internal fun armCommitUndo(offer: CommitUndoOffer?) {
+        commitUndoExpiryJob?.cancel()
+        commitUndoExpiryJob = null
+        if (commitUndoOffer == offer) return
+        commitUndoOffer = offer
+        if (offer != null) {
+            val remaining = (offer.expiresAtMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+            commitUndoExpiryJob =
+                scope.launch {
+                    delay(remaining)
+                    if (!retired && commitUndoOffer == offer) {
+                        clearCommitUndo()
+                    }
+                }
+        }
+        syncBand()
+    }
+
+    internal fun clearCommitUndo() {
+        commitUndoExpiryJob?.cancel()
+        commitUndoExpiryJob = null
+        if (commitUndoOffer != null) {
+            commitUndoOffer = null
+            syncBand()
+        }
+    }
+
+    internal fun activeCommitUndoChip(): ToolbarChip? {
+        val offer = commitUndoOffer ?: return null
+        val now = SystemClock.uptimeMillis()
+        if (offer.isExpired(now)) {
+            commitUndoOffer = null
+            commitUndoExpiryJob?.cancel()
+            commitUndoExpiryJob = null
+            return null
+        }
+        return ToolbarChip(
+            kind = ToolbarChipKind.UNDO_COMMIT,
+            text = offer.committedText,
+            clipTimestamp = 0L,
+            expiresAt = offer.expiresAtMs,
+        )
+    }
+
+    internal suspend fun undoLastCommit() {
+        val offer = commitUndoOffer ?: return
+        clearCommitUndo()
+        if (retired || offer.isExpired(SystemClock.uptimeMillis())) return
+        val active = session.takeIf { ready } ?: return
+        if (policy.privateInput || privateDirectInput || englishInput) return
+        if (active.snapshot.isComposing) return
+        if (active.snapshot.isPrediction && !active.dismissPrediction()) return
+        // Atomic verify-and-delete in one batch edit: fail closed if the editor text moved on.
+        if (!callbacks.replaceBeforeCursor(offer.committedText, "")) return
+        for (ch in offer.rawInput) {
+            active.tap(KeyAction.Code(ch.toString()))
+        }
+        render()
+    }
 
     /**
      * The current editor is truly private and the engine cannot stop learning, so composition keys
@@ -764,6 +831,7 @@ class KeyboardController(
      */
     internal fun insertText(text: String) {
         cancelTier3PauseTrigger()
+        clearCommitUndo()
         enqueue {
             // Inserted text ends whatever the kana model claimed on the composition tail.
             kana12Reset()
@@ -940,6 +1008,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
+        clearCommitUndo()
         revertLiveGlide()
         val epoch = keyEpoch
         queuedPresses++
@@ -970,6 +1039,7 @@ class KeyboardController(
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
         cancelTier3PauseTrigger()
+        clearCommitUndo()
         revertLiveGlide()
         val epoch = keyEpoch
         queuedRepeats++
@@ -1303,6 +1373,7 @@ class KeyboardController(
 
     /** The user moved the caret or the host changed the document: English guesses and post-commit predictions are stale. */
     fun onSelectionMovedExternally() {
+        clearCommitUndo()
         resetEnglishWord()
         if (session?.takeIf { ready }?.snapshot?.isPrediction == true) {
             enqueue {
@@ -1342,6 +1413,9 @@ class KeyboardController(
 
     fun finishInput() {
         cancelTier3PauseTrigger()
+        clearCommitUndo()
+        lastComposingRawInput = ""
+        pendingCommitForUndo = null
         callbacks.swipeSelectEnd(false)
         inlineSuggestions.clear()
         abandonLiveGlide()
@@ -1635,6 +1709,11 @@ class KeyboardController(
     fun retire() {
         retired = true
         cancelTier3PauseTrigger()
+        commitUndoExpiryJob?.cancel()
+        commitUndoExpiryJob = null
+        commitUndoOffer = null
+        lastComposingRawInput = ""
+        pendingCommitForUndo = null
         voiceInput.dispose()
         toolPanel?.close()
         noticeTimer.removeCallbacks(endSwitchNotice)

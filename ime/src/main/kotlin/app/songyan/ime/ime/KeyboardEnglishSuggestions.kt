@@ -6,6 +6,7 @@ import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
 import app.songyan.ime.keyboard.support.ABCSuggestionSlots
 import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
+import app.songyan.ime.keyboard.support.EnglishTypoSuggestions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -209,13 +210,58 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
     englishQueryJob =
         scope.launch {
             delay(COMPLETION_DEBOUNCE_MS)
+            val lower = word.lowercase()
             val words =
                 try {
-                    backend.wordCompletions(word.lowercase(), schema, EnglishSuggestionShaping.SCAN)
+                    backend.wordCompletions(lower, schema, EnglishSuggestionShaping.SCAN)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     null
+                }
+            val exact = EnglishSuggestionShaping.englishWords(words.orEmpty())
+            val repairs =
+                if (learnedMatches.isEmpty() && exact.isEmpty() && EnglishTypoSuggestions.isEligible(word)) {
+                    try {
+                        val found = ArrayList<String>(2)
+                        val seen = HashSet<String>()
+                        for (probe in EnglishTypoSuggestions.exactEditProbes(word)) {
+                            if (found.size >= 2) break
+                            val probeRaw = backend.wordCompletions(probe, schema, 4).orEmpty()
+                            val match =
+                                EnglishSuggestionShaping
+                                    .englishWords(probeRaw)
+                                    .firstOrNull { it.lowercase() == probe }
+                            if (match != null && seen.add(probe)) {
+                                found.add(match)
+                            }
+                        }
+                        if (found.size < 2) {
+                            val bucket =
+                                backend.wordCompletions(
+                                    EnglishTypoSuggestions.bucketPrefix(word),
+                                    schema,
+                                    EnglishTypoSuggestions.PREFIX_BUCKET_LIMIT,
+                                )
+                            for (match in EnglishTypoSuggestions.rankPrefixBucket(
+                                typed = word,
+                                candidates = EnglishSuggestionShaping.englishWords(bucket.orEmpty()),
+                                limit = 2,
+                            )) {
+                                if (found.size >= 2) break
+                                if (seen.add(match.lowercase())) {
+                                    found.add(match)
+                                }
+                            }
+                        }
+                        found
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        emptyList()
+                    }
+                } else {
+                    emptyList()
                 }
             if (retired ||
                 session?.engine !== backend ||
@@ -224,8 +270,9 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
             ) {
                 return@launch
             }
-            val combined = learnedMatches + EnglishSuggestionShaping.englishWords(words.orEmpty())
-            val shaped = EnglishSuggestionShaping.shape(combined, word)
+            val combined = learnedMatches + exact
+            val source = if (combined.isEmpty() && repairs.isNotEmpty()) listOf(word) + repairs else combined
+            val shaped = EnglishSuggestionShaping.shape(source, word)
             setEnglishSuggestions(shaped)
         }
 }

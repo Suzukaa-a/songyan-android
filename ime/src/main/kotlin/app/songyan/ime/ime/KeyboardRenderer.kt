@@ -1,5 +1,6 @@
 package app.songyan.ime.ime
 
+import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import app.songyan.ime.keyboard.display.CompositionText
@@ -12,6 +13,7 @@ import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.support.CommitUndoPolicy
 import app.songyan.ime.keyboard.support.ShiftState
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.CompactSpellingLayout
@@ -23,6 +25,28 @@ import app.songyan.ime.layout.LayoutInput
 internal fun KeyboardController.render() {
     val active = session.takeIf { ready }
     val snapshot = active?.snapshot ?: EngineSnapshot()
+    if (snapshot.isComposing) {
+        lastComposingRawInput = snapshot.rawInput
+        pendingCommitForUndo = null
+        clearCommitUndo()
+    } else {
+        val pending = pendingCommitForUndo
+        pendingCommitForUndo = null
+        lastComposingRawInput = ""
+        if (pending != null) {
+            armCommitUndo(
+                CommitUndoPolicy.offer(
+                    committedText = pending.first,
+                    rawInput = pending.second,
+                    wasComposing = true,
+                    nowComposing = false,
+                    isEnglish = englishInput,
+                    isPrivate = policy.privateInput || privateDirectInput,
+                    nowMs = SystemClock.uptimeMillis(),
+                ),
+            )
+        }
+    }
     if (active != null && englishSuggestionsActive(active) && englishProbeSource != active.selectedSchemaID) {
         probeEnglishSuggestions(active)
     }
@@ -384,7 +408,7 @@ internal fun enterKeyLabelRes(action: Int): Int =
  * inline suggestions come or go, without a full render.
  */
 internal fun KeyboardController.syncBand() {
-    val chip = if (bandIdle && !barOnly) copiedChipSource?.current() else null
+    val chip = if (bandIdle && !barOnly) activeCommitUndoChip() ?: copiedChipSource?.current() else null
     val wanted = BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
     // The bar stands alone: idle it is the empty candidate bar, not the toolbar (no menu to open).
     val content = if (barOnly && wanted == BandContent.TOOLBAR) BandContent.CANDIDATES else wanted

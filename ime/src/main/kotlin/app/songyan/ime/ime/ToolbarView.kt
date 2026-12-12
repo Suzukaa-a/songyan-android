@@ -330,7 +330,10 @@ class ToolbarView(
         val margin = (CHIP_MARGIN_DP * density).toInt()
         val dismiss = (metrics.minTouchTargetDp * density).toInt()
         val pad = (metrics.candidateChipPaddingDp * density).toInt()
-        val hasIcon = chip.kind == ToolbarChipKind.COPIED || chip.kind == ToolbarChipKind.MEDIA
+        val hasIcon =
+            chip.kind == ToolbarChipKind.COPIED ||
+                chip.kind == ToolbarChipKind.MEDIA ||
+                chip.kind == ToolbarChipKind.UNDO_COMMIT
         val icon = if (hasIcon) ((ICON_SMALL_DP + ICON_GAP_DP) * density).toInt() else 0
         textPaint.textSize = metrics.candidateTextSizeSp * resources.configuration.fontScale * density
         val room = (ToolbarChipGeometry.maxWidth(width, margin, dismiss) - 2 * pad - icon).coerceAtLeast(0)
@@ -346,6 +349,7 @@ class ToolbarView(
             ToolbarChipKind.CODE -> context.getString(R.string.ime_chip_code_label, chip.label())
             ToolbarChipKind.MEDIA -> mediaChipLabel(chip.mediaMimeType)
             ToolbarChipKind.COPIED -> chip.label()
+            ToolbarChipKind.UNDO_COMMIT -> "${context.getString(R.string.ime_tool_panel_undo)}「${chip.label(8)}」"
         }
 
     private fun mediaChipLabel(mimeType: String?): String {
@@ -363,6 +367,7 @@ class ToolbarView(
             ToolbarChipKind.CODE -> context.getString(R.string.ime_chip_code_paste, chip.text)
             ToolbarChipKind.MEDIA -> mediaChipLabel(chip.mediaMimeType)
             ToolbarChipKind.COPIED -> context.getString(R.string.ime_chip_copied_paste, chip.text)
+            ToolbarChipKind.UNDO_COMMIT -> "${context.getString(R.string.ime_tool_panel_undo)} ${chip.text}"
         }
 
     private fun drawChip(
@@ -384,6 +389,7 @@ class ToolbarView(
             when (chip.kind) {
                 ToolbarChipKind.COPIED -> drawable(Action.CLIPBOARD)
                 ToolbarChipKind.MEDIA -> drawable(R.drawable.ic_toolbar_image)
+                ToolbarChipKind.UNDO_COMMIT -> drawable(R.drawable.ic_edit_undo)
                 ToolbarChipKind.CODE -> null
             }
         if (iconDrawable != null) {

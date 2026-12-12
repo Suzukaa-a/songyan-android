@@ -10,6 +10,9 @@ enum class ToolbarChipKind {
 
     /** A copied image or other rich-media item accepted by the focused editor via commitContent. */
     MEDIA,
+
+    /** Short-lived offer to undo the most recent completed Chinese composition commit. */
+    UNDO_COMMIT,
 }
 
 /**

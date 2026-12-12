@@ -35,6 +35,14 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
                     if (delivered) {
                         deliveredCommits++
                         noteCommitForEnglishWord(text, explicitCandidate = selectingCandidate || committingRawEnter)
+                        if (!committingRawEnter &&
+                            !policy.privateInput &&
+                            !privateDirectInput &&
+                            !englishInput &&
+                            lastComposingRawInput.isNotEmpty()
+                        ) {
+                            pendingCommitForUndo = text to lastComposingRawInput
+                        }
                     }
                     delivered
                 }

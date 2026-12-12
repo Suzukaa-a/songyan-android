@@ -239,7 +239,21 @@ internal fun KeyboardView.rollOver() {
             invalidateKey(press.key)
             continue
         }
-        if (press.held || press.moved || press.tracker?.choice != null) continue
+        val swipeChoice = press.tracker?.choice
+        val swipeCodes = press.snapshot.swipeCodes
+        if (swipeChoice != null && swipeCodes != null) {
+            // A second finger landing after a merged-key swipe already picked its letter commits
+            // that pick immediately so fast two-thumb typing never reverses letter order.
+            press.task?.let { timers.removeCallbacks(it) }
+            fadeOut(press, SystemClock.uptimeMillis())
+            endFlick(press.key)
+            pointers.removeAt(i)
+            invalidateKey(press.key)
+            swipeCodes.getOrNull(swipeChoice)?.let { onAction(LayoutAction(LayoutActionKind.CODE, it)) }
+            onReleaseFeedback()
+            continue
+        }
+        if (press.held || press.moved) continue
         if (popupKey >= 0 && popupOwner == press.pointerId) continue
         press.task?.let { timers.removeCallbacks(it) }
         fadeOut(press, SystemClock.uptimeMillis())

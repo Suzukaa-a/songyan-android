@@ -544,11 +544,12 @@ class CandidateBarView(
     fun update(
         value: EngineSnapshot,
         browsable: Boolean = true,
+        filteredHasMore: Boolean = false,
     ) {
         val highlightBefore = highlightedAbsolute
         val listBefore = entrySource
         val hadCandidates = snapshot.candidates.isNotEmpty()
-        val replaced = pages.update(value, browsable)
+        val replaced = pages.update(value, browsable, filteredHasMore)
         snapshot = value
         highlightedAbsolute = highlightOf(value)
         if (replaced) {
@@ -744,6 +745,15 @@ class CandidateBarView(
         announceContentChanged()
         invalidate()
         maybeLoadMore()
+    }
+
+    /** Completes a reading-filtered load-more burst for [revision]. */
+    fun finishFilteredLoad(
+        revision: Int,
+        grew: Boolean,
+        hasMore: Boolean,
+    ) {
+        pages.finishFilteredRead(revision, grew, hasMore)
     }
 
     /** The read for [revision] failed: no new read until the list changes or the user scrolls again. */

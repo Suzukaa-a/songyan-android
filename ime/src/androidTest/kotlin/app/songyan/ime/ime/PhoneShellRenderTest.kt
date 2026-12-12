@@ -389,7 +389,7 @@ class PhoneShellRenderTest {
         val lettersGapPixel = IntArray(1)
         val numericGapPixel = IntArray(1)
         val surfaceColor = IntArray(1)
-        val keyColor = IntArray(1)
+        val controlColor = IntArray(1)
         instrumentation.runOnMainSync {
             val view = KeyboardView(instrumentation.targetContext)
             view.measure(
@@ -398,7 +398,7 @@ class PhoneShellRenderTest {
             )
             view.layout(0, 0, 1080, view.measuredHeight)
             surfaceColor[0] = view.palette.surface
-            keyColor[0] = view.palette.key
+            controlColor[0] = view.palette.control
 
             view.updatePhone(
                 config(numeric = false),
@@ -446,7 +446,11 @@ class PhoneShellRenderTest {
                 )
             numericBitmap.recycle()
         }
-        assertEquals("9-key letter rail merges into one key-colored card", keyColor[0], lettersGapPixel[0])
+        assertEquals(
+            "9-key letter rail merges into one control-colored card matching composing state",
+            controlColor[0],
+            lettersGapPixel[0],
+        )
         assertEquals("123 numeric rail keeps surface gap between separate keys", surfaceColor[0], numericGapPixel[0])
     }
 

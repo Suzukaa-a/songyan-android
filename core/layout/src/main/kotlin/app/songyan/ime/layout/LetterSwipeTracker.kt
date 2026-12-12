@@ -49,12 +49,14 @@ class LetterSwipeTracker(
 
     companion object {
         /**
-         * Sideways travel that locks the swipe, in dp. Within the 15-20 range keyboards use for
-         * flick input, and past the few dp a finger rolls during a tap.
+         * Sideways travel that locks the swipe, in dp. Wide merged keys (14/18-key) see larger
+         * natural thumb rolls during rapid typing toward neighbouring keys, so requiring 28 dp
+         * keeps fast taps from accidentally emitting exact single-letter tokens while deliberate
+         * left/right picks stay comfortable.
          */
-        const val LOCK_DISTANCE: Double = 18.0
+        const val LOCK_DISTANCE: Double = 28.0
 
         /** Back within this distance of the touch-down point, the press is a tap again. */
-        const val RETURN_DISTANCE: Double = 8.0
+        const val RETURN_DISTANCE: Double = 12.0
     }
 }

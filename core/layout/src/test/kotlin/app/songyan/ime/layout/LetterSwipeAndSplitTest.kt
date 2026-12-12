@@ -11,7 +11,7 @@ class LetterSwipeTrackerTest {
     @Test
     fun tapDriftNeverPicks() {
         val tracker = LetterSwipeTracker(2)
-        for ((dx, dy) in listOf(3.0 to 2.0, -6.0 to 4.0, 10.0 to -9.0, 17.0 to 1.0)) {
+        for ((dx, dy) in listOf(3.0 to 2.0, -6.0 to 4.0, 10.0 to -9.0, 24.0 to 1.0, -27.0 to 2.0)) {
             tracker.update(dx, dy)
         }
         assertFalse(tracker.isLocked)
@@ -21,17 +21,17 @@ class LetterSwipeTrackerTest {
     @Test
     fun leftAndRightPickTheMatchingLetter() {
         val left = LetterSwipeTracker(2)
-        assertTrue(left.update(-20.0, 3.0))
+        assertTrue(left.update(-30.0, 3.0))
         assertEquals(0, left.choice)
         val right = LetterSwipeTracker(2)
-        assertTrue(right.update(22.0, -5.0))
+        assertTrue(right.update(32.0, -5.0))
         assertEquals(1, right.choice)
     }
 
     @Test
     fun mostlyVerticalTravelDoesNotLock() {
         val tracker = LetterSwipeTracker(2)
-        tracker.update(20.0, 25.0)
+        tracker.update(30.0, 35.0)
         assertFalse(tracker.isLocked)
         assertNull(tracker.choice)
     }
@@ -39,14 +39,14 @@ class LetterSwipeTrackerTest {
     @Test
     fun lockedSwipeFollowsTheFingerAndCanReturnToATap() {
         val tracker = LetterSwipeTracker(2)
-        tracker.update(20.0, 0.0)
+        tracker.update(30.0, 0.0)
         assertEquals(1, tracker.choice)
         // After the lock, vertical drift no longer matters.
-        assertFalse(tracker.update(14.0, 30.0))
+        assertFalse(tracker.update(18.0, 30.0))
         assertEquals(1, tracker.choice)
-        assertTrue(tracker.update(-12.0, 0.0))
+        assertTrue(tracker.update(-16.0, 0.0))
         assertEquals(0, tracker.choice)
-        assertTrue(tracker.update(3.0, 0.0))
+        assertTrue(tracker.update(6.0, 0.0))
         assertNull(tracker.choice)
         assertTrue(tracker.isLocked)
     }
@@ -60,14 +60,14 @@ class LetterSwipeTrackerTest {
 
     @Test
     fun theLockDistanceMatchesTheIosConstant() {
-        // 18 dp lock, 8 dp tap fallback, matching the calibrated iOS values.
-        assertEquals(18.0, LetterSwipeTracker.LOCK_DISTANCE, 1e-9)
-        assertEquals(8.0, LetterSwipeTracker.RETURN_DISTANCE, 1e-9)
+        // 28 dp lock, 12 dp tap fallback, matching the calibrated iOS values.
+        assertEquals(28.0, LetterSwipeTracker.LOCK_DISTANCE, 1e-9)
+        assertEquals(12.0, LetterSwipeTracker.RETURN_DISTANCE, 1e-9)
         val exactly = LetterSwipeTracker(2)
-        assertFalse(exactly.update(17.9, 0.0))
+        assertFalse(exactly.update(27.9, 0.0))
         assertFalse(exactly.isLocked)
         val locked = LetterSwipeTracker(2)
-        assertTrue(locked.update(18.0, 0.0))
+        assertTrue(locked.update(28.0, 0.0))
         assertTrue(locked.isLocked)
     }
 
@@ -84,9 +84,9 @@ class LetterSwipeTrackerTest {
     @Test
     fun aThreeLetterKeyPicksTheEdgeLettersOnly() {
         val tracker = LetterSwipeTracker(3)
-        assertTrue(tracker.update(-20.0, 0.0))
+        assertTrue(tracker.update(-30.0, 0.0))
         assertEquals(0, tracker.choice)
-        assertTrue(tracker.update(20.0, 0.0))
+        assertTrue(tracker.update(30.0, 0.0))
         assertEquals(2, tracker.choice)
     }
 }

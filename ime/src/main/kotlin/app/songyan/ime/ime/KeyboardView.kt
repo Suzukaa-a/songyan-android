@@ -916,9 +916,26 @@ class KeyboardView(
         }
         var animating = false
         drawRailColumn(canvas)
+        var idleRailTop = Float.POSITIVE_INFINITY
+        var idleRailBottom = Float.NEGATIVE_INFINITY
+        var idleRailCount = 0
+        if (unifiedIdleLeadingRail && railChoices.isEmpty() && shellRegions.isNotEmpty()) {
+            for (r in shellRegions.indices) {
+                if (r >= bounds.size || shellRegions[r] != PhoneKeypadLayout.Region.LEADING_RAIL) continue
+                val rb = bounds[r]
+                idleRailTop = minOf(idleRailTop, rb.top)
+                idleRailBottom = maxOf(idleRailBottom, rb.bottom)
+                idleRailCount++
+            }
+        }
+        var idleRailOrdinal = 0
         for (i in keys.indices) {
             if (i >= bounds.size) break
             val box = bounds[i]
+            val isIdleLeadingRail =
+                idleRailCount > 0 &&
+                    shellRegions.getOrNull(i) == PhoneKeypadLayout.Region.LEADING_RAIL
+            val idleSlotIndex = if (isIdleLeadingRail) idleRailOrdinal++ else -1
             // Frames are requested per animating key, drawn or not, so a culled key cannot stall.
             if (!pressedFlags[i] && KeyMotion.releaseAnimating(now, releases[i], motionScale)) {
                 animating = true
@@ -954,10 +971,6 @@ class KeyboardView(
                 key.action.type == LayoutActionKind.ENTER ||
                     (key.action.type == LayoutActionKind.SHIFT && shifted) ||
                     (key.action.type == LayoutActionKind.SYMBOL_LOCK && faces.symbolLocked)
-            val isIdleLeadingRail =
-                unifiedIdleLeadingRail &&
-                    railChoices.isEmpty() &&
-                    shellRegions.getOrNull(i) == PhoneKeypadLayout.Region.LEADING_RAIL
             val railKey = i in railIndices
             val railChosen = railKey && railPosition(i) < railSelectedCount
             val baseColor =
@@ -973,12 +986,23 @@ class KeyboardView(
             val onUnifiedCard = (railKey && !railChosen) || isIdleLeadingRail
             val columnBase = if (onUnifiedCard) Color.TRANSPARENT else baseColor
             val fill = if (pressed) palette.pressed else ColorUtils.blendARGB(columnBase, palette.pressed, fade)
-            drawBounds.set(
-                box.left + insetX,
-                box.top + insetY,
-                box.right - insetX,
-                box.bottom - insetY,
-            )
+            if (isIdleLeadingRail) {
+                // Distribute the 4 idle quick symbols inside the card's padded inner vertical span
+                // so the top and bottom marks never crowd the card's rounded corners.
+                val cardTop = idleRailTop + insetY
+                val cardBottom = idleRailBottom - insetY
+                val pad = railCardVerticalPadding(cardBottom - cardTop)
+                val slotHeight = ((cardBottom - cardTop - 2 * pad) / idleRailCount).coerceAtLeast(1f)
+                val slotTop = cardTop + pad + idleSlotIndex * slotHeight
+                drawBounds.set(box.left + insetX, slotTop, box.right - insetX, slotTop + slotHeight)
+            } else {
+                drawBounds.set(
+                    box.left + insetX,
+                    box.top + insetY,
+                    box.right - insetX,
+                    box.bottom - insetY,
+                )
+            }
             // The keycap is pressed the instant the finger lands and springs back on release; the
             // touch target and the dispatch never move.
             val scale = if (pressed) KeyMotion.pressScale() else KeyMotion.releaseScale(now, releases[i], motionScale)
@@ -1092,20 +1116,22 @@ class KeyboardView(
         }
     }
 
+    /** Inner top/bottom padding of the 9-key unified leading rail card so edge items have breathing room. */
+    internal fun railCardVerticalPadding(cardHeight: Float): Float =
+        minOf(RAIL_CARD_VERTICAL_PADDING_DP * density, cardHeight * RAIL_CARD_VERTICAL_PADDING_MAX_SHARE)
+            .coerceAtLeast(0f)
+
     /**
-     * Draws the nine-key leading rail as one unified rounded card: control-colored while showing
-     * scrollable readings during composition, or key-colored (with shadow and border) while idle
-     * showing the 4 quick symbols stacked without individual button gaps.
+     * Draws the nine-key leading rail as one unified control-colored rounded card in both idle
+     * (4 quick symbols) and composing (scrollable readings) states, so starting to type never
+     * flashes the rail from key white to the control tint.
      */
     private fun drawRailColumn(canvas: Canvas) {
+        val card = railCardColumn()
         val column = railColumn()
-        if (column != null) {
-            drawBounds.set(column.left + insetX, column.top + insetY, column.right - insetX, column.bottom - insetY)
-            val radius = keyRadiusPx()
-            paint.style = Paint.Style.FILL
-            paint.color = palette.control
-            canvas.drawRoundRect(drawBounds, radius, radius, paint)
-            drawRailItems(canvas, column, railPressedItem, paint, drawBounds)
+        if (card != null && column != null) {
+            drawUnifiedRailCard(canvas, card.left, card.top, card.right, card.bottom)
+            drawRailItems(canvas, column, card, railPressedItem, paint, drawBounds)
             return
         }
         if (!unifiedIdleLeadingRail || railChoices.isNotEmpty() || shellRegions.isEmpty()) return
@@ -1124,9 +1150,19 @@ class KeyboardView(
             found = true
         }
         if (!found) return
+        drawUnifiedRailCard(canvas, left, top, right, bottom)
+    }
+
+    private fun drawUnifiedRailCard(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ) {
         drawBounds.set(left + insetX, top + insetY, right - insetX, bottom - insetY)
         val radius = keyRadiusPx()
-        if (metrics.keyShadowOpacity > 0f && Color.alpha(palette.key) == 0xFF) {
+        if (metrics.keyShadowOpacity > 0f && Color.alpha(palette.control) == 0xFF) {
             val alpha = (metrics.keyShadowOpacity * 255f).toInt()
             if (alpha > 0) {
                 shadowPaint.alpha = alpha
@@ -1136,13 +1172,13 @@ class KeyboardView(
             }
         }
         paint.style = Paint.Style.FILL
-        paint.color = palette.key
+        paint.color = palette.control
         canvas.drawRoundRect(drawBounds, radius, radius, paint)
-        if (palette.keyBorder != 0) {
+        if (palette.controlBorder != 0) {
             paint.style = Paint.Style.STROKE
             val stroke = metrics.keyBorderWidthDp * density
             paint.strokeWidth = stroke
-            paint.color = palette.keyBorder
+            paint.color = palette.controlBorder
             strokeBounds.set(drawBounds)
             strokeBounds.inset(stroke / 2f, stroke / 2f)
             val strokeRadius = (radius - stroke / 2f).coerceAtLeast(0f)
@@ -1508,6 +1544,10 @@ class KeyboardView(
         /** Cursor cue outline: inset into the space key and stroke width (dp). */
         const val CURSOR_CUE_INSET_DP = 2f
         const val CURSOR_CUE_STROKE_DP = 1.5f
+
+        /** Vertical breathing room inside the 9-key unified leading rail card (dp / height cap). */
+        const val RAIL_CARD_VERTICAL_PADDING_DP = 6f
+        const val RAIL_CARD_VERTICAL_PADDING_MAX_SHARE = 0.08f
 
         // Android 10 requires resource ids; automatic punctuation can extend authored alternates.
         private val A11Y_ALTERNATE_ACTION_IDS =

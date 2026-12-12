@@ -67,10 +67,27 @@ internal object RailColumn {
     ): Int = itemAt((slot + 0.5f) * pitch(height), offset, count, 0f, height)
 }
 
+private val railCardRect = RectF()
 private val railColumnRect = RectF()
 
-/** The rail column in view coordinates, or null without a rail. */
-internal fun KeyboardView.railColumn(): RectF? = RailColumn.bounds(railIndices, bounds, railColumnRect)
+/** The full rail card column in view coordinates before vertical inner padding, or null without a rail. */
+internal fun KeyboardView.railCardColumn(): RectF? = RailColumn.bounds(railIndices, bounds, railCardRect)
+
+/** The padded inner rail column where reading slots are laid out and scrolled, or null without a rail. */
+internal fun KeyboardView.railColumn(): RectF? {
+    val card = RailColumn.bounds(railIndices, bounds, railColumnRect) ?: return null
+    val cardTop = card.top + insetY
+    val cardBottom = card.bottom - insetY
+    if (cardBottom <= cardTop) return card
+    val pad = railCardVerticalPadding(cardBottom - cardTop)
+    val contentTop = cardTop + pad
+    val contentBottom = cardBottom - pad
+    if (contentBottom > contentTop) {
+        card.top = contentTop
+        card.bottom = contentBottom
+    }
+    return card
+}
 
 /** Sets the reading column's scroll, clamped to the list; true when it moved. */
 internal fun KeyboardView.setRailOffset(value: Float): Boolean {
@@ -118,6 +135,7 @@ internal fun KeyboardView.stepRailFling() {
 internal fun KeyboardView.drawRailItems(
     canvas: Canvas,
     column: RectF,
+    card: RectF,
     pressedItem: Int,
     paint: Paint,
     capBounds: RectF,
@@ -125,14 +143,17 @@ internal fun KeyboardView.drawRailItems(
     val count = railChoices.size
     if (count == 0) return
     val pitch = RailColumn.pitch(column.height())
-    val first = max(0, floor(railOffset / pitch).toInt())
-    val last = min(count - 1, floor((railOffset + column.height()) / pitch).toInt())
+    val clipTop = card.top + insetY
+    val clipBottom = card.bottom - insetY
+    val first = max(0, floor((clipTop - column.top + railOffset) / pitch).toInt())
+    val last = min(count - 1, floor((clipBottom - column.top + railOffset) / pitch).toInt())
     val radius = keyRadiusPx()
+    val itemInsetY = (insetY / 2f).coerceAtMost(pitch * 0.15f)
     canvas.save()
-    canvas.clipRect(column.left, column.top + insetY, column.right, column.bottom - insetY)
+    canvas.clipRect(card.left + insetX, clipTop, card.right - insetX, clipBottom)
     for (i in first..last) {
         val top = column.top + i * pitch - railOffset
-        capBounds.set(column.left + insetX, top + insetY, column.right - insetX, top + pitch - insetY)
+        capBounds.set(column.left + insetX, top + itemInsetY, column.right - insetX, top + pitch - itemInsetY)
         val chosen = i < railSelectedCount
         val pressed = i == pressedItem
         if (chosen || pressed) {

@@ -311,6 +311,28 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
                 bar.loadFailed(revision)
                 return@enqueue
             }
+            if (page == CandidatePages.FILTERED_READ_PAGE) {
+                if (!readingFilterShowing(active)) {
+                    bar.loadFailed(revision)
+                    return@enqueue
+                }
+                val before = readingFilter.matches.size
+                try {
+                    loadMoreFilteredReadings(active, compositionRevision)
+                } catch (error: CancellationException) {
+                    bar.abandonLoad()
+                    throw error
+                }
+                if (active.compositionRevision != compositionRevision || revision != bar.revision) {
+                    bar.abandonLoad()
+                    return@enqueue
+                }
+                val grew = readingFilter.matches.size > before
+                val more = readingFilter.hasMore && !readingFilter.readFailed
+                bar.finishFilteredLoad(revision, grew = grew, hasMore = more)
+                if (grew || !more) render()
+                return@enqueue
+            }
             try {
                 bar.appendPage(revision, page, active.readCandidatePage(page))
             } catch (error: CancellationException) {

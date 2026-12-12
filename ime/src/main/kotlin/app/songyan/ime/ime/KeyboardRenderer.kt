@@ -45,10 +45,19 @@ internal fun KeyboardController.render() {
     // Only the engine's own menu is read further page by page; suggestions and a reading filter's
     // matches are shown as they are.
     val shownSnapshot = if (candidatesFiltered) filteredSnapshot(visible) else visible
-    candidates.update(shownSnapshot, browsable = suggestions == null && !candidatesFiltered)
+    val filteredMore = candidatesFiltered && active != null && readingFilter.hasMore && !readingFilter.readFailed
+    candidates.update(
+        shownSnapshot,
+        browsable = suggestions == null && !candidatesFiltered,
+        filteredHasMore = filteredMore,
+    )
     if (sideCandidatesShown) {
         sideCandidates.language = language
-        sideCandidates.update(shownSnapshot, browsable = suggestions == null && !candidatesFiltered)
+        sideCandidates.update(
+            shownSnapshot,
+            browsable = suggestions == null && !candidatesFiltered,
+            filteredHasMore = filteredMore,
+        )
     }
     // Idle, the band shows the toolbar; a composition (or a notice) takes it back for candidates,
     // unless the 9-key side column shows them.

@@ -299,6 +299,44 @@ class CandidatePagesTest {
     }
 
     @Test
+    fun readingFilteredListRequestsMoreAndAppendsWithoutReplacing() {
+        val pages = CandidatePages()
+        val first = snapshot(candidates = listOf(Candidate(0, "史"), Candidate(1, "是"))).copy(pageSize = 0)
+        assertTrue(pages.update(first, browsable = false, filteredHasMore = true))
+        val revision = pages.revision
+        assertFalse(pages.paged)
+        assertTrue(pages.hasMore)
+        assertNull("does not read before nearing the end", pages.nextRead(nearEnd = false))
+        assertEquals(CandidatePages.FILTERED_READ_PAGE, pages.nextRead(nearEnd = true))
+        assertTrue(pages.loading)
+        assertNull("only one filtered scan in flight", pages.nextRead(nearEnd = true))
+
+        // Growing the same filtered prefix keeps the revision (so scroll is preserved) and allows more reads.
+        pages.finishFilteredRead(revision, grew = true, hasMore = true)
+        val grown =
+            snapshot(
+                candidates = listOf(Candidate(0, "史"), Candidate(1, "是"), Candidate(25, "屎")),
+            ).copy(pageSize = 0)
+        assertFalse(
+            "appending filtered matches does not reset scroll",
+            pages.update(grown, browsable = false, filteredHasMore = true),
+        )
+        assertEquals(revision, pages.revision)
+        assertEquals(listOf("史", "是", "屎"), pages.entries.map { it.text })
+        assertEquals(25, pages.absoluteIndex(pages.entries.last()))
+        assertEquals(CandidatePages.FILTERED_READ_PAGE, pages.nextRead(nearEnd = true))
+
+        // An empty scan burst pauses automatic loops until the user scrolls again, while EOF stops hasMore.
+        pages.finishFilteredRead(revision, grew = false, hasMore = true)
+        assertNull(pages.nextRead(nearEnd = true))
+        pages.resume()
+        assertEquals(CandidatePages.FILTERED_READ_PAGE, pages.nextRead(nearEnd = true))
+        pages.finishFilteredRead(revision, grew = false, hasMore = false)
+        assertFalse(pages.hasMore)
+        assertNull(pages.nextRead(nearEnd = true))
+    }
+
+    @Test
     fun noCandidatesNoList() {
         val pages = CandidatePages()
         pages.update(snapshot(), browsable = true)

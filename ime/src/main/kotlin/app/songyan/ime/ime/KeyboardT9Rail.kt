@@ -292,6 +292,46 @@ private suspend fun KeyboardController.loadReadings(
 }
 
 /**
+ * Scans further engine candidates for an active reading filter when the user expands or scrolls
+ * past the initial row of matches, bounded per burst so rare readings stay responsive.
+ */
+internal suspend fun KeyboardController.loadMoreFilteredReadings(
+    active: InputSession,
+    revision: Int,
+) {
+    if (!readingFilter.isFiltering || readingFilter.revision != revision) return
+    val startMatches = readingFilter.matches.size
+    val startIndex = readingFilter.nextIndex
+    val appended = mutableListOf<ReadingCandidate>()
+    while (readingFilter.hasMore && !readingFilter.readFailed) {
+        val from = readingFilter.nextIndex
+        val enough =
+            readingFilter.matches.size >= startMatches + FILTERED_ROW_TARGET ||
+                from - startIndex >= READING_SCAN_LIMIT
+        if (enough || active.compositionRevision != revision) break
+        val page =
+            try {
+                active.readCandidatesWithReadings(from, READING_QUANTUM)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                readingFilter.failed()
+                break
+            } ?: run {
+                readingFilter.append(emptyList(), READING_QUANTUM, revision)
+                break
+            }
+        if (active.compositionRevision != revision) return
+        readingFilter.append(page, READING_QUANTUM, revision)
+        appended += page
+    }
+    if (appended.isNotEmpty() && active.compositionRevision == revision) {
+        rememberReadings(appended)
+        pageReadings = readingFilter.entries
+    }
+}
+
+/**
  * Resolves the rail against the same evidence taps are validated against, and repaints on a change.
  * True when it rendered.
  */

@@ -3,7 +3,6 @@ package app.songyan.ime.ime
 import app.songyan.ime.keyboard.kana12.Kana12FlickDirection
 import app.songyan.ime.keyboard.kana12.Kana12KeyOutput
 import app.songyan.ime.keyboard.kana12.Kana12Layout
-import app.songyan.ime.layout.LetterSwipeTracker
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -157,8 +156,8 @@ object Kana12Rows {
  * becomes a flick. Nothing here is Compose- or Android-specific.
  */
 object Kana12Flick {
-    /** Finger travel, in dp, past which a press is no longer a tap; the merged keys' own lock. */
-    const val THRESHOLD_DP: Double = LetterSwipeTracker.LOCK_DISTANCE
+    /** Finger travel, in dp, past which a press is no longer a tap (matching iOS 18 pt kana flick). */
+    const val THRESHOLD_DP: Double = 18.0
 
     /** Side of one cell of the cross preview, in dp. */
     const val PREVIEW_CELL_DP: Double = 36.0

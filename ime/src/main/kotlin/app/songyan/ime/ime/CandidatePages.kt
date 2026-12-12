@@ -39,6 +39,7 @@ internal class CandidatePages {
     private var key: ListKey? = null
     private var keyRevision = 0
     private var browsing = false
+    private var filteredMore = false
     private var stalled = false
 
     /** The last snapshot applied, so [trim] can anchor again on the engine's page. */
@@ -65,16 +66,21 @@ internal class CandidatePages {
 
     /** Whether the engine may have candidates beyond [entries] that a read can fetch. */
     val hasMore: Boolean
-        get() = browsing && browser.hasMore && entries.size < MAX_CANDIDATES
+        get() =
+            (browsing && browser.hasMore && entries.size < MAX_CANDIDATES) ||
+                (!browsing && filteredMore && entries.size < MAX_CANDIDATES)
 
     /**
      * Applies an engine snapshot; true when the list was replaced (the bar then starts over at its
-     * first candidate), false when it is the same list, possibly followed to another engine page.
-     * [browsable] is false for rows that are not the engine's own candidate menu.
+     * first candidate), false when it is the same list, possibly followed to another engine page or
+     * grown by a reading-filter scan. [browsable] is false for rows that are not the engine's own
+     * paged candidate menu; [filteredHasMore] is true when a reading-filtered list still has
+     * unscanned engine candidates beyond [entries].
      */
     fun update(
         snapshot: EngineSnapshot,
         browsable: Boolean,
+        filteredHasMore: Boolean = false,
     ): Boolean {
         last = snapshot
         val before = entries
@@ -89,10 +95,23 @@ internal class CandidatePages {
             browser.reset(CandidatePresentationState())
             pageSize = snapshot.pageSize
             entries = snapshot.candidates.map { BrowserCandidate(snapshot.pageIndex, it.index, it) }
+            filteredMore = filteredHasMore && entries.isNotEmpty()
             val same = !wasBrowsing && sameCandidates(before, entries)
-            if (!same) replaced()
-            return !same
+            val appended =
+                !wasBrowsing &&
+                    before.isNotEmpty() &&
+                    entries.size > before.size &&
+                    isPrefix(before, entries)
+            if (same) return false
+            if (appended) {
+                loading = false
+                stalled = false
+                return false
+            }
+            replaced()
+            return true
         }
+        filteredMore = false
         val next = keyOf(snapshot)
         if (next != key) {
             key = next
@@ -120,11 +139,29 @@ internal class CandidatePages {
      */
     fun nextRead(nearEnd: Boolean): Int? {
         if (loading || stalled || !hasMore) return null
+        if (!browsing) {
+            if (!nearEnd) return null
+            loading = true
+            return FILTERED_READ_PAGE
+        }
         val page = browser.nextPageToLoad ?: return null
         if (!browser.canAppend(page)) return null
         if (!browser.needsEarlier && !nearEnd) return null
         loading = true
         return page
+    }
+
+    /** Completes a reading-filtered scan for [revision]. */
+    fun finishFilteredRead(
+        revision: Int,
+        grew: Boolean,
+        hasMore: Boolean,
+    ) {
+        if (revision != this.revision || !loading || browsing) return
+        loading = false
+        filteredMore = hasMore
+        // Pause automatic loops if a bounded scan burst yielded no matches yet; user scroll resumes.
+        if (!grew && hasMore) stalled = true
     }
 
     /** A read for [revision] returned [result]; true when the list grew. A stale read is dropped. */
@@ -209,18 +246,31 @@ internal class CandidatePages {
     private fun stateOf(snapshot: EngineSnapshot) =
         CandidatePresentationState.of(snapshot, isEnglishMode = false, revision = keyRevision)
 
-    private fun sameCandidates(
-        a: List<BrowserCandidate>,
-        b: List<BrowserCandidate>,
+    private fun isPrefix(
+        prefix: List<BrowserCandidate>,
+        full: List<BrowserCandidate>,
     ): Boolean {
-        if (a.size != b.size) return false
-        for (i in a.indices) {
-            if (a[i].pageIndex != b[i].pageIndex || a[i].index != b[i].index || a[i].text != b[i].text) return false
+        if (prefix.size > full.size) return false
+        for (i in prefix.indices) {
+            if (prefix[i].pageIndex != full[i].pageIndex ||
+                prefix[i].index != full[i].index ||
+                prefix[i].text != full[i].text
+            ) {
+                return false
+            }
         }
         return true
     }
 
+    private fun sameCandidates(
+        a: List<BrowserCandidate>,
+        b: List<BrowserCandidate>,
+    ): Boolean = a.size == b.size && isPrefix(a, b)
+
     companion object {
+        /** Sentinel page argument passed to [CandidateBarView.onLoadMore] for reading-filtered scans. */
+        const val FILTERED_READ_PAGE = -1
+
         /**
          * The most candidates one list accumulates. Reads only happen as the user scrolls toward the
          * end, so this is a safety rail for a list scrolled very far, not a limit anyone meets in

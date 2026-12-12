@@ -112,6 +112,9 @@ scripts/install-debug.sh --enable-ime    # install on a connected device and ena
 - [addon-api/README.md](addon-api/README.md) — external addon protocol (Apache-2.0)
 - [SECURITY.md](SECURITY.md) — reporting security issues
 
-## License
+## License & App Store Distribution
 
-Copyright © 2026 Suzukaa-a. [GPL-3.0-only](LICENSE) (`:addon-api` is Apache-2.0). Third-party licenses are listed under **Settings → About → Open Source Licenses**.
+Copyright © 2026 Suzukaa-a. Licensed under [GPL-3.0-only](LICENSE) (`:addon-api` is Apache-2.0). Third-party licenses are listed under **Settings → About → Open Source Licenses**.
+
+- **Exclusive official store distribution & trademarks (all versions from initial commit onward):** Official app store distribution of Songyan (松烟) — including Google Play, the Apple App Store, and other app stores or marketplaces — is reserved exclusively for the copyright holder (**Suzukaa-a**), unless prior written authorization or a license exception has been granted. Under GPLv3 §7(e), GPL-3.0 grants no trademark, trade name, or brand rights: without prior written permission from Suzukaa-a, no third party may publish or distribute any build from any commit (from the initial commit onward) on any app store using the name **Songyan / 松烟**, its logo or app icons, or official application identifiers (`app.songyan.ime`).
+- **Authorization & exceptions:** If you would like written authorization for app store distribution or a separate commercial license exception, please contact Suzukaa-a.

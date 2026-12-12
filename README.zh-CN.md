@@ -112,6 +112,9 @@ scripts/install-debug.sh --enable-ime    # 安装到已连接的设备并启用�
 - [addon-api/README.md](addon-api/README.md) — 外部扩展协议说明（Apache-2.0）
 - [SECURITY.md](SECURITY.md) — 安全问题报告方式
 
-## 许可
+## 许可与应用商店上架声明
 
-Copyright © 2026 Suzukaa-a。[GPL-3.0-only](LICENSE)（`:addon-api` 采用 Apache-2.0）。第三方许可见应用内「设置 → 关于 → 开源许可」。
+Copyright © 2026 Suzukaa-a。本项目采用 [GPL-3.0-only](LICENSE) 开源许可（`:addon-api` 采用 Apache-2.0）。第三方许可见应用内「设置 → 关于 → 开源许可」。
+
+- **应用商店上架排他与商标保留（自首次提交起全部版本适用）：** 松烟（Songyan）在各类移动应用商店（包括 Google Play、Apple App Store 及其他应用市场）的官方上架与分发权仅保留给版权持有人（**Suzukaa-a**），除非事先获得书面授权或额外许可例外。依据 GPLv3 第 7(e) 条，GPL-3.0 不授予任何商标、名称、图标或品牌使用权：未经 Suzukaa-a 事先书面许可，任何第三方均不得将本项目自首次提交至今任意版本的构建，使用「**松烟 / Songyan**」名称、应用图标或官方应用标识（`app.songyan.ime`）上架至任何应用商店。
+- **授权例外：** 如需申请应用商店上架授权或商业许可例外，请联系版权持有人 Suzukaa-a。

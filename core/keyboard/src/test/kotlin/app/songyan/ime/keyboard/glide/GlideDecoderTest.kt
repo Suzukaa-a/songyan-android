@@ -155,6 +155,71 @@ class GlideDecoderTest {
     }
 
     @Test
+    fun overshootOntoReturnOrSpaceStillDecodesPinyinAndEnglish() {
+        val pinyin = PinyinGlideDecoder(SongyanGlideProfile.QUANPIN)
+        val returnCorner = GlidePoint(960f, 380f)
+        val spaceCenter = GlidePoint(500f, 400f)
+
+        // Exact gesture from real-device report: `m -> a -> n` momentum carrying past `m` onto Return.
+        val manOvershoot =
+            swipePath("man", jitterX = 6f, jitterY = 6f) +
+                listOf(
+                    GlidePoint(790f, 310f),
+                    GlidePoint(840f, 330f),
+                    GlidePoint(900f, 355f),
+                    returnCorner,
+                )
+        val manCands = pinyin.decode(manOvershoot, qwerty, limit = 4)
+        assertEquals(
+            "man with Return overshoot should decode to man, got $manCands",
+            "man",
+            manCands.firstOrNull()?.text,
+        )
+
+        // Multi-syllable words ending on `n` (`women`, `jintian`) overshooting past `m` onto Return.
+        for (word in listOf("women", "jintian")) {
+            val overshot =
+                swipePath(word, jitterX = 6f, jitterY = 6f) +
+                    listOf(GlidePoint(820f, 325f), GlidePoint(890f, 355f), returnCorner)
+            val cands = pinyin.decode(overshot, qwerty, limit = 4)
+            assertTrue("$word with Return overshoot should stay in top-4, got $cands", cands.any { it.text == word })
+        }
+
+        // Overshooting straight down onto Space after `hao`.
+        val haoOvershoot =
+            swipePath("hao", jitterX = 6f, jitterY = 6f) +
+                listOf(GlidePoint(750f, 240f), GlidePoint(620f, 330f), spaceCenter)
+        val haoCands = pinyin.decode(haoOvershoot, qwerty, limit = 4)
+        assertTrue("hao with Space overshoot should keep decoding, got $haoCands", haoCands.isNotEmpty())
+
+        // English word `man` overshooting past `m` onto Return still recovers `man` in top-4 (instead of dropping).
+        val english = EnglishGlideDecoder()
+        val enCands = english.decode(manOvershoot, qwerty, limit = 4)
+        assertTrue(
+            "English man with Return overshoot should keep man in top-4, got $enCands",
+            enCands.any { it.text.equals("man", ignoreCase = true) },
+        )
+        // English `hello` overshooting upward above `o` into the candidate bar still decodes `hello` as top-1.
+        val helloOvershoot =
+            swipePath("hello", jitterX = 6f, jitterY = 6f) +
+                listOf(GlidePoint(855f, -70f), GlidePoint(860f, -160f))
+        val helloCands = english.decode(helloOvershoot, qwerty, limit = 4)
+        assertEquals(
+            "English hello with top-edge overshoot should decode to hello, got $helloCands",
+            "hello",
+            helloCands.firstOrNull()?.text,
+        )
+
+        // A short 2-key stub (`h -> g -> f`) must not jump to a sprawling multi-syllable word like `gongneng`.
+        val shortStub = swipePath("hgf", jitterX = 4f, jitterY = 4f)
+        val stubCands = pinyin.decode(shortStub, qwerty, limit = 1)
+        assertTrue(
+            "short stub should not decode to gongneng, got $stubCands",
+            stubCands.firstOrNull()?.text != "gongneng",
+        )
+    }
+
+    @Test
     fun cancelledDecodeStopsAndReturnsNothing() {
         val english = EnglishGlideDecoder()
         assertTrue(english.decode(swipePath("hello"), qwerty, isCancelled = { true }).isEmpty())

@@ -113,6 +113,23 @@ object GlideGeometry {
             val k = get(ch) ?: return 10f
             return hypot((x - k.x) / keyWidth, (y - k.y) / keyHeight)
         }
+
+        /**
+         * Whether `(x, y)` lies inside or on the immediate border of any letter key, excluding
+         * surrounding non-letter surfaces such as Space, Return, Delete, and the candidate bar.
+         */
+        fun isInsideLetterArea(
+            x: Float,
+            y: Float,
+            maxDistKeys: Float = LETTER_AREA_RADIUS,
+        ): Boolean {
+            for (k in allKeys) {
+                val w = max(k.width, keyWidth)
+                val h = max(k.height, keyHeight)
+                if (hypot((x - k.x) / w, (y - k.y) / h) <= maxDistKeys) return true
+            }
+            return false
+        }
     }
 
     /** Resampled gesture in both Location space (key units) and Shape space (unit-scaled, centered). */
@@ -236,7 +253,7 @@ object GlideGeometry {
             if (tplLengthKeys > 0.25f && path.totalLengthKeys > 0.25f) {
                 val big = max(tplLengthKeys, path.totalLengthKeys)
                 val small = min(tplLengthKeys, path.totalLengthKeys)
-                (big / small - 1f).coerceAtMost(2.5f)
+                (big / small - 1f).coerceAtMost(4.5f)
             } else {
                 0f
             }
@@ -300,16 +317,64 @@ object GlideGeometry {
             ): Gesture? {
                 if (points.size < 2 || keyCenters.isEmpty()) return null
                 val keyMap = KeyMap(keyCenters)
-                val path = resample(points, keyMap) ?: return null
+                val effectivePoints = trimTrailingOvershoot(points, keyMap)
+                val trimmed = effectivePoints.size < points.size
+                val path = resample(effectivePoints, keyMap) ?: return null
                 val startKeys = keyMap.nearbyKeys(path.rawStartX, path.rawStartY, maxDistKeys = END_KEY_RADIUS)
-                val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = END_KEY_RADIUS)
+                val endRadius = if (trimmed) OVERSHOOT_END_KEY_RADIUS else END_KEY_RADIUS
+                val endKeys = keyMap.nearbyKeys(path.rawEndX, path.rawEndY, maxDistKeys = endRadius)
                 if (startKeys.isEmpty() || endKeys.isEmpty()) return null
                 return Gesture(keyMap, path, startKeys, endKeys)
             }
 
             private const val END_KEY_RADIUS = 1.60f
+            private const val OVERSHOOT_END_KEY_RADIUS = 1.85f
         }
     }
+
+    /**
+     * Drops trailing points recorded after a fast swipe leaves the letter grid (e.g. momentum
+     * carrying the thumb past `n`/`m` onto Return, Space, or the screen edge), so the overshoot
+     * tail neither warps the trajectory nor pushes the release point outside [Gesture]'s end-key
+     * radius. Returns [points] unchanged when the stroke already ends inside the letter area.
+     */
+    internal fun trimTrailingOvershoot(
+        points: List<GlidePoint>,
+        keyMap: KeyMap,
+    ): List<GlidePoint> {
+        if (points.size < 2 || keyMap.allKeys.isEmpty()) return points
+        val last = points.last()
+        if (keyMap.isInsideLetterArea(last.x, last.y)) return points
+        var lastInside = -1
+        for (i in points.lastIndex - 1 downTo 0) {
+            if (keyMap.isInsideLetterArea(points[i].x, points[i].y)) {
+                lastInside = i
+                break
+            }
+        }
+        if (lastInside < 0) return points
+        if (lastInside >= 1) return points.subList(0, lastInside + 1)
+        // A sparse two-point jump that left the letter area right after the start: keep the
+        // farthest point along the exit segment still inside the letter area if any.
+        val a = points[0]
+        val b = points[1]
+        for (step in 3 downTo 1) {
+            val t = step * 0.25f
+            val mx = a.x + (b.x - a.x) * t
+            val my = a.y + (b.y - a.y) * t
+            if (keyMap.isInsideLetterArea(mx, my)) {
+                return listOf(a, GlidePoint(mx, my))
+            }
+        }
+        return points.subList(0, 2)
+    }
+
+    /**
+     * Normalized radius around any letter key considered part of the letter grid: covers the full
+     * key box (`hypot(0.5, 0.5) = 0.707`) plus a small outer margin while excluding surrounding
+     * function keys (`Space`, `Return`, `Delete`, candidate bar at >= 1.0).
+     */
+    private const val LETTER_AREA_RADIUS = 0.78f
 
     /** Resamples an N-point polyline into [SAMPLE_COUNT] equidistant points, returning total arc length. */
     internal fun resamplePolyline(

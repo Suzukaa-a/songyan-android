@@ -354,6 +354,73 @@ class GlideTypingDeviceTest {
             host.main { host.controller.handleGlideCancel() }
         }
 
+    @Test
+    fun overshootOntoReturnKeyStillComposesGlidedPinyin() =
+        withHost { host ->
+            host.start()
+            enableGlide(host)
+
+            glideWord(host, "hao")
+            assertTrue(
+                "expected hao after first glide",
+                host.await {
+                    host.main2 {
+                        host.controller.session
+                            ?.snapshot
+                            ?.rawInput == "hao"
+                    }
+                },
+            )
+
+            // Glide `m -> a -> n` and drag past `m` onto the bottom-right corner of Return before lifting.
+            val stroke = glideStart(host, "man")
+            val returnCorner =
+                host.main2 {
+                    val view = host.controller.keyboard
+                    (view.width - 4f) to (view.height - 4f)
+                }
+            var t = stroke.time
+            host.main {
+                val view = host.controller.keyboard
+                val steps = 6
+                for (s in 1..steps) {
+                    t += 12L
+                    val frac = s.toFloat() / steps
+                    val x = stroke.x + (returnCorner.first - stroke.x) * frac
+                    val y = stroke.y + (returnCorner.second - stroke.y) * frac
+                    view.onTouchEvent(MotionEvent.obtain(stroke.downTime, t, MotionEvent.ACTION_MOVE, x, y, 0))
+                }
+                view.onTouchEvent(
+                    MotionEvent.obtain(
+                        stroke.downTime,
+                        t + 10L,
+                        MotionEvent.ACTION_UP,
+                        returnCorner.first,
+                        returnCorner.second,
+                        0,
+                    ),
+                )
+            }
+            host.awaitIdle()
+            assertTrue(
+                "overshooting onto Return must still append `man` instead of reverting to `hao`, rawInput=${
+                    host.main2 {
+                        host.controller.session
+                            ?.snapshot
+                            ?.rawInput
+                    }
+                }",
+                host.await {
+                    host.main2 {
+                        host.controller.session
+                            ?.snapshot
+                            ?.rawInput == "haoman"
+                    }
+                },
+            )
+            assertTrue("expected Chinese candidates for haoman", host.barLabels().isNotEmpty())
+        }
+
     private fun enableGlide(host: FeatureHost) {
         host.main {
             host.controller.glideTypingPref = true

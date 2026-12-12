@@ -116,8 +116,10 @@ class EngineFeaturesTest {
                     predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(spEngine)
-            assertTrue(changed.isEmpty())
-            assertFalse(File(spWork, "$spId.custom.yaml").exists())
+            assertEquals(setOf(spId), changed)
+            val spCustom = File(spWork, "$spId.custom.yaml").readText()
+            assertFalse(spCustom, spCustom.contains("enable_correction"))
+            assertTrue(spCustom, spCustom.contains("engine/filters/@after last: songyan_lm_filter"))
             val spReport =
                 requireNotNull(
                     EngineFeatureReport.decode(File(spEngine.compiledDir, EngineFeatureReport.FILE_NAME).readText()),
@@ -475,8 +477,51 @@ class EngineFeaturesTest {
                     predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(engine)
-            assertTrue(changed.isEmpty())
-            assertEquals(userHandWritten, File(work, "songyan_pinyin.custom.yaml").readText())
+            // Songyan Pinyin settings never inject a songyan-pinyin-settings block; only the
+            // filter-only neural_lm block is wired so broken-input typo repair works without .sylm.
+            assertEquals(setOf("songyan_pinyin", "songyan_flypy"), changed)
+            val spCustom = File(work, "songyan_pinyin.custom.yaml").readText()
+            assertTrue(spCustom, spCustom.startsWith(userHandWritten))
+            assertTrue(spCustom, spCustom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertFalse(spCustom, spCustom.contains("translator/max_sentences"))
+            assertFalse(spCustom, spCustom.contains("songyan_lm_predictor"))
+            assertFalse(spCustom, spCustom.contains("songyan-pinyin-settings"))
+            val flypyCustom = File(work, "songyan_flypy.custom.yaml").readText()
+            assertTrue(flypyCustom, flypyCustom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertFalse(flypyCustom, flypyCustom.contains("translator/max_sentences"))
+        }
+
+    @Test
+    fun songyanPinyinWithoutNeuralModelWiresFilterOnlyForTypoRepairSchemas() =
+        runBlocking {
+            val (dirs, engine) = setUp()
+            val spSchema = schemaText.replace("schema_id: $id", "schema_id: songyan_pinyin")
+            val flypySchema = schemaText.replace("schema_id: $id", "schema_id: songyan_flypy")
+            val mspySchema = schemaText.replace("schema_id: $id", "schema_id: songyan_mspy")
+            File(dirs.source, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            File(dirs.source, "songyan_flypy.schema.yaml").writeText(flypySchema)
+            File(dirs.source, "songyan_mspy.schema.yaml").writeText(mspySchema)
+            File(engine.compiledDir, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            File(engine.compiledDir, "songyan_flypy.schema.yaml").writeText(flypySchema)
+            File(engine.compiledDir, "songyan_mspy.schema.yaml").writeText(mspySchema)
+
+            val settings = EngineFeatureSettings(typoCorrection = false)
+            val changed =
+                EngineFeatures(
+                    settings = settings,
+                    sourceDir = dirs.source,
+                    workDir = dirs.work,
+                    schemaIds = listOf("songyan_pinyin", "songyan_flypy", "songyan_mspy"),
+                    predictionDatabase = false,
+                    grammarModels = emptySet(),
+                ).apply(engine)
+
+            assertEquals(setOf("songyan_pinyin", "songyan_flypy"), changed)
+            val spCustom = File(dirs.work, "songyan_pinyin.custom.yaml").readText()
+            assertTrue(spCustom, spCustom.contains("engine/filters/@after last: songyan_lm_filter"))
+            assertFalse(spCustom, spCustom.contains("translator/max_sentences"))
+            assertFalse(spCustom, spCustom.contains("songyan_lm_predictor"))
+            assertFalse(File(dirs.work, "songyan_mspy.custom.yaml").exists())
         }
 
     @Test

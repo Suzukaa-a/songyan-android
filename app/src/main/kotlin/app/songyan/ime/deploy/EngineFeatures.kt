@@ -212,6 +212,19 @@ internal class EngineFeatures(
                     ) + entries
                 ).joinToString("\n") + "\n"
             recipes += DeclarativeRecipe.parse("neural_lm.recipe.yaml", yaml.toByteArray(Charsets.UTF_8))
+        } else if (isSongyanPinyinPackage && SongyanPinyinScheme.supportsTypoRepair(id)) {
+            // Wire songyan_lm_filter even without a .sylm model so broken-input neighbor typo
+            // repair still runs via dictionary/grammar Viterbi on Songyan Pinyin schemas.
+            val yaml =
+                """
+                recipe:
+                  Rx: neural_lm
+                patch_files:
+                  $id.custom.yaml:
+                    - patch/+:
+                        engine/filters/@after last: songyan_lm_filter
+                """.trimIndent() + "\n"
+            recipes += DeclarativeRecipe.parse("neural_lm.recipe.yaml", yaml.toByteArray(Charsets.UTF_8))
         }
         return Plan(id, typo, typoTarget, fuzzy, fuzzyRules, prediction, lua, grammar, recipes)
     }

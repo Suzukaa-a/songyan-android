@@ -148,6 +148,10 @@ jobs:
       PREVIOUS_TAG: ${{ needs.validate.outputs.previous_tag }}
       FILES: ${{ needs.validate.outputs.files }}
       PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+      CCACHE_DIR: ${{ github.workspace }}/.local/ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: "1"
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v5
         with:
@@ -165,6 +169,25 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370" "cmake;3.31.6"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Install ccache
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+      # Reuse the 3-ABI native engine and ccache saved by the CI run that just passed on this
+      # commit so Publish skips rebuilding librime and all native dependencies from scratch.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .local/ccache
+          key: ccache-v1-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.os }}-
+      - name: Restore engine cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .local/native-cache
+            .local/cmake-deps
+            .local/script-vendor
+          key: native-check-${{ runner.os }}-latest
+          restore-keys: native-check-${{ runner.os }}-
       - name: Decode the keystore
         env:
           SONGYAN_KEYSTORE_BASE64: ${{ secrets.SONGYAN_KEYSTORE_BASE64 }}

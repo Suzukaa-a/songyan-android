@@ -496,6 +496,13 @@ class KeyboardPreferences(
             .map { it[KEY_SWIPE_UP_DELETE_CLEARS_PREEDIT] ?: false }
             .distinctUntilChanged()
 
+    /** Briefly offers an Undo chip after committing Chinese text to restore its pinyin; on by default. */
+    val commitUndo: Flow<Boolean> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_COMMIT_UNDO] ?: true }
+            .distinctUntilChanged()
+
     /** Whether the idle candidate row hides its toolbar; off by default, the toolbar shows. */
     val hideIdleToolbar: Flow<Boolean> =
         appContext.keyboardDataStore.data
@@ -679,6 +686,10 @@ class KeyboardPreferences(
 
     suspend fun setSwipeUpDeleteClearsPreedit(value: Boolean) {
         appContext.keyboardDataStore.edit { it[KEY_SWIPE_UP_DELETE_CLEARS_PREEDIT] = value }
+    }
+
+    suspend fun setCommitUndo(value: Boolean) {
+        appContext.keyboardDataStore.edit { it[KEY_COMMIT_UNDO] = value }
     }
 
     suspend fun setDoubleSpacePeriod(value: Boolean) {
@@ -946,6 +957,7 @@ class KeyboardPreferences(
         private val KEY_DELETE_SWIPE = booleanPreferencesKey("delete_swipe")
         private val KEY_SWIPE_UP_DELETE_CLEARS_PREEDIT =
             booleanPreferencesKey("swipe_up_delete_clears_preedit")
+        private val KEY_COMMIT_UNDO = booleanPreferencesKey("commit_undo")
         private val KEY_PREVIEW = booleanPreferencesKey("key_preview")
         private val KEY_HIDE_IDLE_TOOLBAR = booleanPreferencesKey("hide_idle_toolbar")
         private val KEY_RELEASE_HAPTIC = booleanPreferencesKey("release_haptic")

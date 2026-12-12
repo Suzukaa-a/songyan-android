@@ -40,7 +40,6 @@ import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.SpellingRailChoices
 import app.songyan.ime.keyboard.layout.BuiltinTemplateSchemas
-import app.songyan.ime.keyboard.layout.KeyAction
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
@@ -631,22 +630,24 @@ class KeyboardController(
     internal var selectingCandidate = false
     internal var preparing = false
     internal var ready = false
+    internal var commitUndoEnabled = true
     internal var commitUndoOffer: CommitUndoOffer? = null
     internal var lastComposingRawInput: String = ""
     internal var pendingCommitForUndo: Pair<String, String>? = null
     internal var commitUndoExpiryJob: Job? = null
 
     internal fun armCommitUndo(offer: CommitUndoOffer?) {
+        val effective = if (commitUndoEnabled) offer else null
         commitUndoExpiryJob?.cancel()
         commitUndoExpiryJob = null
-        if (commitUndoOffer == offer) return
-        commitUndoOffer = offer
-        if (offer != null) {
-            val remaining = (offer.expiresAtMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+        if (commitUndoOffer == effective) return
+        commitUndoOffer = effective
+        if (effective != null) {
+            val remaining = (effective.expiresAtMs - SystemClock.uptimeMillis()).coerceAtLeast(0L)
             commitUndoExpiryJob =
                 scope.launch {
                     delay(remaining)
-                    if (!retired && commitUndoOffer == offer) {
+                    if (!retired && commitUndoOffer == effective) {
                         clearCommitUndo()
                     }
                 }
@@ -690,9 +691,7 @@ class KeyboardController(
         if (active.snapshot.isPrediction && !active.dismissPrediction()) return
         // Atomic verify-and-delete in one batch edit: fail closed if the editor text moved on.
         if (!callbacks.replaceBeforeCursor(offer.committedText, "")) return
-        for (ch in offer.rawInput) {
-            active.tap(KeyAction.Code(ch.toString()))
-        }
+        active.appendRawInput(offer.rawInput)
         render()
     }
 

@@ -84,4 +84,22 @@ class EditorSelectionTest {
         assertEquals(1, EditorSelection.afterRemoving(2, 1, 3))
         assertEquals(0, EditorSelection.afterRemoving(0, 1, 3))
     }
+
+    @Test
+    fun deleteFollowedByPreeditReplayKeepsTheDeleteEchoExpected() {
+        val selection = EditorSelection()
+        selection.reset(2, 2)
+        // Undo deletes 2 committed chars (2 -> 0) and immediately replays a 6-unit preedit (0 -> 6).
+        selection.shifted(-2)
+        selection.afterUpdate(emptyList(), "ni hao", wasComposing = false)
+        assertEquals(6, selection.start)
+        // The delayed onUpdateSelection from the delete arrives after the preedit moved forward.
+        assertTrue(selection.isExpected(2, 2, 0, 0))
+        selection.acknowledge(2, 0, 0)
+        // The follow-up preedit report settles the caret.
+        assertTrue(selection.isExpected(0, 0, 6, 6))
+        selection.acknowledge(0, 6, 6)
+        // Once settled, a user tap back to 0 is still detected as external.
+        assertFalse(selection.isExpected(6, 6, 0, 0))
+    }
 }

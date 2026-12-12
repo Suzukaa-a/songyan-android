@@ -52,6 +52,17 @@ class CommitUndoOfferTest {
                 nowMs = 0L,
             ),
         )
+        assertNotNull(
+            CommitUndoPolicy.offer(
+                committedText = "西安",
+                rawInput = "xi'an",
+                wasComposing = true,
+                nowComposing = false,
+                isEnglish = false,
+                isPrivate = false,
+                nowMs = 0L,
+            ),
+        )
     }
 
     @Test

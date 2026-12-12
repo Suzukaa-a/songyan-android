@@ -118,9 +118,10 @@ internal object ChipWidth {
  */
 internal fun CandidateBarView.layoutCollapsed() {
     val right = (width - controls.size * controlWidthPx).toInt().coerceAtLeast(0)
-    val sections = layoutReadings(right.toFloat())
-    val split = sections.readingWidth.toInt()
-    readingViewport.set(0, 0, split, height)
+    val undoSplit = layoutUndoButton(right)
+    val sections = layoutReadings((right - undoSplit).coerceAtLeast(0).toFloat())
+    val split = undoSplit + sections.readingWidth.toInt()
+    readingViewport.set(undoSplit, 0, split, height)
     readingScroll = readingScroll.coerceIn(0f, sections.readingMaxScroll)
     readingMaxScroll = sections.readingMaxScroll
     viewport.set(split, 0, right.coerceAtLeast(split), height)
@@ -141,6 +142,29 @@ internal fun CandidateBarView.layoutCollapsed() {
             RectF(origin + layout.lefts[i], 0f, origin + layout.lefts[i] + layout.widths[i], height.toFloat())
         }
     controlCells = controlRects()
+}
+
+/** Reserves a compact leading Undo button beside post-commit prediction candidates. */
+internal fun CandidateBarView.layoutUndoButton(availableRight: Int): Int {
+    if (!hasUndoButton || availableRight <= 0) {
+        undoButtonRect.setEmpty()
+        return 0
+    }
+    textPaint.textSize = metrics.candidateTextSizeSp * textScale * 0.88f
+    val label = context.getString(R.string.ime_tool_panel_undo)
+    val iconPx = (16f * density).toInt()
+    val gapPx = (4f * density).toInt()
+    val padPx = (9f * density).toInt()
+    val marginLeft = (8f * density).toInt()
+    val marginRight = (6f * density).toInt()
+    val pillWidth = padPx + iconPx + gapPx + textPaint.measureText(label).toInt() + padPx
+    val total = (marginLeft + pillWidth + marginRight).coerceAtMost((availableRight * 0.42f).toInt())
+    if (total <= marginLeft + marginRight) {
+        undoButtonRect.setEmpty()
+        return 0
+    }
+    undoButtonRect.set(0, 0, total, height)
+    return total
 }
 
 /**
@@ -181,6 +205,7 @@ internal fun CandidateBarView.controlRects(): List<Rect> {
  */
 internal fun CandidateBarView.layoutExpanded() {
     val column = if (sideMode) 0f else columnWidthPx
+    undoButtonRect.setEmpty()
     readingCells = emptyList()
     readingViewport.setEmpty()
     viewport.set(0, 0, (width - column).toInt(), height)

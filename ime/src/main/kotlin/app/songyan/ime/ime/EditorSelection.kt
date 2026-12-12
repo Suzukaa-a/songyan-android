@@ -28,6 +28,13 @@ class EditorSelection {
      */
     private var pendingUnknownDelta = 0
 
+    /**
+     * In-flight `(from, to)` collapsed caret transitions authored by the keyboard. Allows a late
+     * `onUpdateSelection` echo of an earlier step (e.g. deleting a committed word right before
+     * replaying composing keys) to be recognized even when a follow-up edit reversed direction.
+     */
+    private val pendingEchoes = ArrayDeque<Pair<Int, Int>>()
+
     /** Called when the keyboard commits, composes or deletes, i.e. edits the field itself. */
     var onKeyboardEdit: () -> Unit = {}
 
@@ -45,6 +52,7 @@ class EditorSelection {
         composingStart = UNKNOWN
         composingLength = 0
         pendingUnknownDelta = 0
+        pendingEchoes.clear()
     }
 
     fun forget() = reset(UNKNOWN, UNKNOWN)
@@ -61,6 +69,7 @@ class EditorSelection {
     ) {
         if (commits.isEmpty() && preedit.isEmpty() && !wasComposing) return
         onKeyboardEdit()
+        val prevCursor = if (known && start == end) start else UNKNOWN
         var cursor =
             when {
                 wasComposing && composingStart >= 0 -> composingStart
@@ -90,6 +99,11 @@ class EditorSelection {
         }
         start = cursor
         end = cursor
+        if (prevCursor >= 0 && cursor >= 0 && prevCursor != cursor) {
+            recordPendingEcho(prevCursor, cursor)
+        } else if (cursor < 0) {
+            pendingEchoes.clear()
+        }
     }
 
     /** The keyboard moved the cursor itself (a known target), or caused an edit it cannot measure. */
@@ -100,6 +114,7 @@ class EditorSelection {
         start = selectionStart
         end = selectionEnd
         pendingUnknownDelta = 0
+        pendingEchoes.clear()
     }
 
     /** The editor reported where its composing region really is; that beats the keyboard's estimate. */
@@ -120,9 +135,13 @@ class EditorSelection {
             pendingUnknownDelta = 0
             return
         }
+        val prevCursor = if (start == end) start else UNKNOWN
         val cursor = (minOf(start, end) + delta).coerceAtLeast(0)
         start = cursor
         end = cursor
+        if (prevCursor >= 0 && prevCursor != cursor) {
+            recordPendingEcho(prevCursor, cursor)
+        }
     }
 
     /**
@@ -160,13 +179,62 @@ class EditorSelection {
         if (start == oldStart && end == oldEnd && (oldStart != newStart || oldEnd != newEnd)) return false
         // The editor is catching up: a cursor reported between where it was and where the
         // keyboard's edits will leave it.
-        return newStart == newEnd &&
+        if (newStart == newEnd &&
             (newStart - oldStart).toLong() * (start - newStart) >= 0 &&
             (newEnd - oldEnd).toLong() * (end - newEnd) >= 0
+        ) {
+            return true
+        }
+        return newStart == newEnd && matchingPendingEchoIndex(oldStart, newStart) >= 0
+    }
+
+    /** Trims settled in-flight keyboard transitions once the editor reports an expected selection. */
+    fun acknowledge(
+        oldStart: Int,
+        newStart: Int,
+        newEnd: Int,
+    ) {
+        if (start == newStart && end == newEnd) {
+            pendingEchoes.clear()
+            return
+        }
+        if (newStart == newEnd) {
+            val matched = matchingPendingEchoIndex(oldStart, newStart)
+            if (matched >= 0) {
+                repeat(matched + 1) { pendingEchoes.removeFirst() }
+            }
+        }
+    }
+
+    private fun recordPendingEcho(
+        from: Int,
+        to: Int,
+    ) {
+        if (pendingEchoes.size >= MAX_PENDING_ECHOES) pendingEchoes.removeFirst()
+        pendingEchoes.addLast(from to to)
+    }
+
+    private fun matchingPendingEchoIndex(
+        oldStart: Int,
+        newStart: Int,
+    ): Int {
+        for (i in pendingEchoes.indices) {
+            val (from, to) = pendingEchoes[i]
+            if (to != newStart) continue
+            if (oldStart == from) return i
+            if (oldStart >= 0 &&
+                (oldStart - from).toLong() * (to - oldStart) >= 0 &&
+                (to - oldStart).toLong() * (to - from) >= 0
+            ) {
+                return i
+            }
+        }
+        return -1
     }
 
     companion object {
         const val UNKNOWN = -1
+        private const val MAX_PENDING_ECHOES = 16
 
         /**
          * Where a selection endpoint lands once the composing region `[regionStart, regionEnd)` is

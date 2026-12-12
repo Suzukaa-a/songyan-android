@@ -165,6 +165,8 @@
     <string name="options_delete_swipe_body">Hold Delete and slide left to select the text to remove, then lift to delete it.</string>
     <string name="options_swipe_up_delete_clear_title">Swipe up Delete to clear input</string>
     <string name="options_swipe_up_delete_clear_body">While typing, swipe up on Delete to clear uncommitted text.</string>
+    <string name="options_commit_undo_title">Post-commit undo</string>
+    <string name="options_commit_undo_body">Briefly show an Undo button after committing Chinese text to restore its pinyin.</string>
     <string name="options_glide_typing_title">Glide typing</string>
     <string name="options_glide_typing_body">Slide across letters to type. Turns off cursor swipe.</string>
     <string name="search_keywords_glide">swipe slide gesture glide</string>

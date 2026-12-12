@@ -72,6 +72,10 @@ interface SettingsPreferences {
 
     suspend fun setSwipeUpDeleteClearsPreedit(value: Boolean)
 
+    val commitUndo: Flow<Boolean>
+
+    suspend fun setCommitUndo(value: Boolean)
+
     /** Magnified preview above a pressed key. */
     val keyPreview: Flow<Boolean>
 
@@ -347,6 +351,7 @@ class InMemorySettingsPreferences(
     private val doubleSpace = MutableStateFlow(true)
     private val deleteSwipeState = MutableStateFlow(false)
     private val swipeUpDeleteClearsPreeditState = MutableStateFlow(false)
+    private val commitUndoState = MutableStateFlow(true)
     private val hideToolbar = MutableStateFlow(false)
     private val release = MutableStateFlow(false)
     private val bottomGap = MutableStateFlow<Int?>(null)
@@ -460,6 +465,12 @@ class InMemorySettingsPreferences(
 
     override suspend fun setSwipeUpDeleteClearsPreedit(value: Boolean) {
         swipeUpDeleteClearsPreeditState.value = value
+    }
+
+    override val commitUndo: Flow<Boolean> = commitUndoState.asStateFlow()
+
+    override suspend fun setCommitUndo(value: Boolean) {
+        commitUndoState.value = value
     }
 
     override val hideIdleToolbar: Flow<Boolean> = hideToolbar.asStateFlow()

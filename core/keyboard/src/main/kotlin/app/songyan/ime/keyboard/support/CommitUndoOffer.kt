@@ -53,5 +53,5 @@ object CommitUndoPolicy {
         )
     }
 
-    private fun isReplayableCodeChar(ch: Char): Boolean = ch in 'a'..'z' || ch in '0'..'9' || ch == ';'
+    private fun isReplayableCodeChar(ch: Char): Boolean = ch in 'a'..'z' || ch in '0'..'9' || ch == ';' || ch == '\''
 }

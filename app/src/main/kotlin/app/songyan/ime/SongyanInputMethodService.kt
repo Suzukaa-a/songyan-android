@@ -158,6 +158,7 @@ class SongyanInputMethodService : InputMethodService() {
             override val doubleSpacePeriod = store.doubleSpacePeriod
             override val deleteSwipe = store.deleteSwipe
             override val swipeUpDeleteClearsPreedit = store.swipeUpDeleteClearsPreedit
+            override val commitUndo = store.commitUndo
             override val hideIdleToolbar = store.hideIdleToolbar
             override val toolbarLayout = store.toolbarLayout
             override val releaseHaptic = store.releaseHaptic

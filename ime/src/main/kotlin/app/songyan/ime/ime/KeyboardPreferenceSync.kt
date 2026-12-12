@@ -122,6 +122,12 @@ internal fun KeyboardController.observePreferences() {
     scope.launch { source.doubleSpacePeriod.collect { doubleSpacePeriodEnabled = it } }
     scope.launch { source.deleteSwipe.collect { keyboard.deleteSwipeEnabled = it } }
     scope.launch { source.swipeUpDeleteClearsPreedit.collect { keyboard.swipeUpDeleteClearsPreedit = it } }
+    scope.launch {
+        source.commitUndo.collect { enabled ->
+            commitUndoEnabled = enabled
+            if (!enabled) clearCommitUndo()
+        }
+    }
     scope.launch { source.keyPreview.collect { keyboard.keyPreviewEnabled = it } }
     scope.launch { source.cursorSwipeAnywhere.collect { keyboard.cursorSwipeAnywhere = it } }
     scope.launch {
@@ -277,6 +283,10 @@ internal suspend fun KeyboardController.readPreferences() {
     runCatching { source.deleteSwipe.first() }.getOrNull()?.let { keyboard.deleteSwipeEnabled = it }
     runCatching { source.swipeUpDeleteClearsPreedit.first() }.getOrNull()?.let {
         keyboard.swipeUpDeleteClearsPreedit = it
+    }
+    runCatching { source.commitUndo.first() }.getOrNull()?.let { enabled ->
+        commitUndoEnabled = enabled
+        if (!enabled) clearCommitUndo()
     }
     runCatching { source.keyPreview.first() }.getOrNull()?.let { keyboard.keyPreviewEnabled = it }
     runCatching { source.cursorSwipeAnywhere.first() }.getOrNull()?.let { keyboard.cursorSwipeAnywhere = it }

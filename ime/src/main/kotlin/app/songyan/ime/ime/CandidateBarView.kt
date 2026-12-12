@@ -228,6 +228,32 @@ class CandidateBarView(
     internal var readingScroll = 0f
     internal var readingMaxScroll = 0f
 
+    /** Leading compact undo pill shown beside post-commit prediction candidates while collapsed. */
+    internal val undoButtonRect = Rect()
+    internal var downUndo = false
+
+    /** Committed text currently eligible for one-tap undo alongside predictions, or null when inactive. */
+    var commitUndoText: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value == null) downUndo = false
+            rebuild()
+            announceContentChanged()
+            invalidate()
+        }
+
+    var onUndoCommit: () -> Unit = {}
+
+    internal val hasUndoButton: Boolean
+        get() =
+            !expanded &&
+                !sideMode &&
+                snapshot.isPrediction &&
+                snapshot.candidates.isNotEmpty() &&
+                !commitUndoText.isNullOrEmpty() &&
+                status == null
+
     /** The current gesture drags the readings section rather than the candidates. */
     internal var scrollingReadings = false
 
@@ -400,13 +426,16 @@ class CandidateBarView(
 
     /** Chips and controls count as items only while a candidate page is drawn. */
     private val barItemCount: Int
-        get() = candidateItemCount + readingCells.size
+        get() = candidateItemCount + readingCells.size + if (undoButtonRect.isEmpty) 0 else 1
 
     private val candidateItemCount: Int
         get() = if (snapshot.candidates.isEmpty()) 0 else entries.size + controlCells.size
 
     /** The item index of the first inline reading: they follow the chips and controls in the index space. */
     internal val readingBase: Int get() = candidateItemCount
+
+    /** The item index of the compact leading undo button when present. */
+    internal val undoItemIndex: Int get() = readingBase + readingCells.size
 
     /** While the strip or menu is open it is the whole accessible surface: no chip underneath. */
     override val itemCount: Int
@@ -501,6 +530,7 @@ class CandidateBarView(
         ui.removeCallbacks(longPress)
         ui.removeCallbacks(repeatBackspace)
         downReading = -1
+        downUndo = false
         beginFade(down, downControl)
         pressed = null
         down = -1
@@ -957,7 +987,10 @@ class CandidateBarView(
         drawStartFade(canvas)
         drawEndFade(canvas)
         if (fades >= 0) canvas.restoreToCount(fades)
-        if (!expanded) drawReadingSection(canvas)
+        if (!expanded) {
+            drawUndoButton(canvas)
+            drawReadingSection(canvas)
+        }
         drawEdgeEffects(canvas)
         if (snapshot.candidates.isNotEmpty()) drawControls(canvas)
         canvas.restoreToCount(checkpoint)
@@ -973,6 +1006,7 @@ class CandidateBarView(
     override fun itemBounds(index: Int): Rect {
         if (popup != null) return popupCells[index]
         menu?.let { return Rect().also { rect -> it.rect.roundOut(rect) } }
+        if (!undoButtonRect.isEmpty && index == undoItemIndex) return Rect(undoButtonRect)
         if (index >= readingBase) return viewRect(readingCells[index - readingBase])
         if (index < entries.size) return viewCell(index) ?: Rect()
         return controlCells[index - entries.size]
@@ -981,6 +1015,9 @@ class CandidateBarView(
     override fun itemLabel(index: Int): String {
         popup?.let { open -> return open.chars.getOrNull(index).orEmpty() }
         if (menu != null) return context.getString(R.string.ime_candidate_delete_word)
+        if (!undoButtonRect.isEmpty && index == undoItemIndex) {
+            return "${context.getString(R.string.ime_tool_panel_undo)} ${commitUndoText.orEmpty()}"
+        }
         if (index >= readingBase) return readingLabel(context, readings[index - readingBase])
         if (index < entries.size) {
             return entries[index].let { entry ->
@@ -992,15 +1029,20 @@ class CandidateBarView(
 
     override fun onItemAccessibilityFocused(index: Int) {
         if (popup != null || menu != null) return
+        if (!undoButtonRect.isEmpty && index == undoItemIndex) return
         if (index >= readingBase) revealReading(index - readingBase) else revealChip(index)
     }
 
-    /** Visual order: the inline readings come first, then the chips and the controls. */
+    /** Visual order: compact undo button, then inline readings, then chips and controls. */
     override fun itemOrder(): List<Int> =
-        if (popup != null || menu != null || readingCells.isEmpty()) {
+        if (popup != null || menu != null || (readingCells.isEmpty() && undoButtonRect.isEmpty)) {
             super.itemOrder()
         } else {
-            (readingBase until itemCount).toList() + (0 until readingBase).toList()
+            buildList {
+                if (!undoButtonRect.isEmpty) add(undoItemIndex)
+                for (i in readingBase until (readingBase + readingCells.size)) add(i)
+                for (i in 0 until readingBase) add(i)
+            }
         }
 
     override fun activateItem(index: Int) {
@@ -1010,6 +1052,10 @@ class CandidateBarView(
         }
         menu?.let {
             requestDelete(it.entry, it.revision)
+            return
+        }
+        if (!undoButtonRect.isEmpty && index == undoItemIndex) {
+            onUndoCommit()
             return
         }
         if (index >= readingBase) {
@@ -1107,6 +1153,9 @@ class CandidateBarView(
         val withCandidates = snapshot.candidates.isNotEmpty()
         val control = if (withCandidates) controlCells.indexOfFirst { it.contains(x.toInt(), y.toInt()) } else -1
         if (control >= 0) return entries.size + control
+        if (!expanded && !undoButtonRect.isEmpty && undoButtonRect.contains(x.toInt(), y.toInt())) {
+            return undoItemIndex
+        }
         if (!expanded && readingViewport.contains(x.toInt(), y.toInt())) {
             val reading =
                 InlineStrip.hit(x, readingScroll, readingCells.map { it.left }, readingCells.map { it.width() })

@@ -116,6 +116,7 @@ data class KeyboardFeelState(
     val doubleSpacePeriod: Boolean = true,
     val deleteSwipe: Boolean = false,
     val swipeUpDeleteClearsPreedit: Boolean = false,
+    val commitUndo: Boolean = true,
     val hideIdleToolbar: Boolean = false,
     val releaseHaptic: Boolean = false,
     val oneHand: String = "off",
@@ -154,6 +155,7 @@ fun KeyboardFeelSection(
     onDoubleSpacePeriod: (Boolean) -> Unit = {},
     onDeleteSwipe: (Boolean) -> Unit = {},
     onSwipeUpDeleteClearsPreedit: (Boolean) -> Unit = {},
+    onCommitUndo: (Boolean) -> Unit = {},
     highlightKey: String? = null,
     onHighlightConsumed: () -> Unit = {},
 ) {
@@ -312,6 +314,14 @@ fun KeyboardFeelSection(
                 subtitle = stringResource(R.string.options_swipe_up_delete_clear_body),
                 checked = state.swipeUpDeleteClearsPreedit,
                 onCheckedChange = onSwipeUpDeleteClearsPreedit,
+            )
+        }
+        HighlightableSection("commit_undo", highlightKey, onHighlightConsumed) {
+            SwitchRow(
+                title = stringResource(R.string.options_commit_undo_title),
+                subtitle = stringResource(R.string.options_commit_undo_body),
+                checked = state.commitUndo,
+                onCheckedChange = onCommitUndo,
             )
         }
         if (showGlideTyping) {

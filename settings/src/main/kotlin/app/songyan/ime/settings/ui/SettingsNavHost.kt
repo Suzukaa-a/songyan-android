@@ -795,6 +795,7 @@ private fun NavGraphBuilder.settingsGraph(
                 onDoubleSpacePeriodChanged = viewModel::setDoubleSpacePeriod,
                 onDeleteSwipeChanged = viewModel::setDeleteSwipe,
                 onSwipeUpDeleteClearsPreeditChanged = viewModel::setSwipeUpDeleteClearsPreedit,
+                onCommitUndoChanged = viewModel::setCommitUndo,
                 onReleaseHapticChanged = viewModel::setReleaseHaptic,
                 onReadingPlacementChanged = viewModel::setReadingPlacement,
                 onBack = topBack(navController),

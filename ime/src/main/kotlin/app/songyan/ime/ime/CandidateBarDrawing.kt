@@ -85,6 +85,52 @@ internal fun CandidateBarView.drawTableRules(
     }
 }
 
+/** Compact leading Undo pill drawn beside post-commit prediction candidates. */
+internal fun CandidateBarView.drawUndoButton(canvas: Canvas) {
+    if (undoButtonRect.isEmpty) return
+    val drop = candidateDropDp() * density
+    val insetY = 6f * density
+    val marginLeft = 8f * density
+    val marginRight = 6f * density
+    val padX = 9f * density
+    val iconSize = (16f * density).toInt()
+    val gap = 4f * density
+    val radius = metrics.candidateChipRadiusDp * density
+    chipBounds.set(
+        undoButtonRect.left + marginLeft,
+        insetY + drop,
+        (undoButtonRect.right - marginRight).coerceAtLeast(undoButtonRect.left + marginLeft),
+        height - insetY + drop,
+    )
+    paint.style = Paint.Style.FILL
+    paint.color = if (downUndo) palette.pressed else palette.candidateSelectedBackground
+    canvas.drawRoundRect(chipBounds, radius, radius, paint)
+    val centerY = height / 2f + drop
+    val icon = icon(R.drawable.ic_edit_undo)
+    if (icon != null) {
+        icon.setTint(palette.candidateSelectedText)
+        val half = iconSize / 2
+        val cx = (chipBounds.left + padX + half).toInt()
+        val cy = centerY.toInt()
+        icon.setBounds(cx - half, cy - half, cx + half, cy + half)
+        icon.draw(canvas)
+    }
+    paint.color = palette.candidateSelectedText
+    paint.textSize = metrics.candidateTextSizeSp * textScale * 0.88f
+    paint.textAlign = Paint.Align.LEFT
+    val label = context.getString(R.string.ime_tool_panel_undo)
+    canvas.drawText(
+        label,
+        chipBounds.left + padX + iconSize + gap,
+        BarContentLine.hanCentredBaseline(paint, centerY),
+        paint,
+    )
+    val x = undoButtonRect.right.toFloat()
+    paint.color = palette.divider
+    paint.strokeWidth = density
+    canvas.drawLine(x, 12 * density + drop, x, height - 12 * density + drop, paint)
+}
+
 /**
  * The inline readings' section: its own clip and scroll, a fade at its end while more readings
  * follow, and the hairline fixed at its end, where the candidates begin.

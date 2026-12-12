@@ -258,6 +258,9 @@ class SettingsViewModel(
         collectPreference(preferences.swipeUpDeleteClearsPreedit) {
             copy(keyboardFeel = keyboardFeel.copy(swipeUpDeleteClearsPreedit = it))
         }
+        collectPreference(preferences.commitUndo) {
+            copy(keyboardFeel = keyboardFeel.copy(commitUndo = it))
+        }
         collectPreference(preferences.keyPreview) { copy(keyboardFeel = keyboardFeel.copy(keyPreview = it)) }
         collectPreference(preferences.hideIdleToolbar) {
             copy(keyboardFeel = keyboardFeel.copy(hideIdleToolbar = it))
@@ -535,6 +538,10 @@ class SettingsViewModel(
 
     fun setSwipeUpDeleteClearsPreedit(value: Boolean) {
         viewModelScope.launch { preferences.setSwipeUpDeleteClearsPreedit(value) }
+    }
+
+    fun setCommitUndo(value: Boolean) {
+        viewModelScope.launch { preferences.setCommitUndo(value) }
     }
 
     fun setDoubleSpacePeriod(value: Boolean) {

@@ -33,7 +33,7 @@ internal fun KeyboardController.render() {
         val pending = pendingCommitForUndo
         pendingCommitForUndo = null
         lastComposingRawInput = ""
-        if (pending != null) {
+        if (pending != null && commitUndoEnabled) {
             armCommitUndo(
                 CommitUndoPolicy.offer(
                     committedText = pending.first,
@@ -408,11 +408,13 @@ internal fun enterKeyLabelRes(action: Int): Int =
  * inline suggestions come or go, without a full render.
  */
 internal fun KeyboardController.syncBand() {
-    val chip = if (bandIdle && !barOnly) activeCommitUndoChip() ?: copiedChipSource?.current() else null
+    val undoChip = if (!barOnly) activeCommitUndoChip() else null
+    val chip = if (bandIdle && !barOnly) undoChip ?: copiedChipSource?.current() else null
     val wanted = BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
     // The bar stands alone: idle it is the empty candidate bar, not the toolbar (no menu to open).
     val content = if (barOnly && wanted == BandContent.TOOLBAR) BandContent.CANDIDATES else wanted
     toolbar.chip = if (content == BandContent.CHIP) chip else null
+    candidates.commitUndoText = if (content == BandContent.CANDIDATES && !sideCandidatesShown) undoChip?.text else null
     toolbar.visibility =
         if (content == BandContent.TOOLBAR || content == BandContent.CHIP) View.VISIBLE else View.GONE
     inlineSuggestions.visibility = if (content == BandContent.INLINE_SUGGESTIONS) View.VISIBLE else View.GONE

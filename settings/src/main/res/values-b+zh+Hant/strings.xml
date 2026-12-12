@@ -165,6 +165,8 @@
     <string name="options_delete_swipe_body">按住刪除鍵向左滑，選中要刪的文字，鬆手刪除。</string>
     <string name="options_swipe_up_delete_clear_title">上滑刪除鍵清空未上屏內容</string>
     <string name="options_swipe_up_delete_clear_body">輸入中向上滑動刪除鍵，一次清空未上屏的拼音或字母。</string>
+    <string name="options_commit_undo_title">上屏後提示撤銷</string>
+    <string name="options_commit_undo_body">中文上屏後短暫顯示撤銷按鈕，點按可恢復剛才的拼音重選。</string>
     <string name="options_glide_typing_title">滑行輸入</string>
     <string name="options_glide_typing_body">在鍵盤上連滑字母打字。開啟後會關閉「橫滑移動游標」。</string>
     <string name="search_keywords_glide">滑行 滑動 手勢 連續輸入 swipe glide</string>

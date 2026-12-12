@@ -164,6 +164,8 @@
     <string name="options_delete_swipe_body">削除キーを押したまま左へスライドすると、消す文字を選択できます。指を離すと削除します。</string>
     <string name="options_swipe_up_delete_clear_title">削除キー上スワイプで未確定文字を消去</string>
     <string name="options_swipe_up_delete_clear_body">入力中に削除キーを上にスワイプすると、未確定の文字をまとめて消去します。</string>
+    <string name="options_commit_undo_title">確定後の取り消し</string>
+    <string name="options_commit_undo_body">中国語の確定後に取り消しボタンを短時間表示し、タップで入力し直せます。</string>
     <string name="options_glide_typing_title">スライド入力</string>
     <string name="options_glide_typing_body">キーボード上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。</string>
     <string name="search_keywords_glide">スライド なぞり ジェスチャー swipe glide</string>

@@ -82,18 +82,21 @@ internal fun CandidateBarView.onDown(event: MotionEvent): Boolean {
     downRevision = listRevision
     down = -1
     downControl = -1
+    downUndo = false
     if (hit in 0 until entries.size && !catchesMotion) {
         down = hit
         val entry = entries[hit]
         pressed = Press(hit, entry.absoluteIndex, entry.text, listRevision, event.x, event.y, entry.comment)
         ui.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+    } else if (!undoButtonRect.isEmpty && hit == undoItemIndex) {
+        downUndo = true
     } else if (hit >= readingBase) {
         downReading = hit - readingBase
         if (readings[downReading].selected) downReading = -1
     } else if (hit in entries.size until entries.size + controls.size) {
         downControl = hit - entries.size
     }
-    if (down >= 0 || downReading >= 0 || downControl >= 0) onPressFeedback()
+    if (down >= 0 || downReading >= 0 || downControl >= 0 || downUndo) onPressFeedback()
     if (controls.getOrNull(downControl) == Control.BACKSPACE) {
         backspaceStartedComposing = snapshot.isComposing
         onBackspace()
@@ -132,6 +135,13 @@ internal fun CandidateBarView.onMove(event: MotionEvent): Boolean {
     ) {
         cancelPress()
         invalidate()
+        return true
+    }
+    if (downUndo) {
+        if (hitTest(event.x, event.y) != undoItemIndex) {
+            downUndo = false
+            invalidate()
+        }
         return true
     }
     val position = if (expanded) event.y else event.x
@@ -258,12 +268,16 @@ internal fun CandidateBarView.onUp(event: MotionEvent): Boolean {
     val press = pressed
     val control = downControl
     val reading = downReading
+    val undo = downUndo
     pressed = null
     downControl = -1
     downReading = -1
+    downUndo = false
     val hit = hitTest(event.x, event.y)
     beginFade(down, control)
-    if (reading >= 0) {
+    if (undo) {
+        if (!undoButtonRect.isEmpty && hit == undoItemIndex) onUndoCommit()
+    } else if (reading >= 0) {
         if (hit == readingBase + reading) readings.getOrNull(reading)?.let { onReading(reading, it.label) }
     } else if (press != null && pressHolds(press, event.x, event.y)) {
         // A press only survives the move while the finger stays on its word, so it releases there.

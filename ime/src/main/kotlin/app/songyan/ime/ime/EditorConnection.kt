@@ -374,6 +374,7 @@ class EditorConnection(
             swipeSelectAbandon()
         }
         if (expected) {
+            selection.acknowledge(oldStart, newStart, newEnd)
             if (composing) {
                 selection.reportedComposing(candidatesStart, candidatesEnd)
                 if (candidatesStart >= 0) {
@@ -524,7 +525,7 @@ class EditorConnection(
             if (!ic.getSelectedText(0).isNullOrEmpty()) return false
             if (ic.getTextBeforeCursor(expected.length, 0)?.toString() != expected) return false
             deleteBeforeCursor(expected.length, notify = false)
-            update("", listOf(replacement))
+            if (replacement.isNotEmpty()) update("", listOf(replacement))
             replaced = true
         } finally {
             ic.endBatchEdit()
@@ -866,7 +867,9 @@ fun EditorConnection.keyboardCallbacks(
         automaticCapsWanted = automaticCapsWanted,
         deleteBefore = { deleteBeforeCursor(it) },
         replaceBeforeCursor = { expected, replacement ->
-            replaceBeforeCursor(expected, replacement).also { if (it) onCommitted(replacement) }
+            replaceBeforeCursor(expected, replacement).also {
+                if (it && replacement.isNotEmpty()) onCommitted(replacement)
+            }
         },
         editAction = { action, extend, mayRead -> performEdit(action, extend, clipboard, mayRead) },
         editAvailability = { mayRead -> editAvailability(clipboard, mayRead) },

@@ -138,6 +138,7 @@ internal fun KeyboardController.wireViews() {
     sideCandidates.onPressFeedback = { feedback.press(sideCandidates) }
     wireCandidateChoices(sideCandidates)
     candidates.onPopupChanged = { syncBackOwnership() }
+    candidates.onUndoCommit = { enqueue { undoLastCommit() } }
     keyboard.onDoubleShift = {
         enqueue {
             val active = session.takeIf { ready }

@@ -209,6 +209,10 @@ fun AppearanceScreen(
                         selected = state.isColourSelected(option.id),
                         preview = optionPreview,
                         onClick = { viewModel.select(option.id) },
+                        onEdit = {
+                            viewModel.select(option.id)
+                            onOpenEditor()
+                        },
                         onExport = {
                             exportId = option.id
                             exporter.launch(viewModel.exportFileName(option.id))
@@ -372,6 +376,7 @@ private fun AppearanceRow(
     selected: Boolean,
     preview: KeyboardPalette?,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     onExport: () -> Unit,
     onCopyJson: () -> Unit,
     onDelete: () -> Unit,
@@ -387,6 +392,7 @@ private fun AppearanceRow(
                 AppearanceMenu(
                     name,
                     builtIn = option.builtIn,
+                    onEdit = onEdit,
                     onExport = onExport,
                     onCopyJson = onCopyJson,
                     onDelete = onDelete,
@@ -401,6 +407,7 @@ private fun AppearanceRow(
 private fun AppearanceMenu(
     name: String,
     builtIn: Boolean,
+    onEdit: () -> Unit,
     onExport: () -> Unit,
     onCopyJson: () -> Unit,
     onDelete: () -> Unit,
@@ -414,6 +421,13 @@ private fun AppearanceMenu(
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.appearance_action_edit)) },
+                onClick = {
+                    open = false
+                    onEdit()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.appearance_action_export)) },
                 onClick = {

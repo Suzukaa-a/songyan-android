@@ -67,6 +67,17 @@
     <string name="appearance_color_saturation">Saturation</string>
     <string name="appearance_color_brightness">Brightness</string>
     <string name="appearance_color_alpha">Opacity</string>
+    <string name="appearance_action_edit">Edit</string>
+    <string name="appearance_editor_reset">Reset</string>
+    <string name="appearance_editor_discard_title">Discard changes?</string>
+    <string name="appearance_editor_discard_body">Your appearance edits have not been saved.</string>
+    <string name="appearance_editor_discard_confirm">Discard</string>
+    <string name="appearance_editor_keep_editing">Keep editing</string>
+    <string name="appearance_editor_font_family">Font style</string>
+    <string name="appearance_editor_family_system">System</string>
+    <string name="appearance_editor_family_rounded">Rounded</string>
+    <string name="appearance_editor_family_serif">Serif</string>
+    <string name="appearance_editor_family_mono">Monospace</string>
     <string name="appearance_section_files">Appearance files</string>
     <string name="appearance_import_title">Import appearance file</string>
     <string name="appearance_import_body">Pick an appearance, color scheme or candidate bar file.</string>

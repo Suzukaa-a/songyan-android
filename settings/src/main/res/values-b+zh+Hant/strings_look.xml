@@ -67,6 +67,17 @@
     <string name="appearance_color_saturation">飽和度</string>
     <string name="appearance_color_brightness">明度</string>
     <string name="appearance_color_alpha">不透明度</string>
+    <string name="appearance_action_edit">編輯</string>
+    <string name="appearance_editor_reset">還原</string>
+    <string name="appearance_editor_discard_title">放棄未儲存的變更？</string>
+    <string name="appearance_editor_discard_body">目前外觀修改尚未儲存。</string>
+    <string name="appearance_editor_discard_confirm">放棄</string>
+    <string name="appearance_editor_keep_editing">繼續編輯</string>
+    <string name="appearance_editor_font_family">字體風格</string>
+    <string name="appearance_editor_family_system">系統預設</string>
+    <string name="appearance_editor_family_rounded">圓體</string>
+    <string name="appearance_editor_family_serif">襯線</string>
+    <string name="appearance_editor_family_mono">等寬</string>
     <string name="appearance_section_files">外觀檔案</string>
     <string name="appearance_import_title">匯入外觀檔案</string>
     <string name="appearance_import_body">選擇外觀、配色或候選列檔案。</string>

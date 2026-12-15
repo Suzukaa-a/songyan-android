@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,13 +105,21 @@ fun AppearanceEditorScreen(
         remember(state.inUseId, localizedBaseName, state.inUse?.builtIn, copySuffix) {
             if (state.inUse?.builtIn == true) localizedBaseName + copySuffix else localizedBaseName
         }
+    val initialSkin = remember(state.inUseId, state.available) { state.skin.normalized() }
     var draftName by remember(state.inUseId, state.available) { mutableStateOf(initialName) }
-    var draftSkin by remember(state.inUseId, state.available) { mutableStateOf(state.skin.normalized()) }
+    var draftSkin by remember(state.inUseId, state.available) { mutableStateOf(initialSkin) }
     val systemDark = isSystemInDarkTheme()
     var editingDark by rememberSaveable { mutableStateOf(systemDark) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var editingColorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var editingGradientStop by rememberSaveable { mutableStateOf<Int?>(null) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+
+    val hasChanges = draftSkin != initialSkin || draftName.trim() != initialName.trim()
+    val requestBack: () -> Unit = {
+        if (hasChanges) confirmDiscard = true else onBack()
+    }
+    BackHandler(enabled = hasChanges) { confirmDiscard = true }
 
     val previewPalette = remember(draftSkin, editingDark) { KeyboardPalette.of(draftSkin, dark = editingDark) }
     val variant = if (editingDark) draftSkin.variants.dark else draftSkin.variants.light
@@ -142,9 +156,19 @@ fun AppearanceEditorScreen(
 
     SettingsScaffold(
         title = stringResource(R.string.appearance_editor_title),
-        onBack = onBack,
+        onBack = requestBack,
         snackbarHost = { SnackbarHost(snackbar) },
         actions = {
+            if (hasChanges) {
+                TextButton(
+                    onClick = {
+                        draftSkin = initialSkin
+                        draftName = initialName
+                    },
+                ) {
+                    Text(stringResource(R.string.appearance_editor_reset))
+                }
+            }
             TextButton(
                 onClick = {
                     val normalized = draftSkin.normalized()
@@ -497,10 +521,54 @@ fun AppearanceEditorScreen(
                                 )
                             }
                         }
+                        SectionHeader(stringResource(R.string.appearance_editor_font_family))
+                        FlowRow(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(
+                                "system" to R.string.appearance_editor_family_system,
+                                "rounded" to R.string.appearance_editor_family_rounded,
+                                "serif" to R.string.appearance_editor_family_serif,
+                                "monospaced" to R.string.appearance_editor_family_mono,
+                            ).forEach { (family, labelRes) ->
+                                FilterChip(
+                                    selected = draftSkin.typography.family == family,
+                                    onClick = {
+                                        draftSkin =
+                                            draftSkin.copy(typography = draftSkin.typography.copy(family = family))
+                                    },
+                                    label = { Text(stringResource(labelRes)) },
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.appearance_editor_discard_title)) },
+            text = { Text(stringResource(R.string.appearance_editor_discard_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDiscard = false
+                        onBack()
+                    },
+                ) {
+                    Text(stringResource(R.string.appearance_editor_discard_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) {
+                    Text(stringResource(R.string.appearance_editor_keep_editing))
+                }
+            },
+        )
     }
 
     editingColorKey?.let { key ->
@@ -574,6 +642,7 @@ private fun ColorRoleRow(
                         Modifier
                             .size(28.dp)
                             .clip(CircleShape)
+                            .checkerboard()
                             .background(Color(argb))
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
                 )
@@ -683,20 +752,45 @@ private fun ColorPickerDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
+                // Split before/after bar: tap the left half to revert to the original color.
+                Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(40.dp)
+                            .height(42.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(previewArgb))
+                            .checkerboard()
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
-                )
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(Color(initialArgb))
+                                .clickable {
+                                    text = initialHex.uppercase()
+                                    applyArgb(initialArgb)
+                                },
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(Color(previewArgb)),
+                    )
+                }
+                val satStartArgb = AndroidColor.HSVToColor(floatArrayOf(hue, 0f, value))
+                val satEndArgb = AndroidColor.HSVToColor(floatArrayOf(hue, 1f, value))
+                val valEndArgb = AndroidColor.HSVToColor(floatArrayOf(hue, sat, 1f))
+                val solidCurrentArgb = AndroidColor.HSVToColor(255, floatArrayOf(hue, sat, value))
                 ColorChannelSlider(
                     label = stringResource(R.string.appearance_color_hue),
                     value = hue,
                     range = 0f..360f,
                     display = "${hue.roundToInt()}°",
+                    barBrush = HUE_SPECTRUM_BRUSH,
                     onChange = {
                         hue = it
                         syncTextFromHsv()
@@ -707,6 +801,7 @@ private fun ColorPickerDialog(
                     value = sat,
                     range = 0f..1f,
                     display = "${(sat * 100f).roundToInt()}%",
+                    barBrush = Brush.horizontalGradient(listOf(Color(satStartArgb), Color(satEndArgb))),
                     onChange = {
                         sat = it
                         syncTextFromHsv()
@@ -717,6 +812,7 @@ private fun ColorPickerDialog(
                     value = value,
                     range = 0f..1f,
                     display = "${(value * 100f).roundToInt()}%",
+                    barBrush = Brush.horizontalGradient(listOf(Color.Black, Color(valEndArgb))),
                     onChange = {
                         value = it
                         syncTextFromHsv()
@@ -727,6 +823,8 @@ private fun ColorPickerDialog(
                     value = alpha,
                     range = 0f..1f,
                     display = "${(alpha * 100f).roundToInt()}%",
+                    barBrush = Brush.horizontalGradient(listOf(Color.Transparent, Color(solidCurrentArgb))),
+                    showCheckerboard = true,
                     onChange = {
                         alpha = it
                         syncTextFromHsv()
@@ -796,6 +894,8 @@ private fun ColorChannelSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     display: String,
+    barBrush: Brush,
+    showCheckerboard: Boolean = false,
     onChange: (Float) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -810,9 +910,56 @@ private fun ColorChannelSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .then(if (showCheckerboard) Modifier.checkerboard() else Modifier)
+                    .background(barBrush),
+        )
         Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
+
+private fun Modifier.checkerboard(): Modifier =
+    drawBehind {
+        val cell = 6.dp.toPx()
+        val light = Color(0xFFE6E6E6)
+        val dark = Color(0xFFBDBDBD)
+        var y = 0f
+        var row = 0
+        while (y < size.height) {
+            var x = 0f
+            var col = 0
+            while (x < size.width) {
+                drawRect(
+                    color = if ((row + col) % 2 == 0) light else dark,
+                    topLeft = Offset(x, y),
+                    size = Size(cell, cell),
+                )
+                x += cell
+                col++
+            }
+            y += cell
+            row++
+        }
+    }
+
+private val HUE_SPECTRUM_BRUSH =
+    Brush.horizontalGradient(
+        listOf(
+            Color(0xFFFF0000),
+            Color(0xFFFFFF00),
+            Color(0xFF00FF00),
+            Color(0xFF00FFFF),
+            Color(0xFF0000FF),
+            Color(0xFFFF00FF),
+            Color(0xFFFF0000),
+        ),
+    )
 
 @Composable
 private fun colorRoleLabel(key: String): String =

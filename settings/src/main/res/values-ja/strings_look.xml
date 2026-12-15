@@ -66,6 +66,17 @@
     <string name="appearance_color_saturation">彩度</string>
     <string name="appearance_color_brightness">明るさ</string>
     <string name="appearance_color_alpha">透過度</string>
+    <string name="appearance_action_edit">編集</string>
+    <string name="appearance_editor_reset">リセット</string>
+    <string name="appearance_editor_discard_title">変更を破棄しますか？</string>
+    <string name="appearance_editor_discard_body">現在の外観編集は保存されていません。</string>
+    <string name="appearance_editor_discard_confirm">破棄</string>
+    <string name="appearance_editor_keep_editing">編集を続ける</string>
+    <string name="appearance_editor_font_family">フォントスタイル</string>
+    <string name="appearance_editor_family_system">システム</string>
+    <string name="appearance_editor_family_rounded">丸ゴシック</string>
+    <string name="appearance_editor_family_serif">明朝</string>
+    <string name="appearance_editor_family_mono">等幅</string>
     <string name="appearance_section_files">外観ファイル</string>
     <string name="appearance_import_title">外観ファイルをインポート</string>
     <string name="appearance_import_body">外観、配色、候補バーのファイルを選んでください。</string>

@@ -131,6 +131,25 @@ class AppearanceStoreControllerTest {
     }
 
     @Test
+    fun editingTheSkinOfABuiltInCreatesAndAppliesAUserCopyAndPreservesIdentityOnNextEdit() {
+        val editedSkin =
+            AppearancePresets.androidDefault.skin.run {
+                copy(keycap = keycap.copy(cornerRadius = 12.0, borderWidth = 1.0))
+            }
+        val first = controller.editSkin(AppearancePresets.androidDefault, editedSkin, " (custom)", "My Theme")
+        assertTrue(first.id != AppearancePresets.androidDefault.id)
+        assertEquals("My Theme", first.name)
+        assertEquals(12.0, first.skin.keycap.cornerRadius, 0.001)
+        assertEquals(first.id, controller.read(dynamicColor = false).document.id)
+
+        val secondSkin = first.skin.copy(keycap = first.skin.keycap.copy(cornerRadius = 4.0))
+        val second = controller.editSkin(first, secondSkin, " (custom)", "My Theme 2")
+        assertEquals(first.id, second.id)
+        assertEquals("My Theme 2", second.name)
+        assertEquals(4.0, second.skin.keycap.cornerRadius, 0.001)
+    }
+
+    @Test
     fun anImportedAppearanceIsStoredWithoutBeingApplied() {
         val text = AppearancePresets.androidDefault.duplicate(" imported").encode()
         val imported = controller.import(text)

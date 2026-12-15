@@ -9,10 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.security.KeyFactory
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -25,9 +22,8 @@ import java.util.zip.GZIPInputStream
  * rolling community hotwords dictionary (`hotwords-manifest.json` + `songyan_hotwords.dict.yaml.gz`).
  *
  * Security invariants:
- * - Pure-Kotlin FIPS 204 `ML-DSA-65` runs on ALL Android API 30+ devices.
- * - `Ed25519` also runs when the runtime JCA provider supports it (Android API 33+ / JDK 15+).
- * - When both trust anchors are configured and both are supported by the runtime, BOTH must verify.
+ * - Pure-Kotlin FIPS 204 `ML-DSA-65` and RFC 8032 `Ed25519` run on ALL Android API 30+ devices and JVM.
+ * - When both trust anchors are configured, BOTH must verify.
  * - Gzip expansion is bounded to prevent zip-bomb memory exhaustion.
  */
 object HotwordsContract {
@@ -81,23 +77,6 @@ object HotwordsContract {
                     "S7eHDWnpef+GqQFUP+kWFBsotkbnKp1YKqLyGO4nudua2WP6ka6Ngslp8hwelpathFT7VHZzm0y7yREQeS1uftUVKVDn" +
                     "ODMg8xPtHcYgVHxKJM8XNKhqdTQ=",
             ed25519PublicKeyB64 = "SkPTLUJ39SEPZ9lV5XjKsDplZAqlL5NDDjGWtd1tmoA=",
-        )
-
-    /** Standard ASN.1 SPKI DER prefix for 32-byte raw Ed25519 public keys (OID 1.3.101.112). */
-    private val ED25519_SPKI_PREFIX =
-        byteArrayOf(
-            0x30,
-            0x2A,
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2B,
-            0x65,
-            0x70,
-            0x03,
-            0x21,
-            0x00,
         )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -283,7 +262,7 @@ object HotwordsContract {
             verifiedAtLeastOne = true
         }
 
-        if (anchors.ed25519PublicKeyB64.isNotBlank() && isEd25519Available()) {
+        if (anchors.ed25519PublicKeyB64.isNotBlank()) {
             val sigB64 =
                 manifest.ed25519Sig
                     ?: return Result.failure(SecurityException("Manifest missing Ed25519 signature"))
@@ -293,7 +272,7 @@ object HotwordsContract {
             val sig =
                 runCatching { Base64.getDecoder().decode(sigB64.trim()) }.getOrNull()
                     ?: return Result.failure(SecurityException("Invalid Ed25519 signature encoding"))
-            if (!verifyEd25519(pub, canonical, sig)) {
+            if (!Ed25519Verifier.verify(pub, canonical, sig)) {
                 return Result.failure(SecurityException("Ed25519 signature verification failed"))
             }
             verifiedAtLeastOne = true
@@ -459,31 +438,6 @@ object HotwordsContract {
             writeCanonicalElement(obj.getValue(key), sb)
         }
         sb.append('}')
-    }
-
-    private fun isEd25519Available(): Boolean =
-        runCatching {
-            KeyFactory.getInstance("Ed25519")
-            Signature.getInstance("Ed25519")
-            true
-        }.getOrDefault(false)
-
-    private fun verifyEd25519(
-        rawPublicKey: ByteArray,
-        message: ByteArray,
-        signature: ByteArray,
-    ): Boolean {
-        if (rawPublicKey.size != 32 || signature.size != 64) return false
-        return runCatching {
-            val spki = ByteArray(ED25519_SPKI_PREFIX.size + 32)
-            ED25519_SPKI_PREFIX.copyInto(spki, 0)
-            rawPublicKey.copyInto(spki, ED25519_SPKI_PREFIX.size)
-            val key = KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(spki))
-            val sig = Signature.getInstance("Ed25519")
-            sig.initVerify(key)
-            sig.update(message)
-            sig.verify(signature)
-        }.getOrDefault(false)
     }
 
     fun sha256Hex(bytes: ByteArray): String =

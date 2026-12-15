@@ -1,5 +1,7 @@
 package app.songyan.ime.settings.state
 
+import app.songyan.ime.appearance.AppearancePresets
+import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.candidate.CandidateBarDefinition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,6 +14,8 @@ data class AppearanceOption(
     val name: String? = null,
     /** Built-ins are read-only: they can be exported but not deleted. */
     val builtIn: Boolean = true,
+    /** The skin carried by this appearance, so user-authored entries render real swatches too. */
+    val skin: SkinDefinition? = null,
 )
 
 /** Everything the appearance screen renders. */
@@ -25,6 +29,10 @@ data class AppearanceSettingsState(
     val dynamicColorAvailable: Boolean = false,
     /** The candidate area of the appearance in use; the candidate bar screen edits a copy of it. */
     val candidateBar: CandidateBarDefinition = CandidateBarDefinition.androidDefault,
+    /** The skin of the appearance in use; the appearance screen preview and editor read it. */
+    val skin: SkinDefinition = AppearancePresets.androidDefault.skin,
+    /** Display name stored in the applied document (used to prefill the appearance editor). */
+    val inUseName: String = AppearancePresets.androidDefault.name,
     /** False until the app module installs its source; the screen then says so instead of pretending. */
     val available: Boolean = false,
 ) {
@@ -82,6 +90,14 @@ interface AppearanceSettingsSource {
      * appearance is read-only, so its edit lands in a user copy that becomes the one in use.
      */
     suspend fun updateCandidateBar(bar: CandidateBarDefinition): Boolean = false
+
+    /**
+     * Stores [skin] on the appearance in use (duplicating a built-in into a user copy) and applies it.
+     */
+    suspend fun updateSkin(
+        skin: SkinDefinition,
+        nameOverride: String? = null,
+    ): Boolean = false
 
     /** Reads the picked file (an appearance, a skin or a candidate area) and adds it to the list. */
     suspend fun importFrom(uri: android.net.Uri): AppearanceImportOutcome =

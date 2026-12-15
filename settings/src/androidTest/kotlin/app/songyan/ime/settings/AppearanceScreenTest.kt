@@ -101,12 +101,6 @@ class AppearanceScreenTest {
     }
 
     @Test
-    fun theWebEditorIsOfferedNextToTheFileImport() {
-        show(Source(state(dynamic = false)))
-        compose.onNodeWithText(str(R.string.appearance_web_editor_title)).performScrollTo().assertExists()
-    }
-
-    @Test
     fun theWallpaperEntryIsInTheColourListAndThereIsNoSeparateSwitch() {
         show(Source(state(dynamic = false)))
         compose.onNodeWithText(str(R.string.appearance_dynamic_title)).assertExists()

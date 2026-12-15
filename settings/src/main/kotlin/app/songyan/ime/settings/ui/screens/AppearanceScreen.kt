@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -71,7 +73,6 @@ import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
-import app.songyan.ime.settings.ui.openWebPage
 import app.songyan.ime.settings.ui.theme.ThemeMode
 import app.songyan.ime.settings.ui.theme.ThemePreferencesHolder
 import kotlinx.coroutines.launch
@@ -90,6 +91,7 @@ fun AppearanceScreen(
     onOpenFonts: () -> Unit,
     keyGapScaling: Boolean,
     onKeyGapScalingChanged: (Boolean) -> Unit,
+    onOpenEditor: () -> Unit = {},
     viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory()),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -155,20 +157,17 @@ fun AppearanceScreen(
             val previews = remember(dark) { builtInPalettePreviews(dark) }
             val colorScheme = MaterialTheme.colorScheme
             val activePreview =
-                remember(state, previews, colorScheme) {
+                remember(state, previews, colorScheme, dark) {
                     if (state.wallpaperSelected) {
                         dynamicPreviewPalette(colorScheme)
                     } else {
-                        state.appearances.firstOrNull { state.isColourSelected(it.id) }?.let { previews[it.id] }
-                            ?: previews[AppearancePresets.SONGYAN_ID]
+                        KeyboardPalette.of(state.skin, dark = dark)
                     }
                 }
-            activePreview?.let {
-                AppearanceKeyboardPreviewCard(
-                    palette = it,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            }
+            AppearanceKeyboardPreviewCard(
+                palette = activePreview,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
 
             SectionHeader(stringResource(R.string.appearance_section_theme))
             Column(modifier = Modifier.selectableGroup()) {
@@ -201,10 +200,14 @@ fun AppearanceScreen(
                     )
                 }
                 state.appearances.forEach { option ->
+                    val optionPreview =
+                        remember(option.id, option.skin, dark, previews) {
+                            previews[option.id] ?: option.skin?.let { KeyboardPalette.of(it, dark = dark) }
+                        }
                     AppearanceRow(
                         option = option,
                         selected = state.isColourSelected(option.id),
-                        preview = previews[option.id],
+                        preview = optionPreview,
                         onClick = { viewModel.select(option.id) },
                         onExport = {
                             exportId = option.id
@@ -221,6 +224,12 @@ fun AppearanceScreen(
                     )
                 }
             }
+
+            SettingsRow(
+                title = stringResource(R.string.appearance_edit_current_title),
+                subtitle = stringResource(R.string.appearance_edit_current_body),
+                onClick = onOpenEditor,
+            )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             SwitchRow(
@@ -266,11 +275,6 @@ fun AppearanceScreen(
                     }
                     pasteOpen = true
                 },
-            )
-            SettingsRow(
-                title = stringResource(R.string.appearance_web_editor_title),
-                subtitle = null,
-                onClick = { openWebPage(context, THEME_EDITOR_URL) },
             )
         }
     }
@@ -439,11 +443,24 @@ private fun AppearanceMenu(
 
 /** Live miniature keyboard showing the currently picked theme mode and colour scheme. */
 @Composable
-private fun AppearanceKeyboardPreviewCard(
+internal fun AppearanceKeyboardPreviewCard(
     palette: KeyboardPalette,
     modifier: Modifier = Modifier,
 ) {
-    val radius = palette.keyRadiusDp.coerceIn(4.0, 10.0).dp
+    val radius = palette.keyRadiusDp.coerceIn(0.0, 12.0).dp
+    val borderWidth = palette.keyBorderWidthDp.coerceIn(0.0, 2.0).dp
+    val borderColor = Color(palette.keyBorder)
+    val drawsShadow = palette.drawsKeyShadow
+    val keyGapX = (3.0 + palette.visualInsetXDp * 0.6).coerceIn(2.0, 7.0).dp
+    val keyGapY = (3.0 + palette.visualInsetYDp * 0.6).coerceIn(2.0, 7.0).dp
+    val keyFontSize = (palette.keyTextSizeSp * 0.5).coerceIn(9.0, 14.0).sp
+    val candFontSize = (palette.candidateTextSizeSp * 0.65).coerceIn(10.0, 16.0).sp
+    val labelWeight =
+        when (palette.fontWeight) {
+            "semibold" -> FontWeight.SemiBold
+            "medium" -> FontWeight.Medium
+            else -> FontWeight.Normal
+        }
     val bg = Color(palette.background)
     val keyBg = Color(palette.keySurface)
     val ctrlBg = Color(palette.controlKey)
@@ -467,11 +484,12 @@ private fun AppearanceKeyboardPreviewCard(
                 .then(gradientOf(palette.backgroundFill)),
     ) {
         // Candidate strip
+        val stripBg = if (palette.backgroundFill != null) Color.Transparent else candBg
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .background(candBg)
+                    .background(stripBg)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -483,32 +501,104 @@ private fun AppearanceKeyboardPreviewCard(
                         .background(candSelBg)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text(appName, color = candSelText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(appName, color = candSelText, fontSize = candFontSize, fontWeight = FontWeight.Medium)
             }
-            Text("Aa", color = textColor, fontSize = 12.sp)
-            Text("123", color = mutedColor, fontSize = 12.sp)
+            Text("Aa", color = textColor, fontSize = candFontSize, fontWeight = labelWeight)
+            Text("123", color = mutedColor, fontSize = candFontSize, fontWeight = labelWeight)
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(keyGapY),
         ) {
-            PreviewKeyRow(listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"), keyBg, textColor, radius)
+            PreviewKeyRow(
+                listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
+                keyBg,
+                textColor,
+                radius,
+                gap = keyGapX,
+                fontSize = keyFontSize,
+                fontWeight = labelWeight,
+                borderWidth = borderWidth,
+                borderColor = borderColor,
+                drawsShadow = drawsShadow,
+            )
             PreviewKeyRow(
                 listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
                 keyBg,
                 textColor,
                 radius,
                 horizontalPadding = 12.dp,
+                gap = keyGapX,
+                fontSize = keyFontSize,
+                fontWeight = labelWeight,
+                borderWidth = borderWidth,
+                borderColor = borderColor,
+                drawsShadow = drawsShadow,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(keyGapX),
             ) {
-                PreviewCap("123", ctrlBg, textColor, radius, Modifier.weight(1.4f))
-                PreviewCap("A/a", ctrlBg, textColor, radius, Modifier.weight(1.4f))
-                PreviewCap(appName, keyBg, mutedColor, radius, Modifier.weight(4.2f))
-                PreviewCap(".", keyBg, textColor, radius, Modifier.weight(1.0f))
-                PreviewCap("↵", accentBg, accentText, radius, Modifier.weight(2.0f))
+                PreviewCap(
+                    "123",
+                    ctrlBg,
+                    textColor,
+                    radius,
+                    Modifier.weight(1.4f),
+                    keyFontSize,
+                    labelWeight,
+                    borderWidth,
+                    borderColor,
+                    drawsShadow,
+                )
+                PreviewCap(
+                    "A/a",
+                    ctrlBg,
+                    textColor,
+                    radius,
+                    Modifier.weight(1.4f),
+                    keyFontSize,
+                    labelWeight,
+                    borderWidth,
+                    borderColor,
+                    drawsShadow,
+                )
+                PreviewCap(
+                    appName,
+                    keyBg,
+                    mutedColor,
+                    radius,
+                    Modifier.weight(4.2f),
+                    keyFontSize,
+                    labelWeight,
+                    borderWidth,
+                    borderColor,
+                    drawsShadow,
+                )
+                PreviewCap(
+                    ".",
+                    keyBg,
+                    textColor,
+                    radius,
+                    Modifier.weight(1.0f),
+                    keyFontSize,
+                    labelWeight,
+                    borderWidth,
+                    borderColor,
+                    drawsShadow,
+                )
+                PreviewCap(
+                    "↵",
+                    accentBg,
+                    accentText,
+                    radius,
+                    Modifier.weight(2.0f),
+                    keyFontSize,
+                    labelWeight,
+                    0.dp,
+                    Color.Transparent,
+                    drawsShadow,
+                )
             }
         }
     }
@@ -521,13 +611,30 @@ private fun PreviewKeyRow(
     textColor: Color,
     radius: androidx.compose.ui.unit.Dp,
     horizontalPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    gap: androidx.compose.ui.unit.Dp = 4.dp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    borderWidth: androidx.compose.ui.unit.Dp = 0.dp,
+    borderColor: Color = Color.Transparent,
+    drawsShadow: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         labels.forEach { label ->
-            PreviewCap(label, fill, textColor, radius, Modifier.weight(1f))
+            PreviewCap(
+                label,
+                fill,
+                textColor,
+                radius,
+                Modifier.weight(1f),
+                fontSize,
+                fontWeight,
+                borderWidth,
+                borderColor,
+                drawsShadow,
+            )
         }
     }
 }
@@ -539,16 +646,31 @@ private fun PreviewCap(
     textColor: Color,
     radius: androidx.compose.ui.unit.Dp,
     modifier: Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    borderWidth: androidx.compose.ui.unit.Dp = 0.dp,
+    borderColor: Color = Color.Transparent,
+    drawsShadow: Boolean = false,
 ) {
+    val shape = RoundedCornerShape(radius)
+    val shadowMod = if (drawsShadow) Modifier.shadow(1.dp, shape, clip = false) else Modifier
+    val borderMod =
+        if (borderWidth > 0.dp && borderColor.alpha > 0f) {
+            Modifier.border(borderWidth, borderColor, shape)
+        } else {
+            Modifier
+        }
     Box(
         modifier =
             modifier
                 .height(26.dp)
-                .clip(RoundedCornerShape(radius))
-                .background(fill),
+                .then(shadowMod)
+                .clip(shape)
+                .background(fill)
+                .then(borderMod),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = textColor, fontSize = 11.sp, maxLines = 1)
+        Text(text = label, color = textColor, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1)
     }
 }
 
@@ -609,7 +731,7 @@ private fun gradientOf(fill: BackgroundFill?): Modifier {
 
 /** A user-authored appearance carries its own name; built-ins resolve from resources. */
 @Composable
-private fun appearanceName(option: AppearanceOption): String {
+internal fun appearanceName(option: AppearanceOption): String {
     option.name?.let { return it }
     return when (option.id) {
         AppearancePresets.SONGYAN_ID -> stringResource(R.string.appearance_name_songyan)
@@ -633,6 +755,3 @@ private fun themeModeLabel(mode: ThemeMode): String =
             ThemeMode.DARK -> R.string.appearance_theme_dark
         },
     )
-
-/** The theme editor shared with the iPhone app; it reads and writes the same appearance files. */
-private const val THEME_EDITOR_URL = "https://suzukaa-a.github.io/songyan-themes/"

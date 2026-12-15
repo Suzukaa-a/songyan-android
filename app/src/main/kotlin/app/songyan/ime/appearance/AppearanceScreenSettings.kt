@@ -62,6 +62,15 @@ class AppearanceScreenSettings(
             load()
         }.isSuccess
 
+    override suspend fun updateSkin(
+        skin: SkinDefinition,
+        nameOverride: String?,
+    ): Boolean =
+        runCatching {
+            repository.editSkin(skin, context.getString(R.string.appearance_copy_suffix), nameOverride)
+            load()
+        }.isSuccess
+
     override suspend fun importFrom(uri: Uri): AppearanceImportOutcome =
         withContext(Dispatchers.IO) {
             val text =
@@ -144,12 +153,15 @@ class AppearanceScreenSettings(
                             id = document.id,
                             name = document.name.takeUnless { AppearancePresets.isBuiltIn(document) },
                             builtIn = AppearancePresets.isBuiltIn(document),
+                            skin = document.skin,
                         )
                     },
                 inUseId = current.document.id,
                 dynamicColor = current.dynamicColor,
                 dynamicColorAvailable = repository.dynamicColorAvailable,
                 candidateBar = current.document.candidateBar,
+                skin = current.document.skin,
+                inUseName = current.document.name,
                 available = true,
             )
     }

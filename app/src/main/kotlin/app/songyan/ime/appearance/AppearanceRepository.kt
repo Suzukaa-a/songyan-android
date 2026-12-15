@@ -138,6 +138,21 @@ class AppearanceRepository internal constructor(
         publish(current.copy(document = updated))
     }
 
+    /**
+     * Stores [skin] on the applied appearance (a user copy when it is a built-in), turns dynamic
+     * colour off so the custom palette is immediately visible, and applies it.
+     */
+    suspend fun editSkin(
+        skin: SkinDefinition,
+        copySuffix: String,
+        nameOverride: String? = null,
+    ) {
+        val current = state.value
+        if (current.dynamicColor) preferences.setDynamicColor(false)
+        val updated = withContext(io) { controller.editSkin(current.document, skin, copySuffix, nameOverride) }
+        publish(current.copy(document = updated, dynamicColor = false))
+    }
+
     /** Stores an imported appearance file as a user appearance; the list refreshes with it. */
     suspend fun import(text: String): AppearanceDocument {
         val document = withContext(io) { controller.import(text) }

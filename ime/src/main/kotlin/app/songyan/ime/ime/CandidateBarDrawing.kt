@@ -89,23 +89,34 @@ internal fun CandidateBarView.drawTableRules(
 internal fun CandidateBarView.drawUndoButton(canvas: Canvas) {
     if (undoButtonRect.isEmpty) return
     val drop = candidateDropDp() * density
-    val insetY = 6f * density
     val marginLeft = 8f * density
     val marginRight = 6f * density
     val padX = 9f * density
     val iconSize = (16f * density).toInt()
     val gap = 4f * density
     val radius = metrics.candidateChipRadiusDp * density
-    chipBounds.set(
-        undoButtonRect.left + marginLeft,
-        insetY + drop,
-        (undoButtonRect.right - marginRight).coerceAtLeast(undoButtonRect.left + marginLeft),
-        height - insetY + drop,
-    )
+    val textSize = metrics.candidateTextSizeSp * textScale * 0.88f
+    paint.textSize = textSize
+    val fontHeight = paint.descent() - paint.ascent()
+    CandidatePillBounds.computeVertical(
+        boxTop = 0f,
+        boxBottom = height.toFloat(),
+        dropPx = drop,
+        density = density,
+        fontHeightPx = fontHeight,
+        defaultInsetYDp = 6f,
+    ) { top, bottom ->
+        chipBounds.set(
+            undoButtonRect.left + marginLeft,
+            top,
+            (undoButtonRect.right - marginRight).coerceAtLeast(undoButtonRect.left + marginLeft),
+            bottom,
+        )
+    }
     paint.style = Paint.Style.FILL
     paint.color = if (downUndo) palette.pressed else palette.candidateSelectedBackground
     canvas.drawRoundRect(chipBounds, radius, radius, paint)
-    val centerY = height / 2f + drop
+    val centerY = chipBounds.centerY()
     val icon = icon(R.drawable.ic_edit_undo)
     if (icon != null) {
         icon.setTint(palette.candidateSelectedText)
@@ -116,7 +127,7 @@ internal fun CandidateBarView.drawUndoButton(canvas: Canvas) {
         icon.draw(canvas)
     }
     paint.color = palette.candidateSelectedText
-    paint.textSize = metrics.candidateTextSizeSp * textScale * 0.88f
+    paint.textSize = textSize
     paint.textAlign = Paint.Align.LEFT
     val label = context.getString(R.string.ime_tool_panel_undo)
     canvas.drawText(
@@ -159,21 +170,30 @@ internal fun CandidateBarView.drawReadings(
 ) {
     if (readingCells.isEmpty()) return
     val radius = metrics.candidateChipRadiusDp * density
+    val textSize = metrics.candidateTextSizeSp * textScale
     paint.textAlign = Paint.Align.CENTER
-    paint.textSize = metrics.candidateTextSizeSp * textScale
+    paint.textSize = textSize
+    val fontHeight = paint.descent() - paint.ascent()
     val drop = candidateDropDp() * density
     for (i in readingCells.indices) {
         val box = readingCells[i]
         if (box.right < visibleStart || box.left > visibleEnd) continue
         val item = readings[i]
         // The same pill as a candidate's, so a chosen reading and the highlight look alike.
-        chipBounds.set(
-            box.left + chipGapPx / 2,
-            box.top + 5 * density,
-            box.right - chipGapPx / 2,
-            box.bottom - 5 * density,
-        )
-        chipBounds.offset(0f, drop)
+        CandidatePillBounds.compute(
+            boxLeft = box.left,
+            boxTop = box.top,
+            boxRight = box.right,
+            boxBottom = box.bottom,
+            dropPx = drop,
+            density = density,
+            chipGapPx = chipGapPx,
+            chipPaddingPx = chipPaddingPx,
+            textSizePx = textSize,
+            fontHeightPx = fontHeight,
+        ) { left, top, right, bottom ->
+            chipBounds.set(left, top, right, bottom)
+        }
         if (item.selected) {
             paint.color = palette.candidateSelectedBackground
             canvas.drawRoundRect(chipBounds, radius, radius, paint)
@@ -203,11 +223,25 @@ internal fun CandidateBarView.drawChip(
     val pressedNow = index == down
     val fading = index == fadeCell && fadeAlpha > 0f
     val radius = metrics.candidateChipRadiusDp * density
-    // One pill height in both states, so the first row's highlight does not change size on expanding.
-    val inset = 5 * density
-    chipBounds.set(box.left + chipGapPx / 2, box.top + inset, box.right - chipGapPx / 2, box.bottom - inset)
-    // The chip follows the text drop so the label stays centred in it.
-    chipBounds.offset(0f, candidateDropDp() * density)
+    val textSize = metrics.candidateTextSizeSp * textScale
+    // Measure at the candidate text size (a previous cell's comment may have left paint smaller).
+    paint.textSize = textSize
+    val fontHeight = paint.descent() - paint.ascent()
+    // One pill rule in both states, expanding vertically and horizontally to enclose extra-large text.
+    CandidatePillBounds.compute(
+        boxLeft = box.left,
+        boxTop = box.top,
+        boxRight = box.right,
+        boxBottom = box.bottom,
+        dropPx = candidateDropDp() * density,
+        density = density,
+        chipGapPx = chipGapPx,
+        chipPaddingPx = chipPaddingPx,
+        textSizePx = textSize,
+        fontHeightPx = fontHeight,
+    ) { left, top, right, bottom ->
+        chipBounds.set(left, top, right, bottom)
+    }
     if (highlighted) {
         paint.color = palette.candidateSelectedBackground
         canvas.drawRoundRect(chipBounds, radius, radius, paint)
@@ -225,6 +259,80 @@ internal fun CandidateBarView.drawChip(
     drawCandidateText(canvas, box, entry, if (highlighted) palette.candidateSelectedText else palette.text)
     canvas.restoreToCount(checkpoint)
     paint.textAlign = Paint.Align.LEFT
+}
+
+/**
+ * Computes the highlight/press capsule around a candidate or reading cell so normal text keeps the
+ * classic inset while extra-large text (or narrow cell padding) expands the capsule to enclose the
+ * font cleanly without overflowing the cell.
+ */
+internal object CandidatePillBounds {
+    const val DEFAULT_INSET_Y_DP = 5f
+    const val MIN_OUTER_Y_DP = 1f
+    const val MIN_TEXT_PAD_Y_DP = 3f
+    const val MIN_TEXT_PAD_X_DP = 6f
+    const val TEXT_PAD_X_FRACTION = 0.25f
+
+    inline fun compute(
+        boxLeft: Float,
+        boxTop: Float,
+        boxRight: Float,
+        boxBottom: Float,
+        dropPx: Float,
+        density: Float,
+        chipGapPx: Float,
+        chipPaddingPx: Float,
+        textSizePx: Float,
+        fontHeightPx: Float,
+        accept: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
+    ) {
+        val minTextPadX = maxOf(MIN_TEXT_PAD_X_DP * density, textSizePx * TEXT_PAD_X_FRACTION)
+        val insetX = minOf(chipGapPx / 2f, (chipPaddingPx - minTextPadX).coerceAtLeast(0f))
+        val left = boxLeft + insetX
+        val right = (boxRight - insetX).coerceAtLeast(left)
+        computeVertical(
+            boxTop = boxTop,
+            boxBottom = boxBottom,
+            dropPx = dropPx,
+            density = density,
+            fontHeightPx = fontHeightPx,
+            defaultInsetYDp = DEFAULT_INSET_Y_DP,
+        ) { top, bottom ->
+            accept(left, top, right, bottom)
+        }
+    }
+
+    inline fun computeVertical(
+        boxTop: Float,
+        boxBottom: Float,
+        dropPx: Float,
+        density: Float,
+        fontHeightPx: Float,
+        defaultInsetYDp: Float = DEFAULT_INSET_Y_DP,
+        accept: (top: Float, bottom: Float) -> Unit,
+    ) {
+        val boxHeight = (boxBottom - boxTop).coerceAtLeast(0f)
+        val minOuterY = MIN_OUTER_Y_DP * density
+        val maxTop = boxTop + minOuterY
+        val maxBottom = (boxBottom - minOuterY).coerceAtLeast(maxTop)
+        val availableHeight = (maxBottom - maxTop).coerceAtLeast(0f)
+
+        val defaultHeight = (boxHeight - 2f * defaultInsetYDp * density).coerceAtLeast(0f)
+        val neededHeight = fontHeightPx + 2f * MIN_TEXT_PAD_Y_DP * density
+        val height = maxOf(defaultHeight, neededHeight).coerceAtMost(availableHeight)
+
+        val centerY = (boxTop + boxBottom) / 2f + dropPx
+        var top = centerY - height / 2f
+        var bottom = centerY + height / 2f
+        if (bottom > maxBottom) {
+            bottom = maxBottom
+            top = (bottom - height).coerceAtLeast(maxTop)
+        } else if (top < maxTop) {
+            top = maxTop
+            bottom = (top + height).coerceAtMost(maxBottom)
+        }
+        accept(top, bottom)
+    }
 }
 
 /**

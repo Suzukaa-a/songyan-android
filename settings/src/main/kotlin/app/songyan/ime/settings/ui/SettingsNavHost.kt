@@ -80,6 +80,7 @@ import app.songyan.ime.settings.ui.components.LocalInstallPicker
 import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.screens.AboutScreen
 import app.songyan.ime.settings.ui.screens.AddSchemeScreen
+import app.songyan.ime.settings.ui.screens.AppearanceEditorScreen
 import app.songyan.ime.settings.ui.screens.AppearanceScreen
 import app.songyan.ime.settings.ui.screens.CandidateBarScreen
 import app.songyan.ime.settings.ui.screens.CompositionScreen
@@ -170,6 +171,7 @@ object SettingsRoutes {
     const val ADD_SCHEME = "addScheme"
     const val KEYBOARDS = "keyboards"
     const val APPEARANCE = "appearance"
+    const val APPEARANCE_EDITOR = "appearanceEditor"
     const val OPTIONS = "options"
     const val LARGE_SCREEN = "largeScreen"
     const val FEATURES = "features"
@@ -208,7 +210,7 @@ object SettingsRoutes {
         when (route) {
             null, HOME -> null
             FEATURES, CANDIDATE_BAR, TOOLBAR, SHUANGPIN, LARGE_SCREEN -> OPTIONS
-            FONTS -> APPEARANCE
+            FONTS, APPEARANCE_EDITOR -> APPEARANCE
             LAYOUTS,
             LAYOUT_EDITOR,
             PAGES,
@@ -745,7 +747,12 @@ private fun NavGraphBuilder.settingsGraph(
             onOpenFonts = { navController.navigate(SettingsRoutes.FONTS) },
             keyGapScaling = state.value.keyboardFeel.keyGapScaling,
             onKeyGapScalingChanged = viewModel::setKeyGapScaling,
+            onOpenEditor = { navController.navigate(SettingsRoutes.APPEARANCE_EDITOR) },
         )
+    }
+
+    composable(SettingsRoutes.APPEARANCE_EDITOR) {
+        AppearanceEditorScreen(onBack = { navController.popBackStack() })
     }
 
     composable(SettingsRoutes.OPTIONS) {

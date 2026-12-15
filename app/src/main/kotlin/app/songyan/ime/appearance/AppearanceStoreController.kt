@@ -71,6 +71,25 @@ class AppearanceStoreController(
     }
 
     /**
+     * Stores [skin] on [current] (renaming to [nameOverride] when non-blank) and applies it. A
+     * built-in appearance is read-only, so the edit lands in a user copy that becomes the applied one.
+     */
+    fun editSkin(
+        current: AppearanceDocument,
+        skin: SkinDefinition,
+        copySuffix: String,
+        nameOverride: String? = null,
+    ): AppearanceDocument {
+        val base = if (AppearancePresets.isBuiltIn(current)) current.duplicate(copySuffix) else current
+        val trimmedName = nameOverride?.trim()?.takeIf { it.isNotEmpty() }
+        val renamed = if (trimmedName != null) base.copy(name = trimmedName) else base
+        val updated = renamed.replacing(skin).normalized()
+        store.save(updated, replacing = true)
+        store.apply(updated)
+        return updated
+    }
+
+    /**
      * Stores an imported appearance file (an appearance, a skin or a candidate area) as a user
      * appearance without applying it. An identity that is already taken, a built-in's included,
      * gets a fresh one so an import never overwrites what the user has.

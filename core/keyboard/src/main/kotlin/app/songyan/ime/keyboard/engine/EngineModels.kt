@@ -269,6 +269,12 @@ enum class AmbiguityLockMode(
     PREFIX_TOKEN("prefix_token"),
 }
 
+/** A lockable leading-prefix spelling covering `segment.first until spanEnd` inside `revisionInput`. */
+data class AmbiguityLeadingOption(
+    val spelling: String,
+    val spanEnd: Int,
+)
+
 /**
  * Read-only report of the spellings the engine will accept for the tail segment of the current
  * composition. Nothing here is guessed from pinyin tables or candidate comments.
@@ -287,9 +293,25 @@ data class AmbiguitySpellingsReport(
     val isComplete: Boolean,
     val prefixOptions: List<String> = emptyList(),
     val optionSemantics: Map<String, String> = emptyMap(),
+    /** Lockable leading-prefix spellings (for multi-syllable digit runs) covering `segment.first until spanEnd`. */
+    val leadingOptions: List<AmbiguityLeadingOption> = emptyList(),
+    /** Schema's non-space delimiter (typically `'`) for keeping a locked alias separated from digits. */
+    val continuationDelimiter: String? = null,
 ) {
-    val isAmbiguous: Boolean get() = options.size >= 2
-    val isLockable: Boolean get() = lockMode != AmbiguityLockMode.NONE && options.isNotEmpty()
+    /** All lockable options (full-span first, followed by leading-prefix options). */
+    val allLockableOptions: List<String>
+        get() = if (leadingOptions.isEmpty()) options else options + leadingOptions.map { it.spelling }
+
+    /** Raw UTF-8 byte range inside [revisionInput] that [option] rewrites, or null when not lockable. */
+    fun segmentFor(option: String): IntRange? {
+        if (option in options) return segment
+        val leading = leadingOptions.firstOrNull { it.spelling == option } ?: return null
+        return segment.first until leading.spanEnd
+    }
+
+    val isAmbiguous: Boolean get() = options.size + leadingOptions.size >= 2
+    val isLockable: Boolean
+        get() = lockMode != AmbiguityLockMode.NONE && (options.isNotEmpty() || leadingOptions.isNotEmpty())
 }
 
 /** Result of a composition rewrite; failure is never folded into success. */

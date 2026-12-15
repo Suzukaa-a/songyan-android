@@ -1,6 +1,7 @@
 package app.songyan.ime.candidate
 
 import app.songyan.ime.keyboard.engine.AmbiguityApplyOutcome
+import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 
 /**
@@ -41,6 +42,14 @@ class AmbiguitySpellingPicker {
         val chosenOption: String,
         val rewrittenInput: String,
         val rewrittenSegment: IntRange,
+        val lockMode: AmbiguityLockMode = AmbiguityLockMode.TOKEN_ALIAS,
+        val continuationDelimiter: String? = null,
+    )
+
+    /** A persisted locked prefix matched at the trailing boundary of the live input. */
+    data class TrailingLockMatch(
+        val lock: Lock,
+        val segment: IntRange,
     )
 
     var phase: Phase = Phase.IDLE
@@ -55,6 +64,13 @@ class AmbiguitySpellingPicker {
         private set
     var lock: Lock? = null
         private set
+
+    /**
+     * Locked prefix spans retained after continued typing so Backspace restores the reduced digits
+     * cleanly when deleting back to the edge of a locked alias instead of slicing it.
+     */
+    private val prefixLocks = ArrayList<Lock>()
+    val lockedPrefixes: List<Lock> get() = prefixLocks
 
     /** The latest rejection reason, if any. */
     var problem: Problem? = null
@@ -87,7 +103,7 @@ class AmbiguitySpellingPicker {
         input: String,
     ): Boolean {
         val current = report ?: return false
-        if (phase != Phase.AVAILABLE || option !in current.options) return false
+        if (phase != Phase.AVAILABLE || current.segmentFor(option) == null) return false
         return this.revision == revision && current.revisionInput == input
     }
 
@@ -144,11 +160,87 @@ class AmbiguitySpellingPicker {
         originalSegment: IntRange,
         rewrittenInput: String,
         rewrittenSegment: IntRange,
+        lockMode: AmbiguityLockMode = AmbiguityLockMode.TOKEN_ALIAS,
+        continuationDelimiter: String? = null,
     ) {
-        lock = Lock(originalInput, originalSegment, option, rewrittenInput, rewrittenSegment)
+        val created =
+            Lock(
+                originalInput = originalInput,
+                originalSegment = originalSegment,
+                chosenOption = option,
+                rewrittenInput = rewrittenInput,
+                rewrittenSegment = rewrittenSegment,
+                lockMode = lockMode,
+                continuationDelimiter = continuationDelimiter,
+            )
+        lock = created
+        prefixLocks.add(created)
         report = null
         phase = Phase.LOCKED
         problem = null
+    }
+
+    /**
+     * Releases the active single-revision lock overlay when typing continues after a lock, while
+     * keeping the locked span in [lockedPrefixes] so later Backspace restores it cleanly.
+     */
+    fun releaseActiveLockForContinuedInput() {
+        lock = null
+        report = null
+        phase = Phase.IDLE
+        problem = null
+    }
+
+    /**
+     * Returns the trailing locked prefix (and its UTF-8 byte range in [rawInput]) when [rawInput]
+     * ends right at that locked alias (with or without its continuation delimiter).
+     */
+    fun matchingTrailingPrefixLock(rawInput: String): TrailingLockMatch? {
+        val inputBytes = rawInput.toByteArray(Charsets.UTF_8)
+        while (prefixLocks.isNotEmpty()) {
+            val last = prefixLocks.last()
+            val rewrittenBytes = last.rewrittenInput.toByteArray(Charsets.UTF_8)
+            val start = last.rewrittenSegment.first
+            val endExclusive = last.rewrittenSegment.last + 1
+            if (start < 0 || endExclusive > rewrittenBytes.size || start >= endExclusive) {
+                prefixLocks.removeAt(prefixLocks.lastIndex)
+                continue
+            }
+            var aliasLen = endExclusive - start
+            val delimByte = last.continuationDelimiter?.toByteArray(Charsets.UTF_8)?.firstOrNull()
+            if (delimByte != null && aliasLen > 0 && rewrittenBytes[start + aliasLen - 1] == delimByte) {
+                aliasLen -= 1
+            }
+            val prefixEnd = start + aliasLen
+            if (prefixEnd > inputBytes.size) {
+                prefixLocks.removeAt(prefixLocks.lastIndex)
+                continue
+            }
+            var matches = true
+            for (i in 0 until aliasLen) {
+                if (inputBytes[start + i] != rewrittenBytes[start + i]) {
+                    matches = false
+                    break
+                }
+            }
+            if (!matches) {
+                prefixLocks.removeAt(prefixLocks.lastIndex)
+                continue
+            }
+            if (inputBytes.size == prefixEnd) {
+                return TrailingLockMatch(last, start until prefixEnd)
+            }
+            if (delimByte != null && inputBytes.size == prefixEnd + 1 && inputBytes[prefixEnd] == delimByte) {
+                return TrailingLockMatch(last, start until (prefixEnd + 1))
+            }
+            return null
+        }
+        return null
+    }
+
+    /** Pops the newest entry from [lockedPrefixes] after restoring it on Backspace. */
+    fun popTrailingPrefixLock() {
+        if (prefixLocks.isNotEmpty()) prefixLocks.removeAt(prefixLocks.lastIndex)
     }
 
     /** The selection failed: enter the error phase and keep no tappable fake button. */
@@ -166,6 +258,10 @@ class AmbiguitySpellingPicker {
 
     /** After a successful undo: back to unlocked; the caller then refreshes. */
     fun markUnlocked() {
+        val active = lock
+        if (active != null && prefixLocks.lastOrNull() == active) {
+            prefixLocks.removeAt(prefixLocks.lastIndex)
+        }
         lock = null
         report = null
         phase = Phase.IDLE
@@ -178,6 +274,7 @@ class AmbiguitySpellingPicker {
         report = null
         allSpellings = emptyList()
         lock = null
+        prefixLocks.clear()
         problem = null
     }
 

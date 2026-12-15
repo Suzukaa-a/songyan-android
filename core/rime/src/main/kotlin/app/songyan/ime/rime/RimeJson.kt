@@ -77,6 +77,16 @@ enum class RimeAmbiguityApplyResult(
 }
 
 /**
+ * One leading-prefix spelling covering `[segmentStart, spanEnd)` inside `revisionInput`
+ * (`segmentStart < spanEnd < segmentEnd`) whose remainder reaches the segment end.
+ */
+data class RimeLeadingSpelling(
+    val spelling: String,
+    val spanEnd: Int,
+    val lockable: Boolean,
+)
+
+/**
  * Read-only ambiguity report for the tail `abc` segment of the current composition.
  *
  * The bridge returns null (not an empty object) when it cannot prove an answer, so a
@@ -99,6 +109,10 @@ data class RimeAmbiguitySpellings(
     val prefixOptions: List<String> = emptyList(),
     /** Per-option semantic label: exact / initial / mixed; data for the UI only. */
     val optionSemantics: Map<String, String> = emptyMap(),
+    /** Leading-prefix spellings (sorted by spelling) covering a proper prefix of the segment. */
+    val leadingSpellings: List<RimeLeadingSpelling> = emptyList(),
+    /** Non-space speller delimiter (typically `'`) for keeping a locked alias separated from digits. */
+    val continuationDelimiter: String? = null,
 ) {
     val isAmbiguous: Boolean get() = spellings.size >= 2
 
@@ -147,6 +161,36 @@ data class RimeAmbiguitySpellings(
                     if (!spellings.toSet().containsAll(lockableSet)) return null
                 }
             }
+            val leadingSpellings =
+                if (!root.containsKey("leading_spellings")) {
+                    emptyList()
+                } else {
+                    val array = runCatching { root["leading_spellings"]?.jsonArray }.getOrNull() ?: return null
+                    if (array.size > HARD_LIMIT) return null
+                    val decoded = ArrayList<RimeLeadingSpelling>(array.size)
+                    var previous: String? = null
+                    for (element in array) {
+                        val obj = runCatching { element.jsonObject }.getOrNull() ?: return null
+                        val spelling = obj.string("spelling") ?: return null
+                        val spanEnd = obj.int("span_end") ?: return null
+                        val isLockable = obj.boolean("lockable") ?: return null
+                        if (!isWireToken(spelling)) return null
+                        if (spanEnd <= start || spanEnd >= end) return null
+                        if (lockMode == RimeLockMode.NONE && isLockable) return null
+                        if (previous != null && spelling <= previous) return null
+                        previous = spelling
+                        decoded.add(RimeLeadingSpelling(spelling, spanEnd, isLockable))
+                    }
+                    decoded
+                }
+            val continuationDelimiter =
+                if (!root.containsKey("delimiter")) {
+                    null
+                } else {
+                    val delim = root.string("delimiter") ?: return null
+                    if (!isPrefixKey(delim)) return null
+                    delim
+                }
             return RimeAmbiguitySpellings(
                 revisionInput = revisionInput,
                 segmentStart = start,
@@ -157,6 +201,8 @@ data class RimeAmbiguitySpellings(
                 lockMode = lockMode,
                 prefixOptions = prefixOptions,
                 optionSemantics = semantics,
+                leadingSpellings = leadingSpellings,
+                continuationDelimiter = continuationDelimiter,
             )
         }
 

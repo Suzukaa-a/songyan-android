@@ -230,6 +230,33 @@ class RimeAmbiguitySpellingsTest {
     }
 
     @Test
+    fun decodesLeadingSpellingsAndDelimiterAndRejectsInvalidSpans() {
+        val valid =
+            """
+            {"revision_input":"9426","segment":{"start":0,"end":4},
+             "lock_mode":"bounded_token_alias","spellings":["zhan","zhao"],"lockable":["zhan","zhao"],
+             "complete":true,
+             "leading_spellings":[{"spelling":"xi","span_end":2,"lockable":true},{"spelling":"zi","span_end":2,"lockable":true}],
+             "delimiter":"'"}
+            """.trimIndent()
+        val report = RimeAmbiguitySpellings.fromJson(valid)
+        assertEquals("'", report?.continuationDelimiter)
+        assertEquals(
+            listOf(RimeLeadingSpelling("xi", 2, true), RimeLeadingSpelling("zi", 2, true)),
+            report?.leadingSpellings,
+        )
+
+        val outOfBounds = valid.replace("\"span_end\":2", "\"span_end\":4")
+        assertNull(RimeAmbiguitySpellings.fromJson(outOfBounds))
+
+        val lockableUnderNone =
+            valid
+                .replace("\"bounded_token_alias\"", "\"none\"")
+                .replace("\"lockable\":[\"zhan\",\"zhao\"]", "\"lockable\":[]")
+        assertNull(RimeAmbiguitySpellings.fromJson(lockableUnderNone))
+    }
+
+    @Test
     fun applyResultMapsCodes() {
         assertEquals(RimeAmbiguityApplyResult.APPLIED, RimeAmbiguityApplyResult.fromCode(0))
         assertEquals(RimeAmbiguityApplyResult.FAILED_ROLLBACK_UNVERIFIED, RimeAmbiguityApplyResult.fromCode(5))

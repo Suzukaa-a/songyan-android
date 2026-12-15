@@ -28,7 +28,14 @@ import kotlinx.serialization.json.jsonObject
  */
 object CompactSchemaAdapter {
     /** Generation / adapter behaviour version; any change to generated artifacts must bump it. */
-    const val DISPLAY_GENERATOR_VERSION = 12
+    const val DISPLAY_GENERATOR_VERSION = 13
+
+    /**
+     * Minimum `max_homophones` for generated 9-key companions. Nine-key folds 3-4 letters per
+     * digit, so a single digit span can hold far more distinct syllables than 26-key; librime's
+     * default (1) or 26-key cap (8) prunes entire Mandarin syllables from the lattice.
+     */
+    const val NINE_KEY_MAX_HOMOPHONES = 32
 
     /** The wire version of `keyboard_adapter` (iOS `SchemaDisplayCapability.supportedVersion`). */
     private const val DISPLAY_WIRE_VERSION = app.songyan.ime.keyboard.display.SchemaDisplayCapability.SUPPORTED_VERSION
@@ -766,6 +773,14 @@ object CompactSchemaAdapter {
         // Typo correction substitutes physical QWERTY neighbours; meaningless on merged or numeric keys.
         if (translator[TypoCorrection.CONFIG_LEAF] != null) translator[TypoCorrection.CONFIG_LEAF] = false
         if (!nineKey) addExactTokenPreedit(fold.exactTokenPreedit, translator)
+        if (nineKey) {
+            raiseMaxHomophones(translator)
+            val grammar = root["songyan_grammar"].asStringMap()?.toMutableMap()
+            if (grammar != null && grammar["max_homophones"] != null) {
+                raiseMaxHomophones(grammar)
+                root["songyan_grammar"] = grammar
+            }
+        }
         root[producer.namespace] = translator
         for ((auxNamespace, auxPrismId) in adaptedAuxiliaryPrisms) {
             val auxSection = root[auxNamespace].asStringMap()?.toMutableMap() ?: continue
@@ -841,6 +856,12 @@ object CompactSchemaAdapter {
         }
         root.remove("__build_info")
         return YamsYaml.dump(root).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun raiseMaxHomophones(section: MutableMap<String, Any?>) {
+        val existing = (section["max_homophones"] as? Number)?.toInt()
+        if (existing != null && existing >= NINE_KEY_MAX_HOMOPHONES) return
+        section["max_homophones"] = NINE_KEY_MAX_HOMOPHONES
     }
 
     /** Removes every recognizer pattern that matches one of [samples]. */

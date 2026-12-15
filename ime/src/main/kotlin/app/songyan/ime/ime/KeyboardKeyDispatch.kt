@@ -246,9 +246,9 @@ internal suspend fun KeyboardController.dispatch(
                     return
                 }
                 if (active != null) {
-                    // A lock in force is restored before the next code, or the key would land after
-                    // an alias; a restore that fails drops the key rather than mix the two.
-                    if (!restoreLockBeforeInput(active)) return
+                    // Keep locked syllables across continued digits and `'`, inserting the schema's
+                    // delimiter after an alias lock when needed so librime decodes both syllables.
+                    prepareLockForContinuedCode(active, text)
                     active.tap(KeyAction.Code(text))
                 } else if (policy.ascii) {
                     callbacks.commit(text, selectingCandidate)

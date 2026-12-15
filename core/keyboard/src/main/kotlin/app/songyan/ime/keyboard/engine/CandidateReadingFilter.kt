@@ -258,17 +258,21 @@ object SyllableOrder {
         if (keyForLetter.isEmpty() || typedKeys.isEmpty()) return options
         val common = commonRank(options)
 
-        fun literal(option: String): Boolean {
+        // Rank full-span literal matches before shorter leading-prefix matches, and both before
+        // non-literal derived spellings; within each length, common Mandarin leads.
+        fun literalLength(option: String): Int {
             val keys = option.lowercase().mapNotNull { keyForLetter[it] }
-            return keys.size == option.length && String(keys.toCharArray()) == typedKeys
+            if (keys.size != option.length) return 0
+            val mapped = String(keys.toCharArray())
+            return if (typedKeys.startsWith(mapped)) keys.size else 0
         }
         return options
             .withIndex()
             .sortedWith { left, right ->
-                val a = literal(left.value)
-                val b = literal(right.value)
+                val a = literalLength(left.value)
+                val b = literalLength(right.value)
                 if (a != b) {
-                    if (a) -1 else 1
+                    b.compareTo(a)
                 } else {
                     val x = common[left.value] ?: Int.MAX_VALUE
                     val y = common[right.value] ?: Int.MAX_VALUE
@@ -331,13 +335,14 @@ data class SpellingRailChoices(
                 !report.segment.isEmpty() &&
                 report.segment.last + 1 <= input.toByteArray(Charsets.UTF_8).size
             ) {
+                val candidates = report.allLockableOptions
                 val coverage = readings.coverage
                 val typed = coverage?.let { SyllableOrder.typedKeys(report, input) }
                 lockOptions =
                     if (coverage != null && typed != null) {
-                        SyllableOrder.spellingOptions(report.options, typed, coverage.keyForLetter)
+                        SyllableOrder.spellingOptions(candidates, typed, coverage.keyForLetter)
                     } else {
-                        report.options
+                        candidates
                     }
             }
             var filtering = false

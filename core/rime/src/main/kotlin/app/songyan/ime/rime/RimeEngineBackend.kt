@@ -3,6 +3,7 @@ package app.songyan.ime.rime
 import app.songyan.ime.keyboard.display.CompositionDisplayPolicy
 import app.songyan.ime.keyboard.display.SchemaDisplayCapability
 import app.songyan.ime.keyboard.engine.AmbiguityApplyOutcome
+import app.songyan.ime.keyboard.engine.AmbiguityLeadingOption
 import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import app.songyan.ime.keyboard.engine.Candidate
@@ -609,6 +610,11 @@ class RimeEngineBackend(
             isComplete = report.isComplete,
             prefixOptions = report.prefixOptions,
             optionSemantics = report.optionSemantics,
+            leadingOptions =
+                report.leadingSpellings
+                    .filter { it.lockable }
+                    .map { AmbiguityLeadingOption(it.spelling, it.spanEnd) },
+            continuationDelimiter = report.continuationDelimiter,
         )
     }
 

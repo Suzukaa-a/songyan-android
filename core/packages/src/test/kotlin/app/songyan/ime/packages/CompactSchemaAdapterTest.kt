@@ -119,4 +119,47 @@ class CompactSchemaAdapterTest {
         assertTrue(generatedText, generatedText.contains("initial_quality:") && generatedText.contains("2.5"))
         assertTrue(generatedText, generatedText.contains("enable_completion: false"))
     }
+
+    @Test
+    fun nineKeyCompanionRaisesMaxHomophonesTo32WhileCompactLetterKeepsSource() {
+        val yaml =
+            """
+            schema:
+              schema_id: songyan_quanpin
+              name: 松烟拼音
+            engine:
+              translators:
+                - script_translator
+            speller:
+              alphabet: zyxwvutsrqponmlkjihgfedcba
+            translator:
+              dictionary: songyan_pinyin
+              prism: songyan_pinyin
+              max_homophones: 8
+            songyan_grammar:
+              max_homophones: 8
+            """.trimIndent()
+        val compiled = yaml.toByteArray()
+        val text9 =
+            CompactSchemaAdapter
+                .generate(
+                    compiled = compiled,
+                    sourceID = "songyan_quanpin",
+                    compactFold = CompactFold.PHONE9,
+                    displayCapability = null,
+                ).decodeToString()
+        assertTrue(text9, text9.contains("max_homophones: 32"))
+        assertFalse(text9, text9.contains("max_homophones: 8"))
+
+        val text14 =
+            CompactSchemaAdapter
+                .generate(
+                    compiled = compiled,
+                    sourceID = "songyan_quanpin",
+                    compactFold = CompactFold.MERGED14,
+                    displayCapability = null,
+                ).decodeToString()
+        assertTrue(text14, text14.contains("max_homophones: 8"))
+        assertFalse(text14, text14.contains("max_homophones: 32"))
+    }
 }

@@ -151,6 +151,46 @@ class SpellingRailChoicesTest {
         assertTrue(stale.isEmpty)
     }
 
+    @Test
+    fun leadingPrefixOptionsAppearOnRailSortedByLengthThenFrequency() {
+        val filter = CandidateReadingFilter()
+        filter.reset(11)
+        filter.setCoverage(ReadingInputCoverage.of("9426", nineKeyMap()))
+        val report =
+            AmbiguitySpellingsReport(
+                revisionInput = "9426",
+                segment = 0 until 4,
+                options = listOf("xian", "xiao", "zhan", "zhao"),
+                allSpellings = listOf("xian", "xiao", "zhan", "zhao"),
+                lockMode = AmbiguityLockMode.TOKEN_ALIAS,
+                isComplete = true,
+                leadingOptions =
+                    listOf(
+                        AmbiguityLeadingOption("xi", 2),
+                        AmbiguityLeadingOption("xia", 3),
+                        AmbiguityLeadingOption("yi", 2),
+                        AmbiguityLeadingOption("zha", 3),
+                        AmbiguityLeadingOption("zi", 2),
+                    ),
+                continuationDelimiter = "'",
+            )
+        val choices =
+            SpellingRailChoices.resolve(
+                eligible = true,
+                input = "9426",
+                revision = 11,
+                report = report,
+                reportRevision = 11,
+                readings = filter,
+            )
+        assertEquals(9, choices.lockOptions.size)
+        assertTrue("zi" in choices.lockOptions)
+        assertEquals(setOf("xian", "xiao", "zhan", "zhao"), choices.lockOptions.take(4).toSet())
+        assertEquals(setOf("xi", "yi", "zi"), choices.lockOptions.takeLast(3).toSet())
+        assertEquals(0 until 2, report.segmentFor("zi"))
+        assertEquals(0 until 4, report.segmentFor("zhao"))
+    }
+
     companion object {
         fun nineKeyMap(): Map<Char, Char> {
             val map = HashMap<Char, Char>()

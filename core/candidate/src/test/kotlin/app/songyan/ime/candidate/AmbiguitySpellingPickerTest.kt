@@ -1,5 +1,6 @@
 package app.songyan.ime.candidate
 
+import app.songyan.ime.keyboard.engine.AmbiguityLeadingOption
 import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import org.junit.Assert.assertEquals
@@ -150,5 +151,49 @@ class AmbiguitySpellingPickerTest {
         assertFalse(picker.lockMatches("ug"))
         assertFalse(picker.lockMatches("9084x"))
         assertFalse(AmbiguitySpellingPicker().lockMatches("9084"))
+    }
+
+    @Test
+    fun persistentPrefixLockSurvivesContinuedInputAndMatchesTrailingBoundary() {
+        val picker = AmbiguitySpellingPicker()
+        val multiReport =
+            AmbiguitySpellingsReport(
+                revisionInput = "7426",
+                segment = 0 until 4,
+                options = listOf("pian", "qian"),
+                allSpellings = listOf("pian", "qian"),
+                lockMode = AmbiguityLockMode.TOKEN_ALIAS,
+                isComplete = true,
+                leadingOptions =
+                    listOf(
+                        AmbiguityLeadingOption("pi", 2),
+                        AmbiguityLeadingOption("qi", 2),
+                    ),
+                continuationDelimiter = "'",
+            )
+        picker.update(multiReport, revision = 4, isEligible = true)
+        assertTrue(picker.accepts("pi", revision = 4, input = "7426"))
+        picker.markLocked(
+            option = "pi",
+            originalInput = "74",
+            originalSegment = 0 until 2,
+            rewrittenInput = "90077",
+            rewrittenSegment = 0 until 5,
+            lockMode = AmbiguityLockMode.TOKEN_ALIAS,
+            continuationDelimiter = "'",
+        )
+        picker.releaseActiveLockForContinuedInput()
+        assertEquals(AmbiguitySpellingPicker.Phase.IDLE, picker.phase)
+        assertNull(picker.lock)
+        assertEquals(1, picker.lockedPrefixes.size)
+        assertNull(picker.matchingTrailingPrefixLock("90077'26"))
+        val atDelim = picker.matchingTrailingPrefixLock("90077'")
+        assertEquals("pi", atDelim?.lock?.chosenOption)
+        assertEquals(0 until 6, atDelim?.segment)
+        val atBare = picker.matchingTrailingPrefixLock("90077")
+        assertEquals("pi", atBare?.lock?.chosenOption)
+        assertEquals(0 until 5, atBare?.segment)
+        picker.popTrailingPrefixLock()
+        assertTrue(picker.lockedPrefixes.isEmpty())
     }
 }

@@ -2,11 +2,13 @@ package app.songyan.ime.ime
 
 import app.songyan.ime.candidate.AmbiguitySpellingPicker
 import app.songyan.ime.keyboard.display.ReadingInputCoverage
+import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
 import app.songyan.ime.keyboard.engine.SpellingRailChoices
+import app.songyan.ime.keyboard.layout.KeyAction
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
 import app.songyan.ime.keyboard.support.T9PunctuationCycle
@@ -179,9 +181,13 @@ internal suspend fun KeyboardController.refreshReadingRail(active: InputSession)
     }
     readingFilter.setCoverage(readingCoverage(activeSegmentRawInput(snapshot, ambiguityPicker.report)))
     val lock = ambiguityPicker.lock
-    // A lock in force keeps its restore token until the input moves on.
-    val locked = ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.LOCKED && lock != null
-    if (locked && lock.rewrittenInput != snapshot.rawInput) ambiguityPicker.clear()
+    // A lock in force keeps its restore token while the input matches; continued typing releases
+    // the active overlay (keeping locked prefix history for Backspace) so the new tail queries fresh.
+    var locked = ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.LOCKED && lock != null
+    if (locked && lock!!.rewrittenInput != snapshot.rawInput) {
+        ambiguityPicker.releaseActiveLockForContinuedInput()
+        locked = false
+    }
     // The unfiltered prefetch and the highlighted candidate's own page are known before reading, so
     // they share the spelling report's engine turn.
     val from = readingFilter.nextIndex
@@ -402,7 +408,9 @@ private suspend fun KeyboardController.selectAmbiguityOption(
     option: String,
 ) {
     val report = ambiguityPicker.report
+    val segment = report?.segmentFor(option)
     if (report == null ||
+        segment == null ||
         ambiguityPicker.phase != AmbiguitySpellingPicker.Phase.AVAILABLE ||
         !ambiguityPicker.accepts(option, active.compositionRevision, active.snapshot.rawInput)
     ) {
@@ -413,13 +421,20 @@ private suspend fun KeyboardController.selectAmbiguityOption(
         return
     }
     val originalInput = report.revisionInput
-    val segment = report.segment
     val outcome = active.applyAmbiguityOption(option, originalInput, segment)
     if (outcome.isSuccess) {
         val rewritten = active.snapshot.rawInput
         val suffix = originalInput.toByteArray(Charsets.UTF_8).size - (segment.last + 1)
         val end = maxOf(segment.first, rewritten.toByteArray(Charsets.UTF_8).size - suffix)
-        ambiguityPicker.markLocked(option, originalInput, segment, rewritten, segment.first until end)
+        ambiguityPicker.markLocked(
+            option = option,
+            originalInput = originalInput,
+            originalSegment = segment,
+            rewrittenInput = rewritten,
+            rewrittenSegment = segment.first until end,
+            lockMode = report.lockMode,
+            continuationDelimiter = report.continuationDelimiter,
+        )
     } else {
         ambiguityPicker.fail(AmbiguitySpellingPicker.problemOf(outcome) ?: AmbiguitySpellingPicker.Problem.FAILED)
         flashProblem()
@@ -470,6 +485,60 @@ internal suspend fun KeyboardController.undoRailChoice(active: InputSession): Bo
     }
     if (ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.LOCKED) {
         undoAmbiguityLock(active)
+        return true
+    }
+    return undoTrailingLockedPrefixIfNeeded(active)
+}
+
+/**
+ * Keeps a locked syllable in place when the user continues typing digits or the syllable separator
+ * `'`. For an alias lock sitting at the end of raw input, inserts the schema's non-space delimiter
+ * before a new digit so librime keeps the locked alias separated from the next syllable while
+ * retaining the lock in [AmbiguitySpellingPicker.lockedPrefixes] for Backspace restoration.
+ */
+internal suspend fun KeyboardController.prepareLockForContinuedCode(
+    active: InputSession,
+    code: String,
+) {
+    if (ambiguityPicker.phase != AmbiguitySpellingPicker.Phase.LOCKED) return
+    val lock = ambiguityPicker.lock
+    if (lock == null || !railEligible(active)) {
+        ambiguityPicker.clear()
+        return
+    }
+    val raw = active.snapshot.rawInput
+    val rawByteCount = raw.toByteArray(Charsets.UTF_8).size
+    val needsDelimiter =
+        lock.lockMode == AmbiguityLockMode.TOKEN_ALIAS &&
+            lock.rewrittenSegment.last + 1 == rawByteCount
+    val delimiter = lock.continuationDelimiter
+    ambiguityPicker.releaseActiveLockForContinuedInput()
+    if (needsDelimiter && !delimiter.isNullOrEmpty() && code != delimiter && !raw.endsWith(delimiter)) {
+        active.tap(KeyAction.Code(delimiter))
+    }
+}
+
+/**
+ * When Backspace reaches the trailing boundary of a persisted locked alias (`90xxx` or `90xxx'`),
+ * restores its original reduced digits rather than letting librime slice one byte off the alias.
+ */
+private suspend fun KeyboardController.undoTrailingLockedPrefixIfNeeded(active: InputSession): Boolean {
+    if (!railEligible(active)) return false
+    val raw = active.snapshot.rawInput
+    val match = ambiguityPicker.matchingTrailingPrefixLock(raw) ?: return false
+    val original = match.lock.originalInput.toByteArray(Charsets.UTF_8)
+    val start = match.lock.originalSegment.first
+    val length = match.lock.originalSegment.last + 1 - start
+    if (start < 0 || length <= 0 || start + length > original.size) {
+        ambiguityPicker.popTrailingPrefixLock()
+        return false
+    }
+    val reduced = String(original, start, length, Charsets.UTF_8)
+    val outcome = active.restoreAmbiguity(raw, match.segment, match.lock.chosenOption, reduced)
+    if (outcome.isSuccess) {
+        ambiguityPicker.popTrailingPrefixLock()
+        railRevision = -1
+        render()
         return true
     }
     return false

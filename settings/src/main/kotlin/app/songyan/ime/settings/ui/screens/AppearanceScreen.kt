@@ -3,8 +3,10 @@ package app.songyan.ime.settings.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -50,10 +52,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.appearance.AppearanceDocument
 import app.songyan.ime.appearance.AppearancePresets
 import app.songyan.ime.appearance.BackgroundFill
+import app.songyan.ime.appearance.BackgroundImage
 import app.songyan.ime.appearance.KeyboardPalette
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.AppearanceFailure
@@ -75,7 +82,9 @@ import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.theme.ThemeMode
 import app.songyan.ime.settings.ui.theme.ThemePreferencesHolder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 键盘外观: light/dark and one list of keyboard colours (the wallpaper palette plus the colour schemes).
@@ -475,6 +484,24 @@ internal fun AppearanceKeyboardPreviewCard(
             "medium" -> FontWeight.Medium
             else -> FontWeight.Normal
         }
+    val labelFamily =
+        when (palette.fontFamily) {
+            "serif" -> FontFamily.Serif
+            "monospaced" -> FontFamily.Monospace
+            else -> FontFamily.SansSerif
+        }
+    val imageFill = palette.backgroundFill as? BackgroundFill.Image
+    var previewImage by remember(imageFill?.dataUrl) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imageFill?.dataUrl) {
+        previewImage =
+            imageFill?.let { fill ->
+                withContext(Dispatchers.Default) {
+                    BackgroundImage.bytesOf(fill.dataUrl)?.let { bytes ->
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }
+                }
+            }
+    }
     val bg = Color(palette.background)
     val keyBg = Color(palette.keySurface)
     val ctrlBg = Color(palette.controlKey)
@@ -487,7 +514,7 @@ internal fun AppearanceKeyboardPreviewCard(
     val candSelText = Color(palette.candidateSelectedText)
 
     val appName = stringResource(R.string.app_name_settings)
-    Column(
+    Box(
         modifier =
             modifier
                 // Decorative mock: its fixed labels would only confuse a screen reader.
@@ -497,122 +524,164 @@ internal fun AppearanceKeyboardPreviewCard(
                 .background(bg)
                 .then(gradientOf(palette.backgroundFill)),
     ) {
-        // Candidate strip
-        val stripBg = if (palette.backgroundFill != null) Color.Transparent else candBg
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(stripBg)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
+        val img = previewImage
+        if (img != null && imageFill != null) {
+            Image(
+                bitmap = img,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment =
+                    when (imageFill.align) {
+                        BackgroundFill.Align.TOP -> Alignment.TopCenter
+                        BackgroundFill.Align.CENTER -> Alignment.Center
+                        BackgroundFill.Align.BOTTOM -> Alignment.BottomCenter
+                    },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Candidate strip
+            val stripBg = if (palette.backgroundFill != null) Color.Transparent else candBg
+            Row(
                 modifier =
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(candSelBg)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .fillMaxWidth()
+                        .background(stripBg)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(appName, color = candSelText, fontSize = candFontSize, fontWeight = FontWeight.Medium)
-            }
-            Text("Aa", color = textColor, fontSize = candFontSize, fontWeight = labelWeight)
-            Text("123", color = mutedColor, fontSize = candFontSize, fontWeight = labelWeight)
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(keyGapY),
-        ) {
-            PreviewKeyRow(
-                listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
-                keyBg,
-                textColor,
-                radius,
-                gap = keyGapX,
-                fontSize = keyFontSize,
-                fontWeight = labelWeight,
-                borderWidth = borderWidth,
-                borderColor = borderColor,
-                drawsShadow = drawsShadow,
-            )
-            PreviewKeyRow(
-                listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
-                keyBg,
-                textColor,
-                radius,
-                horizontalPadding = 12.dp,
-                gap = keyGapX,
-                fontSize = keyFontSize,
-                fontWeight = labelWeight,
-                borderWidth = borderWidth,
-                borderColor = borderColor,
-                drawsShadow = drawsShadow,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(keyGapX),
-            ) {
-                PreviewCap(
+                Box(
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(candSelBg)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        appName,
+                        color = candSelText,
+                        fontSize = candFontSize,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = labelFamily,
+                    )
+                }
+                Text(
+                    "Aa",
+                    color = textColor,
+                    fontSize = candFontSize,
+                    fontWeight = labelWeight,
+                    fontFamily = labelFamily,
+                )
+                Text(
                     "123",
-                    ctrlBg,
-                    textColor,
-                    radius,
-                    Modifier.weight(1.4f),
-                    keyFontSize,
-                    labelWeight,
-                    borderWidth,
-                    borderColor,
-                    drawsShadow,
+                    color = mutedColor,
+                    fontSize = candFontSize,
+                    fontWeight = labelWeight,
+                    fontFamily = labelFamily,
                 )
-                PreviewCap(
-                    "A/a",
-                    ctrlBg,
-                    textColor,
-                    radius,
-                    Modifier.weight(1.4f),
-                    keyFontSize,
-                    labelWeight,
-                    borderWidth,
-                    borderColor,
-                    drawsShadow,
-                )
-                PreviewCap(
-                    appName,
-                    keyBg,
-                    mutedColor,
-                    radius,
-                    Modifier.weight(4.2f),
-                    keyFontSize,
-                    labelWeight,
-                    borderWidth,
-                    borderColor,
-                    drawsShadow,
-                )
-                PreviewCap(
-                    ".",
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(keyGapY),
+            ) {
+                PreviewKeyRow(
+                    listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
                     keyBg,
                     textColor,
                     radius,
-                    Modifier.weight(1.0f),
-                    keyFontSize,
-                    labelWeight,
-                    borderWidth,
-                    borderColor,
-                    drawsShadow,
+                    gap = keyGapX,
+                    fontSize = keyFontSize,
+                    fontWeight = labelWeight,
+                    fontFamily = labelFamily,
+                    borderWidth = borderWidth,
+                    borderColor = borderColor,
+                    drawsShadow = drawsShadow,
                 )
-                PreviewCap(
-                    "↵",
-                    accentBg,
-                    accentText,
+                PreviewKeyRow(
+                    listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
+                    keyBg,
+                    textColor,
                     radius,
-                    Modifier.weight(2.0f),
-                    keyFontSize,
-                    labelWeight,
-                    0.dp,
-                    Color.Transparent,
-                    drawsShadow,
+                    horizontalPadding = 12.dp,
+                    gap = keyGapX,
+                    fontSize = keyFontSize,
+                    fontWeight = labelWeight,
+                    fontFamily = labelFamily,
+                    borderWidth = borderWidth,
+                    borderColor = borderColor,
+                    drawsShadow = drawsShadow,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(keyGapX),
+                ) {
+                    PreviewCap(
+                        "123",
+                        ctrlBg,
+                        textColor,
+                        radius,
+                        Modifier.weight(1.4f),
+                        keyFontSize,
+                        labelWeight,
+                        labelFamily,
+                        borderWidth,
+                        borderColor,
+                        drawsShadow,
+                    )
+                    PreviewCap(
+                        "A/a",
+                        ctrlBg,
+                        textColor,
+                        radius,
+                        Modifier.weight(1.4f),
+                        keyFontSize,
+                        labelWeight,
+                        labelFamily,
+                        borderWidth,
+                        borderColor,
+                        drawsShadow,
+                    )
+                    PreviewCap(
+                        appName,
+                        keyBg,
+                        mutedColor,
+                        radius,
+                        Modifier.weight(4.2f),
+                        keyFontSize,
+                        labelWeight,
+                        labelFamily,
+                        borderWidth,
+                        borderColor,
+                        drawsShadow,
+                    )
+                    PreviewCap(
+                        ".",
+                        keyBg,
+                        textColor,
+                        radius,
+                        Modifier.weight(1.0f),
+                        keyFontSize,
+                        labelWeight,
+                        labelFamily,
+                        borderWidth,
+                        borderColor,
+                        drawsShadow,
+                    )
+                    PreviewCap(
+                        "↵",
+                        accentBg,
+                        accentText,
+                        radius,
+                        Modifier.weight(2.0f),
+                        keyFontSize,
+                        labelWeight,
+                        labelFamily,
+                        0.dp,
+                        Color.Transparent,
+                        drawsShadow,
+                    )
+                }
             }
         }
     }
@@ -628,6 +697,7 @@ private fun PreviewKeyRow(
     gap: androidx.compose.ui.unit.Dp = 4.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
     fontWeight: FontWeight = FontWeight.Normal,
+    fontFamily: FontFamily = FontFamily.SansSerif,
     borderWidth: androidx.compose.ui.unit.Dp = 0.dp,
     borderColor: Color = Color.Transparent,
     drawsShadow: Boolean = false,
@@ -645,6 +715,7 @@ private fun PreviewKeyRow(
                 Modifier.weight(1f),
                 fontSize,
                 fontWeight,
+                fontFamily,
                 borderWidth,
                 borderColor,
                 drawsShadow,
@@ -662,6 +733,7 @@ private fun PreviewCap(
     modifier: Modifier,
     fontSize: androidx.compose.ui.unit.TextUnit = 11.sp,
     fontWeight: FontWeight = FontWeight.Normal,
+    fontFamily: FontFamily = FontFamily.SansSerif,
     borderWidth: androidx.compose.ui.unit.Dp = 0.dp,
     borderColor: Color = Color.Transparent,
     drawsShadow: Boolean = false,
@@ -684,7 +756,14 @@ private fun PreviewCap(
                 .then(borderMod),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = textColor, fontSize = fontSize, fontWeight = fontWeight, maxLines = 1)
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            fontFamily = fontFamily,
+            maxLines = 1,
+        )
     }
 }
 

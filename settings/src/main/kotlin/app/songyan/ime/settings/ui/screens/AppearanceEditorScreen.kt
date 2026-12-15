@@ -1,6 +1,8 @@
 package app.songyan.ime.settings.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +50,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,6 +74,7 @@ import app.songyan.ime.settings.R
 import app.songyan.ime.settings.ui.AppearanceViewModel
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
 
@@ -88,8 +93,11 @@ fun AppearanceEditorScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val applyFailed = stringResource(R.string.appearance_apply_failed)
+    val imageFailed = stringResource(R.string.appearance_editor_image_failed)
     val copySuffix = stringResource(R.string.appearance_copy_suffix)
 
     LaunchedEffect(Unit) { viewModel.refresh() }
@@ -153,6 +161,22 @@ fun AppearanceEditorScreen(
             v.copy(colors = map, background = nextBg)
         }
     }
+
+    val imagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                val dataUrl = AppearanceImageEncoder.encodeUri(context, uri)
+                if (dataUrl != null) {
+                    updateVariant { v ->
+                        val align = v.background?.align ?: "center"
+                        v.copy(background = SkinDefinition.Background(type = "image", image = dataUrl, align = align))
+                    }
+                } else {
+                    snackbar.showSnackbar(imageFailed)
+                }
+            }
+        }
 
     SettingsScaffold(
         title = stringResource(R.string.appearance_editor_title),
@@ -255,6 +279,7 @@ fun AppearanceEditorScreen(
                         SectionHeader(stringResource(R.string.appearance_editor_section_background))
                         val currentBg = variant?.background
                         val isGradient = currentBg?.type == "linearGradient"
+                        val isImage = currentBg?.type == "image"
                         val panelHex = resolvedColors["panel"]?.toHexString() ?: "#ECEFEA"
                         val accentHex = resolvedColors["accent"]?.toHexString() ?: "#2A593F"
                         FlowRow(
@@ -262,7 +287,7 @@ fun AppearanceEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             FilterChip(
-                                selected = !isGradient && currentBg?.type != "image",
+                                selected = !isGradient && !isImage,
                                 onClick = {
                                     updateVariant { v ->
                                         v.copy(background = SkinDefinition.Background(type = "solid", color = panelHex))
@@ -287,6 +312,55 @@ fun AppearanceEditorScreen(
                                 },
                                 label = { Text(stringResource(R.string.appearance_editor_bg_gradient)) },
                             )
+                            FilterChip(
+                                selected = isImage,
+                                onClick = { imagePicker.launch(arrayOf("image/*")) },
+                                label = { Text(stringResource(R.string.appearance_editor_bg_image)) },
+                            )
+                        }
+                        if (isImage) {
+                            val align = currentBg.align ?: "center"
+                            FlowRow(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    "top" to R.string.appearance_editor_align_top,
+                                    "center" to R.string.appearance_editor_align_center,
+                                    "bottom" to R.string.appearance_editor_align_bottom,
+                                ).forEach { (value, labelRes) ->
+                                    FilterChip(
+                                        selected = align == value,
+                                        onClick = {
+                                            updateVariant { v ->
+                                                v.copy(
+                                                    background =
+                                                        SkinDefinition.Background(
+                                                            type = "image",
+                                                            image = currentBg.image,
+                                                            align = value,
+                                                        ),
+                                                )
+                                            }
+                                        },
+                                        label = { Text(stringResource(labelRes)) },
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { imagePicker.launch(arrayOf("image/*")) },
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (currentBg.image != null) {
+                                            R.string.appearance_editor_replace_image
+                                        } else {
+                                            R.string.appearance_editor_pick_image
+                                        },
+                                    ),
+                                )
+                            }
                         }
                         if (isGradient) {
                             val stops = gradientStopsOf(currentBg, panelHex, accentHex)
@@ -373,16 +447,18 @@ fun AppearanceEditorScreen(
                         }
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        SectionHeader(stringResource(R.string.appearance_editor_section_colors))
-                        SkinDefinition.COLOR_NAMES.forEach { key ->
-                            val color = resolvedColors[key]
-                            val hex = variant?.colors?.get(key) ?: color?.toHexString() ?: "#888888"
-                            ColorRoleRow(
-                                title = colorRoleLabel(key),
-                                hex = hex,
-                                argb = color?.toArgb() ?: 0xFF888888.toInt(),
-                                onClick = { editingColorKey = key },
-                            )
+                        COLOR_GROUPS.forEach { (groupRes, keys) ->
+                            SectionHeader(stringResource(groupRes))
+                            keys.forEach { key ->
+                                val color = resolvedColors[key]
+                                val hex = variant?.colors?.get(key) ?: color?.toHexString() ?: "#888888"
+                                ColorRoleRow(
+                                    title = colorRoleLabel(key),
+                                    hex = hex,
+                                    argb = color?.toArgb() ?: 0xFF888888.toInt(),
+                                    onClick = { editingColorKey = key },
+                                )
+                            }
                         }
                     }
 
@@ -992,6 +1068,13 @@ internal fun normalizeHexInput(raw: String): String? {
     val candidate = "#$expanded"
     return if (SkinColor.fromHex(candidate) != null) candidate else null
 }
+
+private val COLOR_GROUPS =
+    listOf(
+        R.string.appearance_color_group_surfaces to listOf("panel", "key", "control", "accent"),
+        R.string.appearance_color_group_text to listOf("text", "secondaryText", "accentText"),
+        R.string.appearance_color_group_states to listOf("pressed", "selected", "border"),
+    )
 
 private val COLOR_SWATCHES =
     listOf(

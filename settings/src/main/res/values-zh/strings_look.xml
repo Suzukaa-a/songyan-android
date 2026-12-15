@@ -78,6 +78,16 @@
     <string name="appearance_editor_family_rounded">圆体</string>
     <string name="appearance_editor_family_serif">衬线</string>
     <string name="appearance_editor_family_mono">等宽</string>
+    <string name="appearance_editor_bg_image">图片</string>
+    <string name="appearance_editor_pick_image">选择图片</string>
+    <string name="appearance_editor_replace_image">更换图片</string>
+    <string name="appearance_editor_image_failed">无法读取这张图片。</string>
+    <string name="appearance_editor_align_top">顶部对齐</string>
+    <string name="appearance_editor_align_center">居中</string>
+    <string name="appearance_editor_align_bottom">底部对齐</string>
+    <string name="appearance_color_group_surfaces">表面配色</string>
+    <string name="appearance_color_group_text">文字配色</string>
+    <string name="appearance_color_group_states">状态与边框</string>
     <string name="appearance_section_files">外观文件</string>
     <string name="appearance_import_title">导入外观文件</string>
     <string name="appearance_import_body">选择外观、配色或候选栏文件。</string>

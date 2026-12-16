@@ -810,6 +810,9 @@ class RimeEngineBackend(
         name: String,
         value: String,
     ): EngineSnapshot? {
+        if (isNativeImeMiddlewareActive) {
+            return mutableSnapshot.value.copy(committed = "")
+        }
         val ok =
             try {
                 engine.setProperty(name, value)
@@ -1051,7 +1054,7 @@ class RimeEngineBackend(
     private val nativeImeScheduler = NativeImeTwoStageScheduler()
 
     @Volatile
-    private var nativeImeEnabled = true
+    private var nativeImeEnabled = false
 
     @Volatile
     private var nativeImeBound = false
@@ -1072,8 +1075,8 @@ class RimeEngineBackend(
     private var nativeImeLastSnapshot: NativeImeSnapshot = NativeImeSnapshot.EMPTY
 
     /**
-     * Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
-     * Defaults to true (fail-closed to librime on non-Songyan schemas and non-T9 compact folds).
+     * Experimental opt-in feature gate for routing Songyan schemas through the native C++20
+     * two-stage middleware. Defaults to false until real-lexicon 9-key/26-key parity is complete.
      */
     var useNativeImeMiddleware: Boolean
         get() = nativeImeEnabled

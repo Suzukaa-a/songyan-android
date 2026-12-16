@@ -777,6 +777,7 @@ class KeyboardController(
         val active = session ?: return
         if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
         if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
+        if (active.engine.isNativeImeActive) return
         if (!afterBackspace && !active.engine.supportsOnDemandTier3) return
         val expectedEpoch = keyEpoch
         val expectedGeneration = generation
@@ -801,6 +802,7 @@ class KeyboardController(
                     val current = session.takeIf { ready } ?: return@enqueue
                     if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
                     if (!current.snapshot.isComposing || current.snapshot.rawInput != expectedInput) return@enqueue
+                    if (current.engine.isNativeImeActive) return@enqueue
                     if (!afterBackspace && !current.engine.supportsOnDemandTier3) return@enqueue
                     val nonce = ++tier3TriggerNonce
                     current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())

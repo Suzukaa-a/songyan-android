@@ -21,7 +21,6 @@
 
 ### 改进
 
-- 松烟拼音（全拼、双拼及 9 键）默认启用全新原生输入引擎，支持中英整句连打（如 `niyeyongclaudema` →「你也用Claude吗」）与更快的按键响应及候选重排。
 - 「松烟拼音设置」新增已下载模型空间占用展示、「清除已下载模型」与「手动管理模型」入口，切换性能档位或关闭时自动清理不再使用的旧模型文件，且「语法与语言模型」页支持查看与删除已导入的语言包。
 - 「键盘外观」新增应用内「编辑当前外观」页面，可直接调整浅色/深色配色、纯色或渐变背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
@@ -111,7 +110,6 @@
 
 ### Improved
 
-- Enabled the new native input engine by default for Songyan Pinyin (Full Pinyin, Double Pinyin, and 9-key), supporting seamless mixed Chinese-English sentence input (such as `niyeyongclaudema` → "你也用Claude吗") with faster keystroke response and candidate reranking.
 - Added downloaded model storage size, "Clear downloaded models", and a "Manage models manually" entry in Songyan Pinyin settings, automatic cleanup of unused downloaded models when switching or turning off performance tiers, and language pack listing and deletion in Grammar & Language Models.
 - Added an in-app "Edit current appearance" screen in Keyboard appearance with live preview for light/dark colors, solid or gradient backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.

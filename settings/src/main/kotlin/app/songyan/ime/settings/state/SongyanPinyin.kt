@@ -17,6 +17,8 @@ data class SongyanPinyinSnapshot(
     val installedPackFiles: Set<String> = emptySet(),
     /** Total bytes occupied on disk by app-managed models for `songyan-pinyin`. */
     val downloadedManagedBytes: Long = 0L,
+    /** True when the active non-OFF tier is running a superseded legacy file or lacks required files. */
+    val upgradePending: Boolean = false,
     /** Whether the installed `songyan-pinyin` package ships `songyan_pinyin_yue.dict.yaml`. */
     val cantoneseLexiconSupported: Boolean = true,
 )

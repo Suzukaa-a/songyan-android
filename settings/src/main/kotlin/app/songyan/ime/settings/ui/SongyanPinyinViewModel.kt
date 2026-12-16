@@ -39,6 +39,7 @@ data class SongyanPinyinUiState(
     val installedNeuralFiles: Set<String> = emptySet(),
     val installedPackFiles: Set<String> = emptySet(),
     val downloadedManagedBytes: Long = 0L,
+    val upgradePending: Boolean = false,
     val pendingTierDownload: PendingTierDownload? = null,
     val transfer: TransferProgress? = null,
     val cancellable: Boolean = false,
@@ -113,6 +114,7 @@ class SongyanPinyinViewModel(
                         installedNeuralFiles = snapshot.installedNeuralFiles,
                         installedPackFiles = snapshot.installedPackFiles,
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
+                        upgradePending = snapshot.upgradePending,
                         typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
                         typoCorrectionOn = featureSnapshot?.typoCorrectionOn == true,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
@@ -146,6 +148,7 @@ class SongyanPinyinViewModel(
                         installedNeuralFiles = snapshot.installedNeuralFiles,
                         installedPackFiles = snapshot.installedPackFiles,
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
+                        upgradePending = snapshot.upgradePending,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
                     )
                 }
@@ -188,6 +191,7 @@ class SongyanPinyinViewModel(
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
                             installedPackFiles = refreshed?.installedPackFiles ?: emptySet(),
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
+                            upgradePending = refreshed?.upgradePending ?: false,
                             savedNotice = true,
                         )
                     }
@@ -204,6 +208,7 @@ class SongyanPinyinViewModel(
                             installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
                             failure = result.message,
                             failureRetryable = false,
                             savedNotice = false,
@@ -290,6 +295,35 @@ class SongyanPinyinViewModel(
         }
     }
 
+    /**
+     * Upgrades or repairs the currently active non-OFF tier in place when [SongyanPinyinUiState.upgradePending]
+     * is true (for example, when a newer app release switches the active tier from v9 `.sylm` to v10 `.sybase`).
+     */
+    fun requestUpgradeCurrentTier() {
+        val state = mutable.value
+        if (!state.available || state.saving || !state.upgradePending) return
+        val tier = state.activeTier
+        if (tier == PerformanceTier.OFF) return
+        val missing =
+            tier.missingFiles(
+                state.installedGrammarFiles,
+                state.installedNeuralFiles,
+                state.installedPackFiles,
+            )
+        if (missing.isEmpty()) {
+            applyPerformanceTier(tier, downloadsNeeded = false)
+        } else {
+            mutable.update {
+                it.copy(
+                    pendingTierDownload = PendingTierDownload(tier = tier, missingFiles = missing),
+                    failure = null,
+                    failureRetryable = false,
+                    savedNotice = false,
+                )
+            }
+        }
+    }
+
     fun dismissTierDownloadDialog() {
         mutable.update { it.copy(pendingTierDownload = null) }
     }
@@ -352,6 +386,7 @@ class SongyanPinyinViewModel(
                             installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
                             savedNotice = true,
                         )
                     }
@@ -419,6 +454,7 @@ class SongyanPinyinViewModel(
                             installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
                             savedNotice = true,
                         )
                     }
@@ -438,6 +474,7 @@ class SongyanPinyinViewModel(
                             installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
                             failure = result.message,
                             failureRetryable = result.retryable,
                             savedNotice = false,
@@ -520,6 +557,7 @@ class SongyanPinyinViewModel(
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
                             installedPackFiles = refreshed?.installedPackFiles ?: it.installedPackFiles,
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: it.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: it.upgradePending,
                             savedNotice = true,
                         )
                     }

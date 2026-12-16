@@ -469,6 +469,8 @@
     <string name="songyan_pinyin_perf_download_title">「%1$s」用のモデルをダウンロードしますか？</string>
     <string name="songyan_pinyin_perf_download_body">不足しているモデルファイル（合計約 %1$s）をダウンロードします。Wi-Fi 接続をおすすめします。</string>
     <string name="songyan_pinyin_perf_download_confirm">ダウンロードして適用</string>
+    <string name="songyan_pinyin_upgrade_models_title">現在の段階のモデルを更新</string>
+    <string name="songyan_pinyin_upgrade_models_body">この段階向けに新しいモデルがあります。更新後に古いファイルは自動で削除されます。</string>
     <string name="songyan_pinyin_clear_models_title">ダウンロード済みモデルを削除</string>
     <string name="songyan_pinyin_clear_models_size">%1$s を使用中</string>
     <string name="songyan_pinyin_clear_models_empty">ダウンロード済みのモデルはありません</string>

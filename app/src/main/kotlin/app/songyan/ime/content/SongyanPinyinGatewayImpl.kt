@@ -88,6 +88,21 @@ internal class SongyanPinyinGatewayImpl(
                 all.songyanPinyin.normalized().let { current ->
                     if (current.cantoneseLexicon && !yueSupported) current.copy(cantoneseLexicon = false) else current
                 }
+            val activeNeuralStoredName = all.neural[SongyanPinyinScheme.PRIMARY_SCHEMA_ID]?.model
+            val activeNeuralFileName =
+                activeNeuralStoredName?.let { storedName ->
+                    all.neuralModels
+                        .firstOrNull { it.name == storedName }
+                        ?.let { it.displayName ?: it.name }
+                        ?: storedName
+                }
+            val upgradePending =
+                loadedSettings.performanceTier.hasManagedUpgradePending(
+                    activeNeuralFileName = activeNeuralFileName,
+                    installedGrammarNames = installedGrammar,
+                    installedNeuralNames = installedNeural,
+                    installedPackNames = installedPacks,
+                )
             SongyanPinyinSnapshot(
                 settings = loadedSettings,
                 userOwned = userOwned,
@@ -95,6 +110,7 @@ internal class SongyanPinyinGatewayImpl(
                 installedNeuralFiles = installedNeural,
                 installedPackFiles = installedPacks,
                 downloadedManagedBytes = managedBytes,
+                upgradePending = upgradePending,
                 cantoneseLexiconSupported = yueSupported,
             )
         }

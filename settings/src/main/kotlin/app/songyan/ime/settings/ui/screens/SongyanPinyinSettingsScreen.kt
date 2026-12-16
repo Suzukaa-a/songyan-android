@@ -248,6 +248,14 @@ private fun SongyanPinyinSettingsBody(
         onSelectTier = viewModel::selectPerformanceTier,
         onToggleNeuralPrediction = viewModel::setNeuralPrediction,
     )
+    if (state.upgradePending && state.activeTier != PerformanceTier.OFF) {
+        SettingsRow(
+            title = stringResource(R.string.songyan_pinyin_upgrade_models_title),
+            subtitle = stringResource(R.string.songyan_pinyin_upgrade_models_body),
+            enabled = editable,
+            onClick = viewModel::requestUpgradeCurrentTier,
+        )
+    }
     SettingsRow(
         title = stringResource(R.string.songyan_pinyin_clear_models_title),
         subtitle =

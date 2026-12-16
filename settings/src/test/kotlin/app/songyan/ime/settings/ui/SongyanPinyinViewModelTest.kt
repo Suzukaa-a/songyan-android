@@ -86,6 +86,7 @@ class SongyanPinyinViewModelTest {
                         settings = prev.settings.copy(performanceTier = tier),
                         installedGrammarFiles = nextGrammar,
                         installedNeuralFiles = nextNeural,
+                        upgradePending = false,
                     )
             }
             return tierResult
@@ -327,5 +328,59 @@ class SongyanPinyinViewModelTest {
                     .isEmpty(),
             )
             assertTrue(vm.uiState.value.savedNotice)
+        }
+
+    @Test
+    fun requestUpgradeCurrentTierPromptsMissingFilesAndAppliesInPlace() =
+        runTest(dispatcher) {
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.BALANCE),
+                            installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                            installedNeuralFiles = emptySet(),
+                            upgradePending = true,
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.upgradePending)
+
+            // Missing files open confirmation dialog for the active tier.
+            vm.requestUpgradeCurrentTier()
+            advanceUntilIdle()
+            assertEquals(
+                PerformanceTier.BALANCE,
+                vm.uiState.value.pendingTierDownload
+                    ?.tier,
+            )
+            assertTrue(gateway.appliedTiers.isEmpty())
+
+            vm.confirmTierDownload()
+            advanceUntilIdle()
+            assertEquals(listOf("songyan-pinyin" to PerformanceTier.BALANCE), gateway.appliedTiers)
+            assertFalse(vm.uiState.value.upgradePending)
+
+            // When files are already installed locally (e.g. only rebind + cleanup needed), applies immediately.
+            gateway.snapshot =
+                gateway.snapshot!!.copy(
+                    installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                    installedNeuralFiles = setOf(SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE),
+                    upgradePending = true,
+                )
+            vm.refresh()
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.upgradePending)
+
+            vm.requestUpgradeCurrentTier()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingTierDownload)
+            assertEquals(
+                listOf("songyan-pinyin" to PerformanceTier.BALANCE, "songyan-pinyin" to PerformanceTier.BALANCE),
+                gateway.appliedTiers,
+            )
+            assertFalse(vm.uiState.value.upgradePending)
         }
 }

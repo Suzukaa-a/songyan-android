@@ -470,6 +470,8 @@
     <string name="songyan_pinyin_perf_download_title">下载「%1$s」所需模型？</string>
     <string name="songyan_pinyin_perf_download_body">需要下载缺少的模型文件（共约 %1$s），建议连接 Wi-Fi。</string>
     <string name="songyan_pinyin_perf_download_confirm">下载并使用</string>
+    <string name="songyan_pinyin_upgrade_models_title">更新当前档位模型</string>
+    <string name="songyan_pinyin_upgrade_models_body">当前档位有新版模型可用，更新后会自动清理旧文件。</string>
     <string name="songyan_pinyin_clear_models_title">清除已下载模型</string>
     <string name="songyan_pinyin_clear_models_size">已占用 %1$s</string>
     <string name="songyan_pinyin_clear_models_empty">尚未下载模型</string>

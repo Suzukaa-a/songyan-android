@@ -470,6 +470,8 @@
     <string name="songyan_pinyin_perf_download_title">Download models for “%1$s”?</string>
     <string name="songyan_pinyin_perf_download_body">This downloads the missing model files (about %1$s total). Wi-Fi is recommended.</string>
     <string name="songyan_pinyin_perf_download_confirm">Download &amp; apply</string>
+    <string name="songyan_pinyin_upgrade_models_title">Update models for current tier</string>
+    <string name="songyan_pinyin_upgrade_models_body">A newer model is available for this tier. Old files are cleaned up automatically.</string>
     <string name="songyan_pinyin_clear_models_title">Clear downloaded models</string>
     <string name="songyan_pinyin_clear_models_size">Using %1$s</string>
     <string name="songyan_pinyin_clear_models_empty">No downloaded models</string>

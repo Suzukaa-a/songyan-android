@@ -206,6 +206,7 @@ class InputSession(
             }
         selectedSchemaID = resolved?.sourceSchemaID(initial) ?: initial
         engine.spellingDemand = { spellingDemandEligible.get() }
+        engine.onAsyncSnapshotUpdated = { updated -> applyAsyncRescoredSnapshot(updated) }
     }
 
     /** Kind-level hint that the layout is a compact spelling layout; not the engine gate. */
@@ -854,6 +855,7 @@ class InputSession(
     /** Called by the owner before scheduling engine shutdown. */
     fun retire() {
         retired = true
+        engine.onAsyncSnapshotUpdated = null
         onUpdate = null
         onError = null
         onCommitted = null
@@ -959,6 +961,19 @@ class InputSession(
         val delivered = committed.isNotEmpty() && dispatchCommit(committed)
         onUpdate?.invoke()
         return delivered
+    }
+
+    /**
+     * Applies an asynchronous Stage 2 neural rescore delivered on the main thread after passing
+     * generation validation, refreshing candidates/preedit without emitting any commit.
+     */
+    internal fun applyAsyncRescoredSnapshot(newSnapshot: EngineSnapshot) {
+        if (retired || mode != InputMode.CHINESE) return
+        if (!snapshot.isComposing || !newSnapshot.isComposing) return
+        if (newSnapshot.rawInput != snapshot.rawInput) return
+        compositionRevision += 1
+        snapshot = newSnapshot.copy(committed = "")
+        onUpdate?.invoke()
     }
 }
 

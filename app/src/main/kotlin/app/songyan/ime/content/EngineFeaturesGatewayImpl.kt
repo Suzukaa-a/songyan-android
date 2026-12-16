@@ -600,12 +600,14 @@ internal class EngineFeaturesGatewayImpl(
         file: File,
     ) = neuralFileName(sha, file)
 
-    private fun displayName(uri: Uri): String? =
-        runCatching {
-            appContext.contentResolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-        }.getOrNull()
+    private suspend fun displayName(uri: Uri): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                appContext.contentResolver
+                    .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            }.getOrNull()
+        }
 
     companion object {
         private const val TAG = "EngineFeatures"

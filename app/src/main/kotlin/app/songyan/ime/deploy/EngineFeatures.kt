@@ -14,6 +14,7 @@ import app.songyan.ime.packages.LuaComponents
 import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeInstallError
 import app.songyan.ime.packages.SongyanPinyinScheme
+import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.TypoCorrection
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -192,7 +193,10 @@ internal class EngineFeatures(
                     add("        engine/filters/@after last: songyan_lm_filter")
                     if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
                         val tier = settings.songyanPinyin.performanceTier
-                        add("        songyan_lm/tier3: ${tier.tier3Enabled}")
+                        // Manual .sybase/.sylm imports leave performanceTier == OFF; enable Tier-3
+                        // whenever a neural model is explicitly bound to this schema.
+                        val tier3Enabled = tier.tier3Enabled || tier == SongyanPinyinSettings.PerformanceTier.OFF
+                        add("        songyan_lm/tier3: $tier3Enabled")
                         add("        songyan_lm/tier3_on_demand: ${tier.tier3OnDemand}")
                     }
                     // librime defaults max_sentences to 1, which leaves SongyanLmFilter with a single

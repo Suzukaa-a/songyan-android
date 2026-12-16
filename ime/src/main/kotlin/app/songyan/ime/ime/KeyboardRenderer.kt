@@ -263,6 +263,10 @@ internal fun KeyboardController.compositionText(
     snapshot: EngineSnapshot,
 ): String {
     if (!snapshot.isComposing) return ""
+    // Native songyan_ime emits canonical syllable/CSW preedit directly for both 26-key and 9-key.
+    if (active?.engine?.isNativeImeActive == true && active.mode == InputMode.CHINESE) {
+        return snapshot.preedit
+    }
     val compact = active?.compactSpellingLayout == true && active.mode == InputMode.CHINESE
     // Every key of a 26-key layout is one letter of the input, so the engine's preedit is exactly
     // what was typed (double pinyin included: `ni'hc`, not the reading `ni hao`). Showing anything

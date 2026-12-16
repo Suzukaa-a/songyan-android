@@ -1,5 +1,21 @@
 package app.songyan.ime.keyboard.engine
 
+/** One selectable syllable chip reported directly by the native `songyan_ime` middleware. */
+data class NativeRailChip(
+    val spelling: String,
+    val spanStart: Int,
+    val spanEnd: Int,
+)
+
+/** Immutable 9-key disambiguation rail snapshot produced synchronously alongside Stage 1 decoding. */
+data class NativeRailSnapshot(
+    val rawInput: String,
+    val lockedEndByte: Int,
+    val lockedSpellings: List<String>,
+    val options: List<NativeRailChip>,
+    val isComposing: Boolean,
+)
+
 /**
  * The consumer-side engine contract: the only engine surface the keyboard and the settings UI
  * depend on. Implementations (the real librime bridge, and the demo engine used by tests) run every
@@ -239,6 +255,26 @@ interface EngineBackend {
      * queued behind the current operation so mid-burst steps skip neural reranking immediately.
      */
     fun setPendingKeyCount(count: Int) {}
+
+    /** True when the native C++20 `songyan_ime` two-stage middleware owns the active Songyan schema. */
+    val isNativeImeActive: Boolean get() = false
+
+    /** Latest 9-key disambiguation rail snapshot produced by `songyan_ime`, or null when inactive. */
+    val nativeRailSnapshot: NativeRailSnapshot? get() = null
+
+    /**
+     * Lock-free main-thread generation bump invoked on keydown/tap to immediately cancel any
+     * queued or in-flight Stage 2 neural rescore without blocking on the engine dispatcher.
+     */
+    fun bumpNativeImeGenerationHint(): Long = 0L
+
+    /**
+     * Main-thread callback invoked when an asynchronous Stage 2 neural rescore finishes while
+     * still matching the currently displayed composition generation.
+     */
+    var onAsyncSnapshotUpdated: ((EngineSnapshot) -> Unit)?
+        get() = null
+        set(_) {}
 
     /**
      * Records a normalized touch offset `(dxPct, dyPct)` for an upcoming lowercase ASCII letter

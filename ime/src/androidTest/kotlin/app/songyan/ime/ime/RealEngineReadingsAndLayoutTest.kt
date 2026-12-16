@@ -121,7 +121,7 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
         }
 
     @Test
-    fun aKeyTypedAfterASpellingPickRestoresTheOriginalCodeFirst() =
+    fun aKeyTypedAfterASpellingPickKeepsTheLockedAliasAndBackspaceRestoresIt() =
         withHost(layout = "phone9") { host ->
             host.start()
             for (key in "94") host.tapKeyFor(key)
@@ -129,10 +129,18 @@ class RealEngineReadingsAndLayoutTest : RealEngineEditorTestBase() {
             host.awaitKey("xi")
             host.tap("xi")
             host.awaitKey(host.context.getString(R.string.ime_rail_chosen, "xi"))
+            val lockedAlias = host.backend.currentSnapshot().rawInput
+            assertNotEquals("94", lockedAlias)
             host.tapKeyFor('6')
             host.awaitIdle()
-            // No alias token is left in front of the new key: the input is the typed code plus it.
-            assertEquals("946", host.backend.currentSnapshot().rawInput)
+            // Continued typing keeps the locked alias separated by `'` so the next syllable decodes cleanly.
+            assertEquals("$lockedAlias'6", host.backend.currentSnapshot().rawInput)
+            // Deleting the trailing digit and then Backspace again restores the original reduced code.
+            host.tapDelete()
+            host.awaitIdle()
+            host.tapDelete()
+            host.awaitIdle()
+            assertEquals("94", host.backend.currentSnapshot().rawInput)
         }
 
     @Test

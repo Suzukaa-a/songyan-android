@@ -21,6 +21,7 @@
 
 ### 改进
 
+- 松烟拼音（全拼、双拼及 9 键）默认启用全新原生输入引擎，支持中英整句连打（如 `niyeyongclaudema` →「你也用Claude吗」）与更快的按键响应及候选重排。
 - 「松烟拼音设置」新增已下载模型空间占用展示、「清除已下载模型」与「手动管理模型」入口，切换性能档位或关闭时自动清理不再使用的旧模型文件，且「语法与语言模型」页支持查看与删除已导入的语言包。
 - 「键盘外观」新增应用内「编辑当前外观」页面，可直接调整浅色/深色配色、纯色或渐变背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
@@ -57,6 +58,7 @@
 
 ### 修复
 
+- 修复在「松烟拼音设置」性能档位为「关闭」时手动导入并选中语言模型后，整句重排未生效的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
 - 修复「词库」中更新「松烟拼音热词库」时在 Android 13 及以上设备上始终提示「热词库签名校验未通过」的问题。
 - 修复使用特大字号或较窄候选内边距时，候选栏首位高亮胶囊无法贴合字体高度与宽度的问题。
@@ -109,6 +111,7 @@
 
 ### Improved
 
+- Enabled the new native input engine by default for Songyan Pinyin (Full Pinyin, Double Pinyin, and 9-key), supporting seamless mixed Chinese-English sentence input (such as `niyeyongclaudema` → "你也用Claude吗") with faster keystroke response and candidate reranking.
 - Added downloaded model storage size, "Clear downloaded models", and a "Manage models manually" entry in Songyan Pinyin settings, automatic cleanup of unused downloaded models when switching or turning off performance tiers, and language pack listing and deletion in Grammar & Language Models.
 - Added an in-app "Edit current appearance" screen in Keyboard appearance with live preview for light/dark colors, solid or gradient backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
@@ -145,6 +148,7 @@
 
 ### Fixed
 
+- Fixed manually imported language models not activating sentence reranking when the performance tier in Songyan Pinyin settings was set to Off.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.
 - Fixed updating the Songyan Pinyin hotwords dictionary in Dictionaries always failing with a signature check error on Android 13 and newer devices.
 - Fixed the highlighted first-candidate capsule failing to fit extra-large candidate fonts or narrow cell padding in the candidate bar.

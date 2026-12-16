@@ -192,9 +192,18 @@ internal fun KeyboardController.wireViews() {
     keyboard.onLanguageMenu = { openKeyboardMenu() }
     keyboard.onPickInputMethod = { callbacks.inputMethods.pick() }
     keyboard.onSymbolPanel = { openSymbolPanel() }
-    readingRow.onChoice = { index, label -> enqueue { applyRailChoice(index, label) } }
-    candidates.onReading = { index, label -> enqueue { applyRailChoice(index, label) } }
-    keyboard.onRailChoice = { position, label -> enqueue { applyRailChoice(position, label) } }
+    readingRow.onChoice = { index, label ->
+        session?.engine?.bumpNativeImeGenerationHint()
+        enqueue { applyRailChoice(index, label) }
+    }
+    candidates.onReading = { index, label ->
+        session?.engine?.bumpNativeImeGenerationHint()
+        enqueue { applyRailChoice(index, label) }
+    }
+    keyboard.onRailChoice = { position, label ->
+        session?.engine?.bumpNativeImeGenerationHint()
+        enqueue { applyRailChoice(position, label) }
+    }
     keyboard.popupLayer = popupLayer
     keyboard.composing = { session?.snapshot?.isComposing == true }
     // Pending raw input counts as typing for the caret-drag choice only: holds and delete keep
@@ -375,6 +384,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
     }
     bar.onCandidate = onCandidate@{ choice ->
         if (bar.suggestionRow && liveGlideEnglishActive) return@onCandidate
+        session?.engine?.bumpNativeImeGenerationHint()
         cancelTier3PauseTrigger()
         if (session?.snapshot?.isPrediction == true) clearCommitUndo()
         abandonLiveGlide()

@@ -1006,6 +1006,9 @@ class KeyboardController(
         press: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
+        // in-flight Stage 2 v10 rescore without waiting for the engine dispatcher.
+        session?.engine?.bumpNativeImeGenerationHint()
         cancelTier3PauseTrigger()
         clearCommitUndo()
         revertLiveGlide()
@@ -1037,6 +1040,9 @@ class KeyboardController(
         step: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
+        // in-flight Stage 2 v10 rescore without waiting for the engine dispatcher.
+        session?.engine?.bumpNativeImeGenerationHint()
         cancelTier3PauseTrigger()
         clearCommitUndo()
         revertLiveGlide()

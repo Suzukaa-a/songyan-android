@@ -565,4 +565,37 @@ class EngineFeaturesTest {
             val otherCustom = File(dirs.work, "$id.custom.yaml").readText()
             assertFalse(otherCustom, otherCustom.contains("songyan_lm/tier3"))
         }
+
+    @Test
+    fun manualNeuralModelImportWhilePerformanceTierOffEnablesTier3() =
+        runBlocking {
+            val (dirs, engine) = setUp()
+            val spSchema = schemaText.replace("schema_id: $id", "schema_id: songyan_pinyin")
+            File(dirs.source, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            File(engine.compiledDir, "songyan_pinyin.schema.yaml").writeText(spSchema)
+            val model = EngineFeatureSettings.StoredFile(name = "songyan-lm-v10.sybase", size = 1024, sha256 = "abc")
+            val settings =
+                EngineFeatureSettings(
+                    typoCorrection = false,
+                    neuralModels = listOf(model),
+                    neural = mapOf("songyan_pinyin" to EngineFeatureSettings.NeuralChoice(model = model.name)),
+                    songyanPinyin =
+                        SongyanPinyinSettings(
+                            performanceTier = SongyanPinyinSettings.PerformanceTier.OFF,
+                        ),
+                )
+
+            EngineFeatures(
+                settings = settings,
+                sourceDir = dirs.source,
+                workDir = dirs.work,
+                schemaIds = listOf("songyan_pinyin"),
+                predictionDatabase = false,
+                grammarModels = emptySet(),
+            ).apply(engine)
+
+            val spCustom = File(dirs.work, "songyan_pinyin.custom.yaml").readText()
+            assertTrue(spCustom, spCustom.contains("songyan_lm/tier3: true"))
+            assertTrue(spCustom, spCustom.contains("songyan_lm/tier3_on_demand: false"))
+        }
 }

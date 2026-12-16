@@ -357,14 +357,14 @@ class ImeEngineRuntime(
                         schemaId?.let { id ->
                             rimeBackend.encodingAdapters.firstOrNull { it.schemaID == id }?.sourceSchemaID ?: id
                         }
-                    val (neuralFile, compatiblePacks, sygrFile) =
+                    val (neuralFile, compatiblePacks, sygrFile, predictionOn) =
                         withContext(ioDispatcher) {
                             val store =
                                 app.songyan.ime.storage
                                     .EngineFeatureStore(storage)
                             val settings = store.read()
-                            val chosenNeural = resolvedSchemaId?.let { settings.neural[it]?.model }
-                            val neural = chosenNeural?.let { store.neuralModel(settings, it) }
+                            val chosenNeuralChoice = resolvedSchemaId?.let { settings.neural[it] }
+                            val neural = chosenNeuralChoice?.model?.let { store.neuralModel(settings, it) }
                             val packs =
                                 if (neural != null) {
                                     app.songyan.ime.rime.SongyanModelValidator.discoverCompatibleLanguagePacks(
@@ -379,13 +379,24 @@ class ImeEngineRuntime(
                                 chosenGrammar
                                     ?.takeIf { it.endsWith(".sygr") }
                                     ?.let { store.grammarModel(settings, it) }
-                            Triple(neural, packs, sygr)
+                            NeuralSchemaResources(
+                                neural = neural,
+                                packs = packs,
+                                sygr = sygr,
+                                predictionEnabled = chosenNeuralChoice?.prediction ?: true,
+                            )
                         }
+                    rimeBackend.setNeuralPredictionEnabled(predictionOn)
                     if (neuralFile != null) {
                         val loaded = runCatching { rimeBackend.loadNeuralModel(neuralFile) }.getOrDefault(false)
                         if (loaded) {
-                            runCatching { rimeBackend.syncLanguagePacks(compatiblePacks) }
+                            val mounted =
+                                runCatching { rimeBackend.syncLanguagePacks(compatiblePacks) }.getOrDefault(emptyList())
                             runCatching { rimeBackend.setAllowedLanguagePacks(null) }
+                            Log.i(
+                                TAG,
+                                "neural model ready schema=$resolvedSchemaId nativeIme=${rimeBackend.isNativeImeActive} packs=$mounted",
+                            )
                         }
                     } else {
                         runCatching { rimeBackend.unloadNeuralModel() }
@@ -510,3 +521,10 @@ class ImeEngineRuntime(
         private const val INPUT_IDLE_TIMEOUT_MS = 5_000L
     }
 }
+
+private data class NeuralSchemaResources(
+    val neural: File?,
+    val packs: List<app.songyan.ime.rime.DiscoveredLanguagePack>,
+    val sygr: File?,
+    val predictionEnabled: Boolean,
+)

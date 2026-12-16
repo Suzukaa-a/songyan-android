@@ -145,6 +145,24 @@ internal fun KeyboardController.scheduleReadingRail(
         return
     }
     if (!railEligible(active)) return
+    if (active.engine.isNativeImeActive) {
+        if (railRevision == active.compositionRevision) return
+        val nativeRail = active.engine.nativeRailSnapshot
+        applyNativeImeRailIfActive(
+            active = active,
+            rawInput = nativeRail?.rawInput ?: snapshot.rawInput,
+            lockedEndByte = nativeRail?.lockedEndByte ?: 0,
+            options =
+                nativeRail?.options.orEmpty().map {
+                    NativeRailOption(it.spelling, it.spanStart, it.spanEnd)
+                },
+            isComposing = nativeRail?.isComposing ?: snapshot.isComposing,
+            nativeMiddlewareActive = true,
+            lockedSpellings = nativeRail?.lockedSpellings.orEmpty(),
+            repaint = true,
+        )
+        return
+    }
     if (railRevision == active.compositionRevision) return
     // The rail renders again for the key that changed the composition; the key's latency ends there.
     val perfToken = ImePerf.keyFollowUpQueued()
@@ -424,18 +442,23 @@ private suspend fun KeyboardController.selectAmbiguityOption(
     val originalInput = report.revisionInput
     val outcome = active.applyAmbiguityOption(option, originalInput, segment)
     if (outcome.isSuccess) {
-        val rewritten = active.snapshot.rawInput
-        val suffix = originalInput.toByteArray(Charsets.UTF_8).size - (segment.last + 1)
-        val end = maxOf(segment.first, rewritten.toByteArray(Charsets.UTF_8).size - suffix)
-        ambiguityPicker.markLocked(
-            option = option,
-            originalInput = originalInput,
-            originalSegment = segment,
-            rewrittenInput = rewritten,
-            rewrittenSegment = segment.first until end,
-            lockMode = report.lockMode,
-            continuationDelimiter = report.continuationDelimiter,
-        )
+        if (active.engine.isNativeImeActive) {
+            // Native songyan_ime owns chained prefix locks and Backspace unlock natively.
+            ambiguityPicker.clear()
+        } else {
+            val rewritten = active.snapshot.rawInput
+            val suffix = originalInput.toByteArray(Charsets.UTF_8).size - (segment.last + 1)
+            val end = maxOf(segment.first, rewritten.toByteArray(Charsets.UTF_8).size - suffix)
+            ambiguityPicker.markLocked(
+                option = option,
+                originalInput = originalInput,
+                originalSegment = segment,
+                rewrittenInput = rewritten,
+                rewrittenSegment = segment.first until end,
+                lockMode = report.lockMode,
+                continuationDelimiter = report.continuationDelimiter,
+            )
+        }
     } else {
         ambiguityPicker.fail(AmbiguitySpellingPicker.problemOf(outcome) ?: AmbiguitySpellingPicker.Problem.FAILED)
         flashProblem()
@@ -478,6 +501,8 @@ internal suspend fun KeyboardController.undoAmbiguityLock(active: InputSession):
 /** Delete while a rail choice is in force undoes the newest one first. True when it did. */
 internal suspend fun KeyboardController.undoRailChoice(active: InputSession): Boolean {
     if (!railEligible(active)) return false
+    // Native songyan_ime handles Backspace unlock -> delete -> unconfirm atomically in C++.
+    if (active.engine.isNativeImeActive) return false
     if (readingFilter.isFiltering && readingFilter.revision == active.compositionRevision) {
         readingFilter.undoSelection()
         railEpoch += 1
@@ -501,6 +526,7 @@ internal suspend fun KeyboardController.prepareLockForContinuedCode(
     active: InputSession,
     code: String,
 ) {
+    if (active.engine.isNativeImeActive) return
     if (ambiguityPicker.phase != AmbiguitySpellingPicker.Phase.LOCKED) return
     val lock = ambiguityPicker.lock
     if (lock == null || !railEligible(active)) {
@@ -588,6 +614,7 @@ internal fun KeyboardController.applyNativeImeRailIfActive(
     options: List<NativeRailOption>,
     isComposing: Boolean,
     nativeMiddlewareActive: Boolean,
+    lockedSpellings: List<String> = emptyList(),
     repaint: Boolean = true,
 ): Boolean {
     if (!nativeMiddlewareActive) return false
@@ -614,10 +641,14 @@ internal fun KeyboardController.applyNativeImeRailIfActive(
     }
     railRevision = revision
     readingFilter.reset(revision)
+    val lockedLabel = lockedSpellings.joinToString(" ").takeIf { it.isNotEmpty() }
     if (fullOptions.isEmpty() && leadingOptions.isEmpty()) {
         ambiguityPicker.clear()
-        railChoices = SpellingRailChoices()
-        if (repaint) render()
+        val nextChoices = SpellingRailChoices(lockedOption = lockedLabel, canUndoLock = false)
+        if (nextChoices != railChoices) {
+            railChoices = nextChoices
+            if (repaint) render()
+        }
         return true
     }
     val report =
@@ -631,7 +662,16 @@ internal fun KeyboardController.applyNativeImeRailIfActive(
             leadingOptions = leadingOptions,
         )
     ambiguityPicker.update(report, revision, isEligible = true)
-    publishRail(active, revision, repaint = repaint)
+    val resolved =
+        SpellingRailChoices(
+            lockedOption = lockedLabel,
+            canUndoLock = false,
+            lockOptions = report.allLockableOptions,
+        )
+    if (resolved != railChoices) {
+        railChoices = resolved
+        if (repaint) render()
+    }
     return true
 }
 

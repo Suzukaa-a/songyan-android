@@ -847,4 +847,106 @@ class RimeEngineBackendNativeWiringTest {
             assertFalse(backend.isNativeImeActive)
             assertTrue(port.nativeClearCalls >= 1)
         }
+
+    @Test
+    fun toEngineSnapshotGuards26KeyPreeditAgainstHallucinatedLetters() =
+        runTest {
+            val (backend, _) = createBoundBackend()
+            // Valid segmented preedit is preserved verbatim.
+            val segmented =
+                NativeImeSnapshot(
+                    generation = 2L,
+                    lmRescored = false,
+                    preedit = "ni ye yong claude ma",
+                    committedPrefix = "",
+                    rawInput = "niyeyongclaudema",
+                    commitText = "",
+                    cursorPos = 16,
+                    allowedPacksMask = 0x03,
+                    hasMore = false,
+                    totalLoaded = 1,
+                    candidates = emptyList(),
+                    railLocked = emptyList(),
+                    railOptions = emptyList(),
+                )
+            assertEquals("ni ye yong claude ma", backend.toEngineSnapshot(segmented, "songyan_pinyin").preedit)
+
+            // Any hallucinated expansion (e.g. `g` -> `gen` or `bia` -> `bian`) falls back to rawInput.
+            val hallucinatedSingle = segmented.copy(preedit = "gen", rawInput = "g", cursorPos = 1)
+            assertEquals("g", backend.toEngineSnapshot(hallucinatedSingle, "songyan_pinyin").preedit)
+
+            val hallucinatedPrefix =
+                segmented.copy(
+                    committedPrefix = "\u4F60",
+                    preedit = "\u4F60 bian",
+                    rawInput = "bia",
+                    cursorPos = 3,
+                )
+            assertEquals("\u4F60bia", backend.toEngineSnapshot(hallucinatedPrefix, "songyan_pinyin").preedit)
+        }
+
+    @Test
+    fun toEngineSnapshotGuardsT9PreeditLetterCountAgainstDigitCount() =
+        runTest {
+            val port =
+                FakeRimeEnginePort(
+                    initialSchema = "keyboard_abc_9",
+                    dictionaryBySchema =
+                        mapOf(
+                            "songyan_pinyin" to "songyan_pinyin",
+                            "keyboard_abc_9" to "songyan_pinyin",
+                        ),
+                )
+            val backend = RimeEngineBackend(port)
+            backend.setup("", "")
+            val field = RimeEngineBackend::class.java.getDeclaredField("encodingAdapters")
+            field.isAccessible = true
+            field.set(
+                backend,
+                listOf(
+                    KeyboardResourceSet.EncodingAdapter(
+                        schemaID = "keyboard_abc_9",
+                        sourceSchemaID = "songyan_pinyin",
+                        layout = KeyboardLayoutKind.PHONE9,
+                    ),
+                ),
+            )
+            assertTrue(backend.refreshNativeImeBinding())
+            assertEquals(true, port.nativeBoundIsT9)
+
+            // Valid T9 preedit matching digit count stays untouched.
+            val valid =
+                NativeImeSnapshot(
+                    generation = 3L,
+                    lmRescored = false,
+                    preedit = "ni ha",
+                    committedPrefix = "",
+                    rawInput = "6442",
+                    commitText = "",
+                    cursorPos = 4,
+                    allowedPacksMask = 0x03,
+                    hasMore = false,
+                    totalLoaded = 1,
+                    candidates = emptyList(),
+                    railLocked = emptyList(),
+                    railOptions = emptyList(),
+                )
+            assertEquals("ni ha", backend.toEngineSnapshot(valid, "keyboard_abc_9").preedit)
+
+            // Over-expanded T9 preedit (`4` -> `he`, `6442` -> `ni hao`) is clamped to digit count.
+            val overSingle = valid.copy(preedit = "he", rawInput = "4", cursorPos = 1)
+            assertEquals("h", backend.toEngineSnapshot(overSingle, "keyboard_abc_9").preedit)
+
+            val overMulti = valid.copy(preedit = "ni hao", rawInput = "6442", cursorPos = 4)
+            assertEquals("ni ha", backend.toEngineSnapshot(overMulti, "keyboard_abc_9").preedit)
+
+            val overPartial =
+                valid.copy(
+                    committedPrefix = "\u4F60",
+                    preedit = "\u4F60 hao",
+                    rawInput = "42",
+                    cursorPos = 2,
+                )
+            assertEquals("\u4F60 ha", backend.toEngineSnapshot(overPartial, "keyboard_abc_9").preedit)
+        }
 }

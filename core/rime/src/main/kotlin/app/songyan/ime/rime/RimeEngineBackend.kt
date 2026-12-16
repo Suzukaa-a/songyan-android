@@ -1701,9 +1701,9 @@ class RimeEngineBackend internal constructor(
         val prev = mutableSnapshot.value
         val preedit =
             when {
-                nativeImeIsT9 -> native.preedit.ifEmpty { native.rawInput }
+                nativeImeIsT9 -> sanitizeT9Preedit(native)
                 nativeImeIsDoublePinyin || native.rawInput.contains('\'') -> native.committedPrefix + native.rawInput
-                else -> native.preedit.ifEmpty { native.committedPrefix + native.rawInput }
+                else -> sanitizeFullPinyinPreedit(native)
             }
         val preeditBytes = preedit.toByteArray(Charsets.UTF_8).size
         val rawBytes = native.rawInput.toByteArray(Charsets.UTF_8).size
@@ -1733,6 +1733,45 @@ class RimeEngineBackend internal constructor(
             isLastPage = !native.hasMore,
             preeditCaretByte = caretByte,
         )
+    }
+
+    /**
+     * Defense-in-depth for 26-key full pinyin: the displayed preedit after [committedPrefix] may
+     * insert spaces between typed syllables, never hallucinate untyped letters (e.g. `g` -> `gen`).
+     */
+    private fun sanitizeFullPinyinPreedit(native: NativeImeSnapshot): String {
+        val fallback = native.committedPrefix + native.rawInput
+        val candidate = native.preedit
+        if (candidate.isEmpty() || !candidate.startsWith(native.committedPrefix)) return fallback
+        val tail = candidate.removePrefix(native.committedPrefix)
+        val compact = tail.filterNot { it == ' ' }
+        return if (compact.equals(native.rawInput, ignoreCase = true)) candidate else fallback
+    }
+
+    /**
+     * Defense-in-depth for 9-key T9: displayed letters after [committedPrefix] must never exceed
+     * the number of non-separator digits typed so far (e.g. `4` -> `h`, never `he`).
+     */
+    private fun sanitizeT9Preedit(native: NativeImeSnapshot): String {
+        val candidate = native.preedit
+        if (candidate.isEmpty()) return native.committedPrefix + native.rawInput
+        if (!candidate.startsWith(native.committedPrefix)) return candidate
+        val tail = candidate.removePrefix(native.committedPrefix)
+        val maxLetters = native.rawInput.count { it != '\'' }
+        val tailLetters = tail.count { it != ' ' && it != '\'' }
+        if (tailLetters <= maxLetters) return candidate
+        val trimmed = StringBuilder(tail.length)
+        var kept = 0
+        for (ch in tail) {
+            if (ch == ' ' || ch == '\'') {
+                if (kept > 0 && kept < maxLetters) trimmed.append(ch)
+            } else if (kept < maxLetters) {
+                trimmed.append(ch)
+                kept++
+            }
+        }
+        val sep = if (native.committedPrefix.isNotEmpty() && trimmed.isNotEmpty()) " " else ""
+        return native.committedPrefix + sep + trimmed.toString().trim()
     }
 
     private fun publishNativeStage1(

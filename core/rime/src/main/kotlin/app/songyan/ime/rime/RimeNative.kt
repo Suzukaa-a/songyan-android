@@ -440,6 +440,8 @@ internal object RimeNative {
         isT9Layout: Boolean,
     ): Boolean
 
+    external fun nativeImeRefreshOptions(session: Long): Boolean
+
     external fun nativeImeIsActive(session: Long): Boolean
 
     /** Thread-safe atomic read callable from the main thread without blocking on the engine thread. */
@@ -459,6 +461,11 @@ internal object RimeNative {
 
     external fun nativeImeClear(session: Long)
 
+    external fun nativeImeMoveCursor(
+        session: Long,
+        pos: Int,
+    ): Boolean
+
     external fun nativeImeLockSyllable(
         session: Long,
         spelling: String,
@@ -469,6 +476,11 @@ internal object RimeNative {
     external fun nativeImeUnlockLast(session: Long): Boolean
 
     external fun nativeImeSelectCandidate(
+        session: Long,
+        candidateIndex: Int,
+    ): Boolean
+
+    external fun nativeImeDeleteCandidate(
         session: Long,
         candidateIndex: Int,
     ): Boolean

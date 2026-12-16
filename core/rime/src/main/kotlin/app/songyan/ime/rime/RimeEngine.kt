@@ -1077,6 +1077,12 @@ class RimeEngine private constructor(
             RimeNative.nativeImeBindSession(session, isT9Layout)
         }
 
+    suspend fun nativeImeRefreshOptions(): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeRefreshOptions(session)
+        }
+
     suspend fun isNativeImeActive(): Boolean =
         dispatcher.onEngine {
             if (engine == 0L || session == 0L) return@onEngine false
@@ -1106,6 +1112,12 @@ class RimeEngine private constructor(
         }
     }
 
+    suspend fun nativeImeMoveCursor(pos: Int): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired || pos < 0) return@onEngine false
+            RimeNative.nativeImeMoveCursor(session, pos)
+        }
+
     suspend fun nativeImeLockSyllable(
         spelling: String,
         spanStart: Int,
@@ -1126,6 +1138,12 @@ class RimeEngine private constructor(
         dispatcher.onEngine {
             if (engine == 0L || session == 0L || snapshotRecoveryRequired || index < 0) return@onEngine false
             RimeNative.nativeImeSelectCandidate(session, index)
+        }
+
+    suspend fun nativeImeDeleteCandidate(index: Int): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired || index < 0) return@onEngine false
+            RimeNative.nativeImeDeleteCandidate(session, index)
         }
 
     suspend fun setNativeImePrivacy(enabled: Boolean) {

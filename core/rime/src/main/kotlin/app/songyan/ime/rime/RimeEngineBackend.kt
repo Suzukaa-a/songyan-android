@@ -187,7 +187,20 @@ class RimeEngineBackend internal constructor(
      */
     override suspend fun moveCompositionCaret(offset: Int): EngineSnapshot? {
         if (offset == 0) return currentSnapshot()
-        if (isNativeImeHandlingComposition) return null
+        if (isNativeImeHandlingComposition) {
+            val native = nativeImeLastSnapshot
+            if (!native.isComposing) return null
+            val rawBytes = native.rawInput.toByteArray(Charsets.UTF_8).size
+            val target = (native.cursorPos + offset).coerceIn(0, rawBytes)
+            if (target == native.cursorPos) return currentSnapshot()
+            val ok = catchingNonCancellation { engine.nativeImeMoveCursor(target) }.getOrDefault(false)
+            if (!ok) return null
+            val snap =
+                catchingNonCancellation {
+                    engine.nativeImeSnapshotFast(nativeImePageIndex * NATIVE_IME_PAGE_SIZE, NATIVE_IME_PAGE_SIZE)
+                }.getOrNull() ?: return null
+            return publishNativeSnapshot(snap)
+        }
         val current = currentSnapshot()
         if (!current.isComposing) return null
         val family = InputLayoutPolicy.familyOf(current.schemaID, alphabetCache[current.schemaID].orEmpty())
@@ -364,7 +377,18 @@ class RimeEngineBackend internal constructor(
     }
 
     override suspend fun deleteCandidate(index: Int): EngineSnapshot? {
-        if (isNativeImeHandlingComposition) return null
+        if (isNativeImeHandlingComposition) {
+            if (!nativeImeLastSnapshot.isComposing || index < 0) return null
+            val ok = catchingNonCancellation { engine.nativeImeDeleteCandidate(index) }.getOrDefault(false)
+            if (!ok) return null
+            val offset = nativeImePageIndex * NATIVE_IME_PAGE_SIZE
+            val snap =
+                catchingNonCancellation {
+                    engine.nativeImeSnapshotFast(offset, NATIVE_IME_PAGE_SIZE)
+                }.getOrNull() ?: return null
+            val published = publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE) ?: snap
+            return publishNativeSnapshot(published)
+        }
         val snapshot =
             try {
                 engine.deleteCandidate(index)
@@ -619,24 +643,37 @@ class RimeEngineBackend internal constructor(
                     publish(engine.readSnapshot())
                 } else {
                     val rimeState = engine.readSnapshot()
-                    if (name in SCRIPT_OPTION_NAMES) {
-                        if (!nativeImeLastSnapshot.isComposing) {
-                            syncNativeImeBindingForActiveSchema(nativeImeSchemaID.ifEmpty { rimeState.schemaId })
-                        } else {
-                            // Rebinding calls Clear(); defer script-converter refresh until idle so
-                            // toggling an option never wipes an active composition.
-                            nativeImeOptionsDirty = true
-                        }
-                    }
-                    val updated =
+                    val refreshed = catchingNonCancellation { engine.nativeImeRefreshOptions() }.getOrDefault(false)
+                    val flagUpdated =
                         mutableSnapshot.value.copy(
                             isAsciiMode = rimeState.isAsciiMode,
                             isFullShape = rimeState.isFullShape,
                             isAsciiPunct = rimeState.isAsciiPunct,
                             committed = "",
                         )
-                    mutableSnapshot.value = updated
-                    updated
+                    mutableSnapshot.value = flagUpdated
+                    if (refreshed && nativeImeLastSnapshot.isComposing) {
+                        val offset = nativeImePageIndex * NATIVE_IME_PAGE_SIZE
+                        val snap =
+                            catchingNonCancellation {
+                                engine.nativeImeSnapshotFast(offset, NATIVE_IME_PAGE_SIZE)
+                            }.getOrNull()
+                        if (snap != null) {
+                            val published = publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE) ?: snap
+                            publishNativeSnapshot(published)
+                        } else {
+                            flagUpdated
+                        }
+                    } else {
+                        if (!refreshed && name in SCRIPT_OPTION_NAMES) {
+                            if (!nativeImeLastSnapshot.isComposing) {
+                                syncNativeImeBindingForActiveSchema(nativeImeSchemaID.ifEmpty { rimeState.schemaId })
+                            } else {
+                                nativeImeOptionsDirty = true
+                            }
+                        }
+                        flagUpdated
+                    }
                 }
             } else {
                 publish(engine.readSnapshot())
@@ -1160,7 +1197,7 @@ class RimeEngineBackend internal constructor(
     private val nativeImeScheduler = NativeImeTwoStageScheduler()
 
     @Volatile
-    private var nativeImeEnabled = false
+    private var nativeImeEnabled = true
 
     @Volatile
     private var nativeImeBound = false
@@ -1187,8 +1224,9 @@ class RimeEngineBackend internal constructor(
     private var nativeImeLastSnapshot: NativeImeSnapshot = NativeImeSnapshot.EMPTY
 
     /**
-     * Experimental opt-in feature gate for routing Songyan schemas through the native C++20
-     * two-stage middleware. Defaults to false until real-lexicon 9-key/26-key parity is complete.
+     * Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
+     * Enabled by default for Songyan 26-key and standard 9-key schemas; non-Songyan, built-in
+     * basic, 14/18-key, and custom-folded schemas fail closed to librime.
      */
     var useNativeImeMiddleware: Boolean
         get() = nativeImeEnabled

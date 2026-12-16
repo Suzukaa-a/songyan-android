@@ -67,13 +67,18 @@ class RimeEngineBackendNativeWiringTest {
 
         // Native IME state & call counters.
         var nativeBindCalls = 0
+        var nativeRefreshOptionsCalls = 0
+        var nativeRefreshOptionsResult = true
         var nativeClearCalls = 0
+        var nativeMoveCursorPositions = mutableListOf<Int>()
+        var nativeDeletedIndices = mutableListOf<Int>()
         var nativeBoundIsT9: Boolean? = null
         var nativeGeneration: Long = 1L
         var nativeRawInput: String = ""
+        var nativeCursorPos: Int = 0
         var nativeCommittedPrefix: String = ""
         var nativeLocked: MutableList<NativeImeRailItem> = mutableListOf()
-        var nativeAllCandidates: List<NativeImeCandidate> = emptyList()
+        var nativeAllCandidates: MutableList<NativeImeCandidate> = mutableListOf()
         var nativeLastCommitText: String = ""
         var nativeSelectedAbsoluteIndices = mutableListOf<Int>()
         var nativeContextHistory = mutableListOf<String>()
@@ -82,19 +87,21 @@ class RimeEngineBackendNativeWiringTest {
 
         private fun rebuildDefaultCandidates() {
             if (nativeRawInput.isEmpty()) {
-                nativeAllCandidates = emptyList()
+                nativeAllCandidates = mutableListOf()
                 return
             }
+            val tag = if (options["simplification"] == true) "T" else "C"
             nativeAllCandidates =
-                (0 until 35).map { idx ->
-                    NativeImeCandidate(
-                        text = "C${idx}_$nativeRawInput",
-                        canonicalSyllables = "ni hao",
-                        spanStart = 0,
-                        spanEnd = nativeRawInput.length,
-                        score = -idx.toFloat(),
-                    )
-                }
+                (0 until 35)
+                    .map { idx ->
+                        NativeImeCandidate(
+                            text = "${tag}${idx}_$nativeRawInput",
+                            canonicalSyllables = "ni hao",
+                            spanStart = 0,
+                            spanEnd = nativeRawInput.length,
+                            score = -idx.toFloat(),
+                        )
+                    }.toMutableList()
         }
 
         private fun currentRimeSnapshot(commitText: String = ""): RimeSnapshot =
@@ -338,11 +345,20 @@ class RimeEngineBackendNativeWiringTest {
             nativeBindCalls++
             nativeBoundIsT9 = isT9Layout
             nativeRawInput = ""
+            nativeCursorPos = 0
             nativeCommittedPrefix = ""
             nativeLocked.clear()
-            nativeAllCandidates = emptyList()
+            nativeAllCandidates = mutableListOf()
             nativeLastCommitText = ""
             nativeGeneration++
+            return true
+        }
+
+        override suspend fun nativeImeRefreshOptions(): Boolean {
+            nativeRefreshOptionsCalls++
+            if (!nativeRefreshOptionsResult) return false
+            nativeGeneration++
+            rebuildDefaultCandidates()
             return true
         }
 
@@ -352,6 +368,7 @@ class RimeEngineBackendNativeWiringTest {
             dy: Float,
         ): Boolean {
             nativeRawInput += asciiByte.toInt().toChar()
+            nativeCursorPos = nativeRawInput.length
             nativeLastCommitText = ""
             nativeGeneration++
             rebuildDefaultCandidates()
@@ -361,6 +378,7 @@ class RimeEngineBackendNativeWiringTest {
         override suspend fun nativeImeBackspace(): Boolean {
             if (nativeRawInput.isEmpty()) return false
             nativeRawInput = nativeRawInput.dropLast(1)
+            nativeCursorPos = nativeRawInput.length
             nativeLastCommitText = ""
             nativeGeneration++
             rebuildDefaultCandidates()
@@ -370,11 +388,20 @@ class RimeEngineBackendNativeWiringTest {
         override suspend fun nativeImeClear() {
             nativeClearCalls++
             nativeRawInput = ""
+            nativeCursorPos = 0
             nativeCommittedPrefix = ""
             nativeLocked.clear()
-            nativeAllCandidates = emptyList()
+            nativeAllCandidates = mutableListOf()
             nativeLastCommitText = ""
             nativeGeneration++
+        }
+
+        override suspend fun nativeImeMoveCursor(pos: Int): Boolean {
+            if (pos < 0 || pos > nativeRawInput.length) return false
+            nativeCursorPos = pos
+            nativeMoveCursorPositions += pos
+            nativeGeneration++
+            return true
         }
 
         override suspend fun nativeImeLockSyllable(
@@ -402,6 +429,7 @@ class RimeEngineBackendNativeWiringTest {
                 nativePartialCommitCount--
                 nativeCommittedPrefix += cand.text
                 nativeRawInput = nativeRawInput.drop(1).ifEmpty { "x" }
+                nativeCursorPos = nativeRawInput.length
                 nativeLastCommitText = ""
                 rebuildDefaultCandidates()
                 return true
@@ -409,8 +437,17 @@ class RimeEngineBackendNativeWiringTest {
             nativeLastCommitText = nativeCommittedPrefix + cand.text
             nativeCommittedPrefix = ""
             nativeRawInput = ""
+            nativeCursorPos = 0
             nativeLocked.clear()
-            nativeAllCandidates = emptyList()
+            nativeAllCandidates = mutableListOf()
+            return true
+        }
+
+        override suspend fun nativeImeDeleteCandidate(index: Int): Boolean {
+            if (index !in nativeAllCandidates.indices) return false
+            nativeDeletedIndices += index
+            nativeAllCandidates.removeAt(index)
+            nativeGeneration++
             return true
         }
 
@@ -441,7 +478,7 @@ class RimeEngineBackendNativeWiringTest {
                 committedPrefix = nativeCommittedPrefix,
                 rawInput = nativeRawInput,
                 commitText = commit,
-                cursorPos = (nativeCommittedPrefix + nativeRawInput).length,
+                cursorPos = nativeCursorPos,
                 allowedPacksMask = 0x03,
                 hasMore = offset + slice.size < nativeAllCandidates.size,
                 totalLoaded = nativeAllCandidates.size,
@@ -482,14 +519,15 @@ class RimeEngineBackendNativeWiringTest {
     }
 
     @Test
-    fun defaultNativeMiddlewareFlagIsOptInFalse() =
+    fun defaultNativeMiddlewareFlagIsEnabledByDefault() =
         runTest {
             val port = FakeRimeEnginePort()
             val backend = RimeEngineBackend(port)
             backend.setup("", "")
-            assertFalse(backend.useNativeImeMiddleware)
-            assertFalse(backend.isNativeImeActive)
-            assertEquals(0, port.nativeBindCalls)
+            assertTrue(backend.useNativeImeMiddleware)
+            assertTrue(backend.refreshNativeImeBinding())
+            assertTrue(backend.isNativeImeActive)
+            assertEquals(1, port.nativeBindCalls)
         }
 
     @Test
@@ -552,16 +590,29 @@ class RimeEngineBackendNativeWiringTest {
         }
 
     @Test
-    fun moveCompositionCaretAndDeleteCandidateFailClosedWithoutTouchingLibrime() =
+    fun moveCompositionCaretAndDeleteCandidateRouteThroughNativeWithoutLibrime() =
         runTest {
             val (backend, port) = createBoundBackend()
             backend.processKey("n")
             backend.processKey("i")
+            backend.processKey("h")
+            assertEquals(3, backend.currentSnapshot().preeditCaretByte)
 
-            assertNull(backend.moveCompositionCaret(-1))
-            assertNull(backend.deleteCandidate(0))
-            assertTrue(backend.currentSnapshot().isComposing)
-            assertEquals("ni", backend.currentSnapshot().rawInput)
+            // Move caret left by 1 -> pos 2, without touching librime.
+            val movedLeft = backend.moveCompositionCaret(-1)
+            assertNotNull(movedLeft)
+            assertEquals(2, movedLeft!!.preeditCaretByte)
+            assertEquals(listOf(2), port.nativeMoveCursorPositions)
+
+            // Delete candidate 0 -> C0_nih removed, C1_nih becomes top candidate, composition stays alive.
+            val afterDelete = backend.deleteCandidate(0)
+            assertNotNull(afterDelete)
+            assertTrue(afterDelete!!.isComposing)
+            assertEquals("C1_nih", afterDelete.candidates[0].text)
+            assertEquals(listOf(0), port.nativeDeletedIndices)
+
+            // Out-of-range delete fails closed without touching librime.
+            assertNull(backend.deleteCandidate(999))
             assertEquals(0, port.librimeMoveCaretCalls)
             assertEquals(0, port.librimeDeleteCandidateCalls)
         }
@@ -583,7 +634,7 @@ class RimeEngineBackendNativeWiringTest {
         }
 
     @Test
-    fun setOptionPreservesActiveNativeCompositionAndDefersScriptRebindUntilIdle() =
+    fun setOptionRefreshesNativeLiveWithoutWipingCompositionAndClearsOnAsciiMode() =
         runTest {
             val (backend, port) = createBoundBackend()
             val bindsBefore = port.nativeBindCalls
@@ -597,21 +648,17 @@ class RimeEngineBackendNativeWiringTest {
             assertTrue(afterFullShape.isFullShape)
             assertEquals(0, port.nativeClearCalls)
 
-            // Toggling simplification mid-composition defers rebind until composition ends.
+            // Toggling simplification mid-composition refreshes live candidates via rb_ime_refresh_options
+            // without clearing composition or calling bind_session.
             val afterSimplification = backend.setOption("simplification", true)
             assertTrue(afterSimplification.isComposing)
             assertEquals("ni", afterSimplification.rawInput)
+            assertEquals("T0_ni", afterSimplification.candidates[0].text)
+            assertTrue(port.nativeRefreshOptionsCalls >= 2)
             assertEquals(bindsBefore, port.nativeBindCalls)
-
-            // Committing returns to idle and triggers the deferred script-converter rebind.
-            val committed = backend.selectCandidate(0)
-            assertFalse(committed.isComposing)
-            assertEquals("C0_ni", committed.committed)
-            assertEquals(bindsBefore + 1, port.nativeBindCalls)
+            assertEquals(0, port.nativeClearCalls)
 
             // Turning ascii_mode ON clears any active native composition cleanly.
-            backend.processKey("a")
-            assertTrue(backend.currentSnapshot().isComposing)
             val afterAscii = backend.setOption("ascii_mode", true)
             assertTrue(afterAscii.isAsciiMode)
             assertFalse(afterAscii.isComposing)

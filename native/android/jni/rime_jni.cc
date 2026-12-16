@@ -1275,6 +1275,17 @@ ENTRY jboolean JNI_FN(nativeImeBindSession)(JNIEnv*, jclass, jlong session, jboo
   SONGYAN_JNI_CATCH(JNI_FALSE)
 }
 
+ENTRY jboolean JNI_FN(nativeImeRefreshOptions)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_refresh_options(SESSION_ID(session)) != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)session;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
 ENTRY jboolean JNI_FN(nativeImeIsActive)(JNIEnv*, jclass, jlong session) {
   SONGYAN_JNI_TRY
 #ifdef RB_WITH_SONGYAN_IME
@@ -1345,6 +1356,20 @@ ENTRY void JNI_FN(nativeImeClear)(JNIEnv*, jclass, jlong session) {
   SONGYAN_JNI_CATCH_VOID()
 }
 
+ENTRY jboolean JNI_FN(nativeImeMoveCursor)(JNIEnv*, jclass, jlong session, jint pos) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  if (pos < 0) return JNI_FALSE;
+  return rb_ime_move_cursor(SESSION_ID(session), static_cast<size_t>(pos)) != 0 ? JNI_TRUE
+                                                                                : JNI_FALSE;
+#else
+  (void)session;
+  (void)pos;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
 ENTRY jboolean JNI_FN(nativeImeLockSyllable)(JNIEnv* env, jclass, jlong session, jstring spelling,
                                              jint span_start, jint span_end) {
   SONGYAN_JNI_TRY
@@ -1384,6 +1409,22 @@ ENTRY jboolean JNI_FN(nativeImeSelectCandidate)(JNIEnv*, jclass, jlong session,
 #ifdef RB_WITH_SONGYAN_IME
   if (candidate_index < 0) return JNI_FALSE;
   return rb_ime_select_candidate(SESSION_ID(session), static_cast<size_t>(candidate_index)) != 0
+             ? JNI_TRUE
+             : JNI_FALSE;
+#else
+  (void)session;
+  (void)candidate_index;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeImeDeleteCandidate)(JNIEnv*, jclass, jlong session,
+                                                jint candidate_index) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  if (candidate_index < 0) return JNI_FALSE;
+  return rb_ime_delete_candidate(SESSION_ID(session), static_cast<size_t>(candidate_index)) != 0
              ? JNI_TRUE
              : JNI_FALSE;
 #else

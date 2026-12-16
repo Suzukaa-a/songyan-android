@@ -142,6 +142,8 @@ internal interface RimeEnginePort {
 
     suspend fun bindNativeImeSession(isT9Layout: Boolean): Boolean
 
+    suspend fun nativeImeRefreshOptions(): Boolean
+
     suspend fun nativeImeProcessKey(
         asciiByte: Byte,
         dx: Float = 0f,
@@ -152,6 +154,8 @@ internal interface RimeEnginePort {
 
     suspend fun nativeImeClear()
 
+    suspend fun nativeImeMoveCursor(pos: Int): Boolean
+
     suspend fun nativeImeLockSyllable(
         spelling: String,
         spanStart: Int,
@@ -161,6 +165,8 @@ internal interface RimeEnginePort {
     suspend fun nativeImeUnlockLast(): Boolean
 
     suspend fun nativeImeSelectCandidate(index: Int): Boolean
+
+    suspend fun nativeImeDeleteCandidate(index: Int): Boolean
 
     suspend fun setNativeImePrivacy(enabled: Boolean)
 
@@ -327,6 +333,8 @@ internal class RimeEnginePortAdapter(
 
     override suspend fun bindNativeImeSession(isT9Layout: Boolean): Boolean = engine.bindNativeImeSession(isT9Layout)
 
+    override suspend fun nativeImeRefreshOptions(): Boolean = engine.nativeImeRefreshOptions()
+
     override suspend fun nativeImeProcessKey(
         asciiByte: Byte,
         dx: Float,
@@ -337,6 +345,8 @@ internal class RimeEnginePortAdapter(
 
     override suspend fun nativeImeClear() = engine.nativeImeClear()
 
+    override suspend fun nativeImeMoveCursor(pos: Int): Boolean = engine.nativeImeMoveCursor(pos)
+
     override suspend fun nativeImeLockSyllable(
         spelling: String,
         spanStart: Int,
@@ -346,6 +356,8 @@ internal class RimeEnginePortAdapter(
     override suspend fun nativeImeUnlockLast(): Boolean = engine.nativeImeUnlockLast()
 
     override suspend fun nativeImeSelectCandidate(index: Int): Boolean = engine.nativeImeSelectCandidate(index)
+
+    override suspend fun nativeImeDeleteCandidate(index: Int): Boolean = engine.nativeImeDeleteCandidate(index)
 
     override suspend fun setNativeImePrivacy(enabled: Boolean) = engine.setNativeImePrivacy(enabled)
 

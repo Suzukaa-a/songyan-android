@@ -114,7 +114,11 @@ internal object KeyFlick {
         if (!eligible(snapshot, direction)) return null
         if (digit != null) return LayoutOption(digit, LayoutAction.literal(digit))
         val hint = snapshot.hint?.takeIf { it.isNotEmpty() } ?: return null
-        return snapshot.longPress.firstOrNull { it.label == hint }
+        val option = snapshot.longPress.firstOrNull { it.label == hint } ?: return null
+        if (snapshot.action.type == LayoutActionKind.PAGE_SWITCH && option.action.type != LayoutActionKind.LITERAL) {
+            return null
+        }
+        return option
     }
 
     /** Whether a vertical flick on this key is a flick at all, whether or not it has something to type. */
@@ -125,7 +129,12 @@ internal object KeyFlick {
         if (direction == FlickDirection.OFF) return false
         if (snapshot.railLabel != null || snapshot.railPosition >= 0) return false
         val type = snapshot.action.type
-        return type == LayoutActionKind.CODE || type == LayoutActionKind.LITERAL
+        if (type == LayoutActionKind.CODE || type == LayoutActionKind.LITERAL) return true
+        if (type == LayoutActionKind.PAGE_SWITCH) {
+            val hint = snapshot.hint?.takeIf { it.isNotEmpty() } ?: return false
+            return snapshot.longPress.any { it.label == hint && it.action.type == LayoutActionKind.LITERAL }
+        }
+        return false
     }
 
     /**

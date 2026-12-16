@@ -56,6 +56,7 @@
 
 ### 修复
 
+- 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
 - 修复「词库」中更新「松烟拼音热词库」时在 Android 13 及以上设备上始终提示「热词库签名校验未通过」的问题。
 - 修复使用特大字号或较窄候选内边距时，候选栏首位高亮胶囊无法贴合字体高度与宽度的问题。
 - 修复自定义折叠布局（如复制并编辑的 14 键或自定义合并 9 键）搭配内置输入方案时一直卡在「正在准备…」的问题；修复低键盘高度下角标与双拼提示拥挤的问题，并支持「粘贴外观 JSON」自动去除代码块包裹且导入失败时保留编辑内容。
@@ -142,6 +143,7 @@
 
 ### Fixed
 
+- Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.
 - Fixed updating the Songyan Pinyin hotwords dictionary in Dictionaries always failing with a signature check error on Android 13 and newer devices.
 - Fixed the highlighted first-candidate capsule failing to fit extra-large candidate fonts or narrow cell padding in the candidate bar.
 - Fixed custom folded layouts (such as duplicated/edited 14-key or merged 9-key layouts) getting stuck on "Preparing…" with built-in input schemes, prevented keycap labels and corner/Shuangpin hints from crowding at 60% keyboard height, and updated "Paste appearance JSON" to unwrap fenced JSON snippets and preserve the text on import failure.

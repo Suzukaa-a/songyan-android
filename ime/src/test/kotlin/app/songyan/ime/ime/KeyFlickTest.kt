@@ -151,4 +151,98 @@ class KeyFlickTest {
         assertTrue(symbols(emptyList()).isSymbolPanelKey)
         assertFalse(symbols(listOf(LayoutOption("0", LayoutAction.literal("0")))).isSymbolPanelKey)
     }
+
+    @Test
+    fun nineKeySymbolKeyFlicksCornerZeroWhenEnabled() {
+        val shell =
+            checkNotNull(
+                PhoneKeypadLayout.build(
+                    PhoneKeypadLayout.Config(
+                        width = 1000f,
+                        height = 240f,
+                        numeric = false,
+                        composing = false,
+                        asciiPunctuation = false,
+                        savedQuickSymbols = "",
+                        languageSwitch = true,
+                        lettersReachable = true,
+                        definition = PhoneKeypadLayout.BUNDLED,
+                        labels =
+                            PhoneKeypadLayout.Labels(
+                                page = "123",
+                                language = "中/英",
+                                space = "空格",
+                                symbols = "符",
+                                back = "返回",
+                                zero = "0",
+                                enter = "换行",
+                                clear = "重输",
+                                delete = "⌫",
+                            ),
+                    ),
+                ),
+            )
+        val symKey =
+            shell.keys
+                .single {
+                    it.region == PhoneKeypadLayout.Region.BOTTOM &&
+                        it.key.action.type == LayoutActionKind.PAGE_SWITCH &&
+                        it.key.action.pageSwitchTarget == LayoutPageTarget.SYMBOLS
+                }.key
+        val symSnapshot =
+            KeyPressSnapshot(
+                identity = "symbols",
+                action = symKey.action,
+                railLabel = null,
+                longPress = symKey.longPress.orEmpty(),
+                swipeCodes = null,
+                hint = symKey.secondaryLabel,
+            )
+
+        assertTrue(KeyFlick.eligible(symSnapshot, FlickDirection.UP))
+        assertTrue(KeyFlick.eligible(symSnapshot, FlickDirection.DOWN))
+        assertFalse(KeyFlick.eligible(symSnapshot, FlickDirection.OFF))
+        assertEquals(LayoutOption("0", LayoutAction.literal("0")), target(symSnapshot, FlickDirection.UP))
+        assertEquals(LayoutOption("0", LayoutAction.literal("0")), target(symSnapshot, FlickDirection.DOWN))
+        assertNull(target(symSnapshot, FlickDirection.OFF))
+    }
+
+    @Test
+    fun pageSwitchWithoutLiteralHintAndControlKeysRemainIneligible() {
+        val plainSymbols =
+            KeyPressSnapshot(
+                identity = "symbols26",
+                action = LayoutAction.pageSwitch(LayoutPageTarget.SYMBOLS),
+                railLabel = null,
+                longPress = emptyList(),
+                swipeCodes = null,
+                hint = null,
+            )
+        assertFalse(KeyFlick.eligible(plainSymbols, FlickDirection.UP))
+        assertNull(target(plainSymbols, FlickDirection.UP))
+
+        val nonLiteralPageSwitch =
+            KeyPressSnapshot(
+                identity = "page-non-literal",
+                action = LayoutAction.pageSwitch(LayoutPageTarget.NUMERIC),
+                railLabel = null,
+                longPress = listOf(LayoutOption("符", LayoutAction.pageSwitch(LayoutPageTarget.SYMBOLS))),
+                swipeCodes = null,
+                hint = "符",
+            )
+        assertFalse(KeyFlick.eligible(nonLiteralPageSwitch, FlickDirection.UP))
+        assertNull(target(nonLiteralPageSwitch, FlickDirection.UP))
+
+        for (kind in listOf(
+            LayoutActionKind.SHIFT,
+            LayoutActionKind.BACKSPACE,
+            LayoutActionKind.SPACE,
+            LayoutActionKind.GLOBE,
+            LayoutActionKind.LANGUAGE_SWITCH,
+        )) {
+            val ctrl = snapshot(listOf(LayoutOption("0", LayoutAction.literal("0"))), hint = "0", kind = kind)
+            assertFalse(KeyFlick.eligible(ctrl, FlickDirection.UP))
+            assertNull(target(ctrl, FlickDirection.UP))
+        }
+    }
 }

@@ -772,13 +772,23 @@ class KeyboardController(
     internal fun scheduleTier3PauseTriggerIfEligible(afterBackspace: Boolean = false) {
         cancelTier3PauseTrigger()
         if (retired || !ready) return
-        if (policy.privateInput || policy.suppressesLearning || policy.ascii) return
         if (queuedPresses > 0 || queuedRepeats > 0 || pendingHardwareKeys > 0 || liveGlideActive) return
         val active = session ?: return
-        if (active.mode != InputMode.CHINESE || active.snapshot.isAsciiMode) return
-        if (!active.snapshot.isComposing || active.snapshot.rawInput.isEmpty()) return
-        if (active.engine.isNativeImeActive) return
-        if (!afterBackspace && !active.engine.supportsOnDemandTier3) return
+        if (!shouldScheduleTier3PauseTrigger(
+                afterBackspace = afterBackspace,
+                privateInput = policy.privateInput,
+                suppressesLearning = policy.suppressesLearning,
+                asciiEditor = policy.ascii,
+                mode = active.mode,
+                isAsciiMode = active.snapshot.isAsciiMode,
+                isComposing = active.snapshot.isComposing,
+                rawInput = active.snapshot.rawInput,
+                isNativeImeActive = active.engine.isNativeImeActive,
+                supportsOnDemandTier3 = active.engine.supportsOnDemandTier3,
+            )
+        ) {
+            return
+        }
         val expectedEpoch = keyEpoch
         val expectedGeneration = generation
         val expectedInput = active.snapshot.rawInput
@@ -798,12 +808,23 @@ class KeyboardController(
                     ) {
                         return@enqueue
                     }
-                    if (policy.privateInput || policy.suppressesLearning || policy.ascii) return@enqueue
                     val current = session.takeIf { ready } ?: return@enqueue
-                    if (current.mode != InputMode.CHINESE || current.snapshot.isAsciiMode) return@enqueue
-                    if (!current.snapshot.isComposing || current.snapshot.rawInput != expectedInput) return@enqueue
-                    if (current.engine.isNativeImeActive) return@enqueue
-                    if (!afterBackspace && !current.engine.supportsOnDemandTier3) return@enqueue
+                    if (current.snapshot.rawInput != expectedInput) return@enqueue
+                    if (!shouldScheduleTier3PauseTrigger(
+                            afterBackspace = afterBackspace,
+                            privateInput = policy.privateInput,
+                            suppressesLearning = policy.suppressesLearning,
+                            asciiEditor = policy.ascii,
+                            mode = current.mode,
+                            isAsciiMode = current.snapshot.isAsciiMode,
+                            isComposing = current.snapshot.isComposing,
+                            rawInput = current.snapshot.rawInput,
+                            isNativeImeActive = current.engine.isNativeImeActive,
+                            supportsOnDemandTier3 = current.engine.supportsOnDemandTier3,
+                        )
+                    ) {
+                        return@enqueue
+                    }
                     val nonce = ++tier3TriggerNonce
                     current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())
                 }
@@ -1779,4 +1800,29 @@ class KeyboardController(
         callbacks.panelsChanged(false)
         return true
     }
+}
+
+/**
+ * Pure eligibility predicate for scheduling librime's delayed on-demand Tier-3 refinement.
+ * Native `songyan_ime` owns its own Stage-2 rescore pipeline and must never be hit with
+ * librime's `setProperty` trigger (including after Backspace).
+ */
+internal fun shouldScheduleTier3PauseTrigger(
+    afterBackspace: Boolean,
+    privateInput: Boolean,
+    suppressesLearning: Boolean,
+    asciiEditor: Boolean,
+    mode: InputMode,
+    isAsciiMode: Boolean,
+    isComposing: Boolean,
+    rawInput: String,
+    isNativeImeActive: Boolean,
+    supportsOnDemandTier3: Boolean,
+): Boolean {
+    if (privateInput || suppressesLearning || asciiEditor) return false
+    if (mode != InputMode.CHINESE || isAsciiMode) return false
+    if (!isComposing || rawInput.isEmpty()) return false
+    if (isNativeImeActive) return false
+    if (!afterBackspace && !supportsOnDemandTier3) return false
+    return true
 }

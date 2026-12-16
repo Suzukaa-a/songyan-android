@@ -444,21 +444,26 @@ private suspend fun KeyboardController.selectAmbiguityOption(
     if (outcome.isSuccess) {
         if (active.engine.isNativeImeActive) {
             // Native songyan_ime owns chained prefix locks and Backspace unlock natively.
-            ambiguityPicker.clear()
-        } else {
-            val rewritten = active.snapshot.rawInput
-            val suffix = originalInput.toByteArray(Charsets.UTF_8).size - (segment.last + 1)
-            val end = maxOf(segment.first, rewritten.toByteArray(Charsets.UTF_8).size - suffix)
-            ambiguityPicker.markLocked(
-                option = option,
-                originalInput = originalInput,
-                originalSegment = segment,
-                rewrittenInput = rewritten,
-                rewrittenSegment = segment.first until end,
-                lockMode = report.lockMode,
-                continuationDelimiter = report.continuationDelimiter,
-            )
+            // applyAmbiguityOption already triggered onUpdate -> scheduleReadingRail for the new
+            // revision; only force a refresh when the rail has not yet caught up.
+            if (railRevision != active.compositionRevision) {
+                railRevision = -1
+                render()
+            }
+            return
         }
+        val rewritten = active.snapshot.rawInput
+        val suffix = originalInput.toByteArray(Charsets.UTF_8).size - (segment.last + 1)
+        val end = maxOf(segment.first, rewritten.toByteArray(Charsets.UTF_8).size - suffix)
+        ambiguityPicker.markLocked(
+            option = option,
+            originalInput = originalInput,
+            originalSegment = segment,
+            rewrittenInput = rewritten,
+            rewrittenSegment = segment.first until end,
+            lockMode = report.lockMode,
+            continuationDelimiter = report.continuationDelimiter,
+        )
     } else {
         ambiguityPicker.fail(AmbiguitySpellingPicker.problemOf(outcome) ?: AmbiguitySpellingPicker.Problem.FAILED)
         flashProblem()
@@ -662,11 +667,17 @@ internal fun KeyboardController.applyNativeImeRailIfActive(
             leadingOptions = leadingOptions,
         )
     ambiguityPicker.update(report, revision, isEligible = true)
+    val lockOptions =
+        if (ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.AVAILABLE) {
+            report.allLockableOptions
+        } else {
+            emptyList()
+        }
     val resolved =
         SpellingRailChoices(
             lockedOption = lockedLabel,
             canUndoLock = false,
-            lockOptions = report.allLockableOptions,
+            lockOptions = lockOptions,
         )
     if (resolved != railChoices) {
         railChoices = resolved

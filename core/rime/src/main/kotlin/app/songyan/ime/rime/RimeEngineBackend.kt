@@ -45,10 +45,15 @@ import kotlinx.coroutines.withContext
  * onto [EngineBackendError] so callers never confuse "unavailable" with an empty
  * engine answer.
  */
-class RimeEngineBackend(
-    private val engine: RimeEngine,
+class RimeEngineBackend internal constructor(
+    private val engine: RimeEnginePort,
     private val optionSupport: OptionSupport? = null,
 ) : EngineBackend {
+    constructor(
+        engine: RimeEngine,
+        optionSupport: OptionSupport? = null,
+    ) : this(RimeEnginePortAdapter(engine), optionSupport)
+
     /** Where the schema switches are read from and the user's choices are kept. */
     class OptionSupport(
         /** Scopes the saved choices to the installed scheme source. */
@@ -137,7 +142,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun processKey(keyValue: String): EngineSnapshot {
-        if (isNativeImeMiddlewareActive && !mutableSnapshot.value.isAsciiMode) {
+        if (isNativeImeHandlingComposition && !mutableSnapshot.value.isAsciiMode) {
             processNativeImeKeyValue(keyValue)?.let { return it }
         }
         val key =
@@ -182,6 +187,7 @@ class RimeEngineBackend(
      */
     override suspend fun moveCompositionCaret(offset: Int): EngineSnapshot? {
         if (offset == 0) return currentSnapshot()
+        if (isNativeImeHandlingComposition) return null
         val current = currentSnapshot()
         if (!current.isComposing) return null
         val family = InputLayoutPolicy.familyOf(current.schemaID, alphabetCache[current.schemaID].orEmpty())
@@ -238,7 +244,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun cancelComposition(): EngineSnapshot {
-        if (isNativeImeMiddlewareActive) {
+        if (isNativeImeHandlingComposition) {
             nativeImeClear()
             return publishNativeSnapshot(NativeImeSnapshot.EMPTY)
         }
@@ -260,7 +266,7 @@ class RimeEngineBackend(
         val isModifier = keycode in 0xFFE1..0xFFEE
         val isPress = modifiers and RimeModifier.RELEASE == 0
         val hasControlMod = (modifiers and (RimeModifier.CONTROL or RimeModifier.ALT or RimeModifier.SUPER)) != 0
-        if (isNativeImeMiddlewareActive &&
+        if (isNativeImeHandlingComposition &&
             !mutableSnapshot.value.isAsciiMode &&
             isPress &&
             !isModifier &&
@@ -326,8 +332,14 @@ class RimeEngineBackend(
     }
 
     override suspend fun selectCandidate(index: Int): EngineSnapshot {
-        if (isNativeImeMiddlewareActive) {
-            return selectNativeCandidateByIndex(index)
+        if (isNativeImeHandlingComposition) {
+            val target =
+                if (mutableSnapshot.value.isPrediction) {
+                    index
+                } else {
+                    nativeImePageIndex * NATIVE_IME_PAGE_SIZE + index
+                }
+            return selectNativeCandidateByIndex(target)
         }
         val snapshot =
             try {
@@ -339,7 +351,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun selectCandidateAbsolute(index: Int): EngineSnapshot {
-        if (isNativeImeMiddlewareActive) {
+        if (isNativeImeHandlingComposition) {
             return selectNativeCandidateByIndex(index)
         }
         val snapshot =
@@ -352,6 +364,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun deleteCandidate(index: Int): EngineSnapshot? {
+        if (isNativeImeHandlingComposition) return null
         val snapshot =
             try {
                 engine.deleteCandidate(index)
@@ -362,7 +375,7 @@ class RimeEngineBackend(
     }
 
     override suspend fun setRawInput(input: String): EngineSnapshot? {
-        if (isNativeImeMiddlewareActive && !mutableSnapshot.value.isAsciiMode) {
+        if (isNativeImeHandlingComposition && !mutableSnapshot.value.isAsciiMode) {
             nativeImeClear()
             if (input.isEmpty()) return publishNativeSnapshot(NativeImeSnapshot.EMPTY)
             var fedAny = false
@@ -418,7 +431,7 @@ class RimeEngineBackend(
         fromIndex: Int,
         count: Int,
     ): List<Candidate> {
-        if (isNativeImeMiddlewareActive && nativeImeLastSnapshot.isComposing) {
+        if (isNativeImeHandlingComposition && nativeImeLastSnapshot.isComposing) {
             if (fromIndex < 0 || count <= 0) return emptyList()
             val page =
                 catchingNonCancellation { engine.nativeImeSnapshotFast(fromIndex, count) }.getOrNull()
@@ -441,6 +454,22 @@ class RimeEngineBackend(
         fromIndex: Int,
         count: Int,
     ): List<ReadingCandidate>? {
+        if (isNativeImeHandlingComposition) {
+            if (!nativeImeLastSnapshot.isComposing || fromIndex < 0 || count <= 0) return emptyList()
+            val page =
+                catchingNonCancellation { engine.nativeImeSnapshotFast(fromIndex, count) }.getOrNull()
+                    ?: return null
+            return page.candidates.mapIndexed { idx, cand ->
+                val syllables = cand.canonicalSyllables.split(' ').filter { it.isNotEmpty() }
+                ReadingCandidate(
+                    index = fromIndex + idx,
+                    text = cand.text,
+                    readingPaths = syllables.takeIf { it.isNotEmpty() }?.let { listOf(it) },
+                    readingsComplete = syllables.isNotEmpty(),
+                    comment = "",
+                )
+            }
+        }
         val read =
             try {
                 engine.readCandidates(fromIndex, count, includeReadings = true)
@@ -451,6 +480,23 @@ class RimeEngineBackend(
     }
 
     override suspend fun readReadingRail(request: ReadingRailRequest): ReadingRailRead {
+        if (isNativeImeHandlingComposition) {
+            return ReadingRailRead(
+                spellings = if (request.spellings) Result.success(null) else null,
+                readings =
+                    if (request.readCount > 0) {
+                        Result.success(readCandidatesWithReadings(request.readFrom, request.readCount))
+                    } else {
+                        null
+                    },
+                page =
+                    if (request.pageCount > 0) {
+                        Result.success(readCandidatesWithReadings(request.pageFrom, request.pageCount))
+                    } else {
+                        null
+                    },
+            )
+        }
         val read =
             try {
                 engine.readingRail(
@@ -500,6 +546,21 @@ class RimeEngineBackend(
         )
 
     override suspend fun nextPage(): EngineSnapshot {
+        if (isNativeImeHandlingComposition) {
+            if (!nativeImeLastSnapshot.isComposing || !nativeImeLastSnapshot.hasMore) {
+                throw EngineBackendError.OperationFailed("page forward refused")
+            }
+            val nextPage = nativeImePageIndex + 1
+            val snap =
+                catchingNonCancellation {
+                    engine.nativeImeSnapshotFast(nextPage * NATIVE_IME_PAGE_SIZE, NATIVE_IME_PAGE_SIZE)
+                }.getOrNull()
+            if (snap == null || snap.candidates.isEmpty()) {
+                throw EngineBackendError.OperationFailed("page forward refused")
+            }
+            nativeImePageIndex = nextPage
+            return publishNativeSnapshot(snap)
+        }
         val snapshot =
             try {
                 engine.pageForward()
@@ -510,6 +571,21 @@ class RimeEngineBackend(
     }
 
     override suspend fun previousPage(): EngineSnapshot {
+        if (isNativeImeHandlingComposition) {
+            if (!nativeImeLastSnapshot.isComposing || nativeImePageIndex <= 0) {
+                throw EngineBackendError.OperationFailed("page backward refused")
+            }
+            val prevPage = nativeImePageIndex - 1
+            val snap =
+                catchingNonCancellation {
+                    engine.nativeImeSnapshotFast(prevPage * NATIVE_IME_PAGE_SIZE, NATIVE_IME_PAGE_SIZE)
+                }.getOrNull()
+            if (snap == null || snap.candidates.isEmpty()) {
+                throw EngineBackendError.OperationFailed("page backward refused")
+            }
+            nativeImePageIndex = prevPage
+            return publishNativeSnapshot(snap)
+        }
         val snapshot =
             try {
                 engine.pageBackward()
@@ -534,13 +610,37 @@ class RimeEngineBackend(
         } else if (!engine.setOption(name, value)) {
             throw EngineBackendError.OperationFailed("option was refused: " + name)
         }
-        if (isNativeImeMiddlewareActive && name == "ascii_mode" && value) {
-            nativeImeClear()
-        }
-        val snapshot = publish(engine.readSnapshot())
-        if (isNativeImeMiddlewareActive && name in SCRIPT_OPTION_NAMES) {
-            syncNativeImeBindingForActiveSchema(snapshot.schemaID)
-        }
+        val snapshot =
+            if (isNativeImeHandlingComposition) {
+                if (name == "ascii_mode" && value) {
+                    nativeImeClear()
+                    nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+                    nativeImeOptionsDirty = false
+                    publish(engine.readSnapshot())
+                } else {
+                    val rimeState = engine.readSnapshot()
+                    if (name in SCRIPT_OPTION_NAMES) {
+                        if (!nativeImeLastSnapshot.isComposing) {
+                            syncNativeImeBindingForActiveSchema(nativeImeSchemaID.ifEmpty { rimeState.schemaId })
+                        } else {
+                            // Rebinding calls Clear(); defer script-converter refresh until idle so
+                            // toggling an option never wipes an active composition.
+                            nativeImeOptionsDirty = true
+                        }
+                    }
+                    val updated =
+                        mutableSnapshot.value.copy(
+                            isAsciiMode = rimeState.isAsciiMode,
+                            isFullShape = rimeState.isFullShape,
+                            isAsciiPunct = rimeState.isAsciiPunct,
+                            committed = "",
+                        )
+                    mutableSnapshot.value = updated
+                    updated
+                }
+            } else {
+                publish(engine.readSnapshot())
+            }
         val support = optionSupport ?: return snapshot
         if (descriptor == null) return snapshot
         try {
@@ -605,6 +705,11 @@ class RimeEngineBackend(
     override suspend fun shutdown() {
         setPendingKeyCount(0)
         nativeImeBound = false
+        nativeImeIsT9 = false
+        nativeImeIsDoublePinyin = false
+        nativeImeSchemaID = ""
+        nativeImePageIndex = 0
+        nativeImeOptionsDirty = false
         nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
         onNativeImeRescored = null
         onAsyncSnapshotUpdated = null
@@ -693,6 +798,7 @@ class RimeEngineBackend(
      * empty (and therefore "not ambiguous") report.
      */
     override suspend fun ambiguitySpellings(): AmbiguitySpellingsReport? {
+        if (isNativeImeHandlingComposition) return null
         val report =
             try {
                 engine.ambiguitySpellings()
@@ -733,7 +839,7 @@ class RimeEngineBackend(
         segment: IntRange,
         option: String,
     ): AmbiguityApplyOutcome {
-        if (isNativeImeMiddlewareActive) {
+        if (isNativeImeHandlingComposition) {
             val current = nativeImeLastSnapshot
             val matched = current.railOptions.firstOrNull { it.spelling == option }
             val start = matched?.spanStart ?: segment.first
@@ -758,7 +864,7 @@ class RimeEngineBackend(
         expectedOption: String,
         reducedCode: String,
     ): AmbiguityApplyOutcome {
-        if (isNativeImeMiddlewareActive) {
+        if (isNativeImeHandlingComposition) {
             val snap = nativeImeUnlockLast() ?: return AmbiguityApplyOutcome.FAILED
             publishNativeSnapshot(snap)
             return AmbiguityApplyOutcome.APPLIED
@@ -810,7 +916,7 @@ class RimeEngineBackend(
         name: String,
         value: String,
     ): EngineSnapshot? {
-        if (isNativeImeMiddlewareActive) {
+        if (isNativeImeHandlingComposition) {
             return mutableSnapshot.value.copy(committed = "")
         }
         val ok =
@@ -1072,6 +1178,12 @@ class RimeEngineBackend(
     private var storedNativeContextLeft = ""
 
     @Volatile
+    private var nativeImePageIndex = 0
+
+    @Volatile
+    private var nativeImeOptionsDirty = false
+
+    @Volatile
     private var nativeImeLastSnapshot: NativeImeSnapshot = NativeImeSnapshot.EMPTY
 
     /**
@@ -1087,6 +1199,8 @@ class RimeEngineBackend(
                 nativeImeIsT9 = false
                 nativeImeIsDoublePinyin = false
                 nativeImeSchemaID = ""
+                nativeImePageIndex = 0
+                nativeImeOptionsDirty = false
                 nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
                 nativeImeScheduler.resetForNewSession()
             }
@@ -1095,6 +1209,20 @@ class RimeEngineBackend(
     /** True only when the feature flag is on and the live session is bound to a Songyan schema. */
     val isNativeImeMiddlewareActive: Boolean
         get() = nativeImeEnabled && nativeImeBound
+
+    /**
+     * True when librime owns an active punctuator or switcher sub-menu (e.g. `/` or `:`) while
+     * native middleware itself is idle; every input/selection/paging call must pass through to
+     * librime until that menu closes.
+     */
+    private val hasActiveRimeSubMenu: Boolean
+        get() =
+            !nativeImeLastSnapshot.isComposing &&
+                engine.snapshot.value.isComposing &&
+                !engine.snapshot.value.hasPredictionComposition
+
+    private val isNativeImeHandlingComposition: Boolean
+        get() = isNativeImeMiddlewareActive && !hasActiveRimeSubMenu
 
     override val isNativeImeActive: Boolean
         get() = isNativeImeMiddlewareActive
@@ -1135,14 +1263,25 @@ class RimeEngineBackend(
     /** Re-evaluates native `songyan_ime` binding for the currently active schema/layout. */
     suspend fun refreshNativeImeBinding(): Boolean = syncNativeImeBindingForActiveSchema(mutableSnapshot.value.schemaID)
 
-    private suspend fun syncNativeImeBindingForActiveSchema(schemaID: String): Boolean {
-        if (!nativeImeEnabled || schemaID.isEmpty()) {
-            nativeImeBound = false
-            nativeImeIsT9 = false
-            nativeImeIsDoublePinyin = false
-            nativeImeSchemaID = ""
-            nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+    private suspend fun resetNativeImeBinding(clearEngine: Boolean) {
+        if (clearEngine) {
+            nativeImeClear()
+        } else {
             nativeImeScheduler.resetForNewSession()
+        }
+        nativeImeBound = false
+        nativeImeIsT9 = false
+        nativeImeIsDoublePinyin = false
+        nativeImeSchemaID = ""
+        nativeImePageIndex = 0
+        nativeImeOptionsDirty = false
+        nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+    }
+
+    private suspend fun syncNativeImeBindingForActiveSchema(schemaID: String): Boolean {
+        val wasBound = nativeImeBound
+        if (!nativeImeEnabled || schemaID.isEmpty()) {
+            resetNativeImeBinding(clearEngine = wasBound)
             return false
         }
         val adapter = encodingAdapters.firstOrNull { it.schemaID == schemaID }
@@ -1154,13 +1293,11 @@ class RimeEngineBackend(
         if (dictionary == BUILTIN_BASIC_DICTIONARY) {
             // Built-in minimal offline fallback schemas (`songyan_basic`) have no songyan_en /
             // neural metadata and fail closed to librime alongside built-in songyan_quanpin.
-            nativeImeBound = false
-            nativeImeIsT9 = false
-            nativeImeIsDoublePinyin = false
-            nativeImeSchemaID = ""
-            nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
-            nativeImeScheduler.resetForNewSession()
+            resetNativeImeBinding(clearEngine = wasBound)
             return false
+        }
+        if (wasBound && nativeImeLastSnapshot.isComposing) {
+            nativeImeClear()
         }
         val bound =
             when {
@@ -1178,14 +1315,14 @@ class RimeEngineBackend(
                 }
                 else -> {
                     // 14-key / 18-key / custom user-folded 9-key layouts fail closed to librime.
-                    nativeImeBound = false
-                    nativeImeIsT9 = false
-                    nativeImeScheduler.resetForNewSession()
-                    false
+                    resetNativeImeBinding(clearEngine = wasBound)
+                    return false
                 }
             }
         nativeImeIsDoublePinyin = bound && !nativeImeIsT9 && sourceSchemaID in DOUBLE_PINYIN_SCHEMA_IDS
         nativeImeSchemaID = if (bound) schemaID else ""
+        nativeImePageIndex = 0
+        nativeImeOptionsDirty = false
         nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
         return bound
     }
@@ -1225,6 +1362,7 @@ class RimeEngineBackend(
                 if (nativeImeLastSnapshot.isComposing) {
                     confirmTopNativeCandidate()
                 } else {
+                    appendNativeContextLeft(" ")
                     mutableSnapshot.value.copy(committed = " ")
                 }
             }
@@ -1232,8 +1370,10 @@ class RimeEngineBackend(
                 if (nativeImeLastSnapshot.isComposing) {
                     val rawCommit = nativeImeLastSnapshot.committedPrefix + nativeImeLastSnapshot.rawInput
                     nativeImeClear()
+                    appendNativeContextLeft(rawCommit)
                     publishNativeSnapshot(NativeImeSnapshot.EMPTY).copy(committed = rawCommit)
                 } else {
+                    appendNativeContextLeft("\n")
                     mutableSnapshot.value.copy(committed = "\n")
                 }
             }
@@ -1262,6 +1402,9 @@ class RimeEngineBackend(
                         result.consumed || rimeSnap.isComposing -> ""
                         else -> literalForUnconsumed(keyValue).orEmpty()
                     }
+                if (punctCommit.isNotEmpty()) {
+                    appendNativeContextLeft(punctCommit)
+                }
                 if (prefixCommit.isEmpty() && punctCommit == rimeSnap.committed) {
                     rimeSnap
                 } else {
@@ -1269,6 +1412,13 @@ class RimeEngineBackend(
                 }
             }
         }
+    }
+
+    private suspend fun appendNativeContextLeft(text: String) {
+        if (text.isEmpty() || neuralSuppressed) return
+        val updated = (storedNativeContextLeft + text).takeLast(MAX_NEURAL_CONTEXT_CHARS)
+        storedNativeContextLeft = updated
+        catchingNonCancellation { engine.setNativeImeContextLeft(updated) }
     }
 
     private suspend fun confirmTopNativeCandidate(): EngineSnapshot {
@@ -1279,17 +1429,20 @@ class RimeEngineBackend(
         }
         val rawCommit = current.committedPrefix + current.rawInput
         nativeImeClear()
+        appendNativeContextLeft(rawCommit)
         return publishNativeSnapshot(NativeImeSnapshot.EMPTY).copy(committed = rawCommit)
     }
 
     private suspend fun commitAllNativeComposition(): String {
         val out = StringBuilder()
+        var clearedFallback = false
         var guard = 0
         while (nativeImeLastSnapshot.isComposing && guard++ < 8) {
             val current = nativeImeLastSnapshot
             if (current.candidates.isEmpty()) {
                 out.append(current.committedPrefix).append(current.rawInput)
                 nativeImeClear()
+                clearedFallback = true
                 break
             }
             val snap = nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE) ?: break
@@ -1299,8 +1452,21 @@ class RimeEngineBackend(
                 break
             }
         }
+        if (nativeImeLastSnapshot.isComposing) {
+            nativeImeClear()
+            clearedFallback = true
+        }
+        nativeImePageIndex = 0
         nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
-        return out.toString()
+        val committed = out.toString()
+        if (committed.isNotEmpty() && !neuralSuppressed) {
+            val updated = (storedNativeContextLeft + committed).takeLast(MAX_NEURAL_CONTEXT_CHARS)
+            storedNativeContextLeft = updated
+            if (clearedFallback) {
+                catchingNonCancellation { engine.setNativeImeContextLeft(updated) }
+            }
+        }
+        return committed
     }
 
     private suspend fun selectNativeCandidateByIndex(index: Int): EngineSnapshot {
@@ -1334,8 +1500,23 @@ class RimeEngineBackend(
         forcePostCommitPrediction: Boolean = false,
     ): EngineSnapshot {
         nativeImeLastSnapshot = native
+        if (!native.isComposing) {
+            nativeImePageIndex = 0
+        }
         if (native.commitText.isNotEmpty() && !neuralSuppressed) {
             storedNativeContextLeft = (storedNativeContextLeft + native.commitText).takeLast(MAX_NEURAL_CONTEXT_CHARS)
+        }
+        if (!native.isComposing && nativeImeOptionsDirty && isNativeImeMiddlewareActive) {
+            nativeImeOptionsDirty = false
+            val rebound = catchingNonCancellation { engine.bindNativeImeSession(nativeImeIsT9) }.getOrDefault(false)
+            if (rebound) {
+                nativeImeScheduler.resetForNewSession(engine.nativeImeCurrentGeneration())
+                if (neuralSuppressed) {
+                    catchingNonCancellation { engine.setNativeImePrivacy(true) }
+                } else if (storedNativeContextLeft.isNotEmpty()) {
+                    catchingNonCancellation { engine.setNativeImeContextLeft(storedNativeContextLeft) }
+                }
+            }
         }
         val schema = nativeImeSchemaID.ifEmpty { mutableSnapshot.value.schemaID }
         var mapped = toEngineSnapshot(native, schema)
@@ -1402,6 +1583,7 @@ class RimeEngineBackend(
         if (!isNativeImeMiddlewareActive) return null
         val ok = catchingNonCancellation { engine.nativeImeProcessKey(asciiByte, dx, dy) }.getOrDefault(false)
         if (!ok) return null
+        nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
         return publishNativeStage1(snap, limit)
     }
@@ -1410,11 +1592,13 @@ class RimeEngineBackend(
         if (!isNativeImeMiddlewareActive) return null
         val ok = catchingNonCancellation { engine.nativeImeBackspace() }.getOrDefault(false)
         if (!ok) return null
+        nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
         return publishNativeStage1(snap, limit)
     }
 
     suspend fun nativeImeClear() {
+        nativeImePageIndex = 0
         catchingNonCancellation { engine.nativeImeClear() }
         nativeImeScheduler.resetForNewSession(engine.nativeImeCurrentGeneration())
     }
@@ -1429,6 +1613,7 @@ class RimeEngineBackend(
         val ok =
             catchingNonCancellation { engine.nativeImeLockSyllable(spelling, spanStart, spanEnd) }.getOrDefault(false)
         if (!ok) return null
+        nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
         return publishNativeStage1(snap, limit)
     }
@@ -1437,6 +1622,7 @@ class RimeEngineBackend(
         if (!isNativeImeMiddlewareActive) return null
         val ok = catchingNonCancellation { engine.nativeImeUnlockLast() }.getOrDefault(false)
         if (!ok) return null
+        nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
         return publishNativeStage1(snap, limit)
     }
@@ -1452,6 +1638,7 @@ class RimeEngineBackend(
         }
         val ok = catchingNonCancellation { engine.nativeImeSelectCandidate(index) }.getOrDefault(false)
         if (!ok) return null
+        nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
         return publishNativeStage1(snap, limit)
     }
@@ -1503,7 +1690,7 @@ class RimeEngineBackend(
             rawInput = native.rawInput,
             isComposing = native.isComposing,
             highlightedIndex = if (native.candidates.isEmpty()) -1 else 0,
-            pageIndex = 0,
+            pageIndex = if (native.isComposing) nativeImePageIndex else 0,
             pageSize = NATIVE_IME_PAGE_SIZE,
             isLastPage = !native.hasMore,
             preeditCaretByte = caretByte,
@@ -1529,9 +1716,14 @@ class RimeEngineBackend(
                     nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
                     return@launch
                 }
+                val targetPage = nativeImePageIndex
                 val rescored =
                     catchingNonCancellation {
-                        engine.nativeImeRescoreIfCurrent(expectedGeneration = targetGen, offset = 0, limit = limit)
+                        engine.nativeImeRescoreIfCurrent(
+                            expectedGeneration = targetGen,
+                            offset = targetPage * NATIVE_IME_PAGE_SIZE,
+                            limit = limit,
+                        )
                     }.getOrNull()
                 if (rescored == null) {
                     nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
@@ -1541,7 +1733,9 @@ class RimeEngineBackend(
                 val schema = nativeImeSchemaID.ifEmpty { mutableSnapshot.value.schemaID }
                 val mapped = toEngineSnapshot(rescored, schema).copy(committed = "")
                 withContext(Dispatchers.Main.immediate) {
-                    if (nativeImeScheduler.isStillValidForMainThreadDelivery(rescored.generation, epoch = epoch)) {
+                    if (nativeImeScheduler.isStillValidForMainThreadDelivery(rescored.generation, epoch = epoch) &&
+                        nativeImePageIndex == targetPage
+                    ) {
                         nativeImeLastSnapshot = rescored
                         mutableSnapshot.value = mapped
                         onNativeImeRescored?.invoke(rescored)
@@ -1603,7 +1797,7 @@ class RimeEngineBackend(
      * authorizes it; a compact layout that gets no display value instead receives the highlighted
      * candidate's proven reading, never a guess.
      */
-    private suspend fun RimeSnapshot.toEngineSnapshot(backend: RimeEngine): EngineSnapshot {
+    private suspend fun RimeSnapshot.toEngineSnapshot(backend: RimeEnginePort): EngineSnapshot {
         var syllables = emptyList<String>()
         var spelling = ""
         var capability: SchemaDisplayCapability? = null
@@ -1637,7 +1831,7 @@ class RimeEngineBackend(
      * (the highlighted syllables) and that it has exactly that one complete pronunciation.
      */
     private suspend fun verifiedReading(
-        backend: RimeEngine,
+        backend: RimeEnginePort,
         snapshot: EngineSnapshot,
     ): String? {
         val local = snapshot.highlightedIndex
@@ -1654,6 +1848,7 @@ class RimeEngineBackend(
         expectedText: String,
         physicalLayoutEligible: Boolean,
     ): String? {
+        if (isNativeImeHandlingComposition) return null
         if (!physicalLayoutEligible || expectedText.isEmpty() || absoluteIndex < 0) return null
         val current = mutableSnapshot.value
         val local = if (current.pageSize > 0) absoluteIndex - current.pageIndex * current.pageSize else absoluteIndex

@@ -25,6 +25,7 @@ class Tier3PauseTriggerDeviceTest {
     private class ObservingTier3Backend(
         private val delegate: EngineBackend,
         override val supportsOnDemandTier3: Boolean = true,
+        override val isNativeImeActive: Boolean = false,
     ) : EngineBackend by delegate {
         val properties = CopyOnWriteArrayList<Pair<String, String>>()
 
@@ -37,8 +38,17 @@ class Tier3PauseTriggerDeviceTest {
         }
     }
 
-    private fun withHost(block: (FeatureHost, ObservingTier3Backend) -> Unit) {
-        val backend = ObservingTier3Backend(engine.backend())
+    private fun withHost(
+        supportsOnDemandTier3: Boolean = true,
+        isNativeImeActive: Boolean = false,
+        block: (FeatureHost, ObservingTier3Backend) -> Unit,
+    ) {
+        val backend =
+            ObservingTier3Backend(
+                delegate = engine.backend(),
+                supportsOnDemandTier3 = supportsOnDemandTier3,
+                isNativeImeActive = isNativeImeActive,
+            )
         val host = FeatureHost(backend)
         try {
             block(host, backend)
@@ -125,6 +135,26 @@ class Tier3PauseTriggerDeviceTest {
             Thread.sleep(200L)
             host.awaitIdle()
             assertTrue("password field must suppress Tier-3 trigger", backend.properties.isEmpty())
+        }
+
+    @Test
+    fun backspaceNeverFiresTier3WhenNativeImeIsActive() =
+        withHost(supportsOnDemandTier3 = false, isNativeImeActive = true) { host, backend ->
+            host.start()
+            host.main {
+                host.controller.tier3PauseDelayMs = 60L
+                for (ch in "nihao") {
+                    host.controller.enqueueKey(LayoutAction(LayoutActionKind.CODE, ch.toString()))
+                }
+            }
+            host.awaitIdle()
+            host.tapControl(ControlKey.DELETE)
+            Thread.sleep(220L)
+            host.awaitIdle()
+            assertTrue(
+                "Backspace must never schedule librime Tier-3 trigger while native songyan_ime is active",
+                backend.properties.isEmpty(),
+            )
         }
 
     private companion object {

@@ -1,6 +1,7 @@
 package app.songyan.ime.keyboard.glide
 
 import app.songyan.ime.keyboard.engine.KeyboardSchemaDescriptor
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 
 /**
  * The four canonical input methods of the dedicated `songyan-pinyin` scheme package supported by
@@ -23,6 +24,16 @@ enum class SongyanGlideProfile(
         /** True only when the active deployed scheme package is `songyan-pinyin`. */
         fun isSongyanPinyinPackage(availableSchemas: List<KeyboardSchemaDescriptor>): Boolean =
             availableSchemas.any { it.id == PACKAGE_PRIMARY_SCHEMA_ID }
+
+        /**
+         * 9-key folds 3-4 letters onto each digit key, so a single glide trajectory cannot
+         * distinguish same-key repeats (e.g. `sha` 742 vs `shi a` 7442) and cannot target exact T9
+         * digit lengths. Switching 9-key to its 26-key English page remains eligible.
+         */
+        fun supportsLayout(
+            layout: KeyboardLayoutKind,
+            isEnglishMode: Boolean,
+        ): Boolean = isEnglishMode || layout != KeyboardLayoutKind.PHONE9
     }
 }
 

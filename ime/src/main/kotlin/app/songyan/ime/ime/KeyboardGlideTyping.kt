@@ -46,6 +46,7 @@ internal fun KeyboardController.syncGlideAvailability() {
         glideTypingPref &&
             isGlideFieldAllowed(policy) &&
             isSongyanPinyinSession(active) &&
+            SongyanGlideProfile.supportsLayout(layoutKind, isEnglishMode = englishInput) &&
             (englishInput || profile != null)
     if (allowed) GlideDecoders.prewarm(scope, profile)
     keyboard.glideTypingEnabled = allowed
@@ -249,7 +250,9 @@ internal fun KeyboardController.handleGlideUpdate(
         scope.launch {
             val active = session.takeIf { ready } ?: return@launch
             if (!isGlideFieldAllowed(policy) || !isSongyanPinyinSession(active)) return@launch
-            if (active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode) {
+            val isEnglish = active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode
+            if (!SongyanGlideProfile.supportsLayout(layoutKind, isEnglishMode = isEnglish)) return@launch
+            if (isEnglish) {
                 if (policy.suppressesPrediction) return@launch
                 val words = decodeEnglish(points, keyCenters, englishGlideContext(), EnglishSuggestionShaping.LIMIT)
                 if (!current() || words.isEmpty()) return@launch
@@ -323,7 +326,9 @@ internal fun KeyboardController.handleGlideFinish(
             if (retired || generation != expectedGeneration) return@enqueue
             val active = session.takeIf { ready } ?: return@enqueue
             if (!isGlideFieldAllowed(policy) || !isSongyanPinyinSession(active)) return@enqueue
-            if (active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode) {
+            val isEnglish = active.mode == InputMode.ENGLISH || active.snapshot.isAsciiMode
+            if (!SongyanGlideProfile.supportsLayout(layoutKind, isEnglishMode = isEnglish)) return@enqueue
+            if (isEnglish) {
                 val words = decodeEnglish(points, keyCenters, englishGlideContext(), EnglishSuggestionShaping.LIMIT + 1)
                 if (retired || generation != expectedGeneration) return@enqueue
                 if (words.isEmpty()) {

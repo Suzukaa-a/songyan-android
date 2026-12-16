@@ -86,7 +86,6 @@ object GlideGeometry {
             var distinctPositions = 0
             var lastX = Float.NaN
             var lastY = Float.NaN
-            val maxLetters = (limit * 2).coerceAtMost(10)
             for ((k, d) in hits) {
                 val samePos =
                     !lastX.isNaN() &&
@@ -98,7 +97,6 @@ object GlideGeometry {
                     lastX = k.x
                     lastY = k.y
                 }
-                if (result.size >= maxLetters) break
                 result.add(k.ch to d)
             }
             return result

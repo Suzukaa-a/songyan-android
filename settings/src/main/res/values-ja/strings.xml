@@ -167,7 +167,7 @@
     <string name="options_commit_undo_title">確定後の取り消し</string>
     <string name="options_commit_undo_body">中国語の確定後に取り消しボタンを短時間表示し、タップで入力し直せます。</string>
     <string name="options_glide_typing_title">スライド入力</string>
-    <string name="options_glide_typing_body">キーボード上で文字をなぞって入力します。オンにすると「スライドでカーソルを移動」がオフになります。</string>
+    <string name="options_glide_typing_body">キーボード上で文字をなぞって入力します（9キー非対応）。オンにすると「スライドでカーソルを移動」がオフになります。</string>
     <string name="search_keywords_glide">スライド なぞり ジェスチャー swipe glide</string>
     <string name="options_large_screen_title">大画面と分割</string>
     <string name="options_large_screen_subtitle">タブレット・折りたたみ端末での位置・分割・左右の余白</string>

@@ -2,6 +2,7 @@ package app.songyan.ime.ime
 
 import app.songyan.ime.keyboard.engine.KeyboardSchemaDescriptor
 import app.songyan.ime.keyboard.glide.SongyanGlideProfile
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -251,5 +252,15 @@ class GlideArbitrationTest {
         assertFalse(GlideArbitration.entersSecondLetter('o', 'l', 'o'))
         assertFalse(GlideArbitration.entersSecondLetter('o', 'l', 'l'))
         assertTrue(GlideArbitration.entersSecondLetter('o', 'l', 'v'))
+    }
+
+    @Test
+    fun phone9DisablesChineseGlideWhileKeepingEnglishAndOtherLayoutsEligible() {
+        assertFalse(SongyanGlideProfile.supportsLayout(KeyboardLayoutKind.PHONE9, isEnglishMode = false))
+        assertTrue(SongyanGlideProfile.supportsLayout(KeyboardLayoutKind.PHONE9, isEnglishMode = true))
+        for (layout in listOf(KeyboardLayoutKind.QWERTY26, KeyboardLayoutKind.MERGED18, KeyboardLayoutKind.MERGED14)) {
+            assertTrue(SongyanGlideProfile.supportsLayout(layout, isEnglishMode = false))
+            assertTrue(SongyanGlideProfile.supportsLayout(layout, isEnglishMode = true))
+        }
     }
 }

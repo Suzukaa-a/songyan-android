@@ -1115,11 +1115,12 @@ internal fun KeyboardView.fadeOut(
 }
 
 /**
- * Glide typing is layout-agnostic and works on any letter page (26-key, 14-key, 18-key, 9-key,
- * and custom layouts), excluding kana-12 and 123/symbol pages.
+ * Glide typing works on non-9-key letter pages (26-key, 18-key, 14-key, custom letter layouts,
+ * and the 26-key English page of 9-key), excluding the 9-key shell, kana-12, and 123/symbol pages.
  */
 internal fun KeyboardView.isGlideSurfaceEligible(): Boolean =
     kana12 == null &&
+        shell == null &&
         (faces.page == null || faces.page == KeyboardPageKind.ENGLISH)
 
 /** Returns all lowercase glide letters (`a`..`z` or `;` for MSPY `ing`) hosted by [slot]. */
@@ -1133,29 +1134,18 @@ internal fun KeyboardView.glideLettersOfSlot(slot: Int): List<Char> {
 }
 
 private fun readGlideLetters(key: LayoutKey): List<Char> {
+    val action = key.action
+    val value = action.value
+    if (action.type == LayoutActionKind.CODE && value != null && value.length == 1 && value[0] in '2'..'9') {
+        return emptyList()
+    }
     val explicitCodes = key.codes
     if (!explicitCodes.isNullOrEmpty()) {
         val letters = explicitCodes.map { it.lowercaseChar() }.filter { it in 'a'..'z' || it == ';' }.distinct()
         if (letters.isNotEmpty()) return letters
     }
-    val action = key.action
     if (action.type != LayoutActionKind.CODE && action.type != LayoutActionKind.LITERAL) return emptyList()
-    val value = action.value ?: return emptyList()
-    if (action.type == LayoutActionKind.CODE && value.length == 1 && value[0] in '2'..'9') {
-        val t9 =
-            when (value[0]) {
-                '2' -> "abc"
-                '3' -> "def"
-                '4' -> "ghi"
-                '5' -> "jkl"
-                '6' -> "mno"
-                '7' -> "pqrs"
-                '8' -> "tuv"
-                '9' -> "wxyz"
-                else -> ""
-            }
-        if (t9.isNotEmpty()) return t9.toList()
-    }
+    if (value == null) return emptyList()
     if (value.length == 1) {
         val ch = value[0].lowercaseChar()
         if (ch in 'a'..'z' || ch == ';') {

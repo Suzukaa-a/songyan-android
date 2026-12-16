@@ -229,4 +229,23 @@ class GlideDecoderTest {
         pinyin.decode(swipePath("qwpzm"), qwerty, isCancelled = { ++polls > 3 })
         assertEquals("the decoder stops at the first poll after cancellation", 4, polls)
     }
+
+    @Test
+    fun nearbyKeysKeepsEveryLetterOnMergedPhysicalKeysWithinLimit() {
+        val groups =
+            listOf(
+                Triple("abc", 0f, 0f),
+                Triple("def", 100f, 0f),
+                Triple("ghi", 200f, 0f),
+                Triple("jkl", 0f, 100f),
+                Triple("mno", 100f, 100f),
+            )
+        val centers =
+            groups.flatMap { (letters, x, y) ->
+                letters.map { ch -> GlideKeyCenter(ch = ch, x = x, y = y, width = 100f, height = 100f) }
+            }
+        val keyMap = GlideGeometry.KeyMap(centers)
+        val nearby = keyMap.nearbyKeys(100f, 0f, maxDistKeys = 1.5f, limit = 4)
+        assertEquals("abcdefghimno".toSet(), nearby.map { it.first }.toSet())
+    }
 }

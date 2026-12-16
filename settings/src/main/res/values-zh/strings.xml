@@ -168,7 +168,7 @@
     <string name="options_commit_undo_title">上屏后提示撤销</string>
     <string name="options_commit_undo_body">中文上屏后短暂显示撤销按钮，点按可恢复刚才的拼音重选。</string>
     <string name="options_glide_typing_title">滑行输入</string>
-    <string name="options_glide_typing_body">在键盘上连滑字母打字。开启后会关闭「横滑移动光标」。</string>
+    <string name="options_glide_typing_body">在键盘上连滑字母打字（不支持 9 键）。开启后会关闭「横滑移动光标」。</string>
     <string name="search_keywords_glide">滑行 滑动 手势 连续输入 swipe glide</string>
     <string name="options_large_screen_title">大屏与拆分</string>
     <string name="options_large_screen_subtitle">平板与折叠屏的键盘位置、拆分方式与两侧留白</string>

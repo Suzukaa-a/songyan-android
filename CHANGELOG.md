@@ -21,6 +21,7 @@
 
 ### 改进
 
+- 「键盘外观」新增应用内「编辑当前外观」页面，可直接调整浅色/深色配色、纯色或渐变背景、按键圆角/描边/阴影、内缩间距与字号字重并实时预览；同时移除「在网页上编辑外观」入口，保留外观文件与剪贴板 JSON 导入导出。
 - 滑行输入末尾冲出字母区（如划到换行、空格或屏幕边缘抬手）时不再丢失整笔输入或被末尾轨迹拖偏，同时减少短划起步时误闪长词。
 - 松烟拼音纠错新增全拼末位 `-ian`/`-ain` 换位（如 `jintain` →「今天」）与自然码、微软双拼支持；英文模式拼错单词时，候选栏会补充相近拼写建议供点按替换。
 - 使用松烟拼音时，即使未开启语言模型，在 26 键打字误触相邻按键（如把「比如」`bi ru` 按成 `bi eu`）也能结合按键落点自动纠错，不影响正常拼写与中英混输。
@@ -32,7 +33,7 @@
 - 错键纠正现与语言模型整句重排衔接，改善 `t` 与 `y` 等邻键误触后的候选表现；退格后也会继续启用语言模型重排。
 - 松烟拼音打字更快，长句时尤其明显；邻近按键打错时的纠正更准确，选中纠正后的词不再把打错的拼音记进用户词库。
 - 「输入选项」中的「底部留白」上限提高至 96 dp。
-- 滑行输入不再限制 26 键，14 键、18 键、9 键与自定义字母布局均可使用，支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
+- 滑行输入不再限制 26 键，14 键、18 键与自定义字母布局均可使用（9 键中文不支持，切出的 26 键英文页仍支持），支持边滑边出候选并放宽轨迹容差，改为单次提交减少快速连滑时的候选卡顿。
 - 在键盘快捷设置里点按「键盘高度」，现在可直接在键盘本体顶部上下拖动实时缩放高度。
 - 滑行输入不再自动上屏，改为连续拼写并支持按退格键逐笔撤销。
 - 「输入选项」的键盘高度改为 80%–125% 连续调节，支持实时拖动预览，快捷设置中调整也会立即生效。
@@ -55,6 +56,8 @@
 
 ### 修复
 
+- 修复「词库」中更新「松烟拼音热词库」时在 Android 13 及以上设备上始终提示「热词库签名校验未通过」的问题。
+- 修复使用特大字号或较窄候选内边距时，候选栏首位高亮胶囊无法贴合字体高度与宽度的问题。
 - 修复自定义折叠布局（如复制并编辑的 14 键或自定义合并 9 键）搭配内置输入方案时一直卡在「正在准备…」的问题；修复低键盘高度下角标与双拼提示拥挤的问题，并支持「粘贴外观 JSON」自动去除代码块包裹且导入失败时保留编辑内容。
 - 修复 9 键选定拼音或连打时偶发吞候选、少字的问题。
 - 修复复制并自定义多编码布局（如 14 键副本）后在「我的键盘」里一直卡在「正在准备…」的问题。
@@ -104,6 +107,7 @@
 
 ### Improved
 
+- Added an in-app "Edit current appearance" screen in Keyboard appearance with live preview for light/dark colors, solid or gradient backgrounds, key corner radius/border/shadow, insets, and text size/weight, replacing the "Edit appearance on the web" link while keeping JSON file and clipboard import/export.
 - Glide typing no longer drops or skews the stroke when your finger overshoots past the letter keys onto Return, Space, or the screen edge, and short initial drags are less likely to flash unrelated long words.
 - Expanded Songyan Pinyin typo correction with trailing `-ian`/`-ain` transposition repair (such as `jintain` → "今天") and Ziranma and Microsoft Shuangpin support; in English mode, mistyped words now surface close spelling suggestions to tap and replace.
 - With Songyan Pinyin, neighboring-key typos on 26-key layouts (such as typing `bi eu` for `bi ru`) are now corrected using touch position even when the language model is off, without affecting normal spelling or mixed English input.
@@ -115,7 +119,7 @@
 - Unified broken-keystroke typo repair with language-model sentence scoring (including `t`/`y` slips) and kept language-model reranking active after Backspace.
 - Typing with Songyan Pinyin is faster, especially in long sentences; corrections for neighboring-key typos are more accurate, and picking a corrected word no longer saves the mistyped spelling to your user dictionary.
 - Raised the maximum "Bottom gap" limit in Input options to 96 dp.
-- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-, 9-key, and custom letter layouts), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
+- Glide typing is no longer limited to 26-key layouts (now works on 14-, 18-key, custom letter layouts, and the 26-key English page of 9-key; 9-key Chinese stays tap-only), shows live candidates while sliding with more forgiving path tolerance, and feeds strokes atomically to avoid candidate stutter with the on-device language model.
 - Tapping "Keyboard height" in Quick Settings now lets you drag directly on the real keyboard to resize it live in place.
 - Glide typing no longer auto-commits; consecutive strokes stay in composition and Backspace undoes one stroke at a time.
 - Replaced the 3 fixed keyboard height presets in Input options with a continuous 80%–125% control and a live draggable preview; changes in Quick Settings also apply immediately.
@@ -138,6 +142,8 @@
 
 ### Fixed
 
+- Fixed updating the Songyan Pinyin hotwords dictionary in Dictionaries always failing with a signature check error on Android 13 and newer devices.
+- Fixed the highlighted first-candidate capsule failing to fit extra-large candidate fonts or narrow cell padding in the candidate bar.
 - Fixed custom folded layouts (such as duplicated/edited 14-key or merged 9-key layouts) getting stuck on "Preparing…" with built-in input schemes, prevented keycap labels and corner/Shuangpin hints from crowding at 60% keyboard height, and updated "Paste appearance JSON" to unwrap fenced JSON snippets and preserve the text on import failure.
 - Fixed 9-key layouts occasionally swallowing candidates or dropping characters after selecting a syllable or during continuous typing.
 - Fixed duplicated or custom multi-code layouts (such as a 14-key copy) getting stuck on "Preparing…" in My Keyboards.

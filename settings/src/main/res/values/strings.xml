@@ -168,7 +168,7 @@
     <string name="options_commit_undo_title">Post-commit undo</string>
     <string name="options_commit_undo_body">Briefly show an Undo button after committing Chinese text to restore its pinyin.</string>
     <string name="options_glide_typing_title">Glide typing</string>
-    <string name="options_glide_typing_body">Slide across letters to type. Turns off cursor swipe.</string>
+    <string name="options_glide_typing_body">Slide across letters to type (not available on 9-key). Turns off cursor swipe.</string>
     <string name="search_keywords_glide">swipe slide gesture glide</string>
     <string name="options_large_screen_title">Large screens &amp; split</string>
     <string name="options_large_screen_subtitle">Position, split keyboard, and side margins on tablets and foldables</string>

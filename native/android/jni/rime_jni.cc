@@ -907,7 +907,8 @@ ENTRY jboolean JNI_FN(nativeLmLoadModel)(JNIEnv* env, jclass, jstring path) {
 #ifdef RB_WITH_SONGYAN_LM
   ScopedString p(env, path);
   if (p.c_str() == nullptr) return JNI_FALSE;
-  return sylm_rime_load_model(p.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
+  // Go through rb_lm_load_model so active native songyan_ime sessions auto-reattach.
+  return rb_lm_load_model(p.c_str()) != 0 ? JNI_TRUE : JNI_FALSE;
 #else
   (void)env;
   (void)path;
@@ -919,7 +920,8 @@ ENTRY jboolean JNI_FN(nativeLmLoadModel)(JNIEnv* env, jclass, jstring path) {
 ENTRY void JNI_FN(nativeLmUnloadModel)(JNIEnv*, jclass) {
   SONGYAN_JNI_TRY
 #ifdef RB_WITH_SONGYAN_LM
-  sylm_rime_unload_model();
+  // Go through rb_lm_unload_model so active native songyan_ime sessions detach before unload.
+  rb_lm_unload_model();
 #endif
   SONGYAN_JNI_CATCH_VOID()
 }
@@ -959,7 +961,7 @@ ENTRY void JNI_FN(nativeLmSetContext)(JNIEnv* env, jclass, jstring text) {
 #ifdef RB_WITH_SONGYAN_LM
   ScopedString ctx(env, text);
   if (ctx.c_str() != nullptr) {
-    sylm_rime_set_context(ctx.c_str(), std::strlen(ctx.c_str()));
+    rb_lm_set_context(ctx.c_str(), std::strlen(ctx.c_str()));
   }
 #else
   (void)env;
@@ -1021,4 +1023,488 @@ ENTRY void JNI_FN(nativeLmUnloadGrammar)(JNIEnv*, jclass) {
   sylm_rime_unload_grammar();
 #endif
   SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jboolean JNI_FN(nativeLmMountPack)(JNIEnv* env, jclass, jstring path) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  ScopedString p(env, path);
+  if (p.c_str() == nullptr) return JNI_FALSE;
+  return sylm_rime_mount_pack(p.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)env;
+  (void)path;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeLmUnmountPack)(JNIEnv* env, jclass, jstring pack_name) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  ScopedString name(env, pack_name);
+  if (name.c_str() == nullptr) return JNI_FALSE;
+  return sylm_rime_unmount_pack(name.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)env;
+  (void)pack_name;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeLmSetAllowedPacks)(JNIEnv* env, jclass, jobjectArray pack_names) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  if (pack_names == nullptr) {
+    return sylm_rime_set_allowed_packs(nullptr, 0) == 0 ? JNI_TRUE : JNI_FALSE;
+  }
+  const jsize count = env->GetArrayLength(pack_names);
+  if (count <= 0) {
+    return sylm_rime_set_allowed_packs(nullptr, 0) == 0 ? JNI_TRUE : JNI_FALSE;
+  }
+  std::vector<std::string> names;
+  names.reserve(static_cast<size_t>(count));
+  for (jsize i = 0; i < count; ++i) {
+    auto elem = static_cast<jstring>(env->GetObjectArrayElement(pack_names, i));
+    if (elem == nullptr) continue;
+    ScopedString s(env, elem);
+    env->DeleteLocalRef(elem);
+    if (s.c_str() != nullptr && s.c_str()[0] != '\0') {
+      names.emplace_back(s.c_str());
+    }
+  }
+  std::vector<const char*> ptrs;
+  ptrs.reserve(names.size());
+  for (const auto& name : names) {
+    ptrs.push_back(name.c_str());
+  }
+  return sylm_rime_set_allowed_packs(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size()) == 0
+             ? JNI_TRUE
+             : JNI_FALSE;
+#else
+  (void)env;
+  (void)pack_names;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+// Header-only model inspection crossing, decoded by RimeNative.decodeModelInspect.
+//   longs (11): 0 formatVersion, 1 capabilities, 2 fileBytes, 3 estActiveRamBytes, 4 vocabSize,
+//               5 dModel, 6 nLayers, 7 nHeads, 8 nKvHeads, 9 qatBits, 10 numEmbeddedPacks
+//   strings (3): 0 formatMagic, 1 tierOrPackName, 2 archHashHex (empty for legacy SYLM)
+ENTRY jobjectArray JNI_FN(nativeLmInspectFile)(JNIEnv* env, jclass, jstring path,
+                                               jlongArray longs) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  constexpr jsize kInspectLongs = 11;
+  if (longs == nullptr || env->GetArrayLength(longs) < kInspectLongs) return nullptr;
+  ScopedString p(env, path);
+  if (p.c_str() == nullptr || p.c_str()[0] == '\0') return nullptr;
+  syv10_base_info_t info{};
+  if (sylm_rime_inspect_file(p.c_str(), &info) != 0) return nullptr;
+
+  const jlong numeric[kInspectLongs] = {
+      static_cast<jlong>(info.format_version),
+      static_cast<jlong>(info.capabilities),
+      static_cast<jlong>(info.file_bytes),
+      static_cast<jlong>(info.est_active_ram_bytes),
+      static_cast<jlong>(info.vocab_size),
+      static_cast<jlong>(info.d_model),
+      static_cast<jlong>(info.n_layers),
+      static_cast<jlong>(info.n_heads),
+      static_cast<jlong>(info.n_kv_heads),
+      static_cast<jlong>(info.qat_bits),
+      static_cast<jlong>(info.num_embedded_packs),
+  };
+  env->SetLongArrayRegion(longs, 0, kInspectLongs, numeric);
+  if (env->ExceptionCheck()) return nullptr;
+
+  std::string magic(info.format_magic, sizeof(info.format_magic));
+  size_t tier_len = 0;
+  while (tier_len < sizeof(info.tier) && info.tier[tier_len] != '\0') ++tier_len;
+  std::string tier(info.tier, tier_len);
+
+  bool has_hash = false;
+  for (uint8_t b : info.arch_hash) {
+    if (b != 0) {
+      has_hash = true;
+      break;
+    }
+  }
+  std::string hash_hex;
+  if (has_hash) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    hash_hex.reserve(64);
+    for (uint8_t b : info.arch_hash) {
+      hash_hex.push_back(kHex[b >> 4]);
+      hash_hex.push_back(kHex[b & 0x0F]);
+    }
+  }
+  return ToJavaStringArray(env, {magic, tier, hash_hex});
+#else
+  (void)env;
+  (void)path;
+  (void)longs;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
+// ---- SongyanIME (native C++20 two-stage decoder middleware) ----------------
+
+namespace {
+
+#ifdef RB_WITH_SONGYAN_IME
+jobjectArray MarshalNativeImeSnapshot(JNIEnv* env,
+                                      rb_ime_snapshot* snap,
+                                      jlongArray out_header,
+                                      jintArray out_cand_ints,
+                                      jintArray out_rail_ints) {
+  constexpr jsize kHeaderLen = 9;
+  if (snap == nullptr || out_header == nullptr || env->GetArrayLength(out_header) < kHeaderLen) {
+    return nullptr;
+  }
+  const jsize cand_cap = out_cand_ints != nullptr ? env->GetArrayLength(out_cand_ints) / 4 : 0;
+  const jsize rail_cap = out_rail_ints != nullptr ? env->GetArrayLength(out_rail_ints) / 4 : 0;
+
+  const size_t cand_count = std::min(snap->candidate_count, static_cast<size_t>(std::max(0, cand_cap)));
+  const size_t locked_count =
+      std::min(snap->rail_locked_count, static_cast<size_t>(std::max(0, rail_cap)));
+  const size_t rem_rail =
+      static_cast<size_t>(std::max(0, rail_cap)) > locked_count
+          ? static_cast<size_t>(std::max(0, rail_cap)) - locked_count
+          : 0;
+  const size_t option_count = std::min(snap->rail_options_count, rem_rail);
+
+  const jlong header[kHeaderLen] = {
+      static_cast<jlong>(snap->generation),
+      static_cast<jlong>(snap->lm_rescored != 0 ? 1 : 0),
+      static_cast<jlong>(snap->cursor_pos),
+      static_cast<jlong>(snap->allowed_packs),
+      static_cast<jlong>(snap->has_more != 0 ? 1 : 0),
+      static_cast<jlong>(snap->total_loaded),
+      static_cast<jlong>(cand_count),
+      static_cast<jlong>(locked_count),
+      static_cast<jlong>(option_count),
+  };
+  env->SetLongArrayRegion(out_header, 0, kHeaderLen, header);
+  if (env->ExceptionCheck()) return nullptr;
+
+  if (cand_count > 0 && out_cand_ints != nullptr) {
+    std::vector<jint> cints(cand_count * 4);
+    for (size_t i = 0; i < cand_count; ++i) {
+      const rb_ime_candidate& c = snap->candidates[i];
+      int32_t flags = 0;
+      if (c.is_sentence) flags |= 1 << 0;
+      if (c.is_english) flags |= 1 << 1;
+      if (c.is_csw) flags |= 1 << 2;
+      if (c.is_user_word) flags |= 1 << 3;
+      if (c.is_typo_repaired) flags |= 1 << 4;
+      int32_t score_bits = 0;
+      std::memcpy(&score_bits, &c.score, sizeof(score_bits));
+      cints[i * 4 + 0] = static_cast<jint>(c.span_start);
+      cints[i * 4 + 1] = static_cast<jint>(c.span_end);
+      cints[i * 4 + 2] = static_cast<jint>(flags);
+      cints[i * 4 + 3] = static_cast<jint>(score_bits);
+    }
+    env->SetIntArrayRegion(out_cand_ints, 0, static_cast<jsize>(cints.size()), cints.data());
+    if (env->ExceptionCheck()) return nullptr;
+  }
+
+  const size_t total_rail = locked_count + option_count;
+  if (total_rail > 0 && out_rail_ints != nullptr) {
+    std::vector<jint> rints(total_rail * 4);
+    size_t idx = 0;
+    for (size_t i = 0; i < locked_count; ++i, ++idx) {
+      const rb_ime_rail_item& r = snap->rail_locked[i];
+      int32_t flags = (r.is_exact ? 1 : 0) | (r.is_fuzzy ? 2 : 0);
+      rints[idx * 4 + 0] = static_cast<jint>(r.syllable_id);
+      rints[idx * 4 + 1] = static_cast<jint>(r.span_start);
+      rints[idx * 4 + 2] = static_cast<jint>(r.span_end);
+      rints[idx * 4 + 3] = static_cast<jint>(flags);
+    }
+    for (size_t i = 0; i < option_count; ++i, ++idx) {
+      const rb_ime_rail_item& r = snap->rail_options[i];
+      int32_t flags = (r.is_exact ? 1 : 0) | (r.is_fuzzy ? 2 : 0);
+      rints[idx * 4 + 0] = static_cast<jint>(r.syllable_id);
+      rints[idx * 4 + 1] = static_cast<jint>(r.span_start);
+      rints[idx * 4 + 2] = static_cast<jint>(r.span_end);
+      rints[idx * 4 + 3] = static_cast<jint>(flags);
+    }
+    env->SetIntArrayRegion(out_rail_ints, 0, static_cast<jsize>(rints.size()), rints.data());
+    if (env->ExceptionCheck()) return nullptr;
+  }
+
+  std::vector<std::string> strings;
+  strings.reserve(4 + cand_count * 2 + total_rail);
+  strings.emplace_back(snap->preedit != nullptr ? snap->preedit : "");
+  strings.emplace_back(snap->committed_prefix != nullptr ? snap->committed_prefix : "");
+  strings.emplace_back(snap->raw_input != nullptr ? snap->raw_input : "");
+  strings.emplace_back(snap->commit_text != nullptr ? snap->commit_text : "");
+  for (size_t i = 0; i < cand_count; ++i) {
+    const rb_ime_candidate& c = snap->candidates[i];
+    strings.emplace_back(c.text != nullptr ? c.text : "");
+    strings.emplace_back(c.canonical_syllables != nullptr ? c.canonical_syllables : "");
+  }
+  for (size_t i = 0; i < locked_count; ++i) {
+    const rb_ime_rail_item& r = snap->rail_locked[i];
+    strings.emplace_back(r.spelling != nullptr ? r.spelling : "");
+  }
+  for (size_t i = 0; i < option_count; ++i) {
+    const rb_ime_rail_item& r = snap->rail_options[i];
+    strings.emplace_back(r.spelling != nullptr ? r.spelling : "");
+  }
+  return ToJavaStringArray(env, strings);
+}
+#endif
+
+}  // namespace
+
+ENTRY jboolean JNI_FN(nativeImeBindSession)(JNIEnv*, jclass, jlong session, jboolean is_t9_layout) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_bind_session(SESSION_ID(session), is_t9_layout == JNI_TRUE ? 1 : 0) != 0 ? JNI_TRUE
+                                                                                          : JNI_FALSE;
+#else
+  (void)session;
+  (void)is_t9_layout;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeImeIsActive)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_is_active(SESSION_ID(session)) != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)session;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jlong JNI_FN(nativeImeCurrentGeneration)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return static_cast<jlong>(rb_ime_current_generation(SESSION_ID(session)));
+#else
+  (void)session;
+  return 0;
+#endif
+  SONGYAN_JNI_CATCH(0)
+}
+
+ENTRY jlong JNI_FN(nativeImeBumpGenerationHint)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return static_cast<jlong>(rb_ime_bump_generation_hint(SESSION_ID(session)));
+#else
+  (void)session;
+  return 0;
+#endif
+  SONGYAN_JNI_CATCH(0)
+}
+
+ENTRY jboolean JNI_FN(nativeImeProcessKey)(JNIEnv*, jclass, jlong session, jbyte ch, jfloat dx,
+                                           jfloat dy) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_process_key(SESSION_ID(session), static_cast<char>(ch), dx, dy) != 0 ? JNI_TRUE
+                                                                                      : JNI_FALSE;
+#else
+  (void)session;
+  (void)ch;
+  (void)dx;
+  (void)dy;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeImeBackspace)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_backspace(SESSION_ID(session)) != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)session;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY void JNI_FN(nativeImeClear)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_clear(SESSION_ID(session));
+#else
+  (void)session;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jboolean JNI_FN(nativeImeLockSyllable)(JNIEnv* env, jclass, jlong session, jstring spelling,
+                                             jint span_start, jint span_end) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  if (span_start < 0 || span_end < span_start || span_end > 65535) return JNI_FALSE;
+  ScopedString sp(env, spelling);
+  if (sp.c_str() == nullptr) return JNI_FALSE;
+  return rb_ime_lock_syllable(SESSION_ID(session), sp.c_str(), static_cast<uint16_t>(span_start),
+                              static_cast<uint16_t>(span_end)) != 0
+             ? JNI_TRUE
+             : JNI_FALSE;
+#else
+  (void)env;
+  (void)session;
+  (void)spelling;
+  (void)span_start;
+  (void)span_end;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeImeUnlockLast)(JNIEnv*, jclass, jlong session) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  return rb_ime_unlock_last(SESSION_ID(session)) != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)session;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY jboolean JNI_FN(nativeImeSelectCandidate)(JNIEnv*, jclass, jlong session,
+                                                jint candidate_index) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  if (candidate_index < 0) return JNI_FALSE;
+  return rb_ime_select_candidate(SESSION_ID(session), static_cast<size_t>(candidate_index)) != 0
+             ? JNI_TRUE
+             : JNI_FALSE;
+#else
+  (void)session;
+  (void)candidate_index;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
+ENTRY void JNI_FN(nativeImeSetPrivacy)(JNIEnv*, jclass, jlong session, jboolean enabled) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_set_privacy(SESSION_ID(session), enabled == JNI_TRUE ? 1 : 0);
+#else
+  (void)session;
+  (void)enabled;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY void JNI_FN(nativeImeSetContextLeft)(JNIEnv* env, jclass, jlong session,
+                                           jstring context_left) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  ScopedString ctx(env, context_left);
+  rb_ime_set_context_left(SESSION_ID(session), ctx.c_str() != nullptr ? ctx.c_str() : "");
+#else
+  (void)env;
+  (void)session;
+  (void)context_left;
+#endif
+  SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jobjectArray JNI_FN(nativeImeGetSnapshotFast)(JNIEnv* env, jclass, jlong session, jint offset,
+                                                    jint limit, jlongArray out_header,
+                                                    jintArray out_cand_ints,
+                                                    jintArray out_rail_ints) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_snapshot snap{};
+  const size_t safe_offset = static_cast<size_t>(std::max(0, static_cast<int>(offset)));
+  const size_t safe_limit = static_cast<size_t>(std::max(1, static_cast<int>(limit)));
+  if (rb_ime_get_snapshot_fast(SESSION_ID(session), safe_offset, safe_limit, &snap) == 0) {
+    return nullptr;
+  }
+  try {
+    jobjectArray result =
+        MarshalNativeImeSnapshot(env, &snap, out_header, out_cand_ints, out_rail_ints);
+    rb_ime_snapshot_free(&snap);
+    return result;
+  } catch (...) {
+    rb_ime_snapshot_free(&snap);
+    throw;
+  }
+#else
+  (void)env;
+  (void)session;
+  (void)offset;
+  (void)limit;
+  (void)out_header;
+  (void)out_cand_ints;
+  (void)out_rail_ints;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
+ENTRY jobjectArray JNI_FN(nativeImeRescoreIfCurrent)(JNIEnv* env, jclass, jlong session,
+                                                     jlong expected_generation, jint offset,
+                                                     jint limit, jlongArray out_header,
+                                                     jintArray out_cand_ints,
+                                                     jintArray out_rail_ints) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_snapshot snap{};
+  const size_t safe_offset = static_cast<size_t>(std::max(0, static_cast<int>(offset)));
+  const size_t safe_limit = static_cast<size_t>(std::max(1, static_cast<int>(limit)));
+  if (rb_ime_rescore_if_current(SESSION_ID(session), static_cast<uint64_t>(expected_generation),
+                                safe_offset, safe_limit, &snap) == 0) {
+    return nullptr;
+  }
+  try {
+    jobjectArray result =
+        MarshalNativeImeSnapshot(env, &snap, out_header, out_cand_ints, out_rail_ints);
+    rb_ime_snapshot_free(&snap);
+    return result;
+  } catch (...) {
+    rb_ime_snapshot_free(&snap);
+    throw;
+  }
+#else
+  (void)env;
+  (void)session;
+  (void)expected_generation;
+  (void)offset;
+  (void)limit;
+  (void)out_header;
+  (void)out_cand_ints;
+  (void)out_rail_ints;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
+ENTRY jstring JNI_FN(nativeImePredictNext)(JNIEnv* env, jclass, jlong session, jint max_results) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  if (max_results <= 0) return nullptr;
+  char buf[2048];
+  buf[0] = '\0';
+  const int count = rb_ime_predict_next(SESSION_ID(session), static_cast<size_t>(max_results), buf,
+                                        sizeof(buf));
+  if (count <= 0) return nullptr;
+  return NewStringFromUtf8(env, buf);
+#else
+  (void)env;
+  (void)session;
+  (void)max_results;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
 }

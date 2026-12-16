@@ -323,7 +323,7 @@ internal class SongyanPinyinGatewayImpl(
                     if (spec.isGrammar) {
                         EngineFeaturesGatewayImpl.grammarFileName(sha, temp)
                     } else {
-                        EngineFeaturesGatewayImpl.neuralFileName(sha)
+                        EngineFeaturesGatewayImpl.neuralFileName(sha, temp)
                     }
                 val stored = EngineFeatureSettings.StoredFile(storedName, size, sha, spec.fileName)
                 store.lock {

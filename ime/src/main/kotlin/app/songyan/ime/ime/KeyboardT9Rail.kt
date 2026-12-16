@@ -2,6 +2,7 @@ package app.songyan.ime.ime
 
 import app.songyan.ime.candidate.AmbiguitySpellingPicker
 import app.songyan.ime.keyboard.display.ReadingInputCoverage
+import app.songyan.ime.keyboard.engine.AmbiguityLeadingOption
 import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import app.songyan.ime.keyboard.engine.EngineSnapshot
@@ -566,6 +567,72 @@ private fun KeyboardController.flashProblem() {
                 R.string.ime_ambiguity_failed
         }
     candidates.flash(context.getString(text))
+}
+
+/** One selectable syllable chip delivered by the native `songyan_ime` middleware. */
+internal data class NativeRailOption(
+    val spelling: String,
+    val spanStart: Int,
+    val spanEnd: Int,
+)
+
+/**
+ * Populates the 9-key disambiguation rail directly from native `songyan_ime` rail items, bypassing
+ * the 192-candidate [loadReadings] scan when native middleware is active. Returns false when
+ * inactive so the existing librime path stays untouched.
+ */
+internal fun KeyboardController.applyNativeImeRailIfActive(
+    active: InputSession?,
+    rawInput: String,
+    lockedEndByte: Int,
+    options: List<NativeRailOption>,
+    isComposing: Boolean,
+    nativeMiddlewareActive: Boolean,
+    repaint: Boolean = true,
+): Boolean {
+    if (!nativeMiddlewareActive) return false
+    if (page != null || active == null || !isComposing || !railEligible(active)) {
+        clearRail()
+        return true
+    }
+    val revision = active.compositionRevision
+    val rawByteCount = rawInput.toByteArray(Charsets.UTF_8).size
+    val clampedStart = lockedEndByte.coerceIn(0, rawByteCount)
+    val fullOptions = ArrayList<String>(options.size)
+    val leadingOptions = ArrayList<AmbiguityLeadingOption>()
+    val allSpellings = ArrayList<String>(options.size)
+    val seen = HashSet<String>(options.size)
+    for (item in options) {
+        if (item.spelling.isEmpty() || !seen.add(item.spelling)) continue
+        allSpellings.add(item.spelling)
+        val itemEnd = item.spanEnd.coerceIn(clampedStart, rawByteCount)
+        if (itemEnd >= rawByteCount) {
+            fullOptions.add(item.spelling)
+        } else if (itemEnd > clampedStart) {
+            leadingOptions.add(AmbiguityLeadingOption(spelling = item.spelling, spanEnd = itemEnd))
+        }
+    }
+    railRevision = revision
+    readingFilter.reset(revision)
+    if (fullOptions.isEmpty() && leadingOptions.isEmpty()) {
+        ambiguityPicker.clear()
+        railChoices = SpellingRailChoices()
+        if (repaint) render()
+        return true
+    }
+    val report =
+        AmbiguitySpellingsReport(
+            revisionInput = rawInput,
+            segment = clampedStart until rawByteCount,
+            options = fullOptions,
+            allSpellings = allSpellings,
+            lockMode = AmbiguityLockMode.DIRECT_TOKEN,
+            isComplete = true,
+            leadingOptions = leadingOptions,
+        )
+    ambiguityPicker.update(report, revision, isEligible = true)
+    publishRail(active, revision, repaint = repaint)
+    return true
 }
 
 /** The candidate a confirming key commits while a reading is chosen: the first match, else nothing. */

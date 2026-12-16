@@ -393,4 +393,210 @@ internal object RimeNative {
         maxSteps: Int,
         topK: Int,
     ): Array<String?>?
+
+    external fun nativeLmMountPack(path: String): Boolean
+
+    external fun nativeLmUnmountPack(packName: String): Boolean
+
+    external fun nativeLmSetAllowedPacks(packNames: Array<String>?): Boolean
+
+    external fun nativeLmInspectFile(
+        path: String,
+        longs: LongArray,
+    ): Array<String?>?
+
+    const val LM_INSPECT_LONG_COUNT = 11
+
+    fun decodeModelInspect(
+        longs: LongArray,
+        strings: Array<String?>,
+    ): SongyanModelHeaderInfo? {
+        if (longs.size < LM_INSPECT_LONG_COUNT || strings.size < 3) return null
+        val kind = SongyanModelKind.fromMagic(strings[0].orEmpty()) ?: return null
+        val tierOrPack = strings[1].orEmpty().ifEmpty { null }
+        val archHashHex = strings[2].orEmpty().ifEmpty { null }
+        return SongyanModelHeaderInfo(
+            kind = kind,
+            formatVersion = longs[0].toInt(),
+            fileSize = longs[2],
+            declaredFileSize = longs[2],
+            vocabSize = longs[4].toInt(),
+            dModel = longs[5].toInt(),
+            nLayers = longs[6].toInt(),
+            qatBits = longs[9].toInt(),
+            tier = if (kind == SongyanModelKind.V10_PACK) null else tierOrPack,
+            packName = if (kind == SongyanModelKind.V10_PACK) tierOrPack else null,
+            embeddedPacks = emptyList(),
+            archHashHex = archHashHex,
+            capabilities = longs[1].toInt(),
+            estActiveRamBytes = longs[3],
+        )
+    }
+
+    // ---- SongyanIME (native C++20 two-stage decoder middleware) ------------
+
+    external fun nativeImeBindSession(
+        session: Long,
+        isT9Layout: Boolean,
+    ): Boolean
+
+    external fun nativeImeIsActive(session: Long): Boolean
+
+    /** Thread-safe atomic read callable from the main thread without blocking on the engine thread. */
+    external fun nativeImeCurrentGeneration(session: Long): Long
+
+    /** Thread-safe atomic bump callable from the main thread on keydown to cancel in-flight Stage 2. */
+    external fun nativeImeBumpGenerationHint(session: Long): Long
+
+    external fun nativeImeProcessKey(
+        session: Long,
+        ch: Byte,
+        dx: Float,
+        dy: Float,
+    ): Boolean
+
+    external fun nativeImeBackspace(session: Long): Boolean
+
+    external fun nativeImeClear(session: Long)
+
+    external fun nativeImeLockSyllable(
+        session: Long,
+        spelling: String,
+        spanStart: Int,
+        spanEnd: Int,
+    ): Boolean
+
+    external fun nativeImeUnlockLast(session: Long): Boolean
+
+    external fun nativeImeSelectCandidate(
+        session: Long,
+        candidateIndex: Int,
+    ): Boolean
+
+    external fun nativeImeSetPrivacy(
+        session: Long,
+        enabled: Boolean,
+    )
+
+    external fun nativeImeSetContextLeft(
+        session: Long,
+        contextLeft: String,
+    )
+
+    external fun nativeImeGetSnapshotFast(
+        session: Long,
+        offset: Int,
+        limit: Int,
+        outHeader: LongArray,
+        outCandInts: IntArray,
+        outRailInts: IntArray,
+    ): Array<String?>?
+
+    external fun nativeImeRescoreIfCurrent(
+        session: Long,
+        expectedGeneration: Long,
+        offset: Int,
+        limit: Int,
+        outHeader: LongArray,
+        outCandInts: IntArray,
+        outRailInts: IntArray,
+    ): Array<String?>?
+
+    external fun nativeImePredictNext(
+        session: Long,
+        maxResults: Int,
+    ): String?
+
+    const val NATIVE_IME_HEADER_COUNT = 9
+    const val NATIVE_IME_CAND_STRIDE = 4
+    const val NATIVE_IME_RAIL_STRIDE = 4
+    const val NATIVE_IME_MAX_RAIL_ITEMS = 64
+
+    fun decodeNativeImeSnapshot(
+        header: LongArray,
+        candInts: IntArray,
+        railInts: IntArray,
+        strings: Array<String?>,
+    ): NativeImeSnapshot? {
+        if (header.size < NATIVE_IME_HEADER_COUNT || strings.size < 4) return null
+        val candCount =
+            header[6]
+                .toInt()
+                .coerceIn(0, minOf(candInts.size / NATIVE_IME_CAND_STRIDE, maxOf(0, (strings.size - 4) / 2)))
+        val railBaseStrings = 4 + candCount * 2
+        val maxRailFromStrings = maxOf(0, strings.size - railBaseStrings)
+        val maxRailFromInts = railInts.size / NATIVE_IME_RAIL_STRIDE
+        val maxTotalRail = minOf(maxRailFromStrings, maxRailFromInts)
+        val lockedCount = header[7].toInt().coerceIn(0, maxTotalRail)
+        val optionCount = header[8].toInt().coerceIn(0, maxOf(0, maxTotalRail - lockedCount))
+
+        val candidates = ArrayList<NativeImeCandidate>(candCount)
+        for (i in 0 until candCount) {
+            val base = i * NATIVE_IME_CAND_STRIDE
+            val flags = candInts[base + 2]
+            candidates.add(
+                NativeImeCandidate(
+                    text = strings[4 + i * 2].orEmpty(),
+                    canonicalSyllables = strings[4 + i * 2 + 1].orEmpty(),
+                    spanStart = candInts[base],
+                    spanEnd = candInts[base + 1],
+                    score = Float.fromBits(candInts[base + 3]),
+                    isSentence = (flags and (1 shl 0)) != 0,
+                    isEnglish = (flags and (1 shl 1)) != 0,
+                    isCodeSwitched = (flags and (1 shl 2)) != 0,
+                    isUserWord = (flags and (1 shl 3)) != 0,
+                    isTypoRepaired = (flags and (1 shl 4)) != 0,
+                ),
+            )
+        }
+
+        val railLocked = ArrayList<NativeImeRailItem>(lockedCount)
+        for (i in 0 until lockedCount) {
+            val base = i * NATIVE_IME_RAIL_STRIDE
+            val flags = railInts[base + 3]
+            railLocked.add(
+                NativeImeRailItem(
+                    spelling = strings[railBaseStrings + i].orEmpty(),
+                    syllableId = railInts[base],
+                    spanStart = railInts[base + 1],
+                    spanEnd = railInts[base + 2],
+                    isExact = (flags and 1) != 0,
+                    isFuzzy = (flags and 2) != 0,
+                ),
+            )
+        }
+
+        val railOptions = ArrayList<NativeImeRailItem>(optionCount)
+        for (i in 0 until optionCount) {
+            val railIdx = lockedCount + i
+            val base = railIdx * NATIVE_IME_RAIL_STRIDE
+            val flags = railInts[base + 3]
+            railOptions.add(
+                NativeImeRailItem(
+                    spelling = strings[railBaseStrings + railIdx].orEmpty(),
+                    syllableId = railInts[base],
+                    spanStart = railInts[base + 1],
+                    spanEnd = railInts[base + 2],
+                    isExact = (flags and 1) != 0,
+                    isFuzzy = (flags and 2) != 0,
+                ),
+            )
+        }
+
+        return NativeImeSnapshot(
+            generation = header[0],
+            lmRescored = header[1] != 0L,
+            preedit = strings[0].orEmpty(),
+            committedPrefix = strings[1].orEmpty(),
+            rawInput = strings[2].orEmpty(),
+            commitText = strings[3].orEmpty(),
+            cursorPos = header[2].toInt(),
+            allowedPacksMask = header[3].toInt(),
+            hasMore = header[4] != 0L,
+            totalLoaded = header[5].toInt(),
+            candidates = candidates,
+            railLocked = railLocked,
+            railOptions = railOptions,
+        )
+    }
 }

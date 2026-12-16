@@ -357,7 +357,7 @@ class ImeEngineRuntime(
                         schemaId?.let { id ->
                             rimeBackend.encodingAdapters.firstOrNull { it.schemaID == id }?.sourceSchemaID ?: id
                         }
-                    val (neuralFile, sygrFile) =
+                    val (neuralFile, compatiblePacks, sygrFile) =
                         withContext(ioDispatcher) {
                             val store =
                                 app.songyan.ime.storage
@@ -365,15 +365,28 @@ class ImeEngineRuntime(
                             val settings = store.read()
                             val chosenNeural = resolvedSchemaId?.let { settings.neural[it]?.model }
                             val neural = chosenNeural?.let { store.neuralModel(settings, it) }
+                            val packs =
+                                if (neural != null) {
+                                    app.songyan.ime.rime.SongyanModelValidator.discoverCompatibleLanguagePacks(
+                                        baseModelFile = neural,
+                                        directories = listOf(storage.neuralModelsDir, File(generationDir, "resources")),
+                                    )
+                                } else {
+                                    emptyList()
+                                }
                             val chosenGrammar = resolvedSchemaId?.let { settings.grammar[it]?.model }
                             val sygr =
                                 chosenGrammar
                                     ?.takeIf { it.endsWith(".sygr") }
                                     ?.let { store.grammarModel(settings, it) }
-                            neural to sygr
+                            Triple(neural, packs, sygr)
                         }
                     if (neuralFile != null) {
-                        runCatching { rimeBackend.loadNeuralModel(neuralFile) }
+                        val loaded = runCatching { rimeBackend.loadNeuralModel(neuralFile) }.getOrDefault(false)
+                        if (loaded) {
+                            runCatching { rimeBackend.syncLanguagePacks(compatiblePacks) }
+                            runCatching { rimeBackend.setAllowedLanguagePacks(null) }
+                        }
                     } else {
                         runCatching { rimeBackend.unloadNeuralModel() }
                     }

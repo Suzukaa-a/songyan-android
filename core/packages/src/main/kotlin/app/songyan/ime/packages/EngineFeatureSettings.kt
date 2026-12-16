@@ -30,8 +30,10 @@ data class EngineFeatureSettings(
     @SerialName("grammarModels") val grammarModels: List<StoredFile> = emptyList(),
     /** Input method id to its grammar choice; absent keeps what the scheme itself configures. */
     @SerialName("grammar") val grammar: Map<String, GrammarChoice> = emptyMap(),
-    /** Imported neural language models (.sylm). */
+    /** Imported neural language models (.sylm / .sybase). */
     @SerialName("neuralModels") val neuralModels: List<StoredFile> = emptyList(),
+    /** Imported v10 modular language packs (.sypack), mounted automatically for matching .sybase models. */
+    @SerialName("neuralPacks") val neuralPacks: List<StoredFile> = emptyList(),
     /** Input method id to its neural language model choice; absent means off. */
     @SerialName("neural") val neural: Map<String, NeuralChoice> = emptyMap(),
     /** Dedicated app-managed settings for the `songyan-pinyin` scheme package only. */

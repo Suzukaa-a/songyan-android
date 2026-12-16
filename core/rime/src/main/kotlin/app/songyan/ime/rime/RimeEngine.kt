@@ -49,6 +49,9 @@ class RimeEngine private constructor(
     )
 
     internal var engine: Long = 0
+
+    // Volatile mirror so lock-free main-thread generation helpers never wait on the engine thread.
+    @Volatile
     internal var session: Long = 0
 
     /** Read-only lookup session of [wordCompletions]; never the keyboard's own session. */
@@ -998,6 +1001,202 @@ class RimeEngine private constructor(
             RimeNative
                 .nativeLmPredictNext(beamWidth, maxSteps, topK)
                 ?.mapNotNull { it?.takeIf(String::isNotEmpty) }
+                .orEmpty()
+        }
+
+    /**
+     * Mounts a SongyanOmni v10 modular language pack (`.sypack`) onto the active v10 session.
+     * Fails closed on hash mismatch or legacy v9 `.sylm` models.
+     */
+    suspend fun mountLanguagePack(path: File): Boolean =
+        dispatcher.onEngine {
+            RimeNative.nativeLmMountPack(path.absolutePath)
+        }
+
+    /** Unmounts a previously mounted v10 modular language pack by name (e.g. `"yue"`). */
+    suspend fun unmountLanguagePack(packName: String): Boolean =
+        dispatcher.onEngine {
+            if (packName.isEmpty()) return@onEngine false
+            RimeNative.nativeLmUnmountPack(packName)
+        }
+
+    /**
+     * Overrides the allowed v10 language packs (e.g. `listOf("cmn", "en", "yue")`).
+     * Passing null or an empty list clears the host override and restores schema-aware routing.
+     */
+    suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean =
+        dispatcher.onEngine {
+            val filtered = packNames?.filter { it.isNotEmpty() }.orEmpty()
+            RimeNative.nativeLmSetAllowedPacks(if (filtered.isEmpty()) null else filtered.toTypedArray())
+        }
+
+    /**
+     * Inspects a SongyanLM model header (`SYLM`, `SYBS`, `SYPK`, or `SYAS`) via the native engine
+     * without loading model weights. Returns null if the native library is unavailable or invalid.
+     */
+    suspend fun inspectModelFileNative(path: File): SongyanModelHeaderInfo? =
+        dispatcher.onEngine {
+            if (!RimeNative.ensureLoaded()) return@onEngine null
+            val longs = LongArray(RimeNative.LM_INSPECT_LONG_COUNT)
+            val strings = RimeNative.nativeLmInspectFile(path.absolutePath, longs) ?: return@onEngine null
+            RimeNative.decodeModelInspect(longs, strings)
+        }
+
+    /** Pure-JVM header inspection for `SYLM`, `SYBS`, `SYPK`, and `SYAS` files. */
+    fun inspectModelFile(path: File): SongyanModelHeaderInfo? = SongyanModelValidator.inspect(path)
+
+    // ---- SongyanIME (native C++20 two-stage decoder middleware) ------------
+
+    /**
+     * Lock-free atomic read of the active session's native IME generation. Safe to call on the
+     * main thread without waiting on [RimeDispatcher].
+     */
+    fun nativeImeCurrentGeneration(): Long {
+        val sid = session
+        if (sid == 0L || !RimeNative.ensureLoaded()) return 0L
+        return RimeNative.nativeImeCurrentGeneration(sid)
+    }
+
+    /**
+     * Lock-free atomic generation bump callable directly on the main thread on keydown to abort
+     * any in-flight Stage 2 neural rescoring immediately.
+     */
+    fun bumpNativeImeGenerationHint(): Long {
+        val sid = session
+        if (sid == 0L || !RimeNative.ensureLoaded()) return 0L
+        return RimeNative.nativeImeBumpGenerationHint(sid)
+    }
+
+    /**
+     * Binds (or rebinds) the native `songyan_ime` middleware to the active Rime session.
+     * Returns false (fail closed to librime) on non-Songyan schemas.
+     */
+    suspend fun bindNativeImeSession(isT9Layout: Boolean): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeBindSession(session, isT9Layout)
+        }
+
+    suspend fun isNativeImeActive(): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L) return@onEngine false
+            RimeNative.nativeImeIsActive(session)
+        }
+
+    suspend fun nativeImeProcessKey(
+        asciiByte: Byte,
+        dx: Float = 0f,
+        dy: Float = 0f,
+    ): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeProcessKey(session, asciiByte, dx, dy)
+        }
+
+    suspend fun nativeImeBackspace(): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeBackspace(session)
+        }
+
+    suspend fun nativeImeClear() {
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L) return@onEngine
+            RimeNative.nativeImeClear(session)
+        }
+    }
+
+    suspend fun nativeImeLockSyllable(
+        spelling: String,
+        spanStart: Int,
+        spanEnd: Int,
+    ): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeLockSyllable(session, spelling, spanStart, spanEnd)
+        }
+
+    suspend fun nativeImeUnlockLast(): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeUnlockLast(session)
+        }
+
+    suspend fun nativeImeSelectCandidate(index: Int): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired || index < 0) return@onEngine false
+            RimeNative.nativeImeSelectCandidate(session, index)
+        }
+
+    suspend fun setNativeImePrivacy(enabled: Boolean) {
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L) return@onEngine
+            RimeNative.nativeImeSetPrivacy(session, enabled)
+        }
+    }
+
+    suspend fun setNativeImeContextLeft(contextLeft: String) {
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L) return@onEngine
+            RimeNative.nativeImeSetContextLeft(session, contextLeft)
+        }
+    }
+
+    /** Stage 1: Fast lattice + lexicon + UserDB + CSW snapshot (zero neural LM wait). */
+    suspend fun nativeImeSnapshotFast(
+        offset: Int = 0,
+        limit: Int = 24,
+    ): NativeImeSnapshot? =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine null
+            val safeLimit = limit.coerceAtLeast(1)
+            val header = LongArray(RimeNative.NATIVE_IME_HEADER_COUNT)
+            val candInts = IntArray(safeLimit * RimeNative.NATIVE_IME_CAND_STRIDE)
+            val railInts = IntArray(RimeNative.NATIVE_IME_MAX_RAIL_ITEMS * RimeNative.NATIVE_IME_RAIL_STRIDE)
+            val strings =
+                RimeNative.nativeImeGetSnapshotFast(
+                    session,
+                    offset.coerceAtLeast(0),
+                    safeLimit,
+                    header,
+                    candInts,
+                    railInts,
+                ) ?: return@onEngine null
+            RimeNative.decodeNativeImeSnapshot(header, candInts, railInts, strings)
+        }
+
+    /** Stage 2: Generation-guarded neural LM rescore; returns null immediately when stale. */
+    suspend fun nativeImeRescoreIfCurrent(
+        expectedGeneration: Long,
+        offset: Int = 0,
+        limit: Int = 24,
+    ): NativeImeSnapshot? =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine null
+            val safeLimit = limit.coerceAtLeast(1)
+            val header = LongArray(RimeNative.NATIVE_IME_HEADER_COUNT)
+            val candInts = IntArray(safeLimit * RimeNative.NATIVE_IME_CAND_STRIDE)
+            val railInts = IntArray(RimeNative.NATIVE_IME_MAX_RAIL_ITEMS * RimeNative.NATIVE_IME_RAIL_STRIDE)
+            val strings =
+                RimeNative.nativeImeRescoreIfCurrent(
+                    session,
+                    expectedGeneration,
+                    offset.coerceAtLeast(0),
+                    safeLimit,
+                    header,
+                    candInts,
+                    railInts,
+                ) ?: return@onEngine null
+            RimeNative.decodeNativeImeSnapshot(header, candInts, railInts, strings)
+        }
+
+    suspend fun nativeImePredictNext(maxResults: Int = 8): List<String> =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || maxResults <= 0) return@onEngine emptyList()
+            RimeNative
+                .nativeImePredictNext(session, maxResults)
+                ?.split('\n')
+                ?.filter { it.isNotEmpty() }
                 .orEmpty()
         }
 

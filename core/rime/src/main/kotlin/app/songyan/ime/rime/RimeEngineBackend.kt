@@ -26,8 +26,12 @@ import app.songyan.ime.keyboard.engine.ReadingRailRequest
 import app.songyan.ime.keyboard.engine.SchemaKeyProfile
 import app.songyan.ime.keyboard.engine.TextSelection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -509,6 +513,10 @@ class RimeEngineBackend(
 
     override suspend fun shutdown() {
         setPendingKeyCount(0)
+        nativeImeBound = false
+        onNativeImeRescored = null
+        nativeImeScheduler.resetForNewSession()
+        nativeImeScope.cancel()
         runCatching { engine.close() }
     }
 
@@ -542,6 +550,9 @@ class RimeEngineBackend(
         neuralSuppressed = suppressed
         if (suppressed) clearTouchOffsets()
         catchingNonCancellation { engine.setNeuralEnabled(!suppressed) }
+        // Privacy guard in songyan_ime is strictly coupled to noPersonalizedLearning / password
+        // suppression, never to disabling the neural LM in user settings.
+        catchingNonCancellation { engine.setNativeImePrivacy(suppressed) }
         if (!suppressed) {
             engine.setLearningSuppressed(false)
             if (predictionWasOn) {
@@ -797,12 +808,15 @@ class RimeEngineBackend(
         activeTier3OnDemand = enabled
     }
 
+    private val mountedLanguagePacks = LinkedHashMap<String, String>()
+
     suspend fun loadNeuralModel(path: java.io.File): Boolean {
         val targetPath = path.absolutePath
         if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return true
         val ok = catchingNonCancellation { engine.loadNeuralModel(path) }.getOrDefault(false)
         neuralModelLoaded = ok
         loadedNeuralModelPath = if (ok) targetPath else null
+        mountedLanguagePacks.clear()
         if (ok) {
             catchingNonCancellation { engine.setNeuralEnabled(!neuralSuppressed) }
         }
@@ -815,6 +829,7 @@ class RimeEngineBackend(
         catchingNonCancellation { engine.unloadNeuralModel() }
         neuralModelLoaded = false
         loadedNeuralModelPath = null
+        mountedLanguagePacks.clear()
     }
 
     private var songyanGrammarLoaded = false
@@ -843,6 +858,264 @@ class RimeEngineBackend(
 
     suspend fun trimNeuralMemory() {
         catchingNonCancellation { engine.trimNeuralMemory() }
+    }
+
+    suspend fun mountLanguagePack(path: java.io.File): Boolean {
+        if (!neuralModelLoaded) return false
+        val packName = withContext(Dispatchers.IO) { SongyanModelValidator.inspect(path)?.packName }
+        val targetPath = path.absolutePath
+        if (packName != null && mountedLanguagePacks[packName] == targetPath) return true
+        val ok = catchingNonCancellation { engine.mountLanguagePack(path) }.getOrDefault(false)
+        if (ok && packName != null) {
+            mountedLanguagePacks[packName] = targetPath
+        }
+        return ok
+    }
+
+    suspend fun unmountLanguagePack(packName: String): Boolean {
+        if (packName.isEmpty()) return false
+        val ok = catchingNonCancellation { engine.unmountLanguagePack(packName) }.getOrDefault(false)
+        mountedLanguagePacks.remove(packName)
+        return ok
+    }
+
+    /**
+     * Synchronizes mounted v10 `.sypack` files with [packs] (pre-discovered on IO): unmounts
+     * stale packs and mounts newly discovered or relocated ones without thrashing unchanged packs.
+     */
+    suspend fun syncLanguagePacks(packs: List<DiscoveredLanguagePack>): List<String> {
+        if (!neuralModelLoaded) return emptyList()
+        val desiredNames = packs.mapTo(HashSet()) { it.packName }
+        for (stale in mountedLanguagePacks.keys.toList()) {
+            if (stale !in desiredNames) {
+                unmountLanguagePack(stale)
+            }
+        }
+        val active = ArrayList<String>(packs.size)
+        for (pack in packs) {
+            val targetPath = pack.file.absolutePath
+            if (mountedLanguagePacks[pack.packName] == targetPath) {
+                active.add(pack.packName)
+                continue
+            }
+            val ok = catchingNonCancellation { engine.mountLanguagePack(pack.file) }.getOrDefault(false)
+            if (ok) {
+                mountedLanguagePacks[pack.packName] = targetPath
+                active.add(pack.packName)
+            }
+        }
+        return active
+    }
+
+    suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean =
+        catchingNonCancellation { engine.setAllowedLanguagePacks(packNames) }.getOrDefault(false)
+
+    fun inspectModelFile(path: java.io.File): SongyanModelHeaderInfo? = engine.inspectModelFile(path)
+
+    // ---- SongyanIME native two-stage middleware ----------------------------
+
+    private val nativeImeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val nativeImeScheduler = NativeImeTwoStageScheduler()
+
+    @Volatile
+    private var nativeImeEnabled = false
+
+    @Volatile
+    private var nativeImeBound = false
+
+    /**
+     * Feature gate for routing Songyan schemas through the native C++20 two-stage middleware.
+     * Defaults to false (fail-closed to librime on non-Songyan schemas).
+     */
+    var useNativeImeMiddleware: Boolean
+        get() = nativeImeEnabled
+        set(value) {
+            nativeImeEnabled = value
+            if (!value) {
+                nativeImeBound = false
+                nativeImeScheduler.resetForNewSession()
+            }
+        }
+
+    /** True only when the feature flag is on and the live session is bound to a Songyan schema. */
+    val isNativeImeMiddlewareActive: Boolean
+        get() = nativeImeEnabled && nativeImeBound
+
+    /**
+     * Main-thread callback invoked when a coalesced Stage 2 neural rescore completes while still
+     * matching the generation displayed on screen.
+     */
+    @Volatile
+    var onNativeImeRescored: ((NativeImeSnapshot) -> Unit)? = null
+
+    /**
+     * Lock-free main-thread generation bump on keydown. Never blocks on the engine dispatcher and
+     * immediately invalidates any queued or in-flight Stage 2 rescore.
+     */
+    fun bumpNativeImeGenerationHint(): Long {
+        val nativeGen = engine.bumpNativeImeGenerationHint()
+        return nativeImeScheduler.bumpGenerationFromMainThread(nativeGen)
+    }
+
+    /**
+     * Binds a user action (candidate tap, Space, Backspace, syllable lock) deterministically to
+     * the exact generation currently displayed on screen and cancels any in-flight Stage 2.
+     */
+    fun bindUserActionToDisplayedNativeGeneration(): Long {
+        val nativeGen = engine.bumpNativeImeGenerationHint()
+        return nativeImeScheduler.bindUserActionToDisplayedGeneration(nativeGen)
+    }
+
+    suspend fun bindNativeImeMiddleware(isT9Layout: Boolean): Boolean {
+        if (!nativeImeEnabled) {
+            nativeImeBound = false
+            nativeImeScheduler.resetForNewSession()
+            return false
+        }
+        val bound = catchingNonCancellation { engine.bindNativeImeSession(isT9Layout) }.getOrDefault(false)
+        val initialGen = if (bound) engine.nativeImeCurrentGeneration() else 0L
+        nativeImeScheduler.resetForNewSession(initialGen)
+        nativeImeBound = bound
+        if (bound && neuralSuppressed) {
+            catchingNonCancellation { engine.setNativeImePrivacy(true) }
+        }
+        return bound
+    }
+
+    suspend fun processNativeImeKey(
+        asciiByte: Byte,
+        dx: Float = 0f,
+        dy: Float = 0f,
+        limit: Int = 24,
+    ): NativeImeSnapshot? {
+        if (!isNativeImeMiddlewareActive) return null
+        val ok = catchingNonCancellation { engine.nativeImeProcessKey(asciiByte, dx, dy) }.getOrDefault(false)
+        if (!ok) return null
+        val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
+        return publishNativeStage1(snap, limit)
+    }
+
+    suspend fun nativeImeBackspace(limit: Int = 24): NativeImeSnapshot? {
+        if (!isNativeImeMiddlewareActive) return null
+        val ok = catchingNonCancellation { engine.nativeImeBackspace() }.getOrDefault(false)
+        if (!ok) return null
+        val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
+        return publishNativeStage1(snap, limit)
+    }
+
+    suspend fun nativeImeClear() {
+        catchingNonCancellation { engine.nativeImeClear() }
+        nativeImeScheduler.resetForNewSession(engine.nativeImeCurrentGeneration())
+    }
+
+    suspend fun nativeImeLockSyllable(
+        spelling: String,
+        spanStart: Int,
+        spanEnd: Int,
+        limit: Int = 24,
+    ): NativeImeSnapshot? {
+        if (!isNativeImeMiddlewareActive) return null
+        val ok =
+            catchingNonCancellation { engine.nativeImeLockSyllable(spelling, spanStart, spanEnd) }.getOrDefault(false)
+        if (!ok) return null
+        val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
+        return publishNativeStage1(snap, limit)
+    }
+
+    suspend fun nativeImeUnlockLast(limit: Int = 24): NativeImeSnapshot? {
+        if (!isNativeImeMiddlewareActive) return null
+        val ok = catchingNonCancellation { engine.nativeImeUnlockLast() }.getOrDefault(false)
+        if (!ok) return null
+        val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
+        return publishNativeStage1(snap, limit)
+    }
+
+    suspend fun nativeImeSelectCandidate(
+        index: Int,
+        expectedGeneration: Long? = null,
+        limit: Int = 24,
+    ): NativeImeSnapshot? {
+        if (!isNativeImeMiddlewareActive) return null
+        if (expectedGeneration != null && nativeImeScheduler.displayedGeneration != expectedGeneration) {
+            return null
+        }
+        val ok = catchingNonCancellation { engine.nativeImeSelectCandidate(index) }.getOrDefault(false)
+        if (!ok) return null
+        val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
+        return publishNativeStage1(snap, limit)
+    }
+
+    suspend fun setNativeImePrivacy(enabled: Boolean) {
+        catchingNonCancellation { engine.setNativeImePrivacy(enabled) }
+    }
+
+    suspend fun setNativeImeContextLeft(textBeforeCursor: String) {
+        if (neuralSuppressed) return
+        catchingNonCancellation {
+            engine.setNativeImeContextLeft(textBeforeCursor.takeLast(MAX_NEURAL_CONTEXT_CHARS))
+        }
+    }
+
+    fun toEngineSnapshot(
+        native: NativeImeSnapshot,
+        schemaID: String,
+    ): EngineSnapshot {
+        val preedit = native.preedit.ifEmpty { native.rawInput }
+        return EngineSnapshot(
+            schemaID = schemaID,
+            committed = native.commitText,
+            candidates =
+                native.candidates.mapIndexed { index, cand ->
+                    Candidate(index = index, text = cand.text, comment = "")
+                },
+            preedit = preedit,
+            rawInput = native.rawInput,
+            isComposing = native.isComposing,
+            highlightedIndex = if (native.candidates.isEmpty()) -1 else 0,
+            pageIndex = 0,
+            pageSize = maxOf(1, native.candidates.size),
+            isLastPage = !native.hasMore,
+            preeditCaretByte = native.cursorPos.coerceIn(0, preedit.toByteArray(Charsets.UTF_8).size),
+        )
+    }
+
+    private fun publishNativeStage1(
+        snapshot: NativeImeSnapshot,
+        limit: Int,
+    ): NativeImeSnapshot? {
+        val epoch = nativeImeScheduler.sessionEpoch
+        val decision =
+            nativeImeScheduler.acceptStage1(
+                snapshot = snapshot,
+                epoch = epoch,
+                allowStage2 = neuralModelLoaded && !neuralSuppressed,
+            )
+        if (!decision.shouldPublish) return null
+        if (decision.rescoreGeneration != null) {
+            nativeImeScope.launch {
+                val targetGen = nativeImeScheduler.beginPendingStage2(expectedEpoch = epoch) ?: return@launch
+                if (!isNativeImeMiddlewareActive) {
+                    nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
+                    return@launch
+                }
+                val rescored =
+                    catchingNonCancellation {
+                        engine.nativeImeRescoreIfCurrent(expectedGeneration = targetGen, offset = 0, limit = limit)
+                    }.getOrNull()
+                if (rescored == null) {
+                    nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
+                    return@launch
+                }
+                if (!nativeImeScheduler.acceptStage2(rescored, epoch = epoch)) return@launch
+                val callback = onNativeImeRescored ?: return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    if (nativeImeScheduler.isStillValidForMainThreadDelivery(rescored.generation, epoch = epoch)) {
+                        callback(rescored)
+                    }
+                }
+            }
+        }
+        return snapshot
     }
 
     private suspend fun publish(snapshot: RimeSnapshot): EngineSnapshot {

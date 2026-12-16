@@ -14,6 +14,8 @@ import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.packages.FuzzyPinyin
 import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeResourceBudget
+import app.songyan.ime.packages.SongyanPinyinScheme
+import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.rime.SongyanModelKind
 import app.songyan.ime.rime.SongyanModelValidator
 import app.songyan.ime.settings.state.EngineFeaturesGateway
@@ -93,6 +95,7 @@ internal class EngineFeaturesGatewayImpl(
                         else -> choice.model?.let { GrammarSelection.Model(it) } ?: GrammarSelection.Off
                     },
                 neuralModels = settings.neuralModels.map(::info),
+                neuralPacks = settings.neuralPacks.map(::info),
                 neuralModel = settings.neural[schemaId]?.model,
                 neuralPrediction = settings.neural[schemaId]?.prediction ?: true,
             )
@@ -234,9 +237,20 @@ internal class EngineFeaturesGatewayImpl(
         deleteModel(
             inUse = { settings -> settings.grammar.values.any { it.model == name } },
             update = { settings ->
+                val resetTier =
+                    settings.songyanPinyin.performanceTier != SongyanPinyinSettings.PerformanceTier.OFF &&
+                        settings.grammar[SongyanPinyinScheme.PRIMARY_SCHEMA_ID]?.model == name
                 settings.copy(
                     grammarModels = settings.grammarModels.filter { it.name != name },
                     grammar = settings.grammar.filterValues { it.model != name },
+                    songyanPinyin =
+                        if (resetTier) {
+                            settings.songyanPinyin
+                                .copy(performanceTier = SongyanPinyinSettings.PerformanceTier.OFF)
+                                .normalized()
+                        } else {
+                            settings.songyanPinyin
+                        },
                 )
             },
         ).also { result ->
@@ -247,12 +261,39 @@ internal class EngineFeaturesGatewayImpl(
         deleteModel(
             inUse = { settings -> settings.neural.values.any { it.model == name } },
             update = { settings ->
+                val resetTier =
+                    settings.songyanPinyin.performanceTier != SongyanPinyinSettings.PerformanceTier.OFF &&
+                        settings.neural[SongyanPinyinScheme.PRIMARY_SCHEMA_ID]?.model == name
                 settings.copy(
                     neuralModels = settings.neuralModels.filter { it.name != name },
                     neural = settings.neural.filterValues { it.model != name },
+                    songyanPinyin =
+                        if (resetTier) {
+                            settings.songyanPinyin
+                                .copy(performanceTier = SongyanPinyinSettings.PerformanceTier.OFF)
+                                .normalized()
+                        } else {
+                            settings.songyanPinyin
+                        },
                 )
             },
-        )
+        ).also { result ->
+            if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+        }
+
+    override suspend fun deleteNeuralPack(name: String): FeatureChangeResult =
+        deleteModel(
+            inUse = { settings ->
+                settings.neural.values.any { it.model?.endsWith(".sybase", ignoreCase = true) == true }
+            },
+            update = { settings ->
+                settings.copy(
+                    neuralPacks = settings.neuralPacks.filter { it.name != name },
+                )
+            },
+        ).also { result ->
+            if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
+        }
 
     /** A model no input method uses only leaves the store; one in use takes a deployment without it. */
     private suspend fun deleteModel(
@@ -326,10 +367,15 @@ internal class EngineFeaturesGatewayImpl(
             is Imported.Refused -> imported.result
             is Imported.Stored ->
                 if (imported.file.name.endsWith(".sypack")) {
-                    storeOnly { settings ->
-                        val packs = settings.neuralPacks.filter { it.name != imported.file.name } + imported.file
-                        settings.copy(neuralPacks = packs)
-                    }
+                    deleteModel(
+                        inUse = { settings ->
+                            settings.neural.values.any { it.model?.endsWith(".sybase", ignoreCase = true) == true }
+                        },
+                        update = { settings ->
+                            val packs = settings.neuralPacks.filter { it.name != imported.file.name } + imported.file
+                            settings.copy(neuralPacks = packs)
+                        },
+                    )
                 } else {
                     change { settings ->
                         val models = settings.neuralModels.filter { it.name != imported.file.name } + imported.file

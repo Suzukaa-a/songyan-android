@@ -13,6 +13,10 @@ data class SongyanPinyinSnapshot(
     val installedGrammarFiles: Set<String> = emptySet(),
     /** Canonical file names of locally installed neural language models present on disk. */
     val installedNeuralFiles: Set<String> = emptySet(),
+    /** Canonical file names of locally installed v10 modular language packs present on disk. */
+    val installedPackFiles: Set<String> = emptySet(),
+    /** Total bytes occupied on disk by app-managed models for `songyan-pinyin`. */
+    val downloadedManagedBytes: Long = 0L,
     /** Whether the installed `songyan-pinyin` package ships `songyan_pinyin_yue.dict.yaml`. */
     val cantoneseLexiconSupported: Boolean = true,
 )
@@ -50,6 +54,9 @@ interface SongyanPinyinGateway {
         sourceId: String,
         enabled: Boolean,
     ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /** Deletes downloaded app-managed models for `songyan-pinyin`, resets tier to OFF, and frees disk space. */
+    suspend fun clearManagedModels(sourceId: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     /** Cancels any model download currently running for a performance tier switch. */
     fun cancelDownload() = Unit

@@ -6,6 +6,7 @@ import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.GrammarSelection
+import app.songyan.ime.settings.state.StoredFeatureFile
 import app.songyan.ime.settings.state.TransferProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -283,6 +284,31 @@ class EngineFeaturesViewModelTest {
             assertEquals(listOf("applyAll [quanpin, flypy] [quanpin, flypy]"), gateway.calls)
         }
 
+    @Test
+    fun deletingANeuralPackRemovesItAndReloadsSnapshot() =
+        runTest(dispatcher) {
+            val gateway = FakeGateway()
+            val viewModel = EngineFeaturesViewModel(gateway)
+            viewModel.show("quanpin")
+            advanceUntilIdle()
+            assertEquals(
+                listOf("songyan-pack-yue.sypack"),
+                viewModel.uiState.value.snapshot
+                    ?.neuralPacks
+                    ?.map { it.name },
+            )
+
+            viewModel.deleteNeuralPack("songyan-pack-yue.sypack")
+            advanceUntilIdle()
+
+            assertEquals(listOf("deletePack songyan-pack-yue.sypack"), gateway.calls)
+            assertTrue(
+                viewModel.uiState.value.snapshot!!
+                    .neuralPacks
+                    .isEmpty(),
+            )
+        }
+
     private class FakeGateway(
         private val result: FeatureChangeResult = FeatureChangeResult.Success,
         private val gate: CompletableDeferred<Unit>? = null,
@@ -290,6 +316,7 @@ class EngineFeaturesViewModelTest {
         val calls = mutableListOf<String>()
         private var typo = true
         private var pairs = emptySet<String>()
+        private var packs = mutableListOf(StoredFeatureFile("songyan-pack-yue.sypack", "yue.sypack", 4096L))
         var grammar = Availability.AVAILABLE
 
         override val available = true
@@ -302,6 +329,7 @@ class EngineFeaturesViewModelTest {
                 fuzzyPinyin = Availability.AVAILABLE,
                 fuzzyPairs = pairs,
                 grammar = grammar,
+                neuralPacks = packs.toList(),
             )
 
         private suspend fun record(
@@ -361,5 +389,10 @@ class EngineFeaturesViewModelTest {
             neuralModel: String?,
             neuralPrediction: Boolean,
         ) = record("applyAll $grammarSchemaIds $neuralSchemaIds") {}
+
+        override suspend fun deleteNeuralPack(name: String) =
+            record("deletePack $name") {
+                packs.removeAll { it.name == name }
+            }
     }
 }

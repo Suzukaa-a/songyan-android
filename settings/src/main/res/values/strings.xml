@@ -253,7 +253,8 @@
     <string name="features_neural_section">Language model</string>
     <string name="features_neural_title">Language model</string>
     <string name="features_neural_off">Off</string>
-    <string name="features_neural_import">Import language model (.sylm)</string>
+    <string name="features_neural_import">Import language model or pack</string>
+    <string name="features_neural_packs_section">Language packs</string>
     <string name="features_neural_dialog_title">Choose a language model</string>
     <string name="features_neural_prediction_title">Next-word prediction</string>
     <string name="features_neural_prediction_body">When off, typing reranking stays active without post-commit suggestions.</string>
@@ -435,10 +436,11 @@
     <string name="models_delete_title">Delete “%1$s”?</string>
     <string name="models_delete_grammar_body">Input methods using it go back to the scheme default.</string>
     <string name="models_delete_neural_body">Input methods using it stop using a language model.</string>
+    <string name="models_delete_pack_body">This language pack will no longer be used.</string>
     <string name="models_delete_confirm">Delete</string>
     <string name="row_models_title">Grammar &amp; Language Models</string>
     <string name="row_models_subtitle">Sentence ranking and candidate reranking</string>
-    <string name="search_keywords_models">model grammar language sygr sylm rerank prediction</string>
+    <string name="search_keywords_models">model grammar language sygr sylm sybase sypack rerank prediction</string>
     <string name="models_apply_all">Apply to all input methods in this scheme</string>
     <string name="models_apply_all_body">Copy current model choices to all %2$d input methods in %1$s</string>
     <string name="models_methods_configured">Active on %1$d of %2$d input methods</string>
@@ -468,6 +470,14 @@
     <string name="songyan_pinyin_perf_download_title">Download models for “%1$s”?</string>
     <string name="songyan_pinyin_perf_download_body">This downloads the missing model files (about %1$s total). Wi-Fi is recommended.</string>
     <string name="songyan_pinyin_perf_download_confirm">Download &amp; apply</string>
+    <string name="songyan_pinyin_clear_models_title">Clear downloaded models</string>
+    <string name="songyan_pinyin_clear_models_size">Using %1$s</string>
+    <string name="songyan_pinyin_clear_models_empty">No downloaded models</string>
+    <string name="songyan_pinyin_clear_models_dialog_title">Clear downloaded models?</string>
+    <string name="songyan_pinyin_clear_models_dialog_body">Deletes automatically downloaded models to free about %1$s and turns off the performance tier. Models you imported manually stay untouched.</string>
+    <string name="songyan_pinyin_clear_models_confirm">Clear</string>
+    <string name="songyan_pinyin_manage_models_title">Manage models manually</string>
+    <string name="songyan_pinyin_manage_models_body">Import, switch, or delete language models and language packs</string>
     <string name="songyan_pinyin_user_managed">Controlled by your custom configuration; edit it there instead.</string>
     <string name="songyan_pinyin_script_section">Simplified &amp; Traditional</string>
     <string name="songyan_pinyin_script_simplified">Simplified</string>

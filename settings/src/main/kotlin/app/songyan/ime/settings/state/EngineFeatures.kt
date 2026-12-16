@@ -24,6 +24,7 @@ data class EngineFeaturesSnapshot(
     val grammarModels: List<StoredFeatureFile> = emptyList(),
     val grammarChoice: GrammarSelection = GrammarSelection.SchemeDefault,
     val neuralModels: List<StoredFeatureFile> = emptyList(),
+    val neuralPacks: List<StoredFeatureFile> = emptyList(),
     val neuralModel: String? = null,
     val neuralPrediction: Boolean = true,
 )
@@ -149,6 +150,9 @@ interface EngineFeaturesGateway {
 
     /** Deletes an imported language model; input methods that used it go without one. */
     suspend fun deleteNeuralModel(name: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /** Deletes an imported v10 modular language pack (`.sypack`). */
+    suspend fun deleteNeuralPack(name: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     suspend fun setNeuralPrediction(
         schemaId: String,

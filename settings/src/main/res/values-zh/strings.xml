@@ -253,7 +253,8 @@
     <string name="features_neural_section">语言模型</string>
     <string name="features_neural_title">语言模型</string>
     <string name="features_neural_off">关闭</string>
-    <string name="features_neural_import">导入语言模型（.sylm）</string>
+    <string name="features_neural_import">导入语言模型或语言包</string>
+    <string name="features_neural_packs_section">语言包</string>
     <string name="features_neural_dialog_title">选择语言模型</string>
     <string name="features_neural_prediction_title">上屏联想预测</string>
     <string name="features_neural_prediction_body">关闭后仍保留打字时的候选重排，不再在词句上屏后弹出联想。</string>
@@ -435,10 +436,11 @@
     <string name="models_delete_title">删除「%1$s」？</string>
     <string name="models_delete_grammar_body">用它的输入方式会改回方案默认。</string>
     <string name="models_delete_neural_body">用它的输入方式会关闭语言模型。</string>
+    <string name="models_delete_pack_body">删除后这个语言包不再生效。</string>
     <string name="models_delete_confirm">删除</string>
     <string name="row_models_title">语法与语言模型</string>
     <string name="row_models_subtitle">整句排序与候选重排</string>
-    <string name="search_keywords_models">模型 语法 语言 sygr sylm 整句 重排 联想</string>
+    <string name="search_keywords_models">模型 语法 语言 语言包 sygr sylm sybase sypack 整句 重排 联想</string>
     <string name="models_apply_all">应用到本方案全部输入方式</string>
     <string name="models_apply_all_body">将当前语法与语言模型同步到 %1$s 中的全部 %2$d 个输入方式</string>
     <string name="models_methods_configured">已为 %1$d/%2$d 个输入方式启用模型</string>
@@ -468,6 +470,14 @@
     <string name="songyan_pinyin_perf_download_title">下载「%1$s」所需模型？</string>
     <string name="songyan_pinyin_perf_download_body">需要下载缺少的模型文件（共约 %1$s），建议连接 Wi-Fi。</string>
     <string name="songyan_pinyin_perf_download_confirm">下载并使用</string>
+    <string name="songyan_pinyin_clear_models_title">清除已下载模型</string>
+    <string name="songyan_pinyin_clear_models_size">已占用 %1$s</string>
+    <string name="songyan_pinyin_clear_models_empty">尚未下载模型</string>
+    <string name="songyan_pinyin_clear_models_dialog_title">清除已下载模型？</string>
+    <string name="songyan_pinyin_clear_models_dialog_body">将删除自动下载的模型并释放约 %1$s 空间，同时关闭性能档位。你手动导入的模型不会受影响。</string>
+    <string name="songyan_pinyin_clear_models_confirm">清除</string>
+    <string name="songyan_pinyin_manage_models_title">手动管理模型</string>
+    <string name="songyan_pinyin_manage_models_body">导入、切换或删除语言模型与语言包</string>
     <string name="songyan_pinyin_user_managed">由你的自定义配置控制，无法在这里修改。</string>
     <string name="songyan_pinyin_script_section">简繁输出</string>
     <string name="songyan_pinyin_script_simplified">简体</string>

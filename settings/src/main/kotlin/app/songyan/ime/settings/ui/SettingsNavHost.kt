@@ -529,11 +529,16 @@ private fun NavGraphBuilder.settingsGraph(
     ) { entry ->
         val sourceId = entry.arguments?.getString("id").orEmpty()
         val source = state.value.sources.firstOrNull { it.id == sourceId }
+        val primarySchemaId =
+            state.value.inUseSchemeId?.takeIf { id -> source?.schemes?.any { it.id == id } == true }
+                ?: source?.schemes?.firstOrNull()?.id
+                ?: SongyanPinyinScheme.PRIMARY_SCHEMA_ID
         SongyanPinyinSettingsScreen(
             sourceId = sourceId,
             schemaIds = source?.schemes?.map { it.id }.orEmpty(),
             sourceInUse = source?.inUse == true,
             onOpenDictionaries = { navController.navigate(SettingsRoutes.DICTIONARIES) },
+            onOpenModels = { navController.navigate(SettingsRoutes.methodModels(sourceId, primarySchemaId)) },
             onBack = { navController.popBackStack() },
         )
     }

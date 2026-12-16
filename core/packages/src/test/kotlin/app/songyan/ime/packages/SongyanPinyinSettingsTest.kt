@@ -14,20 +14,30 @@ import java.util.zip.ZipOutputStream
 
 class SongyanPinyinSettingsTest {
     @Test
-    fun detectionGateMatchesOnlySongyanPinyinAndFourCanonicalSchemas() {
+    fun detectionGateMatchesOnlySongyanPinyinAndCanonicalSchemasIncludingJyutping() {
         assertEquals(
-            listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+            listOf(
+                "songyan_pinyin",
+                "songyan_flypy",
+                "songyan_double_pinyin",
+                "songyan_mspy",
+                "songyan_jyutping",
+            ),
             SongyanPinyinScheme.ALL_SCHEMA_IDS,
         )
+        assertTrue(SongyanPinyinScheme.isKnownSchema("songyan_jyutping"))
+        assertTrue(SongyanPinyinScheme.supportsTypoRepair("songyan_jyutping"))
         assertTrue(SongyanPinyinScheme.isSongyanPinyin(listOf("songyan_pinyin")))
         assertTrue(
             SongyanPinyinScheme.isSongyanPinyin(
-                listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy"),
+                listOf("songyan_pinyin", "songyan_flypy", "songyan_double_pinyin", "songyan_mspy", "songyan_jyutping"),
             ),
         )
         assertEquals(
-            listOf("songyan_pinyin", "songyan_flypy"),
-            SongyanPinyinScheme.targetSchemaIds(listOf("songyan_pinyin", "songyan_flypy", "songyan_t9")),
+            listOf("songyan_pinyin", "songyan_flypy", "songyan_jyutping"),
+            SongyanPinyinScheme.targetSchemaIds(
+                listOf("songyan_pinyin", "songyan_flypy", "songyan_jyutping", "songyan_t9"),
+            ),
         )
 
         // Built-in basic pinyin and third-party schemes must never trigger dedicated UI or settings.
@@ -426,6 +436,93 @@ class SongyanPinyinSettingsTest {
             )
         assertTrue(lightYaml, lightYaml.contains("  tier3: true\n"))
         assertTrue(lightYaml, lightYaml.contains("  tier3_on_demand: false\n"))
+    }
+
+    @Test
+    fun managedModelRecognitionAndUpgradePendingDetectionHandleLegacyV9AndV10Specs() {
+        assertTrue(SongyanPinyinPatchContract.isManagedGrammarFileName("songyan_gram_12m.sygr"))
+        assertTrue(SongyanPinyinPatchContract.isManagedGrammarFileName("SONGYAN_GRAM_12M.SYGR"))
+        assertFalse(SongyanPinyinPatchContract.isManagedGrammarFileName("wanxiang-lts-zh-hans.gram"))
+
+        assertTrue(SongyanPinyinPatchContract.isManagedNeuralFileName("songyan_lm_18m_q4.sylm"))
+        assertTrue(SongyanPinyinPatchContract.isManagedNeuralFileName("songyan_lm_30m_q4.sylm"))
+        assertTrue(SongyanPinyinPatchContract.isManagedNeuralFileName("songyan_lm_50m_q4.sylm"))
+        assertTrue(SongyanPinyinPatchContract.isLegacyV9NeuralFileName("songyan_lm_30m_q4.sylm"))
+        assertFalse(SongyanPinyinPatchContract.isManagedNeuralFileName("my_custom_model.sybase"))
+        assertFalse(SongyanPinyinPatchContract.isLegacyV9NeuralFileName("my_custom_model.sybase"))
+
+        val lightSpecs = SongyanPinyinSettings.PerformanceTier.LIGHT.requiredFiles()
+        assertEquals(
+            listOf(
+                SongyanPinyinSettings.ModelFileKind.GRAMMAR,
+                SongyanPinyinSettings.ModelFileKind.LANGUAGE_MODEL,
+            ),
+            lightSpecs.map { it.kind },
+        )
+
+        // OFF never reports a pending managed upgrade.
+        assertFalse(
+            SongyanPinyinSettings.PerformanceTier.OFF.hasManagedUpgradePending(
+                activeNeuralFileName = "songyan_lm_30m_q4.sylm",
+                installedGrammarNames = emptySet(),
+                installedNeuralNames = emptySet(),
+            ),
+        )
+
+        // Current v9 BALANCE tier with both files installed has no pending upgrade.
+        assertFalse(
+            SongyanPinyinSettings.PerformanceTier.BALANCE.hasManagedUpgradePending(
+                activeNeuralFileName = "songyan_lm_30m_q4.sylm",
+                installedGrammarNames = setOf("songyan_gram_12m.sygr"),
+                installedNeuralNames = setOf("songyan_lm_30m_q4.sylm"),
+            ),
+        )
+
+        // Simulated v10 tier spec (.sybase + .sypack): user still on legacy v9 .sylm triggers pending upgrade.
+        val v10TargetFiles =
+            listOf(
+                SongyanPinyinSettings.ModelFileSpec(
+                    fileName = "songyan_omni_v10_s.sybase",
+                    url = SongyanPinyinPatchContract.MODEL_BASE_URL + "songyan_omni_v10_s.sybase",
+                    approxBytes = 24_000_000L,
+                    kind = SongyanPinyinSettings.ModelFileKind.LANGUAGE_MODEL,
+                ),
+                SongyanPinyinSettings.ModelFileSpec(
+                    fileName = "songyan_pack_yue.sypack",
+                    url = SongyanPinyinPatchContract.MODEL_BASE_URL + "songyan_pack_yue.sypack",
+                    approxBytes = 3_000_000L,
+                    kind = SongyanPinyinSettings.ModelFileKind.LANGUAGE_PACK,
+                ),
+            )
+        assertTrue(
+            SongyanPinyinSettings.PerformanceTier.BALANCE.hasManagedUpgradePending(
+                activeNeuralFileName = "songyan_lm_30m_q4.sylm",
+                installedGrammarNames = setOf("songyan_gram_12m.sygr"),
+                installedNeuralNames = setOf("songyan_lm_30m_q4.sylm"),
+                installedPackNames = emptySet(),
+                targetFiles = v10TargetFiles,
+            ),
+        )
+        // Missing pack alone also flags pending upgrade even when base model is already installed.
+        assertTrue(
+            SongyanPinyinSettings.PerformanceTier.BALANCE.hasManagedUpgradePending(
+                activeNeuralFileName = "songyan_omni_v10_s.sybase",
+                installedGrammarNames = emptySet(),
+                installedNeuralNames = setOf("songyan_omni_v10_s.sybase"),
+                installedPackNames = emptySet(),
+                targetFiles = v10TargetFiles,
+            ),
+        )
+        // Once both .sybase and .sypack are present, upgrade is no longer pending.
+        assertFalse(
+            SongyanPinyinSettings.PerformanceTier.BALANCE.hasManagedUpgradePending(
+                activeNeuralFileName = "songyan_omni_v10_s.sybase",
+                installedGrammarNames = emptySet(),
+                installedNeuralNames = setOf("songyan_omni_v10_s.sybase"),
+                installedPackNames = setOf("songyan_pack_yue.sypack"),
+                targetFiles = v10TargetFiles,
+            ),
+        )
     }
 
     @Test

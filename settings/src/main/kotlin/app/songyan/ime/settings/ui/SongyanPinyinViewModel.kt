@@ -37,6 +37,8 @@ data class SongyanPinyinUiState(
     val userOwned: Set<SongyanPinyinSettings.FeatureGroup> = emptySet(),
     val installedGrammarFiles: Set<String> = emptySet(),
     val installedNeuralFiles: Set<String> = emptySet(),
+    val installedPackFiles: Set<String> = emptySet(),
+    val downloadedManagedBytes: Long = 0L,
     val pendingTierDownload: PendingTierDownload? = null,
     val transfer: TransferProgress? = null,
     val cancellable: Boolean = false,
@@ -109,10 +111,105 @@ class SongyanPinyinViewModel(
                         userOwned = snapshot.userOwned,
                         installedGrammarFiles = snapshot.installedGrammarFiles,
                         installedNeuralFiles = snapshot.installedNeuralFiles,
+                        installedPackFiles = snapshot.installedPackFiles,
+                        downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
                         typoCorrectionOn = featureSnapshot?.typoCorrectionOn == true,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
                     )
+            }
+        }
+    }
+
+    /** Silently refreshes installed model info after returning from manual model management. */
+    fun refresh() {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!gateway.available || !state.available || state.loading || state.saving) return
+        viewModelScope.launch {
+            val snapshot = gateway.load(sourceId, currentSchemaIds) ?: return@launch
+            val normalized = snapshot.settings.normalized()
+            mutable.update { current ->
+                if (current.saving) {
+                    current
+                } else {
+                    current.copy(
+                        saved = normalized,
+                        draft =
+                            current.draft
+                                .copy(
+                                    performanceTier = normalized.performanceTier,
+                                    neuralPrediction = normalized.neuralPrediction,
+                                ).normalized(),
+                        userOwned = snapshot.userOwned,
+                        installedGrammarFiles = snapshot.installedGrammarFiles,
+                        installedNeuralFiles = snapshot.installedNeuralFiles,
+                        installedPackFiles = snapshot.installedPackFiles,
+                        downloadedManagedBytes = snapshot.downloadedManagedBytes,
+                        cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Clears all downloaded app-managed models for Songyan Pinyin and resets tier to OFF. */
+    fun clearManagedModels() {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        lastRetryTier = null
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = false,
+                transfer = null,
+                pendingTierDownload = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result = gateway.clearManagedModels(sourceId)
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            when (result) {
+                FeatureChangeResult.Success -> {
+                    val persisted =
+                        refreshed?.settings?.normalized()
+                            ?: state.saved.copy(performanceTier = PerformanceTier.OFF).normalized()
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            saved = persisted,
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            userOwned = refreshed?.userOwned ?: current.userOwned,
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: emptySet(),
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
+                            installedPackFiles = refreshed?.installedPackFiles ?: emptySet(),
+                            downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
+                            savedNotice = true,
+                        )
+                    }
+                }
+                is FeatureChangeResult.Failure -> {
+                    mutable.update { current ->
+                        val persisted = refreshed?.settings?.normalized() ?: current.saved
+                        current.copy(
+                            saving = false,
+                            saved = persisted,
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            failure = result.message,
+                            failureRetryable = false,
+                            savedNotice = false,
+                        )
+                    }
+                }
             }
         }
     }
@@ -173,7 +270,12 @@ class SongyanPinyinViewModel(
             mutable.update { it.copy(pendingTierDownload = null) }
             return
         }
-        val missing = tier.missingFiles(state.installedGrammarFiles, state.installedNeuralFiles)
+        val missing =
+            tier.missingFiles(
+                state.installedGrammarFiles,
+                state.installedNeuralFiles,
+                state.installedPackFiles,
+            )
         if (missing.isEmpty()) {
             applyPerformanceTier(tier, downloadsNeeded = false)
         } else {
@@ -202,7 +304,12 @@ class SongyanPinyinViewModel(
         val tier = lastRetryTier ?: return
         val state = mutable.value
         if (!state.available || state.saving) return
-        val missing = tier.missingFiles(state.installedGrammarFiles, state.installedNeuralFiles)
+        val missing =
+            tier.missingFiles(
+                state.installedGrammarFiles,
+                state.installedNeuralFiles,
+                state.installedPackFiles,
+            )
         applyPerformanceTier(tier, downloadsNeeded = missing.isNotEmpty())
     }
 
@@ -242,6 +349,9 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: current.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             savedNotice = true,
                         )
                     }
@@ -306,6 +416,9 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: current.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             savedNotice = true,
                         )
                     }
@@ -322,6 +435,9 @@ class SongyanPinyinViewModel(
                             draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             failure = result.message,
                             failureRetryable = result.retryable,
                             savedNotice = false,
@@ -402,6 +518,8 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: it.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: it.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
+                            installedPackFiles = refreshed?.installedPackFiles ?: it.installedPackFiles,
+                            downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: it.downloadedManagedBytes,
                             savedNotice = true,
                         )
                     }

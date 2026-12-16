@@ -252,7 +252,8 @@
     <string name="features_neural_section">言語モデル</string>
     <string name="features_neural_title">言語モデル</string>
     <string name="features_neural_off">オフ</string>
-    <string name="features_neural_import">言語モデル（.sylm）を読み込む</string>
+    <string name="features_neural_import">言語モデル・言語パックを読み込む</string>
+    <string name="features_neural_packs_section">言語パック</string>
     <string name="features_neural_dialog_title">言語モデルを選択</string>
     <string name="features_neural_prediction_title">次の語句を予測</string>
     <string name="features_neural_prediction_body">オフにすると確定後の予測を出さず、入力中の候補並べ替えのみ行います。</string>
@@ -434,10 +435,11 @@
     <string name="models_delete_title">「%1$s」を削除しますか？</string>
     <string name="models_delete_grammar_body">使っている入力方式は入力パックの既定に戻ります。</string>
     <string name="models_delete_neural_body">使っている入力方式は言語モデルを使わなくなります。</string>
+    <string name="models_delete_pack_body">削除するとこの言語パックは使われなくなります。</string>
     <string name="models_delete_confirm">削除</string>
     <string name="row_models_title">文法・言語モデル</string>
     <string name="row_models_subtitle">文脈変換と候補の並び替え</string>
-    <string name="search_keywords_models">モデル 文法 言語 sygr sylm 並び替え 予測</string>
+    <string name="search_keywords_models">モデル 文法 言語 言語パック sygr sylm sybase sypack 並び替え 予測</string>
     <string name="models_apply_all">この入力パックの全入力方式に適用</string>
     <string name="models_apply_all_body">%1$s 内の %2$d 件の入力方式すべてに現在の設定を適用</string>
     <string name="models_methods_configured">%2$d 件中 %1$d 件の入力方式で有効</string>
@@ -467,6 +469,14 @@
     <string name="songyan_pinyin_perf_download_title">「%1$s」用のモデルをダウンロードしますか？</string>
     <string name="songyan_pinyin_perf_download_body">不足しているモデルファイル（合計約 %1$s）をダウンロードします。Wi-Fi 接続をおすすめします。</string>
     <string name="songyan_pinyin_perf_download_confirm">ダウンロードして適用</string>
+    <string name="songyan_pinyin_clear_models_title">ダウンロード済みモデルを削除</string>
+    <string name="songyan_pinyin_clear_models_size">%1$s を使用中</string>
+    <string name="songyan_pinyin_clear_models_empty">ダウンロード済みのモデルはありません</string>
+    <string name="songyan_pinyin_clear_models_dialog_title">ダウンロード済みモデルを削除しますか？</string>
+    <string name="songyan_pinyin_clear_models_dialog_body">自動でダウンロードしたモデルを削除して約 %1$s の容量を空け、パフォーマンス段階をオフにします。手動で読み込んだモデルは残ります。</string>
+    <string name="songyan_pinyin_clear_models_confirm">削除</string>
+    <string name="songyan_pinyin_manage_models_title">モデルを手動で管理</string>
+    <string name="songyan_pinyin_manage_models_body">言語モデルや言語パックの読み込み・切り替え・削除</string>
     <string name="songyan_pinyin_user_managed">カスタム設定で管理されているため、ここでは変更できません。</string>
     <string name="songyan_pinyin_script_section">簡体字・繁体字</string>
     <string name="songyan_pinyin_script_simplified">簡体字</string>

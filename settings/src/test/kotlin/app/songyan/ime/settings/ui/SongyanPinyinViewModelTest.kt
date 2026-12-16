@@ -48,6 +48,8 @@ class SongyanPinyinViewModelTest {
         override val available: Boolean = true
         val saved = mutableListOf<Pair<String, SongyanPinyinSettings>>()
         val appliedTiers = mutableListOf<Pair<String, PerformanceTier>>()
+        val clearCalls = mutableListOf<String>()
+        var clearResult: FeatureChangeResult = FeatureChangeResult.Success
         var cancelCalls = 0
 
         override suspend fun load(
@@ -87,6 +89,22 @@ class SongyanPinyinViewModelTest {
                     )
             }
             return tierResult
+        }
+
+        override suspend fun clearManagedModels(sourceId: String): FeatureChangeResult {
+            clearCalls += sourceId
+            if (clearResult is FeatureChangeResult.Success) {
+                val prev = snapshot ?: SongyanPinyinSnapshot()
+                snapshot =
+                    prev.copy(
+                        settings = prev.settings.copy(performanceTier = PerformanceTier.OFF),
+                        installedGrammarFiles = emptySet(),
+                        installedNeuralFiles = emptySet(),
+                        installedPackFiles = emptySet(),
+                        downloadedManagedBytes = 0L,
+                    )
+            }
+            return clearResult
         }
 
         override fun cancelDownload() {
@@ -274,5 +292,40 @@ class SongyanPinyinViewModelTest {
             assertNull(vm.uiState.value.pendingTierDownload)
             assertEquals(listOf("songyan-pinyin" to PerformanceTier.LIGHT), gateway.appliedTiers)
             assertEquals(PerformanceTier.LIGHT, vm.uiState.value.activeTier)
+        }
+
+    @Test
+    fun clearManagedModelsResetsTierAndReclaimsReportedStorage() =
+        runTest(dispatcher) {
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.BALANCE),
+                            installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                            installedNeuralFiles = setOf(SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE),
+                            downloadedManagedBytes = 205_000_000L,
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+            assertEquals(205_000_000L, vm.uiState.value.downloadedManagedBytes)
+
+            vm.clearManagedModels()
+            advanceUntilIdle()
+
+            assertEquals(listOf("songyan-pinyin"), gateway.clearCalls)
+            assertEquals(PerformanceTier.OFF, vm.uiState.value.activeTier)
+            assertEquals(0L, vm.uiState.value.downloadedManagedBytes)
+            assertTrue(
+                vm.uiState.value.installedGrammarFiles
+                    .isEmpty(),
+            )
+            assertTrue(
+                vm.uiState.value.installedNeuralFiles
+                    .isEmpty(),
+            )
+            assertTrue(vm.uiState.value.savedNotice)
         }
 }

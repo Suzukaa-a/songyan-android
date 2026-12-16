@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.ui.screens
 
+import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,14 +34,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.packages.SongyanPinyinPatchContract
@@ -79,10 +85,13 @@ fun SongyanPinyinSettingsScreen(
     sourceInUse: Boolean,
     onBack: (() -> Unit)?,
     onOpenDictionaries: (() -> Unit)? = null,
+    onOpenModels: (() -> Unit)? = null,
     viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory()),
 ) {
     LaunchedEffect(sourceId, schemaIds) { viewModel.load(sourceId, schemaIds) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var confirmClearModels by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage =
         stringResource(
@@ -172,6 +181,8 @@ fun SongyanPinyinSettingsScreen(
                         state = state,
                         viewModel = viewModel,
                         onOpenDictionaries = onOpenDictionaries,
+                        onOpenModels = onOpenModels,
+                        onRequestClearModels = { confirmClearModels = true },
                     )
             }
         }
@@ -184,6 +195,34 @@ fun SongyanPinyinSettingsScreen(
             onDismiss = viewModel::dismissTierDownloadDialog,
         )
     }
+
+    if (confirmClearModels && state.downloadedManagedBytes > 0L) {
+        val context = LocalContext.current
+        val sizeText = Formatter.formatShortFileSize(context, state.downloadedManagedBytes)
+        AlertDialog(
+            onDismissRequest = { confirmClearModels = false },
+            title = { Text(stringResource(R.string.songyan_pinyin_clear_models_dialog_title)) },
+            text = { Text(stringResource(R.string.songyan_pinyin_clear_models_dialog_body, sizeText)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClearModels = false
+                        viewModel.clearManagedModels()
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.songyan_pinyin_clear_models_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearModels = false }) {
+                    Text(stringResource(R.string.features_cancel))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -192,12 +231,15 @@ private fun SongyanPinyinSettingsBody(
     state: SongyanPinyinUiState,
     viewModel: SongyanPinyinViewModel,
     onOpenDictionaries: (() -> Unit)? = null,
+    onOpenModels: (() -> Unit)? = null,
+    onRequestClearModels: () -> Unit = {},
 ) {
     val editable = !state.saving
     val draft = state.draft
+    val context = LocalContext.current
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
-    // 0. 4-tier on-device model performance slider + LM prediction toggle
+    // 0. 4-tier on-device model performance slider + LM prediction toggle + model storage/manual entry
     PerformanceTierSection(
         activeTier = state.activeTier,
         pendingTier = state.pendingTierDownload?.tier,
@@ -206,6 +248,28 @@ private fun SongyanPinyinSettingsBody(
         onSelectTier = viewModel::selectPerformanceTier,
         onToggleNeuralPrediction = viewModel::setNeuralPrediction,
     )
+    SettingsRow(
+        title = stringResource(R.string.songyan_pinyin_clear_models_title),
+        subtitle =
+            if (state.downloadedManagedBytes > 0L) {
+                stringResource(
+                    R.string.songyan_pinyin_clear_models_size,
+                    Formatter.formatShortFileSize(context, state.downloadedManagedBytes),
+                )
+            } else {
+                stringResource(R.string.songyan_pinyin_clear_models_empty)
+            },
+        enabled = editable && state.downloadedManagedBytes > 0L,
+        onClick = onRequestClearModels,
+    )
+    if (onOpenModels != null) {
+        SettingsRow(
+            title = stringResource(R.string.songyan_pinyin_manage_models_title),
+            subtitle = stringResource(R.string.songyan_pinyin_manage_models_body),
+            enabled = editable,
+            onClick = onOpenModels,
+        )
+    }
     if (onOpenDictionaries != null) {
         SettingsRow(
             title = stringResource(R.string.row_dictionaries_title),

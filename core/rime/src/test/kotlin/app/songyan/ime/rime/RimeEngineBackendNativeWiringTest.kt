@@ -6,7 +6,6 @@ import app.songyan.ime.keyboard.engine.EngineBackendError
 import app.songyan.ime.keyboard.engine.KeyboardResourceSet
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -20,7 +19,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class RimeEngineBackendNativeWiringTest {
@@ -982,7 +980,7 @@ class RimeEngineBackendNativeWiringTest {
         }
 
     @Test
-    fun rapidTypingBurstCoalescesStage2WithoutMidBurstRescores() =
+    fun page1RescoresSynchronouslyWhenIdleWithoutPostRenderJitter() =
         runBlocking {
             val port =
                 FakeRimeEnginePort().apply {
@@ -991,71 +989,27 @@ class RimeEngineBackendNativeWiringTest {
                 }
             val (backend, _) = createBoundBackend(port)
             assertTrue(backend.loadNeuralModel(File("fake.sybase")))
-            backend.stage2DeliveryDispatcher = Dispatchers.Unconfined
-            backend.stage2DebounceIdleMs = 80L
-            backend.stage2DebounceBurstMs = 100L
-            backend.stage2BurstWindowMs = 300L
-
-            val asyncDeliveries = AtomicInteger(0)
-            val deliveredLatch = CountDownLatch(1)
-            backend.onAsyncSnapshotUpdated = {
-                asyncDeliveries.incrementAndGet()
-                deliveredLatch.countDown()
-            }
-
-            // Simulate 5 rapid keystrokes (20 ms apart < 80 ms debounce): zero mid-burst Stage 2 runs.
-            for (ch in "nihao") {
-                backend.bumpNativeImeGenerationHint()
-                backend.processKey(ch.toString())
-                Thread.sleep(20L)
-            }
-            assertEquals(0, port.nativeRescoreCalls.get())
-            assertEquals(0, asyncDeliveries.get())
-
-            // After typing settles, exactly ONE Stage 2 rescore runs and delivers the reordered top candidate.
-            assertTrue("Stage 2 rescore should deliver after settle", deliveredLatch.await(2, TimeUnit.SECONDS))
-            Thread.sleep(60L)
-            assertEquals(1, port.nativeRescoreCalls.get())
-            assertEquals(1, asyncDeliveries.get())
-            assertEquals("C1_nihao", backend.currentSnapshot().candidates[0].text)
-            backend.shutdown()
-        }
-
-    @Test
-    fun stage2DiffSkipSuppressesRedundantUiUpdateWhenVisibleStateUnchanged() =
-        runBlocking {
-            val rescoreLatch = CountDownLatch(1)
-            val port =
-                FakeRimeEnginePort().apply {
-                    allowNeuralLoad = true
-                    nativeRescoreReorder = false
-                    nativeRescoreLatch = rescoreLatch
-                }
-            val (backend, _) = createBoundBackend(port)
-            assertTrue(backend.loadNeuralModel(File("fake.sybase")))
-            backend.stage2DeliveryDispatcher = Dispatchers.Unconfined
-            backend.stage2DebounceIdleMs = 15L
-            backend.stage2DebounceBurstMs = 15L
 
             val asyncDeliveries = AtomicInteger(0)
             val rescoredCallbacks = AtomicInteger(0)
             backend.onAsyncSnapshotUpdated = { asyncDeliveries.incrementAndGet() }
             backend.onNativeImeRescored = { rescoredCallbacks.incrementAndGet() }
 
-            backend.processKey("n")
-            assertTrue("Stage 2 rescore should complete", rescoreLatch.await(2, TimeUnit.SECONDS))
-            Thread.sleep(60L)
+            // With no pending keys queued, Page 1 arrives already neural-rescored in one shot
+            // and never fires delayed post-render candidate reorders.
+            val snap = backend.processKey("n")
+            Thread.sleep(150L)
 
-            // Stage 2 ran on the engine, but because candidates/preedit/rail did not change,
-            // zero redundant UI updates were emitted.
             assertEquals(1, port.nativeRescoreCalls.get())
+            assertEquals("C1_n", snap.candidates[0].text)
+            assertEquals("C1_n", backend.currentSnapshot().candidates[0].text)
             assertEquals(0, asyncDeliveries.get())
             assertEquals(0, rescoredCallbacks.get())
             backend.shutdown()
         }
 
     @Test
-    fun candidateTouchDownGenerationBumpCancelsPendingStage2BeforeEngineRuns() =
+    fun pendingKeyBurstSkipsMidBurstNeuralAndRescoresFinalKeySynchronously() =
         runBlocking {
             val port =
                 FakeRimeEnginePort().apply {
@@ -1064,22 +1018,45 @@ class RimeEngineBackendNativeWiringTest {
                 }
             val (backend, _) = createBoundBackend(port)
             assertTrue(backend.loadNeuralModel(File("fake.sybase")))
-            backend.stage2DeliveryDispatcher = Dispatchers.Unconfined
-            backend.stage2DebounceIdleMs = 90L
-            backend.stage2DebounceBurstMs = 90L
 
             val asyncDeliveries = AtomicInteger(0)
             backend.onAsyncSnapshotUpdated = { asyncDeliveries.incrementAndGet() }
 
-            backend.processKey("n")
-            Thread.sleep(25L)
-            // Simulates CandidateBarView.onDown -> onTouchInteraction -> bumpNativeImeGenerationHint()
-            backend.bumpNativeImeGenerationHint()
-            Thread.sleep(140L)
-
+            // Mid-burst queued keys (`pendingKeyCount > 0`) skip neural rescoring completely.
+            backend.setPendingKeyCount(2)
+            for (ch in "niha") {
+                val mid = backend.processKey(ch.toString())
+                assertEquals("C0_${mid.rawInput}", mid.candidates[0].text)
+            }
             assertEquals(0, port.nativeRescoreCalls.get())
             assertEquals(0, asyncDeliveries.get())
-            assertEquals("C0_n", backend.currentSnapshot().candidates[0].text)
+
+            // Final key (`pendingKeyCount == 0`) runs synchronous Page-1 rescore in one frame.
+            backend.setPendingKeyCount(0)
+            val finalSnap = backend.processKey("o")
+            Thread.sleep(150L)
+            assertEquals(1, port.nativeRescoreCalls.get())
+            assertEquals("C1_nihao", finalSnap.candidates[0].text)
+            assertEquals(0, asyncDeliveries.get())
+            backend.shutdown()
+        }
+
+    @Test
+    fun returnKeyCommitsRawInputAndClearsCompositionOnQwerty() =
+        runBlocking {
+            val port = FakeRimeEnginePort()
+            val (backend, _) = createBoundBackend(port)
+
+            for (ch in "nihao") {
+                backend.processKey(ch.toString())
+            }
+            assertTrue(backend.currentSnapshot().isComposing)
+            assertEquals("nihao", backend.currentSnapshot().rawInput)
+
+            val enterSnap = backend.processKey(EngineBackend.RETURN_KEY)
+            assertEquals("nihao", enterSnap.committed)
+            assertFalse(enterSnap.isComposing)
+            assertFalse(backend.currentSnapshot().isComposing)
             backend.shutdown()
         }
 }

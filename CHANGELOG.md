@@ -58,6 +58,7 @@
 
 ### 修复
 
+- 修复松烟拼音两字词首屏被单字打断、常用三四字简拼（如 `yyds`、`xswl`、`sjh`）被误纠错以及纯拼音被英文补全干扰的问题，并让双拼模式在待输入时于空格键显示当前双拼名称以避免误认为全拼。
 - 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
 - 修复在「松烟拼音设置」性能档位为「关闭」时手动导入并选中语言模型后，整句重排未生效的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
@@ -149,6 +150,7 @@
 
 ### Fixed
 
+- Fixed Songyan Pinyin 2-syllable words having single characters pushed ahead of full-word homophones on page 1, everyday 3–4 letter pinyin initial abbreviations (such as `yyds`, `xswl`, `sjh`) being miscorrected, and pure-pinyin inputs being polluted by English completions; Double Pinyin modes now also display the active scheme name on the Spacebar while idle so they are not mistaken for Full Pinyin.
 - Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.
 - Fixed manually imported language models not activating sentence reranking when the performance tier in Songyan Pinyin settings was set to Off.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.

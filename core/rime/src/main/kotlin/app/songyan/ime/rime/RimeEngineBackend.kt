@@ -1413,7 +1413,14 @@ class RimeEngineBackend internal constructor(
             }
             keyValue == EngineBackend.RETURN_KEY -> {
                 if (nativeImeLastSnapshot.isComposing) {
-                    val rawCommit = nativeImeLastSnapshot.committedPrefix + nativeImeLastSnapshot.rawInput
+                    val rawCommit =
+                        if (nativeImeIsT9) {
+                            sanitizeT9Preedit(nativeImeLastSnapshot)
+                                .filterNot { it == ' ' || it == '\'' }
+                                .ifEmpty { nativeImeLastSnapshot.committedPrefix + nativeImeLastSnapshot.rawInput }
+                        } else {
+                            nativeImeLastSnapshot.committedPrefix + nativeImeLastSnapshot.rawInput
+                        }
                     nativeImeClear()
                     appendNativeContextLeft(rawCommit)
                     publishNativeSnapshot(NativeImeSnapshot.EMPTY).copy(committed = rawCommit)

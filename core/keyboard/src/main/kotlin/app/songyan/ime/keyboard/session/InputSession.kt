@@ -511,10 +511,12 @@ class InputSession(
                         apply(engine.processKey(EngineBackend.RETURN_KEY))
                     } else if (snapshot.isComposing && confirmationTarget?.invoke() != null) {
                         commitComposition()
-                    } else if (snapshot.isComposing && (compactSpellingLayout || numericTransportLayout)) {
-                        // The raw input of a folded or numeric layout is key codes, not letters, so
-                        // Return confirms the highlighted candidate like Space does; the engine's
-                        // commit-the-raw-input default would type the digits.
+                    } else if (snapshot.isComposing &&
+                        (numericTransportLayout || (compactSpellingLayout && !engine.isNativeImeActive))
+                    ) {
+                        // On non-native folded layouts or numeric transport, raw input is key codes
+                        // rather than letters, so Return confirms the highlighted candidate like
+                        // Space does. Native 9-key resolves spelled letters in RETURN_KEY directly.
                         apply(engine.processKey(EngineBackend.SPACE_KEY))
                     } else {
                         apply(engine.processKey(EngineBackend.RETURN_KEY))

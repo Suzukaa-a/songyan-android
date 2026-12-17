@@ -91,6 +91,7 @@ class RimeEngineBackendNativeWiringTest {
         var allowNeuralLoad: Boolean = false
         var nativeRescoreReorder: Boolean = false
         var nativeRescoreLatch: CountDownLatch? = null
+        var customPreedit: String? = null
 
         private fun rebuildDefaultCandidates() {
             if (nativeRawInput.isEmpty()) {
@@ -481,7 +482,7 @@ class RimeEngineBackendNativeWiringTest {
             return NativeImeSnapshot(
                 generation = nativeGeneration,
                 lmRescored = false,
-                preedit = nativeCommittedPrefix + nativeRawInput,
+                preedit = customPreedit ?: (nativeCommittedPrefix + nativeRawInput),
                 committedPrefix = nativeCommittedPrefix,
                 rawInput = nativeRawInput,
                 commitText = commit,
@@ -1057,6 +1058,50 @@ class RimeEngineBackendNativeWiringTest {
             assertEquals("nihao", enterSnap.committed)
             assertFalse(enterSnap.isComposing)
             assertFalse(backend.currentSnapshot().isComposing)
+            backend.shutdown()
+        }
+
+    @Test
+    fun returnKeyCommitsSpelledLettersOnT9() =
+        runBlocking {
+            val port =
+                FakeRimeEnginePort(
+                    initialSchema = "keyboard_abc_9",
+                    dictionaryBySchema = mapOf("songyan_pinyin" to "songyan_pinyin"),
+                )
+            val backend = RimeEngineBackend(port)
+            backend.setup("", "")
+            val field = RimeEngineBackend::class.java.getDeclaredField("encodingAdapters")
+            field.isAccessible = true
+            field.set(
+                backend,
+                listOf(
+                    KeyboardResourceSet.EncodingAdapter(
+                        schemaID = "keyboard_abc_9",
+                        sourceSchemaID = "songyan_pinyin",
+                        layout = KeyboardLayoutKind.PHONE9,
+                    ),
+                ),
+            )
+            backend.useNativeImeMiddleware = true
+            assertTrue(backend.refreshNativeImeBinding())
+
+            port.customPreedit = "wo"
+            backend.processKey("9")
+            backend.processKey("6")
+            assertTrue(backend.currentSnapshot().isComposing)
+
+            val enterWo = backend.processKey(EngineBackend.RETURN_KEY)
+            assertEquals("wo", enterWo.committed)
+            assertFalse(enterWo.isComposing)
+
+            port.customPreedit = "zao shang hao"
+            for (ch in "92674264426") {
+                backend.processKey(ch.toString())
+            }
+            val enterPhrase = backend.processKey(EngineBackend.RETURN_KEY)
+            assertEquals("zaoshanghao", enterPhrase.committed)
+            assertFalse(enterPhrase.isComposing)
             backend.shutdown()
         }
 }

@@ -958,6 +958,12 @@ class RimeEngineBackendNativeWiringTest {
                 )
             assertEquals("ni ha", backend.toEngineSnapshot(valid, "keyboard_abc_9").preedit)
 
+            // Explicit T9 syllable separator (`'`) is preserved in preedit (including trailing `'`).
+            val separated = valid.copy(preedit = "yao sha'ni hao", rawInput = "926742'64426", cursorPos = 12)
+            assertEquals("yao sha'ni hao", backend.toEngineSnapshot(separated, "keyboard_abc_9").preedit)
+            val trailingSep = valid.copy(preedit = "yao'", rawInput = "926'", cursorPos = 4)
+            assertEquals("yao'", backend.toEngineSnapshot(trailingSep, "keyboard_abc_9").preedit)
+
             // Over-expanded T9 preedit (`4` -> `he`, `6442` -> `ni hao`) is clamped to digit count.
             val overSingle = valid.copy(preedit = "he", rawInput = "4", cursorPos = 1)
             assertEquals("h", backend.toEngineSnapshot(overSingle, "keyboard_abc_9").preedit)

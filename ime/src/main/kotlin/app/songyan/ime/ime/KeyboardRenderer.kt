@@ -130,15 +130,7 @@ internal fun KeyboardController.render() {
             composing = visible.isComposing && keyNames.spaceFollowsComposition(language),
             mainLayoutId = mainDefinition().id,
             // A composition takes the space bar back: it names what space does next.
-            switchNotice =
-                resolveSpaceSchemaLabel(
-                    schemaId = active?.selectedSchemaID?.ifEmpty { visible.schemaID } ?: visible.schemaID,
-                    schemaLabel = menu.currentSchemaLabel(),
-                    switchNotice = switchNotice,
-                    english = english,
-                    composing = visible.isComposing,
-                    onLettersPage = currentPage == null,
-                ),
+            switchNotice = if (switchNotice && !visible.isComposing) menu.currentSchemaLabel() else null,
         )
     val shiftState = active?.shiftState
     val shiftActive = shiftState != null && shiftState != ShiftState.OFF
@@ -493,35 +485,4 @@ internal fun KeyboardController.syncToolbar() {
         )
     menu.setInputMethodOptions(options)
     menu.setToolbarShortcuts(shown = hideIdleToolbar, oneHandAvailable = oneHandAvailable, oneHand = oneHandMode)
-}
-
-internal val DOUBLE_PINYIN_SPACE_LABEL_SCHEMAS =
-    setOf(
-        "songyan_flypy",
-        "songyan_double_pinyin",
-        "songyan_mspy",
-        "songyan_abc",
-        "songyan_sogou",
-        "songyan_ziguang",
-    )
-
-/**
- * Resolves the optional schema name drawn on the space bar.
- *
- * A transient [switchNotice] names any newly switched input method while idle. For double-pinyin
- * schemas on the letter page, keep showing the active schema label while idle in Chinese mode so a
- * 26-key double-pinyin board is never mistaken for full pinyin.
- */
-internal fun resolveSpaceSchemaLabel(
-    schemaId: String,
-    schemaLabel: String?,
-    switchNotice: Boolean,
-    english: Boolean,
-    composing: Boolean,
-    onLettersPage: Boolean = true,
-): String? {
-    if (composing || schemaLabel.isNullOrBlank()) return null
-    if (switchNotice) return schemaLabel
-    if (!english && onLettersPage && schemaId in DOUBLE_PINYIN_SPACE_LABEL_SCHEMAS) return schemaLabel
-    return null
 }

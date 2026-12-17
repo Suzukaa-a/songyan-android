@@ -46,6 +46,7 @@ internal fun CandidateBarView.commitPopupCharacter(index: Int) {
 }
 
 internal fun CandidateBarView.onDown(event: MotionEvent): Boolean {
+    onTouchInteraction()
     ui.removeCallbacks(repeatBackspace)
     gestureX = event.x
     gestureY = event.y

@@ -319,6 +319,9 @@ internal fun KeyboardController.wireViews() {
  * to its own revision and pages.
  */
 internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
+    bar.onTouchInteraction = {
+        session?.engine?.bumpNativeImeGenerationHint()
+    }
     bar.onLoadMore = { revision, page ->
         val compositionRevision = session?.compositionRevision
         enqueue {

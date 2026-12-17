@@ -29,13 +29,18 @@ import app.songyan.ime.keyboard.engine.SchemaKeyProfile
 import app.songyan.ime.keyboard.engine.TextSelection
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Adapts [RimeEngine] to the keyboard's consumer contract.
@@ -386,7 +391,7 @@ class RimeEngineBackend internal constructor(
                 catchingNonCancellation {
                     engine.nativeImeSnapshotFast(offset, NATIVE_IME_PAGE_SIZE)
                 }.getOrNull() ?: return null
-            val published = publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE) ?: snap
+            val published = publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE, Stage2SettleKind.INTERACTIVE) ?: snap
             return publishNativeSnapshot(published)
         }
         val snapshot =
@@ -659,7 +664,8 @@ class RimeEngineBackend internal constructor(
                                 engine.nativeImeSnapshotFast(offset, NATIVE_IME_PAGE_SIZE)
                             }.getOrNull()
                         if (snap != null) {
-                            val published = publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE) ?: snap
+                            val published =
+                                publishNativeStage1(snap, NATIVE_IME_PAGE_SIZE, Stage2SettleKind.INTERACTIVE) ?: snap
                             publishNativeSnapshot(published)
                         } else {
                             flagUpdated
@@ -750,6 +756,7 @@ class RimeEngineBackend internal constructor(
         nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
         onNativeImeRescored = null
         onAsyncSnapshotUpdated = null
+        cancelPendingStage2Job()
         nativeImeScheduler.resetForNewSession()
         nativeImeScope.cancel()
         runCatching { engine.close() }
@@ -1195,6 +1202,21 @@ class RimeEngineBackend internal constructor(
 
     private val nativeImeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val nativeImeScheduler = NativeImeTwoStageScheduler()
+    private val pendingStage2Job = AtomicReference<Job?>(null)
+    private val lastStage1KeystrokeMs = AtomicLong(0L)
+
+    internal var stage2DebounceIdleMs: Long = STAGE2_DEBOUNCE_IDLE_MS
+    internal var stage2DebounceBurstMs: Long = STAGE2_DEBOUNCE_BURST_MS
+    internal var stage2DebounceInteractiveMs: Long = STAGE2_DEBOUNCE_INTERACTIVE_MS
+    internal var stage2BurstWindowMs: Long = STAGE2_BURST_WINDOW_MS
+    internal var monotonicClockMs: () -> Long = { System.nanoTime() / 1_000_000L }
+    internal var stage2DeliveryDispatcher: CoroutineDispatcher? = null
+
+    private enum class Stage2SettleKind { TYPING, INTERACTIVE }
+
+    private fun cancelPendingStage2Job() {
+        pendingStage2Job.getAndSet(null)?.cancel()
+    }
 
     @Volatile
     private var nativeImeEnabled = true
@@ -1240,6 +1262,8 @@ class RimeEngineBackend internal constructor(
                 nativeImePageIndex = 0
                 nativeImeOptionsDirty = false
                 nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+                cancelPendingStage2Job()
+                lastStage1KeystrokeMs.set(0L)
                 nativeImeScheduler.resetForNewSession()
             }
         }
@@ -1294,6 +1318,7 @@ class RimeEngineBackend internal constructor(
      * immediately invalidates any queued or in-flight Stage 2 rescore.
      */
     override fun bumpNativeImeGenerationHint(): Long {
+        cancelPendingStage2Job()
         val nativeGen = engine.bumpNativeImeGenerationHint()
         return nativeImeScheduler.bumpGenerationFromMainThread(nativeGen)
     }
@@ -1302,6 +1327,8 @@ class RimeEngineBackend internal constructor(
     suspend fun refreshNativeImeBinding(): Boolean = syncNativeImeBindingForActiveSchema(mutableSnapshot.value.schemaID)
 
     private suspend fun resetNativeImeBinding(clearEngine: Boolean) {
+        cancelPendingStage2Job()
+        lastStage1KeystrokeMs.set(0L)
         if (clearEngine) {
             nativeImeClear()
         } else {
@@ -1592,11 +1619,14 @@ class RimeEngineBackend internal constructor(
      * the exact generation currently displayed on screen and cancels any in-flight Stage 2.
      */
     fun bindUserActionToDisplayedNativeGeneration(): Long {
+        cancelPendingStage2Job()
         val nativeGen = engine.bumpNativeImeGenerationHint()
         return nativeImeScheduler.bindUserActionToDisplayedGeneration(nativeGen)
     }
 
     suspend fun bindNativeImeMiddleware(isT9Layout: Boolean): Boolean {
+        cancelPendingStage2Job()
+        lastStage1KeystrokeMs.set(0L)
         if (!nativeImeEnabled) {
             nativeImeBound = false
             nativeImeScheduler.resetForNewSession()
@@ -1636,6 +1666,8 @@ class RimeEngineBackend internal constructor(
     }
 
     suspend fun nativeImeClear() {
+        cancelPendingStage2Job()
+        lastStage1KeystrokeMs.set(0L)
         nativeImePageIndex = 0
         catchingNonCancellation { engine.nativeImeClear() }
         nativeImeScheduler.resetForNewSession(engine.nativeImeCurrentGeneration())
@@ -1653,7 +1685,7 @@ class RimeEngineBackend internal constructor(
         if (!ok) return null
         nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
-        return publishNativeStage1(snap, limit)
+        return publishNativeStage1(snap, limit, Stage2SettleKind.INTERACTIVE)
     }
 
     suspend fun nativeImeUnlockLast(limit: Int = 24): NativeImeSnapshot? {
@@ -1662,7 +1694,7 @@ class RimeEngineBackend internal constructor(
         if (!ok) return null
         nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
-        return publishNativeStage1(snap, limit)
+        return publishNativeStage1(snap, limit, Stage2SettleKind.INTERACTIVE)
     }
 
     suspend fun nativeImeSelectCandidate(
@@ -1678,7 +1710,7 @@ class RimeEngineBackend internal constructor(
         if (!ok) return null
         nativeImePageIndex = 0
         val snap = catchingNonCancellation { engine.nativeImeSnapshotFast(0, limit) }.getOrNull() ?: return null
-        return publishNativeStage1(snap, limit)
+        return publishNativeStage1(snap, limit, Stage2SettleKind.INTERACTIVE)
     }
 
     suspend fun setNativeImePrivacy(enabled: Boolean) {
@@ -1774,9 +1806,42 @@ class RimeEngineBackend internal constructor(
         return native.committedPrefix + sep + trimmed.toString().trim()
     }
 
+    private fun computeStage2SettleDelayMs(
+        snapshot: NativeImeSnapshot,
+        settleKind: Stage2SettleKind,
+    ): Long {
+        if (settleKind == Stage2SettleKind.INTERACTIVE) {
+            return stage2DebounceInteractiveMs.coerceAtLeast(0L)
+        }
+        val nowMs = monotonicClockMs()
+        val prevMs = lastStage1KeystrokeMs.getAndSet(nowMs)
+        val gapMs = if (prevMs > 0L) (nowMs - prevMs).coerceAtLeast(0L) else Long.MAX_VALUE
+        val inBurst = snapshot.rawInput.length > 1 && gapMs < stage2BurstWindowMs
+        return (if (inBurst) stage2DebounceBurstMs else stage2DebounceIdleMs).coerceAtLeast(0L)
+    }
+
+    private fun hasVisibleStage2Diff(
+        previous: EngineSnapshot,
+        rescored: EngineSnapshot,
+        previousNative: NativeImeSnapshot,
+        rescoredNative: NativeImeSnapshot,
+    ): Boolean {
+        if (previous.preedit != rescored.preedit ||
+            previous.preeditCaretByte != rescored.preeditCaretByte ||
+            previous.candidates != rescored.candidates ||
+            previous.highlightedIndex != rescored.highlightedIndex ||
+            previous.isLastPage != rescored.isLastPage
+        ) {
+            return true
+        }
+        return previousNative.railLocked != rescoredNative.railLocked ||
+            previousNative.railOptions != rescoredNative.railOptions
+    }
+
     private fun publishNativeStage1(
         snapshot: NativeImeSnapshot,
         limit: Int,
+        settleKind: Stage2SettleKind = Stage2SettleKind.TYPING,
     ): NativeImeSnapshot? {
         val epoch = nativeImeScheduler.sessionEpoch
         val decision =
@@ -1786,40 +1851,60 @@ class RimeEngineBackend internal constructor(
                 allowStage2 = neuralModelLoaded && !neuralSuppressed,
             )
         if (!decision.shouldPublish) return null
-        if (decision.rescoreGeneration != null) {
-            nativeImeScope.launch {
-                val targetGen = nativeImeScheduler.beginPendingStage2(expectedEpoch = epoch) ?: return@launch
-                if (!isNativeImeMiddlewareActive) {
-                    nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
-                    return@launch
-                }
-                val targetPage = nativeImePageIndex
-                val rescored =
-                    catchingNonCancellation {
-                        engine.nativeImeRescoreIfCurrent(
-                            expectedGeneration = targetGen,
-                            offset = targetPage * NATIVE_IME_PAGE_SIZE,
-                            limit = limit,
-                        )
-                    }.getOrNull()
-                if (rescored == null) {
-                    nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
-                    return@launch
-                }
-                if (!nativeImeScheduler.acceptStage2(rescored, epoch = epoch)) return@launch
-                val schema = nativeImeSchemaID.ifEmpty { mutableSnapshot.value.schemaID }
-                val mapped = toEngineSnapshot(rescored, schema).copy(committed = "")
-                withContext(Dispatchers.Main.immediate) {
-                    if (nativeImeScheduler.isStillValidForMainThreadDelivery(rescored.generation, epoch = epoch) &&
-                        nativeImePageIndex == targetPage
-                    ) {
-                        nativeImeLastSnapshot = rescored
-                        mutableSnapshot.value = mapped
-                        onNativeImeRescored?.invoke(rescored)
-                        onAsyncSnapshotUpdated?.invoke(mapped)
+        if (!snapshot.isComposing) {
+            cancelPendingStage2Job()
+            lastStage1KeystrokeMs.set(0L)
+        }
+        val scheduledGen = decision.rescoreGeneration
+        if (scheduledGen != null) {
+            val settleDelayMs = computeStage2SettleDelayMs(snapshot, settleKind)
+            val job =
+                nativeImeScope.launch {
+                    // Coalesce Stage 2 behind a short typing-settle window so rapid keystrokes
+                    // neither block RimeDispatcher nor trigger a 2-flash candidate reorder per key.
+                    if (settleDelayMs > 0L) {
+                        delay(settleDelayMs)
+                    }
+                    if (!nativeImeScheduler.isStage2Current(scheduledGen, epoch = epoch)) {
+                        return@launch
+                    }
+                    val targetGen = nativeImeScheduler.beginPendingStage2(expectedEpoch = epoch) ?: return@launch
+                    if (!isNativeImeMiddlewareActive) {
+                        nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
+                        return@launch
+                    }
+                    val targetPage = nativeImePageIndex
+                    val rescored =
+                        catchingNonCancellation {
+                            engine.nativeImeRescoreIfCurrent(
+                                expectedGeneration = targetGen,
+                                offset = targetPage * NATIVE_IME_PAGE_SIZE,
+                                limit = limit,
+                            )
+                        }.getOrNull()
+                    if (rescored == null) {
+                        nativeImeScheduler.finishStage2Dropped(targetGen, epoch = epoch)
+                        return@launch
+                    }
+                    if (!nativeImeScheduler.acceptStage2(rescored, epoch = epoch)) return@launch
+                    val schema = nativeImeSchemaID.ifEmpty { mutableSnapshot.value.schemaID }
+                    val mapped = toEngineSnapshot(rescored, schema).copy(committed = "")
+                    withContext(stage2DeliveryDispatcher ?: Dispatchers.Main.immediate) {
+                        if (nativeImeScheduler.isStillValidForMainThreadDelivery(rescored.generation, epoch = epoch) &&
+                            nativeImePageIndex == targetPage
+                        ) {
+                            val previousSnapshot = mutableSnapshot.value
+                            val previousNative = nativeImeLastSnapshot
+                            nativeImeLastSnapshot = rescored
+                            if (hasVisibleStage2Diff(previousSnapshot, mapped, previousNative, rescored)) {
+                                mutableSnapshot.value = mapped
+                                onNativeImeRescored?.invoke(rescored)
+                                onAsyncSnapshotUpdated?.invoke(mapped)
+                            }
+                        }
                     }
                 }
-            }
+            pendingStage2Job.getAndSet(job)?.cancel()
         }
         return snapshot
     }
@@ -2063,6 +2148,10 @@ class RimeEngineBackend internal constructor(
 private const val PREDICTION_OPTION = "prediction"
 private const val MAX_NEURAL_CONTEXT_CHARS = 96
 private const val NATIVE_IME_PAGE_SIZE = 24
+private const val STAGE2_DEBOUNCE_IDLE_MS = 110L
+private const val STAGE2_DEBOUNCE_BURST_MS = 160L
+private const val STAGE2_DEBOUNCE_INTERACTIVE_MS = 30L
+private const val STAGE2_BURST_WINDOW_MS = 380L
 private const val KEY_TIER3 = "songyan_lm/tier3"
 private const val KEY_TIER3_ON_DEMAND = "songyan_lm/tier3_on_demand"
 private const val KEY_TRANSLATOR_DICTIONARY = "translator/dictionary"

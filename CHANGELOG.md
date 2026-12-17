@@ -58,6 +58,7 @@
 
 ### 修复
 
+- 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
 - 修复在「松烟拼音设置」性能档位为「关闭」时手动导入并选中语言模型后，整句重排未生效的问题。
 - 修复 9 键键盘「符」键上角标 `0` 只能长按输入、上下滑动手势不响应的问题。
 - 修复「词库」中更新「松烟拼音热词库」时在 Android 13 及以上设备上始终提示「热词库签名校验未通过」的问题。
@@ -148,6 +149,7 @@
 
 ### Fixed
 
+- Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.
 - Fixed manually imported language models not activating sentence reranking when the performance tier in Songyan Pinyin settings was set to Off.
 - Fixed the 9-key symbol key's corner `0` only responding to long-press and ignoring vertical flick gestures.
 - Fixed updating the Songyan Pinyin hotwords dictionary in Dictionaries always failing with a signature check error on Android 13 and newer devices.

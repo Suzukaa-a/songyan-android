@@ -348,6 +348,9 @@ class CandidateBarView(
 
     var onCandidate: (Choice) -> Unit = {}
 
+    /** Fired immediately on touch-down so pending async rescores never reorder candidates under the finger. */
+    var onTouchInteraction: () -> Unit = {}
+
     /** A finger landed on something that acts: the same tick a key gives at touch-down. */
     var onPressFeedback: () -> Unit = {}
     var onCandidateCharacter: (CharacterPick) -> Unit = {}

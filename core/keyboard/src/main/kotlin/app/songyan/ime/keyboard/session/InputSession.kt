@@ -971,8 +971,18 @@ class InputSession(
         if (retired || mode != InputMode.CHINESE) return
         if (!snapshot.isComposing || !newSnapshot.isComposing) return
         if (newSnapshot.rawInput != snapshot.rawInput) return
+        val next = newSnapshot.copy(committed = "")
+        if (next.preedit == snapshot.preedit &&
+            next.preeditCaretByte == snapshot.preeditCaretByte &&
+            next.candidates == snapshot.candidates &&
+            next.highlightedIndex == snapshot.highlightedIndex &&
+            next.pageIndex == snapshot.pageIndex &&
+            next.isLastPage == snapshot.isLastPage
+        ) {
+            return
+        }
         compositionRevision += 1
-        snapshot = newSnapshot.copy(committed = "")
+        snapshot = next
         onUpdate?.invoke()
     }
 }

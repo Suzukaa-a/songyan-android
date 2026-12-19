@@ -1750,21 +1750,29 @@ class RimeEngineBackend internal constructor(
         schemaID: String,
     ): EngineSnapshot {
         val prev = mutableSnapshot.value
-        val preedit =
-            when {
-                nativeImeIsT9 -> sanitizeT9Preedit(native)
-                nativeImeIsDoublePinyin || native.rawInput.contains('\'') -> native.committedPrefix + native.rawInput
-                else -> sanitizeFullPinyinPreedit(native)
-            }
-        val preeditBytes = preedit.toByteArray(Charsets.UTF_8).size
-        val rawBytes = native.rawInput.toByteArray(Charsets.UTF_8).size
-        val caretByte =
-            if (native.cursorPos >= rawBytes) {
-                preeditBytes
-            } else {
-                val prefixBytes = native.committedPrefix.toByteArray(Charsets.UTF_8).size
-                (prefixBytes + native.cursorPos).coerceIn(0, preeditBytes)
-            }
+        val preedit: String
+        val caretByte: Int
+        if (nativeImeIsDoublePinyin) {
+            val formatted = formatDoublePinyinPreedit(native)
+            preedit = formatted.first
+            caretByte = formatted.second
+        } else {
+            preedit =
+                when {
+                    nativeImeIsT9 -> sanitizeT9Preedit(native)
+                    native.rawInput.contains('\'') -> native.committedPrefix + native.rawInput
+                    else -> sanitizeFullPinyinPreedit(native)
+                }
+            val preeditBytes = preedit.toByteArray(Charsets.UTF_8).size
+            val rawBytes = native.rawInput.toByteArray(Charsets.UTF_8).size
+            caretByte =
+                if (native.cursorPos >= rawBytes) {
+                    preeditBytes
+                } else {
+                    val prefixBytes = native.committedPrefix.toByteArray(Charsets.UTF_8).size
+                    (prefixBytes + native.cursorPos).coerceIn(0, preeditBytes)
+                }
+        }
         return EngineSnapshot(
             schemaID = schemaID,
             isAsciiMode = prev.isAsciiMode,
@@ -1784,6 +1792,79 @@ class RimeEngineBackend internal constructor(
             isLastPage = !native.hasMore,
             preeditCaretByte = caretByte,
         )
+    }
+
+    /**
+     * Formats 26-key double-pinyin preedit with `'` syllable separators between typed pairs
+     * (e.g. `nihc` -> `ni'hc`, `nihcg` -> `ni'hc'g`) while keeping English/CSW tokens intact
+     * (e.g. `nihcyoutube` -> `ni'hc'youtube`) and preserving user-typed apostrophes and caret.
+     */
+    private fun formatDoublePinyinPreedit(native: NativeImeSnapshot): Pair<String, Int> {
+        val raw = native.rawInput
+        val prefix = native.committedPrefix
+        val prefixBytes = prefix.toByteArray(Charsets.UTF_8).size
+        if (raw.isEmpty()) return prefix to prefixBytes
+
+        val engineTokens =
+            native.preedit
+                .removePrefix(prefix)
+                .trim()
+                .split(' ')
+                .filter { it.isNotEmpty() }
+
+        val out = StringBuilder(prefix.length + raw.length + raw.length / 2)
+        out.append(prefix)
+        val rawLen = raw.length
+        val targetRawPos = native.cursorPos.coerceIn(0, rawLen)
+        var mappedCaretByte = -1
+        var rawPos = 0
+        var tokIdx = 0
+        var emittedSegment = false
+
+        while (rawPos < rawLen) {
+            if (rawPos == targetRawPos && mappedCaretByte < 0) {
+                mappedCaretByte = out.toString().toByteArray(Charsets.UTF_8).size
+            }
+            val ch = raw[rawPos]
+            if (ch == '\'') {
+                out.append('\'')
+                rawPos++
+                emittedSegment = false
+                continue
+            }
+            if (emittedSegment) {
+                out.append('\'')
+            }
+            val tok = engineTokens.getOrNull(tokIdx)
+            val isLongExactToken =
+                tok != null &&
+                    tok.length > 2 &&
+                    rawPos + tok.length <= rawLen &&
+                    raw.regionMatches(rawPos, tok, 0, tok.length, ignoreCase = true)
+            val segLen =
+                if (isLongExactToken) {
+                    tok.length
+                } else {
+                    var n = 0
+                    while (n < 2 && rawPos + n < rawLen && raw[rawPos + n] != '\'') {
+                        n++
+                    }
+                    n
+                }
+            for (k in 0 until segLen) {
+                if (rawPos == targetRawPos && mappedCaretByte < 0) {
+                    mappedCaretByte = out.toString().toByteArray(Charsets.UTF_8).size
+                }
+                out.append(raw[rawPos])
+                rawPos++
+            }
+            emittedSegment = true
+            if (tok != null) tokIdx++
+        }
+        val finalText = out.toString()
+        val finalBytes = finalText.toByteArray(Charsets.UTF_8).size
+        val caret = if (mappedCaretByte >= 0) mappedCaretByte else finalBytes
+        return finalText to caret.coerceIn(0, finalBytes)
     }
 
     /**

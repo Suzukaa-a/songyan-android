@@ -1104,4 +1104,53 @@ class RimeEngineBackendNativeWiringTest {
             assertFalse(enterPhrase.isComposing)
             backend.shutdown()
         }
+
+    @Test
+    fun toEngineSnapshotSeparatesDoublePinyinSyllablesWithApostrophe() =
+        runTest {
+            val port =
+                FakeRimeEnginePort(
+                    initialSchema = "songyan_double_pinyin",
+                    dictionaryBySchema = mapOf("songyan_double_pinyin" to "songyan_pinyin"),
+                )
+            val backend = RimeEngineBackend(port)
+            backend.setup("", "")
+            assertTrue(backend.refreshNativeImeBinding())
+
+            val base =
+                NativeImeSnapshot(
+                    generation = 4L,
+                    lmRescored = false,
+                    preedit = "ni hao",
+                    committedPrefix = "",
+                    rawInput = "nihc",
+                    commitText = "",
+                    cursorPos = 4,
+                    allowedPacksMask = 0x03,
+                    hasMore = false,
+                    totalLoaded = 1,
+                    candidates = emptyList(),
+                    railLocked = emptyList(),
+                    railOptions = emptyList(),
+                )
+            val twoSyl = backend.toEngineSnapshot(base, "songyan_double_pinyin")
+            assertEquals("ni'hc", twoSyl.preedit)
+            assertEquals(5, twoSyl.preeditCaretByte)
+
+            // Trailing odd key gets separated without hallucinating a second letter.
+            val oddTail = base.copy(preedit = "ni hao g", rawInput = "nihcg", cursorPos = 5)
+            assertEquals("ni'hc'g", backend.toEngineSnapshot(oddTail, "songyan_double_pinyin").preedit)
+
+            // User-typed apostrophe is preserved without duplicating.
+            val explicitSep = base.copy(preedit = "ni hao", rawInput = "ni'hc", cursorPos = 5)
+            assertEquals("ni'hc", backend.toEngineSnapshot(explicitSep, "songyan_double_pinyin").preedit)
+
+            // CSW English tokens stay intact rather than being split every 2 characters.
+            val csw = base.copy(preedit = "ni hao youtube", rawInput = "nihcyoutube", cursorPos = 11)
+            assertEquals("ni'hc'youtube", backend.toEngineSnapshot(csw, "songyan_double_pinyin").preedit)
+
+            // Mid-preedit caret maps accurately across inserted apostrophes.
+            val midCaret = base.copy(cursorPos = 2)
+            assertEquals(2, backend.toEngineSnapshot(midCaret, "songyan_double_pinyin").preeditCaretByte)
+        }
 }

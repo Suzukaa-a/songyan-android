@@ -59,6 +59,7 @@
 ### 修复
 
 - 修复万象拼音不能使用 9 键的问题；带声调词库在 9 键左栏与 14 键、18 键的读音栏里，同一拼音只列一次，点按后包含所有声调的字词。
+- 修复更新带语法模型的输入方案后，键盘可能继续使用旧语法模型的问题。
 - 修复「输入方案」把用不了的键盘显示为正在使用的问题，现在会写明用不了，并可以移除。
 - 修复松烟拼音两字词首屏被单字打断、常用三四字简拼（如 `yyds`、`xswl`、`sjh`）被误纠错以及纯拼音被英文补全干扰的问题。
 - 修复快速连续打字时候选栏频繁闪动的问题，并提升中英混输（含常见英文缩写与轻微拼错）及 26 键、9 键错键纠错的准确度。
@@ -153,6 +154,7 @@
 ### Fixed
 
 - Fixed Rime Wanxiang not working on the 9-key keyboard. With dictionaries that include tones, the 9-key left column and the 14-key and 18-key reading row now list each pinyin once, covering the words of every tone.
+- Fixed the keyboard possibly keeping the old grammar model after updating an input scheme that has one.
 - Fixed Input Schemes showing a keyboard that cannot be used as the one in use. It is now marked as unavailable and can be removed.
 - Fixed Songyan Pinyin 2-syllable words having single characters pushed ahead of full-word homophones on page 1, everyday 3–4 letter pinyin initial abbreviations (such as `yyds`, `xswl`, `sjh`) being miscorrected, and pure-pinyin inputs being polluted by English completions.
 - Fixed the candidate bar flickering during fast continuous typing, and improved mixed-English input (including common abbreviations and minor typos) alongside 26-key and 9-key typo correction accuracy.

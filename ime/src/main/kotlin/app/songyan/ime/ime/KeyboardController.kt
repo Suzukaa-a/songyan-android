@@ -629,6 +629,9 @@ class KeyboardController(
     internal var retired = false
     internal var selectingCandidate = false
     internal var preparing = false
+
+    /** A chosen 9-key reading is being written into the engine input; see `selectAmbiguityOption`. */
+    internal var applyingReading = false
     internal var ready = false
     internal var commitUndoEnabled = false
     internal var commitUndoOffer: CommitUndoOffer? = null

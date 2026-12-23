@@ -3,6 +3,7 @@ package app.songyan.ime.ime
 import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import app.songyan.ime.keyboard.display.ChosenReadings
 import app.songyan.ime.keyboard.display.CompositionText
 import app.songyan.ime.keyboard.display.ReadingInputCoverage
 import app.songyan.ime.keyboard.display.SentenceSpelling
@@ -277,9 +278,10 @@ internal fun KeyboardController.compositionText(
             layoutKind,
         ) { CompactSpellingLayout.readingKeyMap(mainDefinition()) }
     val exact = exactTokenLetters()
-    filteredSpelling(active, snapshot, keyMap, exact)?.let { return it }
+    val shown = ChosenReadings.shown(snapshot, ambiguityPicker.chosenReadings)
+    filteredSpelling(active, shown, keyMap, exact)?.let { return it }
     return CompositionText.marked(
-        snapshot,
+        shown,
         compactLayout = true,
         readingKeyMap = keyMap,
         exactLetters = exact,

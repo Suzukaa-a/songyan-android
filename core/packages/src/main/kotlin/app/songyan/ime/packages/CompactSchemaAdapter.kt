@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import java.text.Normalizer
 
 /**
  * Generated encoding configuration for the 14-, 18- and 9-key layouts, ported from the iOS
@@ -28,7 +29,7 @@ import kotlinx.serialization.json.jsonObject
  */
 object CompactSchemaAdapter {
     /** Generation / adapter behaviour version; any change to generated artifacts must bump it. */
-    const val DISPLAY_GENERATOR_VERSION = 13
+    const val DISPLAY_GENERATOR_VERSION = 14
 
     /**
      * Minimum `max_homophones` for generated 9-key companions. Nine-key folds 3-4 letters per
@@ -403,6 +404,8 @@ object CompactSchemaAdapter {
         val directTokens: List<String> = emptyList(),
         val prefixKeys: List<String> = emptyList(),
         val prefixLayer: String = "",
+        /** Alias mode: the reading each toned token is offered as; `lockMap` is keyed by it. */
+        val tokenLabels: Map<String, String> = emptyMap(),
     ) {
         fun settingAdapterSchema(schemaID: String): RewriteCapability = copy(adapterSchema = schemaID)
 
@@ -416,6 +419,7 @@ object CompactSchemaAdapter {
                     "translator_namespace" to translatorNamespace,
                 )
             if (lockMap.isNotEmpty()) wire["lock_map"] = lockMap
+            if (tokenLabels.isNotEmpty()) wire["token_labels"] = tokenLabels
             if (directTokens.isNotEmpty()) wire["direct_tokens"] = directTokens
             if (prefixKeys.isNotEmpty()) {
                 wire["prefix_keys"] = prefixKeys
@@ -742,6 +746,7 @@ object CompactSchemaAdapter {
         prependAlgebra: List<String>?,
         extraAlphabet: String,
         eraseSourceDigitSpellings: Boolean = false,
+        aliasLength: Int = 0,
         adaptedAuxiliaryPrisms: Map<String, String> = emptyMap(),
     ): ByteArray {
         val failure = "scheme is not an auto-adaptable pinyin or double-pinyin configuration"
@@ -804,13 +809,22 @@ object CompactSchemaAdapter {
                 root["engine"] = engine
             }
         }
-        val algebra = ArrayList(speller["algebra"].asStringList() ?: emptyList())
+        val algebra =
+            ArrayList(
+                (speller["algebra"].asStringList() ?: emptyList()).let { if (nineKey) nineKeyAlgebra(it) else it },
+            )
+        // Wanxiang draws a digit typed after a letter as the tone it stands for on 26 keys (`8` as
+        // `²`); on the keypad every digit is letters.
+        if (nineKey && WANXIANG_FULL_PINYIN_MARK in speller["algebra"].asStringList().orEmpty()) {
+            root.remove("tone_preedit")
+        }
         val preserveCanonical = nineKey && canonicalTelephoneDerive
         // The alias layer goes BEFORE the untouched source algebra so every source key stays identical.
         if (prependAlgebra != null) algebra.addAll(0, prependAlgebra)
         if (nineKey && eraseSourceDigitSpellings) {
             // Before the fold: once letters become digits, a source digit could no longer be told
             // apart from a telephone key.
+            if (aliasLength > 0) algebra.add(cutAliasErase(aliasLength))
             algebra.add(SOURCE_DIGIT_SPELLING_ERASE)
         }
         if (preserveCanonical) {
@@ -857,6 +871,22 @@ object CompactSchemaAdapter {
         root.remove("__build_info")
         return YamsYaml.dump(root).toByteArray(Charsets.UTF_8)
     }
+
+    /**
+     * Wanxiang's scripts read which keyboard they serve from a no-op rule in the algebra. Under the
+     * full-pinyin mark they take digit keys for tones and candidate picks, so nothing composes; the
+     * author's own 9-key scheme carries [WANXIANG_NINE_KEY_MARK]. As in that scheme, initials do not
+     * stand for syllables: on digits they multiply the paths of a long input for no usable reading.
+     */
+    private fun nineKeyAlgebra(algebra: List<String>): List<String> {
+        if (WANXIANG_FULL_PINYIN_MARK !in algebra) return algebra
+        return algebra
+            .filterNot { it.startsWith("abbrev/") }
+            .map { if (it == WANXIANG_FULL_PINYIN_MARK) WANXIANG_NINE_KEY_MARK else it }
+    }
+
+    private const val WANXIANG_FULL_PINYIN_MARK = "xform/Ⅰ//"
+    private const val WANXIANG_NINE_KEY_MARK = "xform/ⅱ//"
 
     private fun raiseMaxHomophones(section: MutableMap<String, Any?>) {
         val existing = (section["max_homophones"] as? Number)?.toInt()
@@ -1067,6 +1097,13 @@ object CompactSchemaAdapter {
     const val SOURCE_DIGIT_SPELLING_ERASE = "erase/^(?!$TOKEN_ALIAS_SENTINEL[0-9]*$).*[0-9].*$/"
 
     /**
+     * Removes what a source's own tone rule leaves of an alias once it drops the last digit
+     * (`90203` to `9020`): the digit it lost would read as the next key.
+     */
+    private fun cutAliasErase(aliasLength: Int): String =
+        "erase/^$TOKEN_ALIAS_SENTINEL[0-9]{0,${aliasLength - TOKEN_ALIAS_SENTINEL.length - 1}}\$/"
+
+    /**
      * Whether the 9-key companion must apply [SOURCE_DIGIT_SPELLING_ERASE]: the source spells with
      * digits but is not itself a telephone-digit code space, whose digits already mean the keys.
      */
@@ -1185,29 +1222,60 @@ object CompactSchemaAdapter {
         return sorted
     }
 
-    /** Deterministic alias assignment, in token order; empty when the domain is not aliasable. */
+    private val TONE_MARKS = setOf('\u0304', '\u0301', '\u030C', '\u0300')
+
+    /**
+     * The pinyin syllable [token] spells once its tone mark is gone, `ü` written `v` as on the keys;
+     * null for a token without a tone mark or `ü`, or that is no pinyin syllable.
+     */
+    private fun tonelessPinyin(token: String): String? {
+        if (token.all { it.code < 0x80 }) return null
+        val plain = Normalizer.normalize(token, Normalizer.Form.NFD).filterNot { it in TONE_MARKS }
+        return plain.replace("u\u0308", "v").takeIf(::isPinyinSyllable)
+    }
+
+    /**
+     * Token to reading for a pinyin dictionary that writes tones into its syllables (`jī`, `jí`): the
+     * tones of a syllable are one choice and one lock. Empty unless nearly every non-ASCII token is
+     * such a syllable, so another language's accented letters keep their meaning.
+     */
+    fun tokenLabels(projection: SourceProjection): Map<String, String> {
+        val accented = projection.syllables.map { it.token }.filter { token -> token.any { it.code >= 0x80 } }
+        val labels = LinkedHashMap<String, String>()
+        for (token in accented.sortedWith { a, b -> YamsYaml.compareStrings(a, b) }) {
+            tonelessPinyin(token)?.let { labels[token] = it }
+        }
+        return if (labels.isEmpty() || labels.size * 10 < accented.size * 9) emptyMap() else labels
+    }
+
+    /**
+     * Deterministic alias assignment, in token order; empty when the domain is not aliasable. Tokens
+     * that share a reading ([tokenLabels]) share its alias.
+     */
     fun tokenAliasAssignments(projection: SourceProjection): List<Pair<String, String>> {
         val domain = tokenAliasDomain(projection) ?: return emptyList()
-        val width = tokenAliasWidth(domain.size)
-        return domain.mapIndexed {
-            index,
-            token,
-            ->
-            token to TOKEN_ALIAS_SENTINEL + index.toString().padStart(width, '0')
+        val labels = tokenLabels(projection)
+        val aliases = aliasesByReading(domain, labels)
+        return domain.map { it to aliases.getValue(labels[it] ?: it) }
+    }
+
+    private fun aliasesByReading(
+        domain: List<String>,
+        labels: Map<String, String>,
+    ): Map<String, String> {
+        val readings = domain.map { labels[it] ?: it }.distinct().sortedWith { a, b -> YamsYaml.compareStrings(a, b) }
+        val width = tokenAliasWidth(readings.size)
+        return readings.withIndex().associate { (index, reading) ->
+            reading to TOKEN_ALIAS_SENTINEL + index.toString().padStart(width, '0')
         }
     }
 
-    /** The deterministic token to alias map; empty when the domain is not aliasable. */
+    /** The deterministic reading to alias map; empty when the domain is not aliasable. */
     fun lockMap(projection: SourceProjection): Map<String, String> = tokenAliasAssignmentMap(projection) ?: emptyMap()
 
     fun tokenAliasAssignmentMap(projection: SourceProjection): Map<String, String>? {
         val domain = tokenAliasDomain(projection) ?: return null
-        val width = tokenAliasWidth(domain.size)
-        val map = LinkedHashMap<String, String>()
-        for ((index, token) in domain.withIndex()) {
-            map[token] = TOKEN_ALIAS_SENTINEL + index.toString().padStart(width, '0')
-        }
-        return map
+        return aliasesByReading(domain, tokenLabels(projection))
     }
 
     /** `derive/^<escaped token>$/9<index>/`, prepended before the source algebra. */
@@ -1250,8 +1318,7 @@ object CompactSchemaAdapter {
             if (map.containsKey(token)) return null
             map[token] = alias
         }
-        if (map.isEmpty() || map.size > TOKEN_ALIAS_LIMIT || map.values.toSet().size != map.size) return null
-        return map
+        return map.takeIf { it.isNotEmpty() && it.size <= TOKEN_ALIAS_LIMIT }
     }
 
     // Swift `Character.isNumber`: any Unicode numeric character.
@@ -1271,7 +1338,7 @@ object CompactSchemaAdapter {
         companion: ByteArray,
     ): Boolean {
         val projection = sourceProjection ?: return false
-        val expected = tokenAliasAssignmentMap(projection)?.takeIf { it.isNotEmpty() } ?: return false
+        val expected = tokenAliasAssignments(projection).toMap().takeIf { it.isNotEmpty() } ?: return false
         val baked = existingAliasMap(companion) ?: return false
         if (baked != expected) return false
         val root = decodeUtf8(companion)?.let { YamsYaml.loadMap(it) } ?: return false
@@ -1674,6 +1741,7 @@ object CompactSchemaAdapter {
                 prependAlgebra = prependAlgebra,
                 extraAlphabet = if (aliasRewrite) tokenAliasCharacters(sourceProjection) else "",
                 eraseSourceDigitSpellings = sourceProjection?.let(::erasesSourceDigitSpellings) ?: false,
+                aliasLength = if (aliasRewrite) tokenAliasAssignments(sourceProjection).first().second.length else 0,
                 adaptedAuxiliaryPrisms = adaptedAuxiliaryPrisms,
             )
         val target = identifier(sourceID, compactFold)
@@ -1705,6 +1773,7 @@ object CompactSchemaAdapter {
                         translatorNamespace = sourceProjection.translatorNamespace,
                         adapterSchema = target,
                         lockMap = assignments,
+                        tokenLabels = tokenLabels(sourceProjection),
                     )
             }
         }
@@ -1729,7 +1798,10 @@ object CompactSchemaAdapter {
         /** Letter-group display: the source's unique normal codes; null keeps the native display. */
         private val letterGroupDisplay: DisplayCapability?
 
-        /** Phone-digit display: canonical pinyin, granted only to explicitly declared sources. */
+        /**
+         * Phone-digit display: canonical pinyin, granted only to explicitly declared sources and to
+         * dictionaries whose toned syllables prove they are pinyin.
+         */
         private val phoneDisplay: DisplayCapability?
 
         init {
@@ -1747,8 +1819,11 @@ object CompactSchemaAdapter {
                 }
             phoneDisplay =
                 if (!isTableSource &&
-                    declaresCanonicalPinyinSource(projection) &&
-                    isCanonicalPinyinDomainAllowingBenignExtras(projection.syllables.map { it.token })
+                    (
+                        tokenLabels(projection).isNotEmpty() ||
+                            declaresCanonicalPinyinSource(projection) &&
+                            isCanonicalPinyinDomainAllowingBenignExtras(projection.syllables.map { it.token })
+                    )
                 ) {
                     canonicalDisplayCapability(
                         sourceID,

@@ -46,7 +46,9 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
                     }
                     delivered
                 }
-            created.onUpdate = { if (dispatchGeneration == generation && !retired && !preparing) render() }
+            created.onUpdate = {
+                if (dispatchGeneration == generation && !retired && !preparing && !applyingReading) render()
+            }
             created.onMoveCursor = { if (dispatchGeneration == generation && !retired) callbacks.moveCursor(it) }
             created.onError = { callbacks.error(it) }
             created.confirmationTarget = { confirmationTargetOf(created) }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.keyboard.engine.SchemaKeyProfile
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.support.CandidateTextSize
 import app.songyan.ime.keyboard.support.KeyFeedbackSettings
 import app.songyan.ime.layout.ApplicableLayouts
@@ -53,6 +54,7 @@ import app.songyan.ime.settings.state.generatedLayout
 import app.songyan.ime.settings.state.installPicker
 import app.songyan.ime.settings.state.keyboardList
 import app.songyan.ime.settings.state.onboardingProgress
+import app.songyan.ime.settings.state.refusesLayout
 import app.songyan.ime.settings.ui.screens.KeyboardFeelState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -361,14 +363,17 @@ class SettingsViewModel(
      */
     private val stateWithMainLayout: Flow<SettingsUiState> =
         combine(baseState, layoutLibrary.registry) { (prefs, state), registry ->
+            val refused =
+                registry != null &&
+                    state.inUseScheme?.refusesLayout(state.layoutId, state.layoutDefinitionId, registry) == true
             state.copy(
                 mainLayout =
                     currentMainLayout(
                         inputMethodId = state.inUseSchemeId,
-                        shapeId = state.layoutId,
+                        shapeId = if (refused) KeyboardLayoutKind.QWERTY26.wire else state.layoutId,
                         family = state.inUseScheme?.family,
                         registry = registry,
-                        layoutDefinitionId = state.layoutDefinitionId,
+                        layoutDefinitionId = state.layoutDefinitionId.takeUnless { refused },
                     ),
                 keyboardList =
                     registry?.let {

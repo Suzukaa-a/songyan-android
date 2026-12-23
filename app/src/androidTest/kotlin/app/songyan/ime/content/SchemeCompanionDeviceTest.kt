@@ -14,6 +14,7 @@ import app.songyan.ime.layout.LayoutFold
 import app.songyan.ime.layout.LayoutRow
 import app.songyan.ime.layout.UserKeyboards
 import app.songyan.ime.prefs.KeyboardPreferences
+import app.songyan.ime.rime.RimeAmbiguityApplyResult
 import app.songyan.ime.rime.RimeEngine
 import app.songyan.ime.rime.RimeEngineBackend
 import app.songyan.ime.rime.RimeKey
@@ -112,6 +113,59 @@ class SchemeCompanionDeviceTest {
             )
             assertTrue(candidates(picked, adapters.getValue(KeyboardLayoutKind.MERGED14), "tabagu").contains(WORD))
             assertTrue(candidates(picked, adapters.getValue(KeyboardLayoutKind.PHONE9), "926744").contains(WORD))
+        }
+
+    /**
+     * Built like rime_wanxiang: its Lua takes digit keys away unless the algebra carries the author's
+     * 9-key mark, and its dictionary writes tones into the syllables. The 9-key keyboard exists, types,
+     * offers each syllable once whatever its tones, and a chosen one keeps the words of every tone.
+     */
+    @Test
+    fun aSchemeWithTonedSyllablesAndAKeyboardMarkTypesAndLocksOnNineKeys() =
+        runBlocking {
+            val imported = SchemeImportHolder.current.importFromUri(Uri.fromFile(tonedPackage()))
+            assertTrue("scheme import failed: $imported", imported is SchemeImportResult.Success)
+            val record = requireNotNull(publisher.readActive())
+            scheme = record.sourceId
+
+            val picked = pickEveryKeyboard(SCHEMA)
+            val nine = requireNotNull(adaptersOf(picked)[KeyboardLayoutKind.PHONE9]) { "no 9-key keyboard" }
+            withEngine(picked, nine) { engine ->
+                type(engine, "5468426")
+                assertEquals(
+                    "今天",
+                    engine
+                        .readSnapshot()
+                        .candidates
+                        .first()
+                        .text,
+                )
+                // The field spells the highlighted word with this; with its tones it matched no key.
+                assertEquals(listOf("jin", "tian"), engine.highlightedSyllables()?.syllables)
+                val report = requireNotNull(engine.ambiguitySpellings())
+                assertEquals(listOf("ji", "jin", "li"), report.leadingSpellings.map { it.spelling }.sorted())
+                assertTrue(report.leadingSpellings.all { it.lockable })
+                val ji = report.leadingSpellings.single { it.spelling == "ji" }
+                assertEquals(
+                    RimeAmbiguityApplyResult.APPLIED,
+                    engine.applyAmbiguitySpelling("5468426", 0, ji.spanEnd, "ji"),
+                )
+                engine.clearComposition()
+
+                type(engine, "54")
+                val typed = engine.readSnapshot().candidates.map { it.text }
+                assertEquals(listOf("ji", "li"), requireNotNull(engine.ambiguitySpellings()).lockable)
+                val readings = requireNotNull(engine.readCandidates(0, 8, includeReadings = true))
+                assertEquals(setOf("ji", "li"), readings.flatMap { it.readingPaths.orEmpty().flatten() }.toSet())
+                assertEquals(RimeAmbiguityApplyResult.APPLIED, engine.applyAmbiguitySpelling("54", 0, 2, "ji"))
+                val locked = engine.readSnapshot()
+                assertEquals(setOf("机", "集", "几", "记", "丌"), locked.candidates.map { it.text }.toSet())
+                assertEquals(
+                    RimeAmbiguityApplyResult.APPLIED,
+                    engine.restoreAmbiguitySpelling(locked.input, 0, locked.input.length, "ji", "54"),
+                )
+                assertEquals(typed, engine.readSnapshot().candidates.map { it.text })
+            }
         }
 
     /**
@@ -317,7 +371,24 @@ class SchemeCompanionDeviceTest {
         record: PublicationRecord,
         schema: String,
         keys: String,
-    ): List<String> {
+    ): List<String> =
+        withEngine(record, schema) { engine ->
+            type(engine, keys)
+            engine.readSnapshot().candidates.map { it.text }
+        }
+
+    private suspend fun type(
+        engine: RimeEngine,
+        keys: String,
+    ) {
+        for (char in keys) engine.processKey(RimeKey(requireNotNull(RimeKey.baseKeycode(char))))
+    }
+
+    private suspend fun <T> withEngine(
+        record: PublicationRecord,
+        schema: String,
+        block: suspend (RimeEngine) -> T,
+    ): T {
         val generation = storage.generationDir(record.generation)
         val user = File(context.cacheDir, "companion-test-user").also { it.deleteRecursively() }
         val engine =
@@ -329,12 +400,76 @@ class SchemeCompanionDeviceTest {
             )
         try {
             assertTrue("cannot select $schema", engine.selectSchema(schema))
-            for (char in keys) engine.processKey(RimeKey(requireNotNull(RimeKey.baseKeycode(char))))
-            return engine.readSnapshot().candidates.map { it.text }
+            return block(engine)
         } finally {
             engine.close()
             user.deleteRecursively()
         }
+    }
+
+    private fun tonedPackage(): File {
+        val target = File(context.cacheDir, "demo-companion.zip")
+        TestZips.write(
+            target,
+            linkedMapOf(
+                "demo-main/default.yaml" to "schema_list:\n  - schema: $SCHEMA\n",
+                "demo-main/$SCHEMA.schema.yaml" to
+                    """
+                    schema: {schema_id: $SCHEMA, name: 配套演示}
+                    menu: {page_size: 8}
+                    engine:
+                      processors: ["lua_processor@*demo_keys", speller, selector, express_editor]
+                      segmentors: [abc_segmentor]
+                      translators: [script_translator]
+                    speller:
+                      alphabet: zyxwvutsrqponmlkjihgfedcba7890
+                      delimiter: " '"
+                      algebra:
+                        - xform/Ⅰ//
+                        - xform/^([a-z]+)$/${'$'}1④/
+                        - xform/^(.*[āī].*)$/${'$'}1①/
+                        - xform/^(.*[í].*)$/${'$'}1②/
+                        - xform/^(.*[ǐ].*)$/${'$'}1③/
+                        - xform/^(.*[ì].*)$/${'$'}1④/
+                        - xlit/āīíǐì/aiiii/
+                        - xlit/①②③④/7890/
+                        - abbrev/^([a-z]).+$/${'$'}1/
+                        - derive/(.+)(\d)/${'$'}1/
+                    translator: {dictionary: $SCHEMA}
+                    """.trimIndent() + "\n",
+                "demo-main/$SCHEMA.dict.yaml" to
+                    "---\nname: $SCHEMA\nversion: \"1\"\nsort: by_weight\n...\n" +
+                    listOf(
+                        "今天\tjīn tiān",
+                        "今\tjīn",
+                        "天\ttiān",
+                        "机\tjī",
+                        "集\tjí",
+                        "几\tjǐ",
+                        "记\tjì",
+                        "丌\tji",
+                        "里\tlǐ",
+                        "哦\to",
+                    ).joinToString("") { "$it\t10\n" },
+                "demo-main/lua/demo_keys.lua" to
+                    """
+                    local M = {}
+                    function M.init(env)
+                      local rules = env.engine.schema.config:get_list("speller/algebra")
+                      env.nine = false
+                      for i = 0, rules.size - 1 do
+                        if rules:get_value_at(i).value:find("ⅱ", 1, true) then env.nine = true end
+                      end
+                    end
+                    function M.func(key, env)
+                      if not env.nine and key:repr():match("^%d$") then return 1 end
+                      return 2
+                    end
+                    return M
+                    """.trimIndent() + "\n",
+            ),
+        )
+        return target
     }
 
     private fun schemePackage(

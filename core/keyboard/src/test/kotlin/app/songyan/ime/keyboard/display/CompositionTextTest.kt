@@ -107,4 +107,48 @@ class CompositionTextTest {
         assertEquals("ni hao", CompositionText.marked(snapshot, false, emptyMap()))
         assertEquals("", CompositionText.marked(EngineSnapshot(), false, emptyMap()))
     }
+
+    /** The field showed the engine's private code for the chosen syllable, `90134'68 426`. */
+    @Test
+    fun aChosenReadingIsShownAsLettersNeverAsItsCode() {
+        val codes = mapOf("90134" to "ji")
+
+        fun text(
+            preedit: String,
+            input: String,
+            candidate: String,
+            reading: String = "",
+        ) = CompositionText.marked(
+            ChosenReadings.shown(keypad(preedit, input, candidate, reading), codes),
+            true,
+            SentenceSpellingTest.T9,
+        )
+        assertEquals("ji'mu'hao", text("90134'68 426", "90134'68426", "积木好").replace("nu", "mu"))
+        assertEquals("ji'mu", text("90134'68", "90134'68", "积木", "ji mu"))
+        assertEquals("only the typed part of 木", "ji'm", text("90134'6", "90134'6", "积木", "ji mu"))
+        assertEquals("ji'", text("90134'", "90134'", "级", "ji"))
+    }
+
+    @Test
+    fun aChosenReadingMovesTheOffsetsWithIt() {
+        val preedit = "你90134'68"
+        val snapshot =
+            EngineSnapshot(
+                preedit = preedit,
+                rawInput = "6490134'68",
+                isComposing = true,
+                preeditSelStart = 3,
+                preeditSelEnd = 11,
+                preeditCaretByte = 11,
+            )
+        val shown = ChosenReadings.shown(snapshot, mapOf("90134" to "ji", "90001" to "ai"))
+        assertEquals("你ji'68", shown.preedit)
+        assertEquals("64ji'68", shown.rawInput)
+        assertEquals(3, shown.preeditSelStart)
+        assertEquals(8, shown.preeditSelEnd)
+        assertEquals(8, shown.preeditCaretByte)
+        assertEquals(1, shown.preeditSelection.start)
+        assertEquals(5, shown.preeditSelection.length)
+        assertEquals(snapshot, ChosenReadings.shown(snapshot, emptyMap()))
+    }
 }

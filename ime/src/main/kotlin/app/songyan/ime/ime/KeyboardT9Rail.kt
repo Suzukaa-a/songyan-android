@@ -440,7 +440,15 @@ private suspend fun KeyboardController.selectAmbiguityOption(
         return
     }
     val originalInput = report.revisionInput
-    val outcome = active.applyAmbiguityOption(option, originalInput, segment)
+    // The input holds a private code for the reading until the lock below records which one it is, so
+    // the field must not be drawn from it in between; every path below draws.
+    applyingReading = !active.engine.isNativeImeActive
+    val outcome =
+        try {
+            active.applyAmbiguityOption(option, originalInput, segment)
+        } finally {
+            applyingReading = false
+        }
     if (outcome.isSuccess) {
         if (active.engine.isNativeImeActive) {
             // Native songyan_ime owns chained prefix locks and Backspace unlock natively.

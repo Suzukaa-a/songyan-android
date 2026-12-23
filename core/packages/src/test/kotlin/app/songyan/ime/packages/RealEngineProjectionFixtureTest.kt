@@ -297,6 +297,142 @@ class RealEngineProjectionFixtureTest {
     }
 
     @Test
+    fun theTonesOfASyllableShareOneReadingAndOneAlias() {
+        val proj = projection(listOf("ji", "jī", "jí", "jǐ", "jì", "lǐ", "lǜ", "nü", "ń", "zi"))
+        val labels = adapter.tokenLabels(proj)
+        assertEquals(
+            mapOf(
+                "jī" to "ji",
+                "jí" to "ji",
+                "jǐ" to "ji",
+                "jì" to "ji",
+                "lǐ" to "li",
+                "lǜ" to "lv",
+                "nü" to "nv",
+                "ń" to "n",
+            ),
+            labels,
+        )
+        val root = yaml(String(generate(fold = CompactFold.PHONE9, display = null, projection = proj)))
+        assertEquals(adapter.TOKEN_ALIAS_LOCK_VALUE, lock(root))
+        val locks = requireNotNull(lockMapOf(root))
+        assertEquals(setOf("ji", "li", "lv", "nv", "n", "zi"), locks.keys)
+        assertEquals("one alias per reading", locks.size, locks.values.toSet().size)
+        assertEquals(labels, root["keyboard_rewrite"].asStringMap()?.get("token_labels"))
+        val algebra =
+            root["speller"]
+                .asStringMap()
+                ?.get("algebra")
+                .asStringList()
+                .orEmpty()
+        for (token in listOf("ji", "jī", "jí", "jǐ", "jì")) {
+            assertTrue(token, "derive/^$token\$/${locks.getValue("ji")}/" in algebra)
+        }
+    }
+
+    @Test
+    fun aToneRuleThatDropsADigitLeavesNoCutAlias() {
+        val toned =
+            projection(listOf("ji", "ming")).let { p ->
+                p.copy(
+                    syllables =
+                        p.syllables.map {
+                            it.copy(
+                                spellings =
+                                    it.spellings + CompactSchemaAdapter.ProjectedSpelling(it.token + "7", true, false),
+                            )
+                        },
+                )
+            }
+        val root = yaml(String(generate(fold = CompactFold.PHONE9, display = null, projection = toned)))
+        val algebra =
+            root["speller"]
+                .asStringMap()
+                ?.get("algebra")
+                .asStringList()
+                .orEmpty()
+        val alias = requireNotNull(lockMapOf(root)).getValue("ji")
+        val erased =
+            algebra
+                .filter {
+                    it.startsWith(
+                        "erase/",
+                    )
+                }.map { Regex(it.removePrefix("erase/").removeSuffix("/")) }
+        assertTrue(erased.none { it.matches(alias) })
+        assertTrue(erased.any { it.matches(alias.dropLast(1)) })
+    }
+
+    @Test
+    fun accentsThatAreNotPinyinTonesKeepEveryTokenApart() {
+        val vietnamese = projection(listOf("má", "mà", "mả", "mạ", "đất", "nước", "tiếng"))
+        assertTrue(adapter.tokenLabels(vietnamese).isEmpty())
+        assertEquals(7, adapter.lockMap(vietnamese).size)
+        val plain = projection(listOf("ni", "shang"))
+        assertTrue(adapter.tokenLabels(plain).isEmpty())
+        assertNull(yaml(String(generate(projection = plain)))["keyboard_rewrite"].asStringMap()?.get("token_labels"))
+    }
+
+    @Test
+    fun tonedPinyinIsShownAsPinyinOnNineKeys() {
+        val compiled =
+            """
+            schema: {schema_id: t, name: t}
+            engine: {translators: [script_translator]}
+            speller: {alphabet: "abcdefghijklmnopqrstuvwxyz"}
+            translator: {dictionary: t}
+            """.trimIndent().toByteArray()
+
+        fun display(vararg tokens: String): Any? {
+            val source =
+                projection(tokens.toList()).let { p ->
+                    val typed = listOf(CompactSchemaAdapter.ProjectedSpelling("ji", true, false))
+                    p.copy(syllables = p.syllables.map { it.copy(spellings = typed) })
+                }
+            val plan = CompactSchemaAdapter.CompanionPlan(compiled, "t", source, " '")
+            val root = yaml(String(requireNotNull(plan.companion(CompactFold.PHONE9))))
+            return root["keyboard_adapter"].asStringMap()?.get("display_mode")
+        }
+        assertEquals("canonical", display("jī", "mù"))
+        assertNull("plain letters alone do not prove pinyin", display("ji", "mu"))
+    }
+
+    @Test
+    fun wanxiangTellsItsScriptsTheNineKeyKeyboardOnNineKeysOnly() {
+        val compiled =
+            """
+            schema: {schema_id: t, name: t}
+            engine: {translators: [script_translator]}
+            speller:
+              alphabet: "abcdefghijklmnopqrstuvwxyz"
+              algebra: ["xform/Ⅰ//", "abbrev/^([a-z]).+$/$1/", "derive/ong$/on/"]
+            translator: {dictionary: t}
+            tone_preedit: {"8": "²"}
+            """.trimIndent().toByteArray()
+        val proj = projection(listOf("jī", "long"))
+
+        fun tones(fold: CompactFold) =
+            yaml(String(generate(compiled = compiled, fold = fold, display = null, projection = proj)))["tone_preedit"]
+        assertNull("on the keypad 8 is letters, not a tone", tones(CompactFold.PHONE9))
+        assertNotNull(tones(CompactFold.MERGED14))
+
+        fun algebra(fold: CompactFold) =
+            yaml(String(generate(compiled = compiled, fold = fold, display = null, projection = proj)))["speller"]
+                .asStringMap()
+                ?.get("algebra")
+                .asStringList()
+                .orEmpty()
+        val nine = algebra(CompactFold.PHONE9)
+        assertTrue("xform/ⅱ//" in nine)
+        assertFalse("xform/Ⅰ//" in nine)
+        assertTrue(nine.none { it.startsWith("abbrev/") })
+        assertTrue("derive/ong$/on/" in nine)
+        val fourteen = algebra(CompactFold.MERGED14)
+        assertTrue("xform/Ⅰ//" in fourteen)
+        assertTrue("abbrev/^([a-z]).+$/$1/" in fourteen)
+    }
+
+    @Test
     fun existingAliasMapRoundTripsABakedCompanion() {
         val proj = projection(listOf("ni", "shang", "hao", "a.b"))
         val data = generate(projection = proj)

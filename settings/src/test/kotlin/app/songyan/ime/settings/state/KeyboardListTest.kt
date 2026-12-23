@@ -7,6 +7,7 @@ import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.LayoutRegistry
 import app.songyan.ime.layout.UserKeyboards
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -121,6 +122,31 @@ class KeyboardListTest {
                 .addable
                 .map { it.keyboard.layout },
         )
+    }
+
+    @Test
+    fun aRefusedKeyboardIsNotShownAsTheOneInUse() {
+        val wanxiang =
+            InstalledScheme(
+                "wanxiang",
+                "万象",
+                setOf("qwerty26"),
+                profile = SchemaKeyProfile(SchemaKeyProfile.Kind.SYLLABIC, listOf("a")),
+                unavailableLayouts = setOf("phone9"),
+            )
+        val stored =
+            UserKeyboards.Stored(
+                listOf(PublishedKeyboard("wanxiang", KeyboardLayoutKind.PHONE9, "phone9")),
+                setOf("wanxiang"),
+            )
+        val list =
+            keyboardList(listOf(wanxiang), "wanxiang", "phone9", "phone9", stored, emptySet(), emptySet(), registry)
+        val rows = list.groups.single().keyboards
+        val nine = rows.single { it.keyboard.layout == KeyboardLayoutKind.PHONE9 }
+        assertEquals(KeyboardStatus.UNAVAILABLE, nine.status)
+        assertFalse("a refused keyboard can be removed", nine.inUse)
+        assertEquals(KeyboardLayoutKind.QWERTY26, rows.single { it.inUse }.keyboard.layout)
+        assertEquals(KeyboardLayoutKind.QWERTY26, list.current?.layout)
     }
 
     @Test

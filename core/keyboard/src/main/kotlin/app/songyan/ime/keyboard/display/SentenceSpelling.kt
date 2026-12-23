@@ -29,7 +29,8 @@ object SentenceSpelling {
         knownReadings: Map<Char, List<String>> = emptyMap(),
     ): String? {
         if (segments.isEmpty() || keyForLetter.isEmpty()) return null
-        if (!segments.all { segment -> segment.isNotEmpty() && segment.all { it.isDigit() } }) return null
+        // A syllable the user chose already reads as letters and is kept as it is.
+        if (!segments.all { it.isNotEmpty() && (it.all(Char::isDigit) || isSpelled(it)) }) return null
         val characters = text.toList()
         val aligned = characters.size == segments.size
         val byCharacter = HashMap<Char, MutableList<String>>()
@@ -48,6 +49,10 @@ object SentenceSpelling {
         val common = keyIndex(keyForLetter)
         val spelled = ArrayList<String>(segments.size)
         for ((offset, segment) in segments.withIndex()) {
+            if (isSpelled(segment)) {
+                spelled += segment
+                continue
+            }
             val last = offset == segments.size - 1
             val character = if (aligned) characters[offset] else null
             val proven = character?.let { byCharacter[it] }.orEmpty()
@@ -89,6 +94,8 @@ object SentenceSpelling {
         }
         return spelled.joinToString(SEPARATOR)
     }
+
+    private fun isSpelled(segment: String): Boolean = segment.all { it in 'a'..'z' }
 
     /**
      * [COMMON_SYLLABLES] by the keys that spell them under one key map, the most common syllable

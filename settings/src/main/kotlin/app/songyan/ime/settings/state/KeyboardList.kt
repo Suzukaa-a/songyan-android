@@ -138,6 +138,20 @@ fun InstalledScheme.keyboardScheme(): KeyboardScheme =
     )
 
 /**
+ * Whether the build of [this] input method refused the layout chosen for it. The keyboard then draws
+ * its 26 keys whatever the preference says, so that is the keyboard in use.
+ */
+fun InstalledScheme.refusesLayout(
+    layoutId: String,
+    layoutDefinitionId: String?,
+    registry: LayoutRegistry,
+): Boolean {
+    if (unavailableLayouts.isEmpty()) return false
+    val shape = KeyboardLayoutKind.fromWire(layoutId) ?: return false
+    return LayoutFold.shapeWire(registry, PublishedKeyboard(id, shape, layoutDefinitionId)) in unavailableLayouts
+}
+
+/**
  * Builds 我的键盘 from the same values the keyboard menu reads: the stored list, the two hidden sets
  * that decide the input methods never edited, and the catalog. Keyboards the engine cannot run or
  * the catalog cannot draw are left out, as the menu leaves them out.
@@ -158,9 +172,14 @@ fun keyboardList(
     val keyboardSchemes = listed.map { it.keyboardScheme() }
     val shape = KeyboardLayoutKind.fromWire(layoutId)
     val selected =
-        inUseSchemeId
-            ?.takeIf { id -> shape != null && listed.any { it.id == id } }
-            ?.let { PublishedKeyboard(it, requireNotNull(shape), layoutDefinitionId) }
+        listed.firstOrNull { it.id == inUseSchemeId }?.let { scheme ->
+            when {
+                shape == null -> null
+                scheme.refusesLayout(layoutId, layoutDefinitionId, registry) ->
+                    PublishedKeyboard(scheme.id, KeyboardLayoutKind.QWERTY26, null)
+                else -> PublishedKeyboard(scheme.id, shape, layoutDefinitionId)
+            }
+        }
     val current = selected?.let { UserKeyboards.named(it, registry, families) }
     // An input method never edited lists every keyboard it can have, built or not: after an install
     // only the one in use has its folds built at first, and the rest follow in the background.

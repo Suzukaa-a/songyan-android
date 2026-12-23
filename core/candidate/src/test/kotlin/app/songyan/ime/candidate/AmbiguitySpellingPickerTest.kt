@@ -186,6 +186,7 @@ class AmbiguitySpellingPickerTest {
         assertEquals(AmbiguitySpellingPicker.Phase.IDLE, picker.phase)
         assertNull(picker.lock)
         assertEquals(1, picker.lockedPrefixes.size)
+        assertEquals(mapOf("90077" to "pi"), picker.chosenReadings)
         assertNull(picker.matchingTrailingPrefixLock("90077'26"))
         val atDelim = picker.matchingTrailingPrefixLock("90077'")
         assertEquals("pi", atDelim?.lock?.chosenOption)

@@ -72,6 +72,17 @@ class AmbiguitySpellingPicker {
     private val prefixLocks = ArrayList<Lock>()
     val lockedPrefixes: List<Lock> get() = prefixLocks
 
+    /** What the engine input holds for each chosen reading, without its separator, to that reading. */
+    val chosenReadings: Map<String, String>
+        get() =
+            prefixLocks.associate { lock ->
+                val bytes = lock.rewrittenInput.toByteArray(Charsets.UTF_8)
+                val from = lock.rewrittenSegment.first.coerceIn(0, bytes.size)
+                val until = (lock.rewrittenSegment.last + 1).coerceIn(from, bytes.size)
+                val code = String(bytes, from, until - from, Charsets.UTF_8)
+                code.removeSuffix(lock.continuationDelimiter.orEmpty()) to lock.chosenOption
+            }
+
     /** The latest rejection reason, if any. */
     var problem: Problem? = null
         private set

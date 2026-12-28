@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -308,6 +309,13 @@ fun HomeScreen(
                         onClick = { onOpen(SettingsRoutes.OPTIONS) },
                         selected = selectedRoute == SettingsRoutes.OPTIONS,
                     )
+                    SettingsRow(
+                        title = stringResource(R.string.voice_title),
+                        subtitle = stringResource(R.string.voice_home_subtitle),
+                        icon = Icons.Outlined.Mic,
+                        onClick = { onOpen(SettingsRoutes.VOICE_INPUT) },
+                        selected = selectedRoute == SettingsRoutes.VOICE_INPUT,
+                    )
                     if (activeSongyanPinyinSource != null) {
                         val route = SettingsRoutes.songyanPinyin(activeSongyanPinyinSource.id)
                         SettingsRow(
@@ -557,6 +565,10 @@ private fun keyboardSummary(state: SettingsUiState): String? {
     return stringResource(R.string.home_summary_keyboard, combination)
 }
 
-/** The keyboard is enabled, chosen as the current keyboard, and its engine is prepared. */
+/** There is something to type with, and the keyboard is enabled, current and prepared. */
 internal fun readyToType(state: SettingsUiState): Boolean =
-    !state.ime.readFailed && state.ime.enabled && state.ime.selected && state.engine == EngineStatus.Ready
+    state.progress.schemeDone &&
+        !state.ime.readFailed &&
+        state.ime.enabled &&
+        state.ime.selected &&
+        state.engine == EngineStatus.Ready

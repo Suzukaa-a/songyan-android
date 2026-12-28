@@ -97,10 +97,31 @@ class HomeScreenTest {
 
     @Test
     fun readyIsShownOnlyWhenTheKeyboardIsAlsoTheCurrentOne() {
-        show(SettingsUiState(engine = EngineStatus.Ready, ime = ImeStatus(enabled = true, selected = true)))
+        val ime = ImeStatus(enabled = true, selected = true)
+        show(
+            SettingsUiState(
+                engine = EngineStatus.Ready,
+                ime = ime,
+                progress = onboardingProgress(ime, hasTyped = false),
+            ),
+        )
         compose.onNodeWithText(str(R.string.home_engine_ready)).assertExists()
         assertEquals(0, count(str(R.string.home_enable_title)))
         assertEquals(0, count(str(R.string.home_select_title)))
+    }
+
+    @Test
+    fun readyIsNotShownWhileThereIsNothingToTypeWith() {
+        val ime = ImeStatus(enabled = true, selected = true)
+        show(
+            SettingsUiState(
+                engine = EngineStatus.Ready,
+                ime = ime,
+                progress = onboardingProgress(ime, hasTyped = false, schemeReady = false),
+            ),
+        )
+        compose.onNodeWithText(str(R.string.onboarding_step_download_body)).assertExists()
+        assertEquals(0, count(str(R.string.home_engine_ready)))
     }
 
     @Test
@@ -178,6 +199,7 @@ class HomeScreenTest {
         val destinations =
             listOf(
                 Triple(R.string.features_fuzzy_title, R.string.features_title, SettingsRoutes.FEATURES),
+                Triple(R.string.voice_title, R.string.section_keyboard, SettingsRoutes.VOICE_INPUT),
                 Triple(R.string.row_learning_title, R.string.section_content, SettingsRoutes.LEARNING),
                 Triple(R.string.layouts_title, R.string.row_keyboards_title, SettingsRoutes.LAYOUTS),
                 Triple(R.string.pages_title, R.string.row_keyboards_title, SettingsRoutes.PAGES),

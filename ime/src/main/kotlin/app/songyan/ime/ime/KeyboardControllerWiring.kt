@@ -28,9 +28,10 @@ internal fun <V> KeyboardController.addBandContent(view: V) where V : View, V : 
 internal fun KeyboardController.wireViews() {
     rowHeightDp = KeyboardPalette.from(context).tokens.rowHeightDp
     recomputeReadingRow()
-    addBandContent(toolbar)
     addBandContent(inlineSuggestions)
     addBandContent(candidates)
+    // Above the candidates, whose strip leaves a cell free for the microphone.
+    addBandContent(toolbar)
     inlineSuggestions.visibility = View.GONE
     inlineSuggestions.onChanged = { syncBand() }
     copiedChipSource?.onChanged = { syncBand() }
@@ -242,7 +243,10 @@ internal fun KeyboardController.wireViews() {
             FeedbackKind.TICK -> feedback.tick(keyboard)
         }
     }
-    toolbar.onVoiceStatusChanged = { syncBand() }
+    toolbar.onVoiceStatusChanged = {
+        syncBand()
+        voiceReviewPanel?.syncWordRow()
+    }
     toolbar.voiceButton =
         VoiceButton(
             toolbar,

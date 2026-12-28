@@ -772,6 +772,7 @@ abstract class RealEngineEditorTestBase {
         }
 
         fun tapToolbar(label: String) {
+            awaitToolbar()
             main {
                 val view = find(ToolbarView::class.java)
                 val index = labels(view).indexOfFirst { it == label }

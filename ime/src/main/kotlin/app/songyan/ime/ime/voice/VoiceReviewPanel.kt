@@ -2,37 +2,42 @@ package app.songyan.ime.ime.voice
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
-import android.text.TextPaint
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.core.view.doOnLayout
 import app.songyan.ime.ime.KeyboardPalette
 import app.songyan.ime.ime.R
-import kotlin.math.ceil
+import app.songyan.ime.ime.ToolbarView
 import kotlin.math.roundToInt
 
-/** Only the keys are covered. The microphone above the panel remains available for replacing a word. */
+/**
+ * The words of a dictated take before they reach the editor. It covers the keyboard like the other
+ * panels: a title bar with the actions, one row for the chosen word, then the words themselves.
+ */
 internal class VoiceReviewPanel(
     context: Context,
     onInsert: () -> Unit,
     onCancel: () -> Unit,
     private val onSelectionChanged: () -> Unit = {},
     private val onWordTapped: () -> Unit = {},
-) : FrameLayout(context) {
+) : LinearLayout(context) {
     private val words = WordFlow(context)
-    private val controls = LinearLayout(context)
-    private val controlsMinWidth: Int
-    private val footer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val transcript = ScrollView(context).apply { addView(words) }
     private val options = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val choices =
@@ -40,14 +45,23 @@ internal class VoiceReviewPanel(
             isHorizontalScrollBarEnabled = false
             addView(options)
         }
-    private val cancel = button(context.getString(R.string.ime_tool_panel_cancel), onCancel)
+    private val title = label(16f).apply { setText(R.string.ime_voice_review_title) }
+    private val hint = label(14f).apply { setText(R.string.ime_voice_choose_word) }
     private val undo =
-        button(context.getString(R.string.ime_tool_panel_undo)) {
+        icon(R.drawable.ic_edit_undo, R.string.ime_tool_panel_undo) {
             change { undo() }
             onSelectionChanged()
         }
+    private val cancel = button(context.getString(R.string.ime_tool_panel_cancel), onCancel)
     private val insert = button(context.getString(R.string.ime_voice_review_insert), onInsert)
+    private val delete =
+        icon(R.drawable.ic_voice_delete, R.string.ime_delete) { change { deleteSelected() } }
+    private val separator = View(context)
 
+    /** One height whether or not a word is chosen, so choosing one never moves the words. */
+    private val wordRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+
+    private var toolbar: ToolbarView? = null
     private lateinit var review: VoiceReview
     private lateinit var palette: KeyboardPalette
     private var recording = false
@@ -56,48 +70,64 @@ internal class VoiceReviewPanel(
     private var displayedChoices: List<VoiceReview.Phrase> = emptyList()
 
     init {
-        val maxText = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, resources.displayMetrics).roundToInt()
-        val minimum = TextPaint(cancel.paint).apply { textSize = dp(10).toFloat() }
-        var total = 0
-        for (button in listOf(cancel, undo, insert)) {
-            // Single-line buttons scroll horizontally by default, hiding the real width from autosizing.
-            button.setHorizontallyScrolling(false)
-            button.setAutoSizeTextTypeUniformWithConfiguration(dp(10), maxText, 1, TypedValue.COMPLEX_UNIT_PX)
-            val labelWidth = ceil(minimum.measureText(button.text.toString())).toInt() + 2 * dp(4)
-            val width = maxOf(dp(48), labelWidth)
-            total += width
-            controls.addView(button, LinearLayout.LayoutParams(width, LayoutParams.MATCH_PARENT, 1f))
+        orientation = VERTICAL
+        title.setTypeface(title.typeface, Typeface.BOLD)
+        insert.setTypeface(insert.typeface, Typeface.BOLD)
+        // A narrow one-handed board gives up the title before an action, whatever the font size.
+        val largest = dp(18).toFloat()
+        for (action in listOf(cancel, insert)) {
+            if (action.textSize > largest) action.setTextSize(TypedValue.COMPLEX_UNIT_PX, largest)
         }
-        controlsMinWidth = total
-        footer.addView(choices, LayoutParams.MATCH_PARENT, dp(48))
-        footer.addView(controls, LayoutParams.MATCH_PARENT, dp(48))
-        val body =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(6), dp(2), dp(6), dp(4))
-                addView(transcript, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-                addView(footer, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            }
-        addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        val titleBar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleBar.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        titleBar.addView(undo, LayoutParams(dp(48), LayoutParams.MATCH_PARENT))
+        titleBar.addView(cancel, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        titleBar.addView(insert, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        wordRow.addView(hint, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        wordRow.addView(choices, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        wordRow.addView(delete, LayoutParams(dp(48), LayoutParams.MATCH_PARENT))
+        options.setPadding(dp(8), 0, dp(4), 0)
+        words.setPadding(dp(8), 0, dp(8), dp(8))
+        addView(titleBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        addView(separator, LayoutParams(LayoutParams.MATCH_PARENT, maxOf(1, dp(1) / 2)))
+        addView(wordRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(48)))
+        addView(transcript, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         // Gaps between the word buttons must never pass taps to an underlying letter key.
         isClickable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    override fun onMeasure(
-        widthMeasureSpec: Int,
-        heightMeasureSpec: Int,
-    ) {
-        // A short landscape keyboard can fit just one row below the transcript.
-        val width = MeasureSpec.getSize(widthMeasureSpec) - 2 * dp(6)
-        val short = MeasureSpec.getSize(heightMeasureSpec) < dp(168)
-        val inline = short && width >= controlsMinWidth + dp(48) && choices.visibility == VISIBLE
-        footer.orientation = if (inline) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val buttonsWidth =
-            if (inline) (width - dp(88)).coerceIn(controlsMinWidth, dp(264)) else LayoutParams.MATCH_PARENT
-        choices.layoutParams.width = if (inline) width - buttonsWidth else LayoutParams.MATCH_PARENT
-        controls.layoutParams.width = buttonsWidth
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    /** Seats the keyboard's own toolbar in the word row, where its microphone replaces a word. */
+    fun seat(toolbar: ToolbarView) {
+        (toolbar.parent as? ViewGroup)?.removeView(toolbar)
+        this.toolbar = toolbar
+        toolbar.microphoneOnly = true
+        wordRow.layoutParams.height = maxOf(dp(48), toolbar.height)
+        wordRow.addView(toolbar, wordRow.indexOfChild(delete), LayoutParams(dp(48), LayoutParams.WRAP_CONTENT))
+        syncWordRow()
+    }
+
+    fun unseat() {
+        toolbar?.let(wordRow::removeView)
+        toolbar = null
+    }
+
+    /** The microphone takes the whole row while it has something to say. */
+    fun syncWordRow() {
+        val chosen = ::review.isInitialized && review.selectedIndex != null
+        val speaking = toolbar?.voiceStatus != null
+        hint.visibility = if (chosen || speaking) GONE else VISIBLE
+        choices.visibility = if (chosen && !speaking) VISIBLE else GONE
+        delete.visibility = choices.visibility
+        val bar = toolbar ?: return
+        bar.visibility = if (chosen || speaking) VISIBLE else GONE
+        val params = bar.layoutParams as LayoutParams
+        val weight = if (speaking) 1f else 0f
+        if (params.weight != weight) {
+            params.weight = weight
+            params.width = if (speaking) 0 else dp(48)
+            bar.layoutParams = params
+        }
     }
 
     fun bind(
@@ -132,9 +162,13 @@ internal class VoiceReviewPanel(
         }
         if (restyle) {
             setBackgroundColor(palette.background)
-            style(cancel, palette.control, palette.text)
-            style(undo, palette.control, palette.text)
-            style(insert, palette.accent, palette.accentText)
+            separator.setBackgroundColor(palette.divider)
+            title.setTextColor(palette.text)
+            hint.setTextColor(palette.muted)
+            flat(cancel).setTextColor(palette.text)
+            flat(insert).setTextColor(palette.accent)
+            flat(undo).imageTintList = ColorStateList.valueOf(palette.muted)
+            flat(delete).imageTintList = ColorStateList.valueOf(palette.muted)
         }
         val phrases = review.selectedPhrases
         var edited = false
@@ -182,6 +216,7 @@ internal class VoiceReviewPanel(
         displayedWord = word
         displayedChoices = review.keyboardChoices
         undo.available(!recording && review.canUndo)
+        delete.available(!recording && word?.deleted == false)
         insert.available(!recording && review.text.isNotBlank())
         showChoices(word, phrases)
         if (selected != null && !recording) {
@@ -202,7 +237,7 @@ internal class VoiceReviewPanel(
         phrases: List<VoiceReview.Phrase>,
     ) {
         options.removeAllViews()
-        choices.visibility = if (word == null) GONE else VISIBLE
+        syncWordRow()
         if (word == null) return
         if (word.modified) {
             option(context.getString(R.string.ime_voice_review_restore, word.original)) {
@@ -220,10 +255,7 @@ internal class VoiceReviewPanel(
                 onSelectionChanged()
             }
         }
-        if (!word.deleted) {
-            option(context.getString(R.string.ime_delete)) { change { deleteSelected() } }
-            addKeyboardChoices(word)
-        }
+        if (!word.deleted) addKeyboardChoices(word)
     }
 
     private fun addKeyboardChoices(word: VoiceReview.Word) {
@@ -236,7 +268,7 @@ internal class VoiceReviewPanel(
                     context.getString(R.string.ime_voice_review_phrase, choice.original, choice.replacement)
                 }
             val button =
-                option(label, index = options.childCount - 1) {
+                option(label) {
                     change { applyKeyboardChoice(choice) }
                     onSelectionChanged()
                 }
@@ -246,13 +278,12 @@ internal class VoiceReviewPanel(
 
     private fun option(
         label: String,
-        index: Int = -1,
         onClick: () -> Unit,
     ): Button {
         val action = button(label, onClick)
         style(action, palette.control, palette.text)
         action.available(!recording)
-        options.addView(action, index, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
+        options.addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         return action
     }
 
@@ -264,6 +295,8 @@ internal class VoiceReviewPanel(
             text = label
             isAllCaps = false
             isSingleLine = true
+            // A scrolling line starts out of view and is only brought back once attached and drawn.
+            setHorizontallyScrolling(false)
             textSize = 15f
             // TextView and View each keep a minimum. The platform button theme can reserve
             // 88 dp even for a single character unless both use the touch target width.
@@ -276,25 +309,58 @@ internal class VoiceReviewPanel(
             setOnClickListener { if (isEnabled && parent != null) onClick() }
         }
 
+    private fun label(size: Float): TextView =
+        TextView(context).apply {
+            textSize = size
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(16), 0, 0, 0)
+        }
+
+    private fun icon(
+        drawable: Int,
+        description: Int,
+        onClick: () -> Unit,
+    ): ImageButton =
+        ImageButton(context).apply {
+            setImageResource(drawable)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            contentDescription = context.getString(description)
+            setOnClickListener { if (isEnabled) onClick() }
+        }
+
+    /** A title bar action: no fill of its own, only the press. */
+    private fun <V : View> flat(view: V): V =
+        view.apply {
+            background = RippleDrawable(ColorStateList.valueOf(palette.pressed), null, keycap(Color.WHITE))
+            if (this is Button) setPadding(dp(8), 0, dp(8), 0)
+        }
+
+    private fun keycap(fill: Int): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = palette.tokens.keyRadiusDp * resources.displayMetrics.density
+            setColor(fill)
+        }
+
     private fun style(
         button: Button,
         fill: Int,
         ink: Int,
         outline: Boolean = false,
     ) {
-        val shape =
-            GradientDrawable().apply {
-                cornerRadius = dp(if (button.parent === words) 15 else 10).toFloat()
-                setColor(fill)
-                if (outline) setStroke(dp(1), palette.accent)
-            }
+        val shape = keycap(fill)
+        val border = if (fill == palette.control) palette.controlBorder else palette.keyBorder
+        when {
+            outline -> shape.setStroke(dp(1), palette.accent)
+            fill != palette.accent && border != 0 -> shape.setStroke(maxOf(1, dp(1) / 2), border)
+        }
         button.background = InsetDrawable(RippleDrawable(ColorStateList.valueOf(palette.pressed), shape, null), dp(2))
-        val inset = if (button.parent === controls) dp(4) else dp(10)
-        button.setPadding(inset, dp(4), inset, dp(4))
+        button.setPadding(dp(12), dp(4), dp(12), dp(4))
         button.setTextColor(ink)
     }
 
-    private fun Button.available(value: Boolean) {
+    private fun View.available(value: Boolean) {
         isEnabled = value
         alpha = if (value) 1f else 0.45f
     }
@@ -310,10 +376,14 @@ internal class VoiceReviewPanel(
             heightMeasureSpec: Int,
         ) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
-            val maxWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST)
+            val room = width - paddingLeft - paddingRight
+            val maxWidth = MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST)
             val anyHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             for (i in 0 until childCount) getChildAt(i).measure(maxWidth, anyHeight)
-            setMeasuredDimension(width, resolveSize(arrange(width, false), heightMeasureSpec))
+            setMeasuredDimension(
+                width,
+                resolveSize(arrange(room, false) + paddingTop + paddingBottom, heightMeasureSpec),
+            )
         }
 
         override fun onLayout(
@@ -323,7 +393,7 @@ internal class VoiceReviewPanel(
             right: Int,
             bottom: Int,
         ) {
-            arrange(right - left, true)
+            arrange(right - left - paddingLeft - paddingRight, true)
         }
 
         private fun arrange(
@@ -342,7 +412,11 @@ internal class VoiceReviewPanel(
                     y += row
                     row = 0
                 }
-                if (place) word.layout(x, y, x + w, y + h)
+                if (place) {
+                    val left = paddingLeft + x
+                    val top = paddingTop + y
+                    word.layout(left, top, left + w, top + h)
+                }
                 x += w
                 row = maxOf(row, h)
             }

@@ -16,6 +16,7 @@ import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.SurroundingText
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -246,7 +247,7 @@ class VoiceInputToolbarDeviceTest {
     }
 
     @Test
-    fun predictionsKeepTheMicrophoneTappableWithoutCoveringTheFirstWord() {
+    fun predictionsKeepTheMicrophoneInItsOwnCellWithoutMovingTheWords() {
         val keyboard = offlineToolbar(FakeHost(), field("今天"))
         instrumentation.runOnMainSync {
             val row = keyboard.bandRow
@@ -273,7 +274,13 @@ class VoiceInputToolbarDeviceTest {
             assertEquals(View.VISIBLE, mic.visibility)
             assertEquals(View.VISIBLE, bar.visibility)
             assertEquals(listOf(ToolbarView.Action.VOICE_INPUT), mic.actionsForTest())
-            assertTrue(mic.width > 0 && mic.right <= bar.left && bar.right == row.width)
+            // The words start and the expand control sits where they do without the microphone.
+            val cell = bar.controlWidthPx.toInt()
+            assertEquals(listOf(0, row.width), listOf(bar.left, bar.right))
+            assertEquals(row.width - cell, bar.controlCells.single().left)
+            assertEquals(listOf(row.width - 2 * cell, row.width - cell), listOf(mic.left, mic.right))
+            assertTrue(bar.viewport.right <= mic.left)
+            assertTrue("the microphone is drawn above the strip", row.indexOfChild(mic) > row.indexOfChild(bar))
             bar.setExpanded(true)
             layout()
             assertEquals(View.GONE, mic.visibility)
@@ -1145,7 +1152,7 @@ class VoiceInputToolbarDeviceTest {
             assertTrue(first.width >= (48 * density).toInt())
             first.performClick()
             assertEquals(height, layout())
-            controller.reviewButton(context.getString(R.string.ime_delete)).performClick()
+            controller.reviewIcon(R.string.ime_delete).performClick()
             assertEquals(height, layout())
             assertEquals("保留", target.edit.text.toString())
             controller.reviewButton(context.getString(R.string.ime_voice_review_insert)).performClick()
@@ -1195,7 +1202,7 @@ class VoiceInputToolbarDeviceTest {
             keyboard.reviewButton("York").performClick()
             keyboard.reviewButton(label).performClick()
             assertTrue(keyboard.reviewButton("Newark").isSelected)
-            keyboard.reviewButton(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            keyboard.reviewIcon(R.string.ime_tool_panel_undo).performClick()
             assertTrue(keyboard.reviewButton("York").isSelected)
             keyboard.reviewButton("New").performClick()
             keyboard.reviewButton(label).performClick()
@@ -1258,6 +1265,12 @@ class VoiceInputToolbarDeviceTest {
             .descendants
             .filterIsInstance<Button>()
             .first { it.text.toString() == label }
+
+    private fun KeyboardController.reviewIcon(label: Int): ImageButton =
+        requireNotNull(voiceReviewPanel)
+            .descendants
+            .filterIsInstance<ImageButton>()
+            .single { it.contentDescription == context.getString(label) }
 
     private fun recordForReview(keyboard: KeyboardController) {
         val press = Press(keyboard.toolbar)

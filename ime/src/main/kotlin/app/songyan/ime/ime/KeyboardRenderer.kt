@@ -1,6 +1,7 @@
 package app.songyan.ime.ime
 
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
@@ -25,6 +26,8 @@ import app.songyan.ime.layout.KeyboardCompositionKey
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutDefinition
 import app.songyan.ime.layout.LayoutInput
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal fun KeyboardController.render() {
     val active = session.takeIf { ready }
@@ -93,6 +96,7 @@ internal fun KeyboardController.render() {
         sideCandidatesShown ||
             (!visible.isComposing && visible.candidates.isEmpty() && candidates.status == null)
     bandIdle = idle
+    restToolbar(idle)
     // A composition ends the suggestions of the field: the system sends new ones when they apply.
     if (!idle) inlineSuggestions.clear()
     syncBand()
@@ -427,7 +431,8 @@ internal fun enterKeyLabelRes(action: Int): Int =
  */
 internal fun KeyboardController.syncBand() {
     val undoChip = if (!barOnly) activeCommitUndoChip() else null
-    val chip = if (bandIdle && !barOnly) undoChip ?: copiedChipSource?.current() else null
+    val rested = bandIdle && toolbarRested
+    val chip = if (rested && !barOnly) undoChip ?: copiedChipSource?.current() else null
     val withMic =
         !bandIdle &&
             !barOnly &&
@@ -435,36 +440,63 @@ internal fun KeyboardController.syncBand() {
             !candidates.snapshot.isComposing &&
             toolbar.notice == null &&
             toolbar.offlineMicrophone
+    val listening =
+        (bandIdle || withMic) && (toolbar.voiceButton?.active == true || toolbar.voiceStatus != null)
     val wanted =
-        if (voiceInput.review != null ||
-            ((bandIdle || withMic) && (toolbar.voiceButton?.active == true || toolbar.voiceStatus != null))
-        ) {
-            BandContent.TOOLBAR
-        } else {
-            BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
+        when {
+            listening -> BandContent.TOOLBAR
+            // An engine notice and the system's suggestions are news, not the resting row.
+            bandIdle && !rested && toolbar.notice == null && !inlineSuggestions.hasSuggestions ->
+                BandContent.CANDIDATES
+            else -> BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
         }
     // The bar stands alone: idle it is the empty candidate bar, not the toolbar (no menu to open).
     val content = if (barOnly && wanted == BandContent.TOOLBAR) BandContent.CANDIDATES else wanted
     toolbar.chip = if (content == BandContent.CHIP) chip else null
     candidates.commitUndoText = if (content == BandContent.CANDIDATES && !sideCandidatesShown) undoChip?.text else null
-    // Keep the same touch target throughout a hold. The strip starts after
-    // its button, so neither view intercepts taps belonging to the other.
+    // The microphone takes the cell before the expand control, so the words and the control stay
+    // where they are without it. The strip leaves that cell free, so neither view covers the other.
     val split = withMic && content == BandContent.CANDIDATES
-    if (toolbar.besidePredictions != split) {
-        toolbar.besidePredictions = split
-        val space = if (split) toolbar.microphoneWidth else 0
-        toolbar.layoutParams =
-            (toolbar.layoutParams as FrameLayout.LayoutParams).apply {
-                width = if (split) space else FrameLayout.LayoutParams.MATCH_PARENT
-            }
-        candidates.layoutParams =
-            (candidates.layoutParams as FrameLayout.LayoutParams).apply { marginStart = space }
+    candidates.reservesToolCell = split
+    // While a sentence is reviewed the panel holds the toolbar and shows it.
+    if (toolbar.parent === bandRow) {
+        toolbar.microphoneOnly = split
+        val cell = if (split) candidates.controlWidthPx.toInt() else FrameLayout.LayoutParams.MATCH_PARENT
+        val params = toolbar.layoutParams as FrameLayout.LayoutParams
+        if (params.width != cell) {
+            params.width = cell
+            params.gravity = Gravity.TOP or Gravity.RIGHT
+            params.rightMargin = if (split) cell else 0
+            toolbar.layoutParams = params
+        }
+        toolbar.visibility =
+            if (split || content == BandContent.TOOLBAR || content == BandContent.CHIP) View.VISIBLE else View.GONE
     }
-    toolbar.visibility =
-        if (split || content == BandContent.TOOLBAR || content == BandContent.CHIP) View.VISIBLE else View.GONE
     inlineSuggestions.visibility = if (content == BandContent.INLINE_SUGGESTIONS) View.VISIBLE else View.GONE
     candidates.visibility = if (content == BandContent.CANDIDATES) View.VISIBLE else View.GONE
 }
+
+/**
+ * Between two words the band is empty only until the next key. The toolbar comes back once input has
+ * rested, so quick typing does not flash it after every word.
+ */
+private fun KeyboardController.restToolbar(idle: Boolean) {
+    if (!idle) {
+        toolbarRest?.cancel()
+        toolbarRest = null
+        toolbarRested = false
+    } else if (!toolbarRested && toolbarRest == null) {
+        toolbarRest =
+            scope.launch {
+                delay(TOOLBAR_REST_MS)
+                toolbarRest = null
+                toolbarRested = true
+                syncBand()
+            }
+    }
+}
+
+private const val TOOLBAR_REST_MS = 300L
 
 /**
  * Puts the engine notice and the input method entries where they live: the toolbar row (the notice

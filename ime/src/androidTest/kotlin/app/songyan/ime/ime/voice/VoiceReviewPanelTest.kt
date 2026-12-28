@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.View.MeasureSpec
 import android.widget.Button
+import android.widget.ImageButton
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,6 +41,9 @@ class VoiceReviewPanelTest {
     private fun VoiceReviewPanel.button(label: String): Button =
         descendants.filterIsInstance<Button>().single { it.text.toString() == label }
 
+    private fun VoiceReviewPanel.icon(label: Int): ImageButton =
+        descendants.filterIsInstance<ImageButton>().single { it.contentDescription == resources.getString(label) }
+
     @Test
     fun narrowReviewKeepsLongActionLabelsReadableAtLargeFontSizes() {
         instrumentation.runOnMainSync {
@@ -54,7 +58,6 @@ class VoiceReviewPanelTest {
             val actions =
                 listOf(
                     R.string.ime_tool_panel_cancel,
-                    R.string.ime_tool_panel_undo,
                     R.string.ime_voice_review_insert,
                 )
             for (width in listOf(282, 224, 360)) {
@@ -64,13 +67,18 @@ class VoiceReviewPanelTest {
                     val room = button.width - button.totalPaddingLeft - button.totalPaddingRight
                     assertTrue("${button.text} at $width dp", button.paint.measureText(button.text.toString()) <= room)
                     assertEquals(1, button.lineCount)
+                    val shown = button.layout.getLineLeft(0)
+                    assertTrue("${button.text} starts at $shown", shown >= 0 && shown < button.width)
+                    val edge = Rect(0, 0, button.width, button.height)
+                    panel.offsetDescendantRectToMyCoords(button, edge)
+                    assertTrue("${button.text} ends at ${edge.right} of ${panel.width}", edge.right <= panel.width)
                 }
             }
         }
     }
 
     @Test
-    fun theSelectedWordAndItsChoicesFitAboveTheBottomOfAShortKeyboard() {
+    fun theActionsAndTheChoicesStayAboveTheWordsOnAShortKeyboard() {
         instrumentation.runOnMainSync {
             val config = Configuration(context.resources.configuration).apply { fontScale = 2f }
             val large = context.createConfigurationContext(config)
@@ -83,20 +91,22 @@ class VoiceReviewPanelTest {
                 return Rect(0, 0, button.width, button.height).also { panel.offsetDescendantRectToMyCoords(button, it) }
             }
 
-            panel.fit(720, 133)
+            panel.fit(720, 177)
+            val before = bounds("明")
             panel.button("明").performClick()
-            for ((width, height) in listOf(720 to 133, 216 to 133, 360 to 144, 360 to 240, 720 to 133)) {
+            panel.fit(720, 177)
+            assertEquals("choosing a word must not move it", before, bounds("明"))
+            for ((width, height) in listOf(720 to 177, 216 to 177, 360 to 188, 360 to 284, 720 to 177)) {
                 panel.fit(width, height)
                 val word = bounds("明")
                 val option = bounds("茗")
                 val insert = bounds(large.getString(R.string.ime_voice_review_insert))
-                assertTrue("word=$word choice=$option", word.bottom <= option.top && word.top >= 0)
-                assertFalse(Rect.intersects(option, insert))
-                assertTrue(insert.bottom <= panel.height)
+                assertTrue("insert=$insert choice=$option", insert.top >= 0 && insert.bottom <= option.top)
+                assertTrue("word=$word choice=$option", option.bottom <= word.top && word.bottom <= panel.height)
             }
             panel.button("茗").performClick()
             assertEquals("查 李 茗。", draft.text)
-            panel.button(large.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertEquals("查 李 明。", draft.text)
         }
     }
@@ -125,7 +135,7 @@ class VoiceReviewPanelTest {
                 assertEquals(text, draft.text)
                 panel.button(suggestion).performClick()
                 assertEquals(expected, draft.text)
-                panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+                panel.icon(R.string.ime_tool_panel_undo).performClick()
                 assertEquals(text, draft.text)
                 assertTrue(panel.button(chip).isSelected)
             }
@@ -165,7 +175,7 @@ class VoiceReviewPanelTest {
             panel.button("深圳").performClick()
             assertEquals("🙂深圳", draft.text)
             assertTrue(panel.button("圳").isSelected)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertEquals("🙂深真", draft.text)
             assertTrue(panel.button("真").isSelected)
         }
@@ -201,7 +211,7 @@ class VoiceReviewPanelTest {
             assertTrue(labels.indexOf("黎明") < labels.indexOf("李铭"))
             panel.button("李铭").performClick()
             assertEquals("查 李铭。", draft.text)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertEquals("查 李明。", draft.text)
             assertTrue(panel.button("黎明").isEnabled)
             assertTrue(panel.descendants.filterIsInstance<Button>().none { it.text == "李铭" })
@@ -241,7 +251,7 @@ class VoiceReviewPanelTest {
             val originalButton = panel.button(phrase)
             originalButton.performClick()
             assertEquals("查 里 鸣。", draft.text)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertEquals("查 李 明。", draft.text)
             panel.button("明").performClick()
             panel.button("茗").performClick()
@@ -253,7 +263,7 @@ class VoiceReviewPanelTest {
     }
 
     @Test
-    fun aLateSpellingOrDeleteCannotEditTheNextWord() {
+    fun aLateSpellingCannotEditTheNextWord() {
         instrumentation.runOnMainSync {
             val text = "GPU 23 👩‍💻 DJI"
             val draft = VoiceReview(text, listOf(VoiceReview.Choice(0, 3, "CPU")))
@@ -262,13 +272,11 @@ class VoiceReviewPanelTest {
             panel.fit(280)
             panel.button("GPU").performClick()
             val spelling = panel.button("CPU")
-            val delete = panel.button(context.getString(R.string.ime_delete))
             panel.button("DJI").performClick()
             spelling.performClick()
-            delete.performClick()
             assertEquals(text, draft.text)
             assertFalse(draft.canUndo)
-            panel.button(context.getString(R.string.ime_delete)).performClick()
+            panel.icon(R.string.ime_delete).performClick()
             assertEquals("GPU 23 👩‍💻", draft.text)
         }
     }
@@ -286,7 +294,7 @@ class VoiceReviewPanelTest {
             assertEquals(context.getString(R.string.ime_voice_review_has_choices), word.stateDescription)
             panel.button("GitLab").performClick()
             assertEquals("用 GitLab。", draft.text)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertEquals("用 GitHub。", draft.text)
         }
     }
@@ -314,14 +322,14 @@ class VoiceReviewPanelTest {
             assertEquals(draft.words.indexOfFirst { it.original == "GPU" }, selection)
             panel.button("CPU").performClick()
             assertEquals("换 CPU。", draft.text)
-            panel.button(context.getString(R.string.ime_delete)).performClick()
+            panel.icon(R.string.ime_delete).performClick()
             assertEquals("换。", draft.text)
             assertEquals(context.getString(R.string.ime_voice_review_deleted), panel.button("GPU").stateDescription)
             panel.button(context.getString(R.string.ime_voice_review_restore, "GPU")).performClick()
             assertEquals("换 GPU。", draft.text)
             panel.button("GPU").performClick()
             assertEquals(null, selection)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertTrue(panel.button("GPU").isSelected)
             assertEquals(draft.selectedIndex, selection)
             draft.replaceSelected("RTX 4080")
@@ -365,9 +373,9 @@ class VoiceReviewPanelTest {
             panel.bind(draft, KeyboardPalette.resolve(context, dark = false))
             panel.fit(240)
             panel.button("hello").performClick()
-            panel.button(context.getString(R.string.ime_delete)).performClick()
+            panel.icon(R.string.ime_delete).performClick()
             assertFalse(panel.button(context.getString(R.string.ime_voice_review_insert)).isEnabled)
-            panel.button(context.getString(R.string.ime_tool_panel_undo)).performClick()
+            panel.icon(R.string.ime_tool_panel_undo).performClick()
             assertTrue(panel.button(context.getString(R.string.ime_voice_review_insert)).isEnabled)
         }
     }

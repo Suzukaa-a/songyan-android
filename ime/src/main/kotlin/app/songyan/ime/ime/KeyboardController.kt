@@ -315,6 +315,10 @@ class KeyboardController(
     /** Whether the band was idle at the last render; the chip and the suggestions only use an idle band. */
     internal var bandIdle = true
 
+    /** False from the first key until input has rested; see [syncBand]. */
+    internal var toolbarRested = true
+    internal var toolbarRest: Job? = null
+
     /**
      * The top band: the candidates while something is composed, the toolbar otherwise. Both are one
      * row tall, so swapping them never moves the key area.
@@ -348,27 +352,19 @@ class KeyboardController(
     /** The script the user picked for voice input; null until one is picked. */
     internal var voiceInputScriptId: String? = null
 
-    private var voiceReviewPanel: VoiceReviewPanel? = null
-    private val alignReview =
-        View.OnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
-            voiceReviewPanel?.let { panel ->
-                val params = panel.layoutParams as FrameLayout.LayoutParams
-                if (params.topMargin != top || params.height != bottom - top) {
-                    params.topMargin = top
-                    params.height = bottom - top
-                    panel.layoutParams = params
-                }
-            }
-        }
+    internal var voiceReviewPanel: VoiceReviewPanel? = null
+        private set
 
     private fun showVoiceReview() {
         val draft = voiceInput.review
         if (draft == null) {
             val panel = voiceReviewPanel ?: return
-            keyboard.removeOnLayoutChangeListener(alignReview)
-            frame.removeView(panel)
-            keyboard.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             voiceReviewPanel = null
+            // The one toolbar goes back to its row before the panel leaves.
+            panel.unseat()
+            addBandContent(toolbar)
+            panelHost.hide()
+            syncBand()
             syncBackOwnership()
             return
         }
@@ -384,11 +380,8 @@ class KeyboardController(
                 onWordTapped = ::lookupVoiceChoices,
             ).also {
                 voiceReviewPanel = it
-                keyboard.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                keyboard.addOnLayoutChangeListener(alignReview)
-                // The IME wraps its content. A match-parent transcript can expand the entire
-                // window before the scroll view gets a chance to constrain the words.
-                frame.addView(it, FrameLayout.LayoutParams(-1, keyboard.height).apply { topMargin = keyboard.top })
+                it.seat(toolbar)
+                panelHost.show(it)
                 syncBackOwnership()
             }
         panel.bind(
@@ -1065,16 +1058,19 @@ class KeyboardController(
             override fun emojiMetadataVersion(): Int = policy.emojiMetaVersion
         }
 
+    /** Every panel covers the bar and the keys through this one host. */
+    private val panelHost =
+        KeyboardPanelHost(content, keyboard, barRow).apply {
+            // Any panel close returns the key area: the back handler must stop owning Back.
+            onHidden = { callbacks.panelsChanged(false) }
+        }
+
     /** The quick-content panels; null until the app supplies its data source. */
     internal val panels: QuickContentPanels? =
         quickContentDataSource?.let { dataSource ->
             QuickContentPanels(
                 context = context,
-                host =
-                    KeyboardPanelHost(content, keyboard, barRow).apply {
-                        // Any panel close returns the key area: the back handler must stop owning Back.
-                        onHidden = { callbacks.panelsChanged(false) }
-                    },
+                host = panelHost,
                 scope = scope,
                 dataSource = dataSource,
                 callbacks = panelCallbacks,
@@ -1489,6 +1485,12 @@ class KeyboardController(
         candidates.abandonLoad()
         ready = false
         policy = value
+        // Some apps restart their field after every insert; that is still the same run of typing.
+        if (newEditor) {
+            toolbarRest?.cancel()
+            toolbarRest = null
+            toolbarRested = true
+        }
         keyboard.previewSuppressed = value.privateInput
         // Autofill suggestions belong to the previous field; the system sends the new field's own.
         inlineSuggestions.clear()

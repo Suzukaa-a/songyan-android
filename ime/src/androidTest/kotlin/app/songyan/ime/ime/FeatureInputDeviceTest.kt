@@ -1,5 +1,6 @@
 package app.songyan.ime.ime
 
+import android.os.SystemClock
 import android.text.InputType
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.songyan.ime.keyboard.support.ShiftState
@@ -65,7 +66,34 @@ class FeatureInputDeviceTest {
             host.main { host.controller.onSelectionMovedExternally() }
             host.awaitIdle()
             assertTrue("no suggestions for a word that is no longer being typed", host.barLabels().isEmpty())
+            assertTrue(host.await { host.toolbarLabels().isNotEmpty() })
+        }
+
+    @Test
+    fun theToolbarStaysAwayBetweenWordsAndComesBackOnceTypingRests() =
+        withHost { host ->
+            host.start()
             assertTrue(host.toolbarLabels().isNotEmpty())
+            repeat(3) {
+                host.type("nihao")
+                assertTrue(host.await { "你好" in host.barLabels() })
+                val committed = SystemClock.uptimeMillis()
+                host.tapControl(ControlKey.SPACE)
+                val shown = host.toolbarLabels()
+                // A slow device may already have rested by the time the views settle.
+                val waited = SystemClock.uptimeMillis() - committed
+                assertTrue("$shown after $waited ms", shown.isEmpty() || waited >= 300)
+            }
+            host.assertText("你好你好你好")
+            assertTrue(host.await { host.toolbarLabels().isNotEmpty() })
+            host.main {
+                val controller = host.controller
+                controller.toolbarRested = false
+                controller.startInput(controller.policy, newEditor = false)
+                assertFalse("a field restarted after an insert is still being typed in", controller.toolbarRested)
+                controller.startInput(controller.policy, newEditor = true)
+                assertTrue(controller.toolbarRested)
+            }
         }
 
     @Test

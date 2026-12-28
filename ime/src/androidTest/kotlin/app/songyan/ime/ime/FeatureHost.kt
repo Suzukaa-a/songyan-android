@@ -513,6 +513,8 @@ internal class FeatureHost(
         view: Class<out View> = KeyboardView::class.java,
         prefix: Boolean = false,
     ) {
+        // The toolbar comes back once typing has rested, not in the frame that ends a word.
+        if (view == ToolbarView::class.java) assertTrue(await { toolbarLabels().isNotEmpty() })
         main {
             val target = find(view)
             val labels = labels(target)

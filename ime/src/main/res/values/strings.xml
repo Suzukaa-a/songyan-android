@@ -208,6 +208,7 @@
     <string name="ime_voice_release_lock">Release to lock recording</string>
     <string name="ime_voice_locked">Tap to finish or slide down to cancel.</string>
     <string name="ime_voice_model_failed">Could not read the voice model. Import it again in Songyan.</string>
+    <string name="ime_voice_review_title">Review</string>
     <string name="ime_voice_review_insert">Insert</string>
     <string name="ime_voice_review_restore">Restore “%1$s”</string>
     <string name="ime_voice_review_deleted">Deleted</string>

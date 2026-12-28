@@ -117,7 +117,8 @@ internal object ChipWidth {
  * its hairline and scroll on their own, so readings never push them out of view.
  */
 internal fun CandidateBarView.layoutCollapsed() {
-    val right = (width - controls.size * controlWidthPx).toInt().coerceAtLeast(0)
+    val toolCells = if (reservesToolCell) 1 else 0
+    val right = (width - (controls.size + toolCells) * controlWidthPx).toInt().coerceAtLeast(0)
     val undoSplit = layoutUndoButton(right)
     val sections = layoutReadings((right - undoSplit).coerceAtLeast(0).toFloat())
     val split = undoSplit + sections.readingWidth.toInt()
@@ -194,7 +195,7 @@ internal fun CandidateBarView.layoutReadings(available: Float): InlineStrip.Sect
 
 /** The controls in a row at the right end of the strip, each a full touch target. */
 internal fun CandidateBarView.controlRects(): List<Rect> {
-    var left = viewport.right
+    var left = viewport.right + if (reservesToolCell) controlWidthPx.toInt() else 0
     val step = controlWidthPx.toInt()
     return controls.map { Rect(left, 0, left + step, height).also { left += step } }
 }

@@ -253,6 +253,15 @@ class CandidateBarView(
                 snapshot.candidates.isNotEmpty() &&
                 status == null
 
+    /** Leaves one cell free before the expand control for the toolbar's microphone. */
+    internal var reservesToolCell = false
+        set(value) {
+            if (field == value) return
+            field = value
+            rebuild()
+            invalidate()
+        }
+
     internal val hasUndoButton: Boolean get() = compactPredictions && !commitUndoText.isNullOrEmpty()
 
     /** The current gesture drags the readings section rather than the candidates. */

@@ -45,7 +45,10 @@ internal class VoiceButton(
     val opening: Boolean get() = offline && voice.isOpening()
     val listening: Boolean get() = offline && voice.isRecording()
     val preparing: Boolean get() = opening || (pending != null && !held)
-    val origin: Float get() = x
+
+    /** Where the press landed in the row the button expands across. */
+    var origin = 0f
+        private set
     val active: Boolean get() =
         offline && (voice.isRecording() || voice.state == VoiceInputController.State.TRANSCRIBING)
 
@@ -69,15 +72,7 @@ internal class VoiceButton(
     fun refresh() {
         view.voiceDraft = if (active && intent == Intent.FINISH) voice.draft else null
         if (!active && !preparing) {
-            if (hint == null) {
-                val draft = voice.review
-                view.voiceStatus =
-                    when {
-                        draft == null -> null
-                        draft.selectedIndex == null -> view.context.getString(R.string.ime_voice_choose_word)
-                        else -> view.context.getString(R.string.ime_voice_replace_word)
-                    }
-            }
+            if (hint == null) view.voiceStatus = null
             return
         }
         clearHint()
@@ -96,6 +91,10 @@ internal class VoiceButton(
                 held -> R.string.ime_voice_hold
                 else -> R.string.ime_voice_locked
             }
+
+    /** What holding the button does while it rests, when that is not simply dictation. */
+    val restingLabel: Int?
+        get() = if (voice.review?.selectedIndex != null) R.string.ime_voice_replace_word else null
 
     fun compactHint(): String? {
         if (!active && !preparing) return null
@@ -151,8 +150,10 @@ internal class VoiceButton(
         }
         if (voice.review != null && voice.review?.selectedIndex == null) return true
         pointer = event.getPointerId(0)
-        x = event.x
-        y = event.y
+        // The view changes place in its row as it expands, so the drag is measured on the screen.
+        x = event.rawX
+        y = event.rawY
+        origin = view.left + event.x
         wasListening = voice.isRecording()
         wasUndo = action == ToolbarView.Action.VOICE_UNDO
         undoMoved = false
@@ -197,8 +198,8 @@ internal class VoiceButton(
             cancel()
             return true
         }
-        val dx = event.getX(index) - x
-        val dy = event.getY(index) - y
+        val dx = event.rawX + event.getX(index) - event.x - x
+        val dy = event.rawY + event.getY(index) - event.y - y
         // A drag is never an undo tap. Keep tracking it past touch slop so
         // an upward swipe can still reach the hands-free threshold.
         if (wasUndo && !held && (abs(dx) > slop || abs(dy) > slop)) {

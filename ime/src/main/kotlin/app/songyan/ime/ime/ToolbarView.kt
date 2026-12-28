@@ -104,8 +104,9 @@ class ToolbarView(
     var onAction: (Action) -> Unit = {}
     internal var voiceButton: VoiceButton? = null
     internal var onVoiceStatusChanged: () -> Unit = {}
-    internal val microphoneWidth: Int get() = (60 * density).toInt()
-    internal var besidePredictions = false
+
+    /** The microphone alone: beside predictions, and in the row above the words of a review. */
+    internal var microphoneOnly = false
         set(value) {
             if (field == value) return
             field = value
@@ -188,7 +189,7 @@ class ToolbarView(
      * user's order, so the first choices stay.
      */
     private fun entries(): List<Action> {
-        if (showingVoice || besidePredictions) return VOICE_ENTRY
+        if (showingVoice || microphoneOnly) return VOICE_ENTRY
         val cached = entryCache
         if (cached != null && entryCacheWidth == width) return cached
         val kept =
@@ -216,8 +217,6 @@ class ToolbarView(
         voiceCaption = null
     }
 
-    // Leave as much of the strip as possible for words without moving
-    // the microphone out from under a finger as predictions arrive.
     internal val offlineMicrophone: Boolean
         get() = Action.VOICE_INPUT in actions && voiceButton?.offline == true
 
@@ -231,18 +230,8 @@ class ToolbarView(
         val entries = entries()
         if (entries.isEmpty() || width <= 0) return emptyList()
         val result = ArrayList<Rect>(entries.size)
-        val pinned =
-            !showingVoice &&
-                entries.size > 1 &&
-                entries.first().item == ToolbarItem.VOICE_INPUT &&
-                voiceButton?.offline == true
         var left = 0
-        if (pinned) {
-            val available = width - ((entries.size - 1) * ToolbarCapacity.MIN_ICON_SLOT_DP * density).toInt()
-            left = microphoneWidth.coerceAtMost(available.coerceAtLeast(width / entries.size))
-            result += Rect(0, 0, left, height)
-        }
-        for (index in result.size until entries.size) {
+        for (index in entries.indices) {
             val right = left + (width - left) / (entries.size - index)
             result += Rect(left, 0, right, height)
             left = right
@@ -844,6 +833,7 @@ class ToolbarView(
         if (action == Action.VOICE_INPUT) {
             if (voiceButton?.preparing == true) return context.getString(R.string.ime_voice_opening)
             voiceStatus?.let { return it }
+            voiceButton?.restingLabel?.let { return context.getString(it) }
         }
         val label = context.getString(action.labelRes)
         if (action != Action.ONE_HAND) return label

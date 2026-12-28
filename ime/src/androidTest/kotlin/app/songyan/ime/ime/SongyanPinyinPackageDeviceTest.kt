@@ -7,6 +7,7 @@ import android.text.InputType
 import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.ImageButton
 import androidx.core.view.descendants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -797,6 +798,15 @@ class SongyanPinyinPackageDeviceTest {
             .filterIsInstance<Button>()
             .single { it.text.toString() == label }
 
+    private fun FeatureHost.undoReview() {
+        val label = string(R.string.ime_tool_panel_undo)
+        requireNotNull(controller.voiceReviewPanel)
+            .descendants
+            .filterIsInstance<ImageButton>()
+            .single { it.contentDescription == label }
+            .performClick()
+    }
+
     private fun FeatureHost.chooseCantoneseWord() {
         pressLetters(KeyboardLayoutKind.QWERTY26, "hoenggong")
         assertTrue(await { "香港" in barLabels() })
@@ -812,7 +822,7 @@ class SongyanPinyinPackageDeviceTest {
             val draft = requireNotNull(voice.review)
             button("飲茶").performClick()
             assertEquals("我哋去飲茶", draft.text)
-            button(string(R.string.ime_tool_panel_undo)).performClick()
+            undoReview()
             assertEquals("我哋去飲查", draft.text)
             assertEquals("香港", field.text.toString())
             button(draft.words.last().text).performClick()
@@ -848,7 +858,7 @@ class SongyanPinyinPackageDeviceTest {
             }
             button("深圳").performClick()
             assertTrue(button("深圳").isSelected)
-            button(string(R.string.ime_tool_panel_undo)).performClick()
+            undoReview()
             assertTrue(button("深真").isSelected)
             assertEquals("", field.text.toString())
             button("深真").performClick()

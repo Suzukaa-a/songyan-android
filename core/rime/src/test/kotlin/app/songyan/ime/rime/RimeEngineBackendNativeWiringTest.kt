@@ -167,6 +167,11 @@ class RimeEngineBackendNativeWiringTest {
         }
 
         override suspend fun processKey(key: RimeKey): RimeActionResult {
+            if (key.modifiers and RimeModifier.RELEASE != 0 && key.keycode in SHIFT_KEYS) options["ascii_mode"] = true
+            if (key.keycode == '4'.code && key.modifiers and RimeModifier.CONTROL != 0) {
+                options["simplification"] = options["simplification"] != true
+                return RimeActionResult(consumed = true, snapshot = currentRimeSnapshot())
+            }
             if (key.keycode == '/'.code && !rimeSubMenuOpen) {
                 rimeSubMenuOpen = true
                 rimeSubMenuPage = 0
@@ -680,6 +685,71 @@ class RimeEngineBackendNativeWiringTest {
         }
 
     @Test
+    fun aKeyReleaseOrChordKeepsTheNativeComposition() =
+        runTest {
+            val (backend, _) = createBoundBackend()
+            for (char in "ni") {
+                assertTrue(backend.processRawKey(char.code, RimeModifier.NONE).consumed)
+                val shown = backend.currentSnapshot()
+                val release = backend.processRawKey(char.code, RimeModifier.RELEASE)
+                assertFalse(release.consumed)
+                assertEquals(shown, release.snapshot)
+            }
+            val shown = backend.currentSnapshot()
+            assertEquals("ni", shown.rawInput)
+            assertEquals(shown, backend.processRawKey('a'.code, RimeModifier.CONTROL).snapshot)
+            assertEquals(shown, backend.processRawKey(RimeKeyCode.DELETE, RimeModifier.NONE).snapshot)
+            assertEquals(shown, backend.currentSnapshot())
+        }
+
+    @Test
+    fun hardwareKeysChooseFromTheNativeMenu() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+
+            suspend fun press(keycode: Int) =
+                backend.processRawKey(keycode, RimeModifier.NONE).also { assertTrue(it.consumed) }.snapshot
+
+            press('n'.code)
+            assertEquals("C2_n", press('3'.code).committed)
+
+            press('n'.code)
+            assertEquals(1, press(RimeKeyCode.DOWN).highlightedIndex)
+            assertEquals("C1_n", press(RimeKeyCode.SPACE).committed)
+
+            press('n'.code)
+            assertEquals(1, press(RimeKeyCode.EQUAL).pageIndex)
+            assertEquals(1, press(RimeKeyCode.PAGE_DOWN).pageIndex)
+            val back = press(RimeKeyCode.UP)
+            assertEquals(0 to 23, back.pageIndex to back.highlightedIndex)
+            press(RimeKeyCode.DOWN)
+            assertEquals("the page's own first word", "C24_n", press(RimeKeyCode.SPACE).committed)
+
+            press('n'.code)
+            press('i'.code)
+            press(RimeKeyCode.LEFT)
+            press(RimeKeyCode.HOME)
+            press(RimeKeyCode.END)
+            assertEquals(listOf(1, 0, 2), port.nativeMoveCursorPositions)
+        }
+
+    @Test
+    fun aSchemaSwitchKeyLeavesNothingBehindInTheNativeDecoder() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+            backend.processRawKey('n'.code, RimeModifier.NONE)
+            backend.processRawKey('4'.code, RimeModifier.CONTROL or RimeModifier.SHIFT)
+            assertEquals(1, port.nativeRefreshOptionsCalls)
+            assertEquals("n", backend.currentSnapshot().rawInput)
+
+            val ascii = backend.processRawKey(SHIFT_KEYS.first(), RimeModifier.RELEASE).snapshot
+            assertEquals("n", ascii.committed)
+            assertTrue(ascii.isAsciiMode)
+            assertFalse(ascii.isComposing)
+            assertEquals("", port.nativeRawInput)
+        }
+
+    @Test
     fun moveCompositionCaretAndDeleteCandidateRouteThroughNativeWithoutLibrime() =
         runTest {
             val (backend, port) = createBoundBackend()
@@ -791,9 +861,9 @@ class RimeEngineBackendNativeWiringTest {
             backend.nextPage()
             assertEquals(1, backend.currentSnapshot().pageIndex)
 
-            // Typing `/` mid-composition commits native composition ("C0_ni") and opens librime's `/` menu.
+            // Typing `/` mid-composition commits the highlighted word ("C24_ni") and opens librime's `/` menu.
             val menuSnap = backend.processKey("/")
-            assertEquals("C0_ni", menuSnap.committed)
+            assertEquals("C24_ni", menuSnap.committed)
             assertTrue(menuSnap.isComposing)
             assertEquals("\uFF0F", menuSnap.candidates[0].text)
 
@@ -824,8 +894,8 @@ class RimeEngineBackendNativeWiringTest {
 
             val afterComma = backend.processKey(",")
             assertFalse(afterComma.isComposing)
-            assertEquals("C0_ni\uFF0C", afterComma.committed)
-            assertTrue(port.nativeContextHistory.last().endsWith("C0_ni\uFF0C"))
+            assertEquals("C24_ni\uFF0C", afterComma.committed)
+            assertTrue(port.nativeContextHistory.last().endsWith("C24_ni\uFF0C"))
         }
 
     @Test
@@ -1220,3 +1290,5 @@ class RimeEngineBackendNativeWiringTest {
             assertEquals(2, backend.toEngineSnapshot(midCaret, "songyan_double_pinyin").preeditCaretByte)
         }
 }
+
+private val SHIFT_KEYS = 0xFFE1..RimeKeyCode.SHIFT_R

@@ -204,6 +204,7 @@ class RimeEngineBackend internal constructor(
             if (target == native.cursorPos) return currentSnapshot()
             val ok = catchingNonCancellation { engine.nativeImeMoveCursor(target) }.getOrDefault(false)
             if (!ok) return null
+            nativeImeHighlight = 0
             val snap =
                 catchingNonCancellation {
                     engine.nativeImeSnapshotFast(nativeImePageIndex * NATIVE_IME_PAGE_SIZE, NATIVE_IME_PAGE_SIZE)
@@ -288,12 +289,11 @@ class RimeEngineBackend internal constructor(
         val isModifier = keycode in 0xFFE1..0xFFEE
         val isPress = modifiers and RimeModifier.RELEASE == 0
         val hasControlMod = (modifiers and (RimeModifier.CONTROL or RimeModifier.ALT or RimeModifier.SUPER)) != 0
-        if (isNativeImeHandlingComposition &&
-            !mutableSnapshot.value.isAsciiMode &&
-            isPress &&
-            !isModifier &&
-            !hasControlMod
-        ) {
+        if (isNativeImeHandlingComposition && !mutableSnapshot.value.isAsciiMode) {
+            if (!isPress || isModifier || hasControlMod) return processNativeSideKey(keycode, modifiers)
+            if (nativeImeLastSnapshot.isComposing) {
+                processNativeMenuKey(keycode)?.let { return RawKeyResult(consumed = true, snapshot = it) }
+            }
             val mappedKey =
                 when (keycode) {
                     RimeKeyCode.BACKSPACE -> EngineBackend.BACKSPACE_KEY
@@ -303,16 +303,14 @@ class RimeEngineBackend internal constructor(
                     in 0x21..0x7E -> keycode.toChar().toString()
                     else -> null
                 }
-            if (mappedKey != null) {
-                val handled =
-                    nativeImeLastSnapshot.isComposing ||
-                        isAcceptedNativeInputChar(mappedKey) ||
-                        (mappedKey == EngineBackend.BACKSPACE_KEY && nativeImeLastSnapshot.isComposing)
-                if (handled) {
-                    processNativeImeKeyValue(mappedKey)?.let { snap ->
-                        return RawKeyResult(consumed = true, snapshot = snap)
-                    }
+            if (mappedKey != null && (nativeImeLastSnapshot.isComposing || isAcceptedNativeInputChar(mappedKey))) {
+                processNativeImeKeyValue(mappedKey)?.let { snap ->
+                    return RawKeyResult(consumed = true, snapshot = snap)
                 }
+            }
+            // The app must not act on a key while a spelling is still being typed.
+            if (nativeImeLastSnapshot.isComposing) {
+                return RawKeyResult(consumed = true, snapshot = mutableSnapshot.value.copy(committed = ""))
             }
         }
         // A post-commit prediction is only ever chosen by a tap, never by a key.
@@ -326,6 +324,100 @@ class RimeEngineBackend internal constructor(
                 throw e.asBackendError()
             }
         return RawKeyResult(result.consumed, publish(result.snapshot))
+    }
+
+    /**
+     * Releases, modifiers and chords still go to librime for the schema's switch keys. It knows
+     * nothing of a native composition, so its idle state must not replace what is on screen.
+     */
+    private suspend fun processNativeSideKey(
+        keycode: Int,
+        modifiers: Int,
+    ): RawKeyResult {
+        val native = nativeImeLastSnapshot
+        val result =
+            try {
+                engine.processKey(RimeKey(keycode, modifiers))
+            } catch (e: RimeException) {
+                throw e.asBackendError()
+            }
+        val rime = result.snapshot
+        if (rime.isAsciiMode) {
+            // What Songyan's ascii_composer does with a spelling, by switch key.
+            val left =
+                when {
+                    !native.isComposing || keycode == RimeKeyCode.CAPS_LOCK -> ""
+                    keycode == RimeKeyCode.SHIFT_R -> commitAllNativeComposition().orEmpty()
+                    else -> (native.committedPrefix + native.rawInput).also { appendNativeContextLeft(it) }
+                }
+            nativeImeClear()
+            nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+            val published = publish(rime)
+            return RawKeyResult(result.consumed, published.copy(committed = left + published.committed))
+        }
+        if (rime.isComposing || rime.commitText.isNotEmpty()) {
+            return RawKeyResult(result.consumed, publish(rime))
+        }
+        if (result.consumed) return RawKeyResult(true, refreshNativeOptions(rime))
+        return RawKeyResult(false, mutableSnapshot.value.copy(committed = ""))
+    }
+
+    /** The keys that choose from the menu or move in the spelling, as Songyan's key bindings do. */
+    private suspend fun processNativeMenuKey(keycode: Int): EngineSnapshot? {
+        val menu = nativeImeLastSnapshot.candidates.size
+        val rawLength = nativeImeLastSnapshot.rawInput.length
+        return when (keycode) {
+            in '1'.code..'9'.code -> {
+                val index = keycode - '1'.code
+                when {
+                    nativeImeIsT9 -> null
+                    index < menu ->
+                        selectNativeCandidateByIndex(nativeImePageIndex * NATIVE_IME_PAGE_SIZE + index)
+                    else -> currentSnapshot()
+                }
+            }
+            RimeKeyCode.PAGE_DOWN -> turnNativePage(forward = true)
+            RimeKeyCode.PAGE_UP -> turnNativePage(forward = false)
+            RimeKeyCode.EQUAL, RimeKeyCode.PERIOD -> if (menu > 0) turnNativePage(forward = true) else null
+            RimeKeyCode.HYPHEN, RimeKeyCode.COMMA ->
+                if (nativeImePageIndex > 0) turnNativePage(forward = false) else null
+            RimeKeyCode.DOWN -> {
+                if (nativeImeHighlight + 1 < menu) {
+                    highlightNative(nativeImeHighlight + 1)
+                } else {
+                    turnNativePage(forward = true)
+                }
+            }
+            RimeKeyCode.UP -> {
+                when {
+                    nativeImeHighlight > 0 -> highlightNative(nativeImeHighlight - 1)
+                    nativeImePageIndex > 0 -> {
+                        turnNativePage(forward = false)
+                        highlightNative(nativeImeLastSnapshot.candidates.lastIndex)
+                    }
+                    else -> currentSnapshot()
+                }
+            }
+            RimeKeyCode.LEFT -> moveCompositionCaret(-1) ?: currentSnapshot()
+            RimeKeyCode.RIGHT -> moveCompositionCaret(1) ?: currentSnapshot()
+            RimeKeyCode.HOME -> moveCompositionCaret(-rawLength) ?: currentSnapshot()
+            RimeKeyCode.END -> moveCompositionCaret(rawLength) ?: currentSnapshot()
+            else -> null
+        }
+    }
+
+    private suspend fun turnNativePage(forward: Boolean): EngineSnapshot =
+        try {
+            if (forward) nextPage() else previousPage()
+        } catch (_: EngineBackendError.OperationFailed) {
+            currentSnapshot()
+        }
+
+    private fun highlightNative(index: Int): EngineSnapshot {
+        nativeImeHighlight = index.coerceAtLeast(0)
+        return mutableSnapshot.value.copy(highlightedIndex = nativeImeHighlight, committed = "").also {
+            mutableSnapshot.value = it
+        }
     }
 
     override suspend fun dismissPrediction(): EngineSnapshot {
@@ -647,35 +739,7 @@ class RimeEngineBackend internal constructor(
                     nativeImeOptionsDirty = false
                     publish(engine.readSnapshot())
                 } else {
-                    val rimeState = engine.readSnapshot()
-                    val refreshed = catchingNonCancellation { engine.nativeImeRefreshOptions() }.getOrDefault(false)
-                    val flagUpdated =
-                        mutableSnapshot.value.copy(
-                            isAsciiMode = rimeState.isAsciiMode,
-                            isFullShape = rimeState.isFullShape,
-                            isAsciiPunct = rimeState.isAsciiPunct,
-                            committed = "",
-                        )
-                    mutableSnapshot.value = flagUpdated
-                    if (refreshed && nativeImeLastSnapshot.isComposing) {
-                        val offset = nativeImePageIndex * NATIVE_IME_PAGE_SIZE
-                        val snap = fetchNativeSnapshot(offset, NATIVE_IME_PAGE_SIZE)
-                        if (snap != null) {
-                            val published = publishNativeStage1(snap) ?: snap
-                            publishNativeSnapshot(published)
-                        } else {
-                            flagUpdated
-                        }
-                    } else {
-                        if (!refreshed && name in SCRIPT_OPTION_NAMES) {
-                            if (!nativeImeLastSnapshot.isComposing) {
-                                syncNativeImeBindingForActiveSchema(nativeImeSchemaID.ifEmpty { rimeState.schemaId })
-                            } else {
-                                nativeImeOptionsDirty = true
-                            }
-                        }
-                        flagUpdated
-                    }
+                    refreshNativeOptions(engine.readSnapshot(), rebind = name in SCRIPT_OPTION_NAMES)
                 }
             } else {
                 publish(engine.readSnapshot())
@@ -689,6 +753,36 @@ class RimeEngineBackend internal constructor(
             throw EngineBackendError.OperationFailed("option applied but not saved: " + name)
         }
         return snapshot
+    }
+
+    /** Carries librime's switches into the native decoder, keeping what is being typed. */
+    private suspend fun refreshNativeOptions(
+        rimeState: RimeSnapshot,
+        rebind: Boolean = true,
+    ): EngineSnapshot {
+        val refreshed = catchingNonCancellation { engine.nativeImeRefreshOptions() }.getOrDefault(false)
+        val flagUpdated =
+            mutableSnapshot.value.copy(
+                isAsciiMode = rimeState.isAsciiMode,
+                isFullShape = rimeState.isFullShape,
+                isAsciiPunct = rimeState.isAsciiPunct,
+                committed = "",
+            )
+        mutableSnapshot.value = flagUpdated
+        if (refreshed && nativeImeLastSnapshot.isComposing) {
+            val snap =
+                fetchNativeSnapshot(nativeImePageIndex * NATIVE_IME_PAGE_SIZE, NATIVE_IME_PAGE_SIZE)
+                    ?: return flagUpdated
+            return publishNativeSnapshot(publishNativeStage1(snap) ?: snap)
+        }
+        if (!refreshed && rebind) {
+            if (!nativeImeLastSnapshot.isComposing) {
+                syncNativeImeBindingForActiveSchema(nativeImeSchemaID.ifEmpty { rimeState.schemaId })
+            } else {
+                nativeImeOptionsDirty = true
+            }
+        }
+        return flagUpdated
     }
 
     /**
@@ -1185,8 +1279,19 @@ class RimeEngineBackend internal constructor(
     @Volatile
     private var storedNativeContextLeft = ""
 
+    /** The highlighted candidate inside the native page; hardware arrows move it, a new page resets it. */
+    @Volatile
+    private var nativeImeHighlight = 0
+
     @Volatile
     private var nativeImePageIndex = 0
+        set(value) {
+            field = value
+            nativeImeHighlight = 0
+        }
+
+    private val highlightedNativeIndex: Int
+        get() = nativeImePageIndex * NATIVE_IME_PAGE_SIZE + nativeImeHighlight
 
     @Volatile
     private var nativeImeOptionsDirty = false
@@ -1461,7 +1566,7 @@ class RimeEngineBackend internal constructor(
         val current = nativeImeLastSnapshot
         if (current.candidates.isNotEmpty()) {
             val snap =
-                nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE)
+                nativeImeSelectCandidate(highlightedNativeIndex, limit = NATIVE_IME_PAGE_SIZE)
                     ?: return currentSnapshot().copy(committed = "")
             return publishNativeSnapshot(snap, allowPostCommitPrediction = true)
         }
@@ -1485,7 +1590,7 @@ class RimeEngineBackend internal constructor(
                 appendNativeContextLeft(raw)
                 return raw
             }
-            val snap = nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE) ?: return null
+            val snap = nativeImeSelectCandidate(highlightedNativeIndex, limit = NATIVE_IME_PAGE_SIZE) ?: return null
             nativeImeLastSnapshot = snap
             if (!snap.isComposing) {
                 if (!neuralSuppressed) {
@@ -1793,7 +1898,7 @@ class RimeEngineBackend internal constructor(
             preedit = preedit,
             rawInput = native.rawInput,
             isComposing = native.isComposing,
-            highlightedIndex = if (native.candidates.isEmpty()) -1 else 0,
+            highlightedIndex = nativeImeHighlight.coerceAtMost(native.candidates.lastIndex),
             pageIndex = if (native.isComposing) nativeImePageIndex else 0,
             pageSize = NATIVE_IME_PAGE_SIZE,
             isLastPage = !native.hasMore,

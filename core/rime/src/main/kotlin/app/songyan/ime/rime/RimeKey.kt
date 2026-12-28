@@ -28,6 +28,8 @@ object RimeKeyCode {
     const val RETURN: Int = 0xFF0D
     const val ESCAPE: Int = 0xFF1B
     const val DELETE: Int = 0xFFFF
+    const val SHIFT_R: Int = 0xFFE2
+    const val CAPS_LOCK: Int = 0xFFE5
     const val HOME: Int = 0xFF50
     const val LEFT: Int = 0xFF51
     const val UP: Int = 0xFF52

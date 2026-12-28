@@ -90,6 +90,7 @@ internal class DeployOverlay(
             val target = File(workDir, path)
             if (!target.exists()) link(file, target)
         }
+        var cantoneseLexicon = false
         // Schema Settings Contract v1: write ONLY songyan_app_settings.yaml before librime compiles;
         // hand-edited <schema_id>.custom.yaml files are never touched and always override on top.
         if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
@@ -102,6 +103,7 @@ internal class DeployOverlay(
                 } else {
                     features.songyanPinyin
                 }
+            cantoneseLexicon = effectiveSettings.cantoneseLexicon
             File(workDir, SongyanPinyinScheme.SETTINGS_FILE_NAME).also {
                 it.writeText(SongyanPinyinPatch.renderSettingsYaml(effectiveSettings), Charsets.UTF_8)
                 CompiledReuse.stampConfigTime(it)
@@ -148,7 +150,7 @@ internal class DeployOverlay(
         }
         // After the hotwords overlay, so stacked custom dictionaries layer on top of the v1.0.5
         // hotwords import bridge copy instead of short-circuiting it.
-        stackOf(manifest)?.let { writeStack(sourceDir, manifest, it, workDir) }
+        stackOf(manifest)?.let { writeStack(sourceDir, manifest, it, workDir, cantoneseLexicon) }
         return configured
     }
 
@@ -256,6 +258,7 @@ internal class DeployOverlay(
         manifest: SourceManifest,
         stack: File,
         workDir: File,
+        cantoneseLexicon: Boolean,
     ) {
         if (File(sourceDir, STACKED_FILE).exists()) {
             throw DictionaryStacking.StackingError(DictionaryStacking.Refusal.NAME_TAKEN, STACKED_FILE)
@@ -265,9 +268,17 @@ internal class DeployOverlay(
                 .associateWith { File(sourceDir, "$it.schema.yaml") }
                 .filterValues { it.isFile && it.length() <= MAX_SCHEMA_BYTES }
                 .mapValues { it.value.readBytes() }
+        val songyanBase =
+            if (SongyanPinyinScheme.isSongyanPinyin(manifest.schemaIds)) {
+                val name = "songyan_base.yaml"
+                val base = File(workDir, name).takeIf { it.isFile } ?: File(sourceDir, name)
+                base.takeIf { it.isFile && it.length() <= MAX_SCHEMA_BYTES }?.readBytes()
+            } else {
+                null
+            }
         val dictionaries =
             DictionaryStacking
-                .mainDictionaries(schemas)
+                .mainDictionaries(schemas, songyanBase, cantoneseLexicon)
                 .values
                 .distinct()
                 .filter { File(sourceDir, DictionaryStacking.dictionaryFile(it)).isFile }

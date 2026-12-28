@@ -41,21 +41,53 @@ object DictionaryStacking {
 
     /**
      * The main dictionary of each schema in [schemas] (schema id to `*.schema.yaml` bytes): the
-     * primary script or table translator's `dictionary`. Schemas whose dictionary cannot be read
-     * statically (no primary producer, a dictionary set only through `__include` / `__patch`) are
-     * left out; they deploy unchanged.
+     * primary script or table translator's `dictionary`. Songyan Pinyin shares the engine and
+     * translator across its four layouts. Only those known sections are read, never arbitrary
+     * includes or patches from an imported package.
      */
-    fun mainDictionaries(schemas: Map<String, ByteArray>): Map<String, String> {
+    fun mainDictionaries(
+        schemas: Map<String, ByteArray>,
+        songyanBase: ByteArray? = null,
+        cantoneseLexicon: Boolean = false,
+    ): Map<String, String> {
         val result = LinkedHashMap<String, String>()
+        val base = songyanBase?.let { decodeUtf8(it) }?.let(YamsYaml::loadMap)
         for ((schemaId, bytes) in schemas) {
-            val root = decodeUtf8(bytes)?.let { runCatching { YamsYaml.loadMap(it) }.getOrNull() } ?: continue
-            val translators = root["engine"].asStringMap()?.get("translators").asStringList() ?: continue
+            val root = decodeUtf8(bytes)?.let(YamsYaml::loadMap) ?: continue
+            val engine = root["engine"].asStringMap() ?: continue
+            val shared = base?.takeIf { SongyanPinyinScheme.isKnownSchema(schemaId) }
+            val source =
+                when {
+                    "translators" in engine -> engine
+                    engine["__include"] != "songyan_base:/engine_pinyin" || "__patch" in engine -> continue
+                    else -> shared?.get("engine_pinyin").asStringMap()?.takeUnless { "__patch" in it } ?: continue
+                }
+            val translators = source["translators"].asStringList() ?: continue
             val producer = CompactSchemaAdapter.primaryProducer(translators) ?: continue
-            val dictionary = root[producer.namespace].asStringMap()?.get("dictionary") as? String ?: continue
+            val translator = root[producer.namespace].asStringMap() ?: continue
+            val dictionary =
+                when {
+                    "dictionary" in translator -> translator["dictionary"] as? String
+                    translator["__include"] != "songyan_base:/translator_base" || "__patch" in translator -> null
+                    else -> sharedDictionary(shared?.get("translator_base").asStringMap(), cantoneseLexicon)
+                } ?: continue
             if (!DICTIONARY_NAME_PATTERN.matches(dictionary) || dictionary.contains("..")) continue
             result[schemaId] = dictionary
         }
         return result
+    }
+
+    private fun sharedDictionary(
+        translator: Map<String, Any?>?,
+        cantoneseLexicon: Boolean,
+    ): String? {
+        val dictionary = translator?.get("dictionary") as? String ?: return null
+        return when (translator["__patch"]) {
+            null -> dictionary
+            listOf("songyan_app_settings:/translator_patch?") ->
+                if (cantoneseLexicon) SongyanPinyinPatchContract.DICTIONARY_CANTONESE else dictionary
+            else -> null
+        }
     }
 
     /** Relative path of a dictionary's source file. */

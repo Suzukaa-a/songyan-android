@@ -856,6 +856,7 @@ object SchemePackageImportBuilder {
     }
 
     private fun isStaged(path: String): Boolean {
+        if (path == SongyanPinyinScheme.SPELLING_INDEX) return true
         val components = path.split('/')
         if (components.first() == ".git") return false
         val name = components.last()

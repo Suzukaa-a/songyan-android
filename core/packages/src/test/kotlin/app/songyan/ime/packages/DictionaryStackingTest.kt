@@ -67,6 +67,27 @@ class DictionaryStackingTest {
     }
 
     @Test
+    fun sharedPinyinUsesTheSelectedLexiconAndSkipsUnknownReferences() {
+        val schema =
+            "engine:\n  __include: songyan_base:/engine_pinyin\ntranslator:\n  __include: songyan_base:/translator_base\n"
+        val schemas =
+            mapOf(
+                "songyan_pinyin" to schema.toByteArray(),
+                "songyan_flypy" to schema.replace("songyan_base:", "other:").toByteArray(),
+                "songyan_mspy" to schema.replace(":/translator_base", ":/other").toByteArray(),
+            )
+        val base =
+            "engine_pinyin:\n  translators: [script_translator, table_translator@songyan_en]\n" +
+                "translator_base:\n  dictionary: songyan_pinyin\n  __patch: [\"songyan_app_settings:/translator_patch?\"]\n"
+        assertEquals(
+            mapOf("songyan_pinyin" to "songyan_pinyin_yue"),
+            DictionaryStacking.mainDictionaries(schemas, base.toByteArray(), cantoneseLexicon = true),
+        )
+        val unknown = base.replace("songyan_app_settings:", "other:")
+        assertEquals(emptyMap<String, String>(), DictionaryStacking.mainDictionaries(schemas, unknown.toByteArray()))
+    }
+
+    @Test
     fun theMainDictionaryIsThePrimaryTranslatorsOwn() {
         val schemas =
             mapOf(

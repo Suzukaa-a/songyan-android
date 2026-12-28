@@ -31,7 +31,9 @@ internal object SchemeSourceCheck {
         if (isNotice(path)) return false
         if (path.split('/').any { it.startsWith(".") }) return false
         val lower = path.lowercase()
-        return RUNTIME_EXTENSIONS.any { lower.endsWith(it) } || Prediction.isDatabasePath(path)
+        return path == SongyanPinyinScheme.SPELLING_INDEX ||
+            RUNTIME_EXTENSIONS.any { lower.endsWith(it) } ||
+            Prediction.isDatabasePath(path)
     }
 
     /** A licence, readme or authors file: attribution a package distributes, never engine input. */

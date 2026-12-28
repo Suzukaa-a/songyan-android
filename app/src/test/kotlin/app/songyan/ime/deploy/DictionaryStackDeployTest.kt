@@ -87,6 +87,34 @@ class DictionaryStackDeployTest {
         }
 
     @Test
+    fun songyanPinyinReappliesThePersonalDictionaryWhenItsSharedSourceIsUpdated() =
+        runTest {
+            val files =
+                mapOf(
+                    "default.yaml" to "schema_list:\n  - schema: songyan_pinyin\n",
+                    "songyan_pinyin.schema.yaml" to
+                        "schema:\n  schema_id: songyan_pinyin\n  name: 松烟拼音\n" +
+                        "engine:\n  __include: songyan_base:/engine_pinyin\n" +
+                        "translator:\n  __include: songyan_base:/translator_base\n  prism: songyan_pinyin\n",
+                    "songyan_base.yaml" to
+                        "engine_pinyin:\n  translators: [script_translator, table_translator@songyan_en]\n" +
+                        "translator_base:\n  dictionary: songyan_pinyin\n" +
+                        "  __patch:\n    - songyan_app_settings:/translator_patch?\n",
+                    "songyan_pinyin.dict.yaml" to dictionary("songyan_pinyin", "诧异\tcha yi\t1\n"),
+                )
+            val scheme = importPackage("p1", files)
+            val status = stack("p2", scheme)
+            assertEquals(status.problem, RequestState.SUCCEEDED, status.state)
+            val updated = dictionary("songyan_pinyin", "差异\tcha yi\t9\n")
+            assertEquals(scheme, importPackage("p3", files + ("songyan_pinyin.dict.yaml" to updated)))
+            val overlay = runner.overlays.last()
+            val combined = overlay.getValue("songyan_pinyin.dict.yaml")
+            assertTrue(combined.contains("差异\tcha yi\t9"))
+            assertTrue(combined.contains("  - songyan_imported\n"))
+            assertTrue(overlay.getValue("songyan_imported.dict.yaml").contains("松烟\tsong yan\t9"))
+        }
+
+    @Test
     fun reimportingThePackageAppliesTheStackAgainAndRemovingItRedeploysWithout() =
         runTest {
             val scheme = importPackage("r1")

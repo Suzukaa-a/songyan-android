@@ -30,6 +30,22 @@ class SchemePackageImportTest {
     }
 
     @Test
+    fun keepsTheSharedSpellingIndexBesideTheDictionaries() {
+        val index = "dicts/songyan_spelling.syki"
+        val data = byteArrayOf(0x53, 0x59, 0x4b, 0x49, 1, 0)
+        val prepared =
+            prepare(
+                zip(
+                    "songyan_pinyin.schema.yaml" to schema("songyan_pinyin"),
+                    index to data,
+                    "other.syki" to data,
+                ),
+            )
+        assertTrue(File(prepared.root, index).readBytes().contentEquals(data))
+        assertEquals(listOf("other.syki"), prepared.skippedFiles)
+    }
+
+    @Test
     fun importsCompiledTablesWithoutRequiringTheTextDictionary() {
         val binaries =
             mapOf(

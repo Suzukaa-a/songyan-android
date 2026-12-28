@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
@@ -322,5 +323,138 @@ class DictionaryLinkFetcherTest {
         val fetcher = DictionaryLinkFetcher(server, clock = { if (calls++ == 0) 0L else 10 * 60_000L })
 
         assertEquals(5L, fetcher.fetchArchive("https://a.example/p.zip", File(directory, "p.zip"), maxBytes = 100))
+    }
+
+    /** Serves [content], cutting the body of each answer after the next entry of [cuts] bytes. */
+    private class FlakyServer(
+        private val content: String,
+        private val cuts: ArrayDeque<Int>,
+        private val etags: ArrayDeque<String?> = ArrayDeque(),
+        private val resumable: Boolean = true,
+    ) : HttpTransport {
+        val offsets = mutableListOf<Long>()
+        private var etag: String? = "\"v1\""
+
+        override fun get(uri: URI): HttpResponse = get(uri, null)
+
+        override fun get(
+            uri: URI,
+            resume: ResumePoint?,
+        ): HttpResponse {
+            offsets += resume?.offset ?: 0
+            if (etags.isNotEmpty()) etag = etags.removeFirst()
+            val from = resume?.takeIf { resumable && it.etag == etag }?.offset?.toInt() ?: 0
+            val rest = content.substring(from)
+            val sent = cuts.removeFirstOrNull()?.let { rest.take(it) } ?: rest
+            val version = etag
+            return object : HttpResponse {
+                override val status = if (from > 0) 206 else 200
+                override val location: String? = null
+                override val contentLength = rest.length.toLong()
+                override val etag = version
+                override val body: InputStream =
+                    object : ByteArrayInputStream(sent.toByteArray()) {
+                        override fun read(
+                            b: ByteArray,
+                            off: Int,
+                            len: Int,
+                        ): Int {
+                            val count = super.read(b, off, len)
+                            if (count < 0 && sent.length < rest.length) throw IOException("connection reset")
+                            return count
+                        }
+                    }
+
+                override fun close() = Unit
+            }
+        }
+    }
+
+    private fun fetchFile(
+        server: HttpTransport,
+        target: File = File(directory, "model.bin"),
+        cancelled: () -> Boolean = { false },
+        pause: (Long) -> Unit = {},
+    ): Long = DictionaryLinkFetcher(server, pause = pause).fetchFile(MODEL, target, 1000, cancelled)
+
+    @Test
+    fun aBrokenModelDownloadContinuesWhereItStopped() {
+        val target = File(directory, "model.bin")
+        val server = FlakyServer("0123456789", ArrayDeque(listOf(4, 3)))
+
+        assertEquals(10L, fetchFile(server, target))
+
+        assertEquals("0123456789", target.readText())
+        assertEquals(listOf(0L, 4L, 7L), server.offsets)
+    }
+
+    @Test
+    fun aFileThatChangedMeanwhileStartsOver() {
+        val target = File(directory, "model.bin")
+        val changed = FlakyServer("0123456789", ArrayDeque(listOf(4)), ArrayDeque(listOf("\"v1\"", "\"v2\"")))
+        assertEquals(10L, fetchFile(changed, target))
+        assertEquals("0123456789", target.readText())
+
+        val noRanges = FlakyServer("0123456789", ArrayDeque(listOf(4)), resumable = false)
+        assertEquals(10L, fetchFile(noRanges, target))
+        assertEquals("0123456789", target.readText())
+    }
+
+    @Test
+    fun aBrokenDownloadGivesUpWithoutProgressOrAVersionAndStopsOnCancel() {
+        val dead = FlakyServer("0123456789", ArrayDeque(listOf(4) + List(20) { 0 }))
+        assertEquals(DictionaryImportProblemKind.DOWNLOAD_FAILED, problemOf { fetchFile(dead) })
+        assertEquals("one attempt and five retries", 6, dead.offsets.size)
+
+        val unversioned = FlakyServer("0123456789", ArrayDeque(listOf(4)), ArrayDeque(listOf<String?>(null)))
+        assertEquals(DictionaryImportProblemKind.DOWNLOAD_FAILED, problemOf { fetchFile(unversioned) })
+        assertEquals(1, unversioned.offsets.size)
+
+        var stop = false
+        val waiting = FlakyServer("0123456789", ArrayDeque(listOf(4)))
+        assertEquals(
+            DictionaryImportProblemKind.CANCELLED,
+            problemOf { fetchFile(waiting, cancelled = { stop }, pause = { stop = true }) },
+        )
+        assertEquals(1, waiting.offsets.size)
+    }
+
+    @Test
+    fun aSlowModelDownloadOnlyTimesOutWhenNothingArrives() {
+        var now = 0L
+        val slow =
+            HttpTransport {
+                object : HttpResponse {
+                    override val status = 200
+                    override val location: String? = null
+                    override val contentLength = 10L
+                    override val body: InputStream =
+                        object : InputStream() {
+                            private var left = 10
+
+                            override fun read(): Int = throw UnsupportedOperationException()
+
+                            override fun read(
+                                b: ByteArray,
+                                off: Int,
+                                len: Int,
+                            ): Int {
+                                now += 600
+                                if (left == 0) return -1
+                                left--
+                                b[off] = 'x'.code.toByte()
+                                return 1
+                            }
+                        }
+
+                    override fun close() = Unit
+                }
+            }
+        val fetcher = DictionaryLinkFetcher(slow, archiveTotalTimeMs = 1_000, clock = { now })
+        assertEquals(10L, fetcher.fetchFile(MODEL, File(directory, "slow.bin"), 1000))
+    }
+
+    private companion object {
+        const val MODEL = "https://a.example/model.bin"
     }
 }

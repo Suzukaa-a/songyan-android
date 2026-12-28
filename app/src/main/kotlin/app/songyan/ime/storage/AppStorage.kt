@@ -183,7 +183,15 @@ class AppStorage(
      * A file the deploy process downloaded for a request that is not an import. The waiting settings
      * code takes it and deletes it; nothing else reads it.
      */
-    fun downloadFile(requestId: String): File = File(importStagingDir, "download-$requestId.bin")
+    fun downloadFile(requestId: String): File = File(importStagingDir, "$DOWNLOAD_PREFIX$requestId.bin")
+
+    /** Drops downloads whose caller died before taking them; a running one keeps its file fresh. */
+    fun purgeDownloads(maxAgeMs: Long) {
+        val oldest = System.currentTimeMillis() - maxAgeMs
+        importStagingDir
+            .listFiles { file -> file.name.startsWith(DOWNLOAD_PREFIX) && file.lastModified() < oldest }
+            ?.forEach { it.delete() }
+    }
 
     /**
      * Learned-word snapshots (`*.userdb.txt`) scheme packages shipped, one directory per package,
@@ -215,5 +223,9 @@ class AppStorage(
             appearanceDir,
             contentDir,
         ).forEach { it.mkdirs() }
+    }
+
+    private companion object {
+        const val DOWNLOAD_PREFIX = "download-"
     }
 }

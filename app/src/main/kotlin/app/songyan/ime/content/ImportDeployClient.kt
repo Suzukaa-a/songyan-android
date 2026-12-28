@@ -151,11 +151,17 @@ internal class ImportDeployClient(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         try {
-            val deadline = SystemClock.elapsedRealtime() + timeoutMs
+            var deadline = SystemClock.elapsedRealtime() + timeoutMs
+            var downloaded = 0L
             while (SystemClock.elapsedRealtime() < deadline) {
                 val status = withContext(Dispatchers.IO) { requests.read(requestId) }
                 if (status != null && status.state.isTerminal) return DeployWait.Finished(status)
-                status?.downloadedBytes?.let { bytes -> progress(TransferProgress(bytes, status.totalBytes)) }
+                status?.downloadedBytes?.let { bytes ->
+                    // A large model on a slow connection may take hours; only a stalled one times out.
+                    if (bytes > downloaded) deadline = SystemClock.elapsedRealtime() + timeoutMs
+                    downloaded = bytes
+                    progress(TransferProgress(bytes, status.totalBytes))
+                }
                 if (died.get()) {
                     // The process may have written the result just before it died.
                     val last = withContext(Dispatchers.IO) { requests.read(requestId) }

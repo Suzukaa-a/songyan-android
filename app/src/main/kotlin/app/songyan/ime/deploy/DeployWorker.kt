@@ -21,7 +21,8 @@ import kotlin.concurrent.thread
 
 /**
  * The :deploy process's one deploy worker. Requests run one at a time in arrival order
- * ([DeployQueue]); only identical rebuilds merge. Every request ends with its own terminal status
+ * ([DeployQueue]); only identical rebuilds merge. A plain file download runs beside the queue, so
+ * switching input schemes never waits for a large model. Every request ends with its own terminal status
  * in [DeployRequestStore] and its own finished broadcast, so a waiter learns the outcome of exactly
  * the request it sent.
  *
@@ -35,11 +36,12 @@ class DeployWorker private constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Guards [state], [current] and [drainJob] between the callers and the worker. */
+    /** Guards [state], [current], [downloads] and [drainJob] between the callers and the worker. */
     private val lock = Any()
     private val state = DeployWorkerState()
     private val queue get() = state.queue
     private var current: QueuedDeploy? = null
+    private val downloads = mutableSetOf<QueuedDeploy>()
     private var drainJob: Job? = null
     private val cancelled = ConcurrentHashMap.newKeySet<String>()
     private val idleListeners = CopyOnWriteArraySet<IdleListener>()
@@ -89,9 +91,10 @@ class DeployWorker private constructor(
     fun abandon() {
         val abandoned =
             synchronized(lock) {
-                current?.let { cancelled += it.request.requestId }
+                val running = listOfNotNull(current) + downloads
+                running.forEach { cancelled += it.request.requestId }
                 drainJob?.cancel()
-                listOfNotNull(current) + generateSequence { queue.poll() }.toList()
+                running + generateSequence { queue.poll() }.toList()
             }
         if (abandoned.isEmpty()) return
         val failed = RequestStatus(RequestState.FAILED, problem = DeployPipeline.DEPLOY_FAILED)
@@ -101,6 +104,10 @@ class DeployWorker private constructor(
 
     /** Under [lock]. */
     private fun offer(request: DeployRequest) {
+        if (request.mode == DeployMode.DOWNLOAD_FILE) {
+            launchDownload(QueuedDeploy(request, listOf(request.requestId)))
+            return
+        }
         if (request.mode == DeployMode.ACTIVATE_SOURCE) {
             // A switch the user asked for does not wait behind the layouts of the package being left:
             // its generation keeps them pending, and they are completed when it is used again.
@@ -113,6 +120,24 @@ class DeployWorker private constructor(
     /** Under [lock]. */
     private fun launchDrain() {
         drainJob = scope.launch { drain() }
+    }
+
+    /** Under [lock]. */
+    private fun launchDownload(download: QueuedDeploy) {
+        downloads += download
+        state.downloadStarted()
+        scope.launch {
+            var success = false
+            try {
+                success = runOne(download)
+            } finally {
+                synchronized(lock) {
+                    downloads -= download
+                    state.downloadEnded()
+                }
+            }
+            reportIdle(success)
+        }
     }
 
     /**
@@ -137,7 +162,13 @@ class DeployWorker private constructor(
         try {
             while (true) {
                 val next = synchronized(lock) { state.next() } ?: break
-                lastSuccess = runOne(next)
+                synchronized(lock) { current = next }
+                lastSuccess =
+                    try {
+                        runOne(next)
+                    } finally {
+                        synchronized(lock) { current = null }
+                    }
                 if (lastSuccess) queueCompanionsIfPending(next.request)
             }
             emptied = true
@@ -145,10 +176,16 @@ class DeployWorker private constructor(
             // Cancelled by abandon: anything queued since gets a worker of its own.
             if (!emptied) synchronized(lock) { if (state.interrupted()) launchDrain() }
         }
-        // A request that arrived after the queue ran dry has its own worker by now; it reports and
-        // lets the service stop when it is done.
+        reportIdle(lastSuccess)
+    }
+
+    /**
+     * Lets the service stop once nothing runs. A request that arrived after the queue ran dry has its
+     * own worker by now, and a download may still run beside it; the last one to end reports.
+     */
+    private fun reportIdle(success: Boolean) {
         val idle = synchronized(lock) { state.idleStartId() } ?: return
-        DeployNotifications.notifyFinished(app, lastSuccess)
+        DeployNotifications.notifyFinished(app, success)
         idleListeners.forEach { it.onIdle(idle) }
     }
 
@@ -171,7 +208,6 @@ class DeployWorker private constructor(
         val requests = DeployRequestStore(app.storage)
         val coarse = DeployStatusStore(app.storage)
         val request = queued.request
-        synchronized(lock) { current = queued }
         val runStart = SystemClock.elapsedRealtime()
         val attempts = attempts(app)
         val attemptKey =
@@ -191,7 +227,10 @@ class DeployWorker private constructor(
                     RequestStatus(RequestState.FAILED, problem = DeployPipeline.DEPLOY_FAILED)
                 } else {
                     queued.requestIds.forEach { requests.write(it, RequestStatus(RequestState.RUNNING)) }
-                    coarse.write(DeployState.PREPARING, request.requestId)
+                    // The input method in use stays ready while a file downloads.
+                    if (request.mode != DeployMode.DOWNLOAD_FILE) {
+                        coarse.write(DeployState.PREPARING, request.requestId)
+                    }
                     val runner = app.rimeDeployRunner
                     if (runner == null) {
                         Log.e(TAG, "no Rime deploy runner available")
@@ -206,7 +245,6 @@ class DeployWorker private constructor(
                 }
             } catch (e: CancellationException) {
                 if (attemptKey != null && !refused) runCatching { attempts.end(attemptKey) }
-                synchronized(lock) { current = null }
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "deployment failed", e)
@@ -221,7 +259,6 @@ class DeployWorker private constructor(
         // A refused run never started, so it keeps its count and stays refused.
         if (attemptKey != null && !refused) runCatching { attempts.end(attemptKey) }
         cancelled.removeAll(queued.requestIds.toSet())
-        synchronized(lock) { current = null }
         finish(queued, status)
         return status.state == RequestState.SUCCEEDED
     }
@@ -238,10 +275,12 @@ class DeployWorker private constructor(
             broadcastFinished(id, queued.request.mode, status)
         }
         runCatching {
-            DeployStatusStore(
-                app.storage,
-            ).write(if (success) DeployState.READY else DeployState.FAILED, queued.request.requestId)
+            if (queued.request.mode != DeployMode.DOWNLOAD_FILE) {
+                DeployStatusStore(app.storage)
+                    .write(if (success) DeployState.READY else DeployState.FAILED, queued.request.requestId)
+            }
             requests.purgeOlderThan(STATUS_RETENTION_MS)
+            app.storage.purgeDownloads(STATUS_RETENTION_MS)
         }
     }
 

@@ -72,8 +72,8 @@ enum class DeployMode(
 }
 
 /**
- * One deployment request. Requests run one after another in arrival order; each one ends with its
- * own terminal status under [requestId], so a waiter is never answered with another request's
+ * One deployment request. Requests run one after another in arrival order, except
+ * [DeployMode.DOWNLOAD_FILE], which runs beside them; each one ends with its own terminal status under [requestId], so a waiter is never answered with another request's
  * result.
  */
 data class DeployRequest(
@@ -290,6 +290,7 @@ class DeployQueue {
 class DeployWorkerState {
     val queue = DeployQueue()
     private var running = false
+    private var downloads = 0
     private var lastStartId = 0
 
     /** Records start command [startId]; true when work waits and no worker runs, so one must start. */
@@ -326,7 +327,16 @@ class DeployWorkerState {
             null
         }
 
-    val busy: Boolean get() = running || queue.size > 0
+    /** A file download runs beside the queue: it touches no source, and may take far longer than a deployment. */
+    fun downloadStarted() {
+        downloads++
+    }
+
+    fun downloadEnded() {
+        downloads--
+    }
+
+    val busy: Boolean get() = running || downloads > 0 || queue.size > 0
 
     /**
      * The start id an ending worker may stop the service with, or null when it must not: a start

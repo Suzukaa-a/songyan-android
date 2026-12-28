@@ -28,10 +28,25 @@ interface HttpResponse : AutoCloseable {
     /** -1 when the server does not say. */
     val contentLength: Long
     val body: InputStream
+
+    /** Identifies the exact file version; without one a broken download cannot be continued safely. */
+    val etag: String? get() = null
 }
+
+/** Continues a download at [offset], only while the server still has the version [etag] names. */
+class ResumePoint(
+    val offset: Long,
+    val etag: String,
+)
 
 fun interface HttpTransport {
     fun get(uri: URI): HttpResponse
+
+    /** A transport that cannot resume answers with the whole file, and the download starts over. */
+    fun get(
+        uri: URI,
+        resume: ResumePoint?,
+    ): HttpResponse = get(uri)
 }
 
 /**
@@ -50,6 +65,7 @@ class DictionaryLinkFetcher(
     /** A scheme package or a model file is hundreds of megabytes; the stall limit is the transport's read timeout. */
     private val archiveTotalTimeMs: Long = 15L * 60_000L,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val pause: (Long) -> Unit = Thread::sleep,
     /** Whether the device has a network connection; tells "no such domain" from "no network". */
     private val online: () -> Boolean = { true },
 ) {
@@ -111,8 +127,9 @@ class DictionaryLinkFetcher(
 
     /**
      * Downloads the single file at [url] into [target], at most [maxBytes], with the redirect and
-     * HTTPS-only rules of a dictionary download. A model file is hundreds of megabytes, so it gets
-     * the scheme package's time limit. Returns its size.
+     * HTTPS-only rules of a dictionary download. A model file is hundreds of megabytes, so its time
+     * limit counts from the last byte that arrived, and a broken connection continues where it
+     * stopped when the server can do that. Returns its size.
      */
     fun fetchFile(
         url: String,
@@ -123,7 +140,29 @@ class DictionaryLinkFetcher(
     ): Long {
         val uri = normalize(url) ?: throw problem(DictionaryImportProblemKind.UNSUPPORTED_URL)
         target.parentFile?.mkdirs()
-        return download(uri, target, maxBytes, clock() + archiveTotalTimeMs, cancelled, progress)
+        val part = PartialFile()
+        var failures = 0
+        while (true) {
+            val before = part.bytes
+            try {
+                return download(uri, target, maxBytes, clock() + archiveTotalTimeMs, cancelled, progress, part = part)
+            } catch (e: DictionaryImportProblemException) {
+                if (e.kind !in BROKEN_CONNECTION || part.etag == null) throw e
+                failures = if (part.bytes > before) 1 else failures + 1
+                if (failures > MAX_RESUME_FAILURES) throw e
+                // Short steps keep Cancel responsive while a phone moves between networks.
+                repeat(failures * failures * 4) {
+                    if (cancelled()) throw problem(DictionaryImportProblemKind.CANCELLED)
+                    pause(RESUME_STEP_MS)
+                }
+            }
+        }
+    }
+
+    /** What an interrupted download already has on disk. */
+    private class PartialFile {
+        var bytes = 0L
+        var etag: String? = null
     }
 
     /**
@@ -167,7 +206,8 @@ class DictionaryLinkFetcher(
     /**
      * Streams one file into [target]; returns its size. [expectedSha256] pins the bytes when the
      * caller has one (a catalogue entry does): the digest is computed while the body arrives, so a
-     * different upstream file is refused without reading it twice.
+     * different upstream file is refused without reading it twice. With [part], bytes an earlier
+     * attempt wrote are kept and every arriving byte restarts the time limit.
      */
     private fun download(
         start: URI,
@@ -177,6 +217,7 @@ class DictionaryLinkFetcher(
         cancelled: () -> Boolean,
         progress: DownloadProgress = DownloadProgress.NONE,
         expectedSha256: String? = null,
+        part: PartialFile? = null,
     ): Long {
         var current = start
         var redirects = 0
@@ -184,7 +225,7 @@ class DictionaryLinkFetcher(
             checkTime(deadline, cancelled)
             val response =
                 try {
-                    transport.get(current)
+                    transport.get(current, part?.etag?.takeIf { part.bytes > 0 }?.let { ResumePoint(part.bytes, it) })
                 } catch (e: SocketTimeoutException) {
                     throw problem(DictionaryImportProblemKind.DOWNLOAD_TIMEOUT, e)
                 } catch (e: IOException) {
@@ -212,11 +253,17 @@ class DictionaryLinkFetcher(
                 if (it.status == HttpURLConnection.HTTP_NOT_FOUND || it.status == HTTP_GONE) {
                     throw problem(DictionaryImportProblemKind.DOWNLOAD_NOT_FOUND)
                 }
-                if (it.status != HttpURLConnection.HTTP_OK) {
+                val resumed = part != null && part.bytes > 0 && it.status == HttpURLConnection.HTTP_PARTIAL
+                if (it.status != HttpURLConnection.HTTP_OK && !resumed) {
                     throw problem(DictionaryImportProblemKind.DOWNLOAD_SERVER, detail = it.status.toString())
                 }
-                if (it.contentLength > budget) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
-                val expected = it.contentLength.takeIf { length -> length > 0 }
+                if (part != null && !resumed) {
+                    part.bytes = 0
+                    part.etag = it.etag
+                }
+                val kept = part?.bytes ?: 0L
+                if (it.contentLength > budget - kept) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
+                val expected = it.contentLength.takeIf { length -> length > 0 }?.plus(kept)
                 val digest = expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
                 val size =
                     copyCapped(
@@ -226,7 +273,12 @@ class DictionaryLinkFetcher(
                         deadline,
                         cancelled,
                         digest,
+                        part,
                     ) { bytes -> progress.update(bytes, expected) }
+                // A connection cut between two chunks can look like the end of the file.
+                if (part != null && expected != null && size < expected) {
+                    throw problem(DictionaryImportProblemKind.DOWNLOAD_FAILED)
+                }
                 if (digest != null && digest.digest().toHexString() != expectedSha256) {
                     throw problem(DictionaryImportProblemKind.CHECKSUM_MISMATCH)
                 }
@@ -242,20 +294,26 @@ class DictionaryLinkFetcher(
         deadline: Long,
         cancelled: () -> Boolean,
         digest: MessageDigest?,
+        part: PartialFile?,
         copied: (Long) -> Unit,
     ): Long {
-        var total = 0L
+        var total = part?.bytes ?: 0L
+        var limit = deadline
         val buffer = ByteArray(BUFFER_BYTES)
         try {
-            FileOutputStream(target).use { output ->
+            FileOutputStream(target, total > 0).use { output ->
                 while (true) {
-                    checkTime(deadline, cancelled)
+                    checkTime(limit, cancelled)
                     val read = input.read(buffer)
                     if (read < 0) break
                     total += read
                     if (total > budget) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
                     digest?.update(buffer, 0, read)
                     output.write(buffer, 0, read)
+                    if (part != null) {
+                        part.bytes = total
+                        limit = clock() + archiveTotalTimeMs
+                    }
                     copied(total)
                 }
             }
@@ -298,6 +356,15 @@ class DictionaryLinkFetcher(
     companion object {
         private const val BUFFER_BYTES = 64 * 1024
         private const val HTTP_GONE = 410
+        private const val MAX_RESUME_FAILURES = 5
+        private const val RESUME_STEP_MS = 250L
+        private val BROKEN_CONNECTION =
+            setOf(
+                DictionaryImportProblemKind.DOWNLOAD_FAILED,
+                DictionaryImportProblemKind.DOWNLOAD_TIMEOUT,
+                DictionaryImportProblemKind.DOWNLOAD_OFFLINE,
+                DictionaryImportProblemKind.DOWNLOAD_HOST,
+            )
         private val GITHUB_FILE = Regex("^/([^/]+)/([^/]+)/(?:blob|raw)/(.+)$")
 
         /**
@@ -362,7 +429,12 @@ class UrlConnectionTransport(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 20_000,
 ) : HttpTransport {
-    override fun get(uri: URI): HttpResponse {
+    override fun get(uri: URI): HttpResponse = get(uri, null)
+
+    override fun get(
+        uri: URI,
+        resume: ResumePoint?,
+    ): HttpResponse {
         val connection =
             try {
                 uri.toURL().openConnection() as HttpURLConnection
@@ -378,6 +450,10 @@ class UrlConnectionTransport(
         connection.setRequestProperty("Accept", "text/plain, application/yaml, */*")
         // Some hosts answer a bare connection with 403; a plain product token is honest.
         connection.setRequestProperty("User-Agent", "SongyanIME")
+        if (resume != null) {
+            connection.setRequestProperty("Range", "bytes=${resume.offset}-")
+            connection.setRequestProperty("If-Range", resume.etag)
+        }
         val status =
             try {
                 connection.responseCode
@@ -390,6 +466,9 @@ class UrlConnectionTransport(
             override val location: String? = connection.getHeaderField("Location")
             override val contentLength: Long = connection.contentLengthLong
             override val body: InputStream by lazy { connection.inputStream }
+
+            // If-Range compares strong validators only; a weak one would silently restart every time.
+            override val etag: String? = connection.getHeaderField("ETag")?.takeUnless { it.startsWith("W/") }
 
             override fun close() {
                 connection.disconnect()

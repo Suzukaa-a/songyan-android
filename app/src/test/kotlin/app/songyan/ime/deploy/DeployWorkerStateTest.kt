@@ -80,4 +80,21 @@ class DeployWorkerStateTest {
         assertFalse(state.interrupted())
         assertFalse(state.busy)
     }
+
+    /** A download may take an hour; a deployment meanwhile starts at once and must not stop the service under it. */
+    @Test
+    fun aDownloadRunsBesideTheQueueAndKeepsTheServiceRunning() {
+        state.downloadStarted()
+        assertFalse("nothing is queued", state.started(1))
+        assertTrue(state.busy)
+
+        state.queue.offer(request("a"))
+        assertTrue("the deployment does not wait for the download", state.started(2))
+        assertEquals("a", state.next()?.request?.requestId)
+        assertNull(state.next())
+        assertNull(state.idleStartId())
+
+        state.downloadEnded()
+        assertEquals(2, state.idleStartId())
+    }
 }

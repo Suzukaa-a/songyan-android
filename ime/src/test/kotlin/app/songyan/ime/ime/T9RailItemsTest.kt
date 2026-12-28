@@ -1,12 +1,69 @@
 package app.songyan.ime.ime
 
+import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.engine.SpellingRailChoices
+import app.songyan.ime.keyboard.layout.CompactFold
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
+import app.songyan.ime.layout.LayoutAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class T9RailItemsTest {
+    private fun composing(raw: String) =
+        EngineSnapshot(rawInput = raw, preedit = raw, preeditCaretByte = raw.length, isComposing = true)
+
+    @Test
+    fun microsoftIngCompletesTheInitialOnEachCompactBoard() {
+        val starts =
+            mapOf(
+                KeyboardLayoutKind.MERGED14 to "t",
+                KeyboardLayoutKind.MERGED18 to "r",
+                KeyboardLayoutKind.PHONE9 to "8",
+            )
+        for ((layout, raw) in starts) {
+            val ing = requireNotNull(MicrosoftIng.forLayout("songyan_mspy", "abcdefghijklmnopqrstuvwxyz;", layout))
+            val board = layout.wire
+            assertTrue(board, ing.canAppend(composing(raw), board))
+            assertTrue(board, ing.canAppend(composing("$raw;$raw"), board))
+            assertFalse(board, ing.canAppend(composing("$raw;"), board))
+            assertFalse(board, ing.canAppend(composing(raw), "custom"))
+            assertFalse(board, ing.canAppend(composing(raw).copy(isAsciiMode = true), board))
+            assertFalse(board, ing.canAppend(composing(raw).copy(preeditCaretByte = 0), board))
+            assertEquals(null, MicrosoftIng.forLayout("songyan_flypy", "t;", layout))
+            assertEquals(null, MicrosoftIng.forLayout("songyan_mspy", "t", layout))
+        }
+        assertEquals(null, MicrosoftIng.forLayout("songyan_mspy", "t;", KeyboardLayoutKind.QWERTY26))
+    }
+
+    @Test
+    fun exactLettersAndLockedReadingsKeepTheirOwnMeaning() {
+        val layout = KeyboardLayoutKind.MERGED18
+        val ing = requireNotNull(MicrosoftIng.forLayout("songyan_mspy", "rt;", layout))
+        val exactR =
+            CompactFold.MERGED18.exactTokens
+                .getValue('r')
+                .toString()
+        assertFalse(ing.canAppend(composing(exactR), layout.wire))
+        assertTrue(ing.canAppend(composing("t"), layout.wire))
+        val phone = KeyboardLayoutKind.PHONE9
+        val numeric = requireNotNull(MicrosoftIng.forLayout("songyan_mspy", "23456789;", phone))
+        assertFalse(numeric.canAppend(composing("4"), phone.wire))
+        assertFalse(numeric.canAppend(composing("90008"), phone.wire))
+        assertTrue(numeric.canAppend(composing("90008'8"), phone.wire))
+    }
+
+    @Test
+    fun microsoftIngAddsACodeWithoutDisplacingTheFirstReading() {
+        assertEquals(LayoutAction.code(";"), MicrosoftIng.code)
+        val choices = SpellingRailChoices(lockOptions = listOf("t", "y"), readings = listOf("ta"))
+        val items = T9RailPolicy.items(choices, "ing")
+        assertEquals(listOf("t", "ing", "y", "ta"), items.map { it.label })
+        assertFalse(items[1].selected)
+        assertEquals(listOf("ing"), T9RailPolicy.items(SpellingRailChoices(), "ing").map { it.label })
+    }
+
     @Test
     fun anEmptyChoiceSetHasNoItems() {
         assertTrue(T9RailPolicy.items(SpellingRailChoices()).isEmpty())

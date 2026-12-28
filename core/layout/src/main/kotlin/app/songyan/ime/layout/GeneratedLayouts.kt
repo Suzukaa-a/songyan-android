@@ -1,6 +1,7 @@
 package app.songyan.ime.layout
 
 import app.songyan.ime.keyboard.engine.SchemaKeyProfile
+import app.songyan.ime.keyboard.glide.SongyanGlideProfile
 
 /**
  * Layouts made for one scheme from its key profile: the 26-key board with the codes it lacks added,
@@ -39,6 +40,56 @@ object GeneratedLayouts {
     ): LayoutDefinition {
         val base = BuiltinLayouts.qwerty26
         val missing = LayoutCodeCoverage.missing(base, profile)
+        return base.copy(
+            id = keys26Id(schemaId),
+            name = name,
+            input = LayoutInput(schemaID = schemaId, builtinLayout = LayoutInput.Builtin.QWERTY26),
+            rows = keys26Rows(base, missing),
+        )
+    }
+
+    // A saved plain board keeps its identity and page pairings. Only the unmodified preset can
+    // borrow the generator's extra key; an authored row or an installed code board stands as is.
+    private val microsoft26 by lazy {
+        val base = BuiltinLayouts.qwerty26
+        base.copy(rows = keys26Rows(base, listOf(";")))
+    }
+
+    fun usesMicrosoftIng(
+        schemaId: String,
+        alphabet: String,
+    ): Boolean = schemaId == SongyanGlideProfile.MSPY.schemaId && ';' in alphabet
+
+    fun withMicrosoftIng(layout: LayoutDefinition): LayoutDefinition =
+        if (layout == BuiltinLayouts.qwerty26) microsoft26 else layout
+
+    /** The same effective board used by the keyboard, for settings that have a profile instead of a live speller. */
+    fun forSpelling(
+        layout: LayoutDefinition,
+        schemaId: String,
+        profile: SchemaKeyProfile,
+    ): LayoutDefinition =
+        if (schemaId == SongyanGlideProfile.MSPY.schemaId &&
+            ";" in profile.codes &&
+            profile.optionalCodes?.contains(";") == false
+        ) {
+            withMicrosoftIng(layout)
+        } else {
+            layout
+        }
+
+    fun isGeneratedMicrosoft26(layout: LayoutDefinition): Boolean {
+        val schema = SongyanGlideProfile.MSPY.schemaId
+        if (layout.id != keys26Id(schema)) return false
+        val codes = addedCodes(layout)
+        if (";" !in codes) return false
+        return layout == keys26(schema, layout.name, SchemaKeyProfile(SchemaKeyProfile.Kind.SYLLABIC, codes))
+    }
+
+    private fun keys26Rows(
+        base: LayoutDefinition,
+        missing: List<String>,
+    ): List<LayoutRow> {
         val digits = DIGITS.map { it.toString() }.filter { it in missing }
         val symbols = missing.filter { it !in digits }
         val rows = base.rows.toMutableList()
@@ -50,12 +101,7 @@ object GeneratedLayouts {
         } else if (rest.isNotEmpty()) {
             rows[0] = LayoutRow(rows[0].keys + rest)
         }
-        return base.copy(
-            id = keys26Id(schemaId),
-            name = name,
-            input = LayoutInput(schemaID = schemaId, builtinLayout = LayoutInput.Builtin.QWERTY26),
-            rows = rows,
-        )
+        return rows
     }
 
     /**

@@ -24,6 +24,26 @@ class KeyboardListTest {
     ) = keyboardList(schemes, "rime_ice", "qwerty26", null, stored, hiddenSchemas, hiddenLayouts, registry)
 
     @Test
+    fun anExistingPlainMicrosoftKeyboardKeepsItsIdAndNoLongerWarnsAboutTheSemicolon() {
+        val source = "songyan_mspy"
+        val codes = ('a'..'z').map { it.toString() } + ";"
+        val profile = SchemaKeyProfile(SchemaKeyProfile.Kind.SYLLABIC, codes, optionalCodes = emptyList())
+        val scheme = InstalledScheme(source, "微软双拼", all, profile = profile)
+        val plain = PublishedKeyboard(source, KeyboardLayoutKind.QWERTY26, "qwerty26")
+        val stored = UserKeyboards.Stored(listOf(plain), setOf(source))
+        val list =
+            keyboardList(listOf(scheme), source, "qwerty26", plain.board, stored, emptySet(), emptySet(), registry)
+        assertEquals(plain, list.current)
+        val group = list.groups.single()
+        val selected = group.keyboards.single { it.inUse }
+        assertTrue(selected.missingCodes.isEmpty())
+        assertTrue(group.addable.none { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 })
+        val install = requireNotNull(installPicker(listOf(scheme), listOf(source), registry, null))
+        val offered = install.chosen.single().keyboard
+        assertEquals("auto.songyan_mspy.keys26", offered.board)
+    }
+
+    @Test
     fun aUserWhoNeverEditedSeesEveryShapeOfEachInputMethod() {
         val list = list()
         assertEquals(listOf("rime_ice", "wubi86"), list.groups.map { it.schemeId })

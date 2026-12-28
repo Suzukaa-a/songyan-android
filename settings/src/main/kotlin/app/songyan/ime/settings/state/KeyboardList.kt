@@ -219,7 +219,8 @@ fun keyboardList(
                     profile != null &&
                     generatedOf(keyboard) == null
                 ) {
-                    LayoutCodeCoverage.missingToReport(layout, keyboard.layout, profile)
+                    val effective = GeneratedLayouts.forSpelling(layout, keyboard.schemaID, profile)
+                    LayoutCodeCoverage.missingToReport(effective, keyboard.layout, profile)
                 } else {
                     emptyList()
                 }
@@ -256,7 +257,7 @@ fun keyboardList(
                     shownOwn
                 }
             val ids = shown.mapTo(HashSet()) { it.id }
-            val entries = ApplicableLayouts.entries(allowed, registry, families)
+            val entries = ApplicableLayouts.entries(allowed, registry, families, ids)
             val byId = entries.associateBy { it.keyboard.id }
             val offered = entries.map { row(it.keyboard, it, scheme.profile).copy(added = it.keyboard.id in ids) }
             KeyboardGroup(
@@ -314,7 +315,8 @@ fun installPicker(
     val families = familiesOfSchemes(listed)
     val groups =
         listed.map { scheme ->
-            val entries = ApplicableLayouts.entries(scheme.possibleScheme(families), registry, families)
+            val possible = scheme.possibleScheme(families)
+            val entries = ApplicableLayouts.entries(possible, registry, families, checked.orEmpty())
             KeyboardGroup(
                 schemeId = scheme.id,
                 schemeName = scheme.name,

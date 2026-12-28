@@ -123,6 +123,7 @@ class AmbiguitySpellingPicker {
         fresh: AmbiguitySpellingsReport?,
         revision: Int,
         isEligible: Boolean,
+        allowSingleOption: Boolean = false,
     ) {
         this.revision = revision
         if (!isEligible) {
@@ -151,8 +152,8 @@ class AmbiguitySpellingPicker {
             problem = Problem.TRUNCATED
             return
         }
-        // Fewer than two lockable options is unambiguous: nothing to show, diagnostics are kept.
-        if (!fresh.isAmbiguous || !fresh.isLockable) {
+        // The native rail can lock a single prefix to advance to the next syllable.
+        if (!fresh.isLockable || (!allowSingleOption && !fresh.isAmbiguous)) {
             report = null
             lock = null
             phase = Phase.IDLE

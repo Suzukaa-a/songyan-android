@@ -322,6 +322,7 @@ object ApplicableLayouts {
         scheme: KeyboardScheme,
         registry: LayoutRegistry,
         families: LayoutFamilyContext,
+        selected: Set<String> = emptySet(),
     ): List<Entry> {
         val boards = InputLayoutPolicy.boardsOf(families.familyOf(scheme.id))
         val profile = scheme.profile
@@ -339,11 +340,35 @@ object ApplicableLayouts {
                 val entries = ordered.map { id -> entry(shape.copy(board = id), registry, profile, kind) }
                 // A family with physical boards of its own keeps them; nothing is generated beside them.
                 if (kind == KeyboardLayoutKind.QWERTY26 && profile != null && boards.isEmpty()) {
-                    withGenerated(scheme.id, shape, entries, profile)
+                    val choices = withGenerated(scheme.id, shape, entries, profile)
+                    distinctSpellingBoards(choices, registry, scheme.id, profile, selected)
                 } else {
                     entries
                 }
             }
+    }
+
+    /** Collapse only identical unedited boards in the picker. Existing selections keep their ids and pages. */
+    private fun distinctSpellingBoards(
+        choices: List<Entry>,
+        registry: LayoutRegistry,
+        schema: String,
+        profile: SchemaKeyProfile,
+        selected: Set<String>,
+    ): List<Entry> {
+        val code = choices.firstOrNull { it.generated == Generated.KEYS26 }?.keyboard ?: return choices
+        val plainId = KeyboardLayoutKind.QWERTY26.wire
+        val plain = choices.firstOrNull { it.keyboard.board == plainId }?.keyboard ?: return choices
+        if (plain.id in registry.compositions || code.id in registry.compositions) return choices
+        val original = registry.resolvedLayout(plainId) ?: return choices
+        val effective = GeneratedLayouts.forSpelling(original, schema, profile)
+        if (effective === original) return choices
+        val generated = code.board?.let(registry::layout) ?: GeneratedLayouts.keys26(schema, original.name, profile)
+        val binding = LayoutInput(schemaID = schema, builtinLayout = LayoutInput.Builtin.QWERTY26)
+        if (generated != effective.copy(id = generated.id, name = generated.name, input = binding)) return choices
+        if (plain.id in selected && code.id in selected) return choices
+        val redundant = if (plain.id in selected) code else plain
+        return choices.filterNot { it.keyboard == redundant }
     }
 
     private fun entry(
@@ -359,7 +384,8 @@ object ApplicableLayouts {
             } else {
                 // Only keys the scheme cannot go without are worth a warning; a missing delimiter or
                 // auxiliary key is normal on a plain board.
-                LayoutCodeCoverage.missingToReport(layout, kind, profile)
+                val effective = GeneratedLayouts.forSpelling(layout, keyboard.schemaID, profile)
+                LayoutCodeCoverage.missingToReport(effective, kind, profile)
             }
         val generated =
             when (keyboard.board) {

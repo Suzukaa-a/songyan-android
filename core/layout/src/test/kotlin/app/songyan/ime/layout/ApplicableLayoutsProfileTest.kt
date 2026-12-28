@@ -109,6 +109,22 @@ class ApplicableLayoutsProfileTest {
     }
 
     @Test
+    fun microsoftOffersTheCodeBoardOnceAndKeepsCustomBoardsDistinct() {
+        val profile = SchemaKeyProfile(Kind.SYLLABIC, letters + ";", optionalCodes = emptyList())
+        val ming = "songyan_mspy"
+        val extra = BuiltinLayouts.qwerty26.copyWithId("mine", "我的")
+        val installed = registry.install(extra.encoded())
+        val list = entries(ming, profile, installed).filter { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 }
+        assertEquals(listOf("auto.songyan_mspy.keys26", "mine"), list.map { it.keyboard.board })
+        assertEquals(listOf(";"), list.last().missingCodes)
+
+        val auxiliary = profile.copy(codes = profile.codes + "'", optionalCodes = listOf("'"))
+        val choices = entries(ming, auxiliary).filter { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 }
+        assertEquals(listOf("auto.songyan_mspy.keys26", "qwerty26"), choices.map { it.keyboard.board })
+        assertEquals(emptyList<String>(), choices.last().missingCodes)
+    }
+
+    @Test
     fun aSymbolTheSpellingUsesPutsTheCodeBoardFirstAndWarnsOnPlainTwentySix() {
         val microsoft = SchemaKeyProfile(Kind.SYLLABIC, letters + listOf(";", "'"), optionalCodes = listOf("'"))
         val list = entries("microsoft", microsoft).filter { it.keyboard.layout == KeyboardLayoutKind.QWERTY26 }

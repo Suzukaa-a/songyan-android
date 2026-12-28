@@ -12,6 +12,20 @@ import org.junit.Test
 
 /** Ported from CandidateKitTests.AmbiguitySpellingPickerTests. */
 class AmbiguitySpellingPickerTest {
+    @Test
+    fun nativeRailCanLockASinglePrefixButRejectsAStaleTap() {
+        val picker = AmbiguitySpellingPicker()
+        val native =
+            report(emptyList(), listOf("ji"), mode = AmbiguityLockMode.DIRECT_TOKEN, input = "548464")
+                .copy(leadingOptions = listOf(AmbiguityLeadingOption("ji", 2)))
+        picker.update(native, revision = 6, isEligible = true, allowSingleOption = true)
+        assertTrue(picker.accepts("ji", 6, "548464"))
+        assertEquals(0 until 2, picker.report?.segmentFor("ji"))
+        assertFalse(picker.accepts("ji", 7, "54846"))
+        picker.update(native, revision = 8, isEligible = true)
+        assertFalse(picker.accepts("ji", 8, "548464"))
+    }
+
     private fun report(
         options: List<String>,
         all: List<String>,

@@ -5,6 +5,7 @@ import app.songyan.ime.keyboard.layout.CompactFold
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.FooterKeys
+import app.songyan.ime.layout.GeneratedLayouts
 import app.songyan.ime.layout.KeyboardComposition
 import app.songyan.ime.layout.KeyboardNumericMarks
 import app.songyan.ime.layout.KeyboardPageCategory
@@ -71,6 +72,8 @@ internal object KeyboardPages {
         val everydayMarksPage: Boolean = true,
         /** The schemas input language: the bundled long-press marks and the space-side marks follow it. */
         val inputLanguage: InputLanguage = InputLanguage.ZH_HANS,
+        /** An alphabet key, fixed for the whole letters page rather than the current composition. */
+        val microsoftIngHint: String? = null,
     )
 
     /**
@@ -679,19 +682,25 @@ internal object KeyboardPages {
             val declared = if (PhoneKeypadRailPolicy.controlRowKeys(base) != null) base.rows.dropLast(1) else base.rows
             return declared.map { row -> LayoutRow(row.keys.map { LetterPageKeys.mergedFace(it) }) }
         }
-        val nativeDefaults = LetterPageKeys.nativeLetterDefaults(base)
+        val typing = if (config.microsoftIngHint == null) base else GeneratedLayouts.withMicrosoftIng(base)
+        val generated = config.microsoftIngHint != null && GeneratedLayouts.isGeneratedMicrosoft26(base)
+        val nativeDefaults = generated || LetterPageKeys.nativeLetterDefaults(base)
         val rows =
             // Footer keys are added separately so removing Space never turns them into letter keys.
-            base.rows
-                .filterIndexed { index, _ -> index != LayoutBottomRow.index(base) }
+            typing.rows
+                .filterIndexed { index, _ -> index != LayoutBottomRow.index(typing) }
                 .map { row ->
                     LayoutRow(
                         row.keys.map {
-                            LetterPageKeys.chineseLetterKey(
-                                LetterPageKeys.mergedFace(it),
-                                config.inputLanguage,
-                                nativeDefaults,
-                            )
+                            if ((typing !== base || generated) && it.action == MicrosoftIng.code) {
+                                it.withSecondaryLabel(config.microsoftIngHint)
+                            } else {
+                                LetterPageKeys.chineseLetterKey(
+                                    LetterPageKeys.mergedFace(it),
+                                    config.inputLanguage,
+                                    nativeDefaults,
+                                )
+                            }
                         },
                     )
                 }.toMutableList()
@@ -863,7 +872,7 @@ internal object KeyboardPages {
  */
 class MergedSwipeConfig(
     val fold: CompactFold,
-    private val alphabet: String,
+    internal val alphabet: String,
     /** True only when the schema's alphabet proves it reads the published exact tokens. */
     val useExactTokens: Boolean,
 ) {

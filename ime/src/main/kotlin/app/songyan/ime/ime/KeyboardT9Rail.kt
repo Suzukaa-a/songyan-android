@@ -74,7 +74,15 @@ internal fun KeyboardController.railEligible(active: InputSession?): Boolean =
         !active.snapshot.isAsciiMode
 
 /** The items in display order; the nine-key rail, the row and the inline readings all show every one. */
-internal fun KeyboardController.railItems(): List<RailItem> = T9RailPolicy.items(railChoices)
+internal fun KeyboardController.railItems(): List<RailItem> = T9RailPolicy.items(railChoices, microsoftIngLabel())
+
+private fun KeyboardController.microsoftIngLabel(): String? {
+    val active = session ?: return null
+    val swipe = mergedSwipe ?: return null
+    val ing = MicrosoftIng.forLayout(active.selectedSchemaID, swipe.alphabet, active.layout) ?: return null
+    if (!ing.canAppend(active.snapshot, mainDefinition().id)) return null
+    return microsoftIngHint
+}
 
 internal fun KeyboardController.clearRail() {
     if (!railChoices.isEmpty ||
@@ -405,10 +413,11 @@ internal suspend fun KeyboardController.applyRailChoice(
 ) {
     val active = session.takeIf { ready } ?: return
     if (!railEligible(active)) return
-    val item = T9RailPolicy.items(railChoices).getOrNull(position)
+    val item = railItems().getOrNull(position)
     if (item == null || item.label != label || item.selected) return
     val revision = active.compositionRevision
     when (item.kind) {
+        RailKind.ING -> dispatch(MicrosoftIng.code)
         RailKind.LOCK -> selectAmbiguityOption(active, item.label)
         RailKind.READING -> {
             if (readingFilter.revision != revision || item.label !in readingFilter.options) return
@@ -674,7 +683,7 @@ internal fun KeyboardController.applyNativeImeRailIfActive(
             isComplete = true,
             leadingOptions = leadingOptions,
         )
-    ambiguityPicker.update(report, revision, isEligible = true)
+    ambiguityPicker.update(report, revision, isEligible = true, allowSingleOption = true)
     val lockOptions =
         if (ambiguityPicker.phase == AmbiguitySpellingPicker.Phase.AVAILABLE) {
             report.allLockableOptions

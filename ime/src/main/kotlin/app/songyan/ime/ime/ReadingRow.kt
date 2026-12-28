@@ -352,7 +352,7 @@ internal fun readingLabel(
     when (item.kind) {
         RailKind.LOCKED, RailKind.PREFIX -> context.getString(R.string.ime_rail_chosen, item.label)
         RailKind.LOCK -> context.getString(R.string.ime_reading_lock, item.label)
-        RailKind.READING -> context.getString(R.string.ime_reading_pick, item.label)
+        RailKind.READING, RailKind.ING -> context.getString(R.string.ime_reading_pick, item.label)
         RailKind.ECHO -> item.label
     }
 

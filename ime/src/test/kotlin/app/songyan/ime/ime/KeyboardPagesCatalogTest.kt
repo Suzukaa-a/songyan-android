@@ -1,10 +1,12 @@
 package app.songyan.ime.ime
 
 import app.songyan.ime.keyboard.engine.InputLanguage
+import app.songyan.ime.keyboard.engine.SchemaKeyProfile
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.layout.AlternateKeyPolicy
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.FooterKeys
+import app.songyan.ime.layout.GeneratedLayouts
 import app.songyan.ime.layout.KeyboardComposition
 import app.songyan.ime.layout.KeyboardPageCategory
 import app.songyan.ime.layout.KeyboardPageKind
@@ -49,6 +51,43 @@ class KeyboardPagesCatalogTest {
     )
 
     private fun key(label: String) = LayoutKey(label, action = LayoutAction.literal(label))
+
+    @Test
+    fun microsoftAddsASemicolonAfterLWithoutChangingLetterAlternatesOrEnglish() {
+        val plain = config(null)
+        val microsoft = plain.copy(microsoftIngHint = "ing")
+        val standard = KeyboardPages.definition(null, plain)
+        val board = KeyboardPages.definition(null, microsoft)
+        val row = board.rows[1].keys
+        assertEquals(standard.rows[1].keys, row.dropLast(1))
+        assertEquals("l", row[row.lastIndex - 1].label)
+        assertEquals(LayoutKey(";", "ing", action = LayoutAction.code(";")), row.last())
+        assertEquals(
+            KeyboardPages.definition(KeyboardPageKind.ENGLISH, plain),
+            KeyboardPages.definition(KeyboardPageKind.ENGLISH, microsoft),
+        )
+        assertEquals(
+            KeyboardPages.definition(KeyboardPageKind.SYMBOLS, plain),
+            KeyboardPages.definition(KeyboardPageKind.SYMBOLS, microsoft),
+        )
+    }
+
+    @Test
+    fun microsoftKeepsAnExistingCodeKeyAndLeavesAnAuthoredBoardAlone() {
+        val profile = SchemaKeyProfile(SchemaKeyProfile.Kind.SYLLABIC, listOf(";", "'"))
+        val generated = GeneratedLayouts.keys26("songyan_mspy", "26+", profile)
+        val mine = BuiltinLayouts.qwerty26.copyWithId("mine", "我的")
+        KeyboardLayoutCatalog.install(LayoutRegistry.create().install(generated.encoded()).install(mine.encoded()))
+        val existing = config(KeyboardComposition(generated.id)).copy(microsoftIngHint = "ing")
+        val row = KeyboardPages.definition(null, existing).rows[1].keys
+        assertEquals(generated.rows[1].keys.map { it.action }, row.map { it.action })
+        assertEquals("ing", row.single { it.action == LayoutAction.code(";") }.secondaryLabel)
+        val custom = config(KeyboardComposition(mine.id))
+        assertEquals(
+            KeyboardPages.definition(null, custom),
+            KeyboardPages.definition(null, custom.copy(microsoftIngHint = "ing")),
+        )
+    }
 
     @Test
     fun anEditedMainFooterIsDrawnEvenAfterItsSpaceKeyIsRemoved() {

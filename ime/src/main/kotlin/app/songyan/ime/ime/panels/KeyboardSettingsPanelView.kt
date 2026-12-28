@@ -412,8 +412,10 @@ class KeyboardSettingsPanelView(
         val fit = content / rows
         if (fit >= TILE_MIN_HEIGHT_DP) return fit.coerceAtMost(TILE_MAX_HEIGHT_DP)
         // Too short for every row: whole rows only, and the rest is a scroll away.
-        val visible = floor(content / TILE_MIN_HEIGHT_DP).toInt().coerceAtLeast(1)
-        return content / visible
+        val visible = floor(content / TILE_MIN_HEIGHT_DP).toInt()
+        if (visible >= 1) return content / visible
+        // The lowest keyboards show one row; the section title scrolls in with the next.
+        return contentHeightDp().coerceIn(TILE_MIN_HEIGHT_DP, TILE_MAX_HEIGHT_DP)
     }
 
     override fun cellAccessibilityLabel(index: Int): String = cells.getOrNull(index)?.spoken.orEmpty()

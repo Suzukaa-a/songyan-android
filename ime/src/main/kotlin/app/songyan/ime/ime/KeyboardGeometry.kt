@@ -10,13 +10,13 @@ data class KeyHeight(
     val wire: String,
     val pitchDp: Float,
 ) {
-    /** Approximate percentage of [STANDARD] pitch (80..125). */
+    /** Approximate percentage of [STANDARD] pitch ([MIN_PERCENT]..[MAX_PERCENT]). */
     val percent: Int
         get() = ((pitchDp / STANDARD_PITCH_DP) * 100f).roundToInt().coerceIn(MIN_PERCENT, MAX_PERCENT)
 
     companion object {
-        const val MIN_PERCENT = 60
-        const val MAX_PERCENT = 125
+        const val MIN_PERCENT = 50
+        const val MAX_PERCENT = 150
         const val DEFAULT_PERCENT = 100
         private const val STANDARD_PITCH_DP = 60f
 
@@ -67,8 +67,11 @@ object KeyboardGeometry {
     private const val FULL_SIZE_WINDOW_DP = 750f
     private const val AREA_MIN_DP = 200f
     private const val AREA_MAX_DP = 256f
-    private const val CUSTOM_AREA_MIN_DP = 144f
-    private const val CUSTOM_AREA_MAX_DP = 296f
+    private const val CUSTOM_AREA_MIN_DP = 120f
+    private const val CUSTOM_AREA_MAX_DP = 360f
+
+    /** What a tall choice leaves on a portrait window: the app's share, the candidate bar and the system bar. */
+    private const val PORTRAIT_RESERVED_DP = 280f
 
     /** The least row pitch difference between two neighbouring presets on a portrait window. */
     private const val MIN_PITCH_STEP_DP = 1.5f
@@ -121,7 +124,10 @@ object KeyboardGeometry {
         val standard = maxOf(KeyHeight.STANDARD.pitchDp * rows * scale, AREA_MIN_DP - smallestOffset * offsetScale)
         val area = standard + (preset.pitchDp - KeyHeight.STANDARD.pitchDp) * rows * offsetScale
         val minArea = minOf(AREA_MIN_DP, preset.pitchDp * rows).coerceAtLeast(CUSTOM_AREA_MIN_DP)
-        val maxArea = maxOf(AREA_MAX_DP, preset.pitchDp * rows).coerceAtMost(CUSTOM_AREA_MAX_DP)
+        val maxArea =
+            maxOf(AREA_MAX_DP, preset.pitchDp * rows).coerceAtMost(CUSTOM_AREA_MAX_DP).let {
+                if (screenHeightDp > 0) minOf(it, maxOf(AREA_MAX_DP, screenHeightDp - PORTRAIT_RESERVED_DP)) else it
+            }
         return area.coerceIn(minArea, maxArea)
     }
 

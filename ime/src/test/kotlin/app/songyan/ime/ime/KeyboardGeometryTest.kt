@@ -210,14 +210,24 @@ class KeyboardGeometryTest {
     }
 
     @Test
-    fun keyboardHeightAllowsDownToSixtyPercent() {
-        assertEquals(60, KeyHeight.MIN_PERCENT)
-        assertEquals(60, KeyHeight.resolve("60").percent)
-        assertEquals(60, KeyHeight.resolve("40").percent)
-        assertEquals(36f, KeyHeight.fromPercent(60).pitchDp, 0.001f)
-        assertTrue(
-            KeyboardGeometry.rowPitchDp(KeyHeight.fromPercent(60), 800, 40f, 5f) <
-                KeyboardGeometry.rowPitchDp(KeyHeight.fromPercent(80), 800, 40f, 5f),
-        )
+    fun everyKeyboardHeightChoiceChangesTheRows() {
+        assertEquals(KeyHeight.MIN_PERCENT, KeyHeight.resolve("20").percent)
+        assertEquals(KeyHeight.MAX_PERCENT, KeyHeight.resolve("400").percent)
+        val pitches =
+            (KeyHeight.MIN_PERCENT..KeyHeight.MAX_PERCENT step 10).map {
+                KeyboardGeometry.rowPitchDp(KeyHeight.fromPercent(it), 800, 40f, 5f)
+            }
+        assertEquals(30f, pitches.first(), 0.001f)
+        assertEquals(90f, pitches.last(), 0.001f)
+        pitches.zipWithNext().forEach { (lower, higher) -> assertTrue("$pitches", lower < higher) }
+    }
+
+    @Test
+    fun theTallestChoiceLeavesRoomForTheAppOnAShortPortraitWindow() {
+        val tallest = KeyHeight.fromPercent(KeyHeight.MAX_PERCENT)
+        for (screen in 540..900 step 20) {
+            val keyboard = 48f + KeyboardGeometry.portraitAreaDp(tallest, screen) + 48f
+            assertTrue("$screen", screen - keyboard >= 180f)
+        }
     }
 }

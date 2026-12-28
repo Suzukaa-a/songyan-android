@@ -273,6 +273,6 @@ internal class KeyboardHeightResizeOverlay(
     }
 
     private companion object {
-        const val DP_PER_PERCENT = 3.5f
+        const val DP_PER_PERCENT = 2.4f
     }
 }

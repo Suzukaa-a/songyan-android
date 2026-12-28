@@ -194,6 +194,30 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
+    fun theLowestKeyboardStillShowsWholeTiles() =
+        withHost { host ->
+            host.keyHeightFlow.value = KeyHeight.MIN_PERCENT.toString()
+            host.start()
+            try {
+                assertTrue(host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.MIN_PERCENT })
+                host.openPanel()
+                val labels = host.labelsOf(KeyboardSettingsPanelView::class.java)
+                val first = labels.indexOfFirst { it.startsWith(host.string(R.string.ime_qs_one_hand)) }
+                val tileDp =
+                    host.main2 {
+                        val panel = requireNotNull(host.findOrNull(KeyboardSettingsPanelView::class.java))
+                        val bounds = android.graphics.Rect()
+                        requireNotNull(panel.accessibilityNodeProvider.createAccessibilityNodeInfo(first))
+                            .getBoundsInScreen(bounds)
+                        bounds.height() / panel.resources.displayMetrics.density
+                    }
+                assertTrue("a tile is only $tileDp dp tall", tileDp >= 64f)
+            } finally {
+                KeyboardGeometry.keyHeight = KeyHeight.DEFAULT
+            }
+        }
+
+    @Test
     fun theAppearanceChoiceIsStored() =
         withHost { host ->
             host.start()

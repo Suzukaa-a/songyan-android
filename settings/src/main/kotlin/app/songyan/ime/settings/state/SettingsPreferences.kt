@@ -253,8 +253,8 @@ interface SettingsPreferences {
 
         val KEY_HEIGHTS = listOf("compact", "standard", "tall")
         const val DEFAULT_KEY_HEIGHT = "standard"
-        const val KEY_HEIGHT_MIN_PERCENT = 60
-        const val KEY_HEIGHT_MAX_PERCENT = 125
+        const val KEY_HEIGHT_MIN_PERCENT = 50
+        const val KEY_HEIGHT_MAX_PERCENT = 150
         const val KEY_HEIGHT_DEFAULT_PERCENT = 100
 
         fun isValidKeyHeight(value: String): Boolean {

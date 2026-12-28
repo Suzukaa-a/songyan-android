@@ -1,0 +1,4 @@
+{
+  global: Java_app_songyan_ime_voice_VoiceNative_*;
+  local: *;
+};

@@ -49,6 +49,7 @@ include(
     ":app",
     ":ime",
     ":settings",
+    ":voice",
     ":core:rime",
     ":core:keyboard",
     ":core:layout",

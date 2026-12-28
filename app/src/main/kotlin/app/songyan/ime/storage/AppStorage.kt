@@ -177,7 +177,7 @@ class AppStorage(
     fun deployWorkDir(sourceId: String): File = File(deployRoot, sourceId)
 
     /** Raw files a settings request hands to the deploy process (picked documents, a ZIP). */
-    fun incomingDir(requestId: String): File = File(importStagingDir, "incoming-" + requestId)
+    fun incomingDir(requestId: String): File = File(importStagingDir, INCOMING_PREFIX + requestId)
 
     /**
      * A file the deploy process downloaded for a request that is not an import. The waiting settings
@@ -185,12 +185,14 @@ class AppStorage(
      */
     fun downloadFile(requestId: String): File = File(importStagingDir, "$DOWNLOAD_PREFIX$requestId.bin")
 
-    /** Drops downloads whose caller died before taking them; a running one keeps its file fresh. */
-    fun purgeDownloads(maxAgeMs: Long) {
+    /** Drops downloads and picked files whose caller died before handing them over. */
+    fun purgeAbandonedRequests(maxAgeMs: Long) {
         val oldest = System.currentTimeMillis() - maxAgeMs
         importStagingDir
-            .listFiles { file -> file.name.startsWith(DOWNLOAD_PREFIX) && file.lastModified() < oldest }
-            ?.forEach { it.delete() }
+            .listFiles { file ->
+                (file.name.startsWith(DOWNLOAD_PREFIX) || file.name.startsWith(INCOMING_PREFIX)) &&
+                    file.lastModified() < oldest
+            }?.forEach { it.deleteRecursively() }
     }
 
     /**
@@ -227,5 +229,6 @@ class AppStorage(
 
     private companion object {
         const val DOWNLOAD_PREFIX = "download-"
+        const val INCOMING_PREFIX = "incoming-"
     }
 }

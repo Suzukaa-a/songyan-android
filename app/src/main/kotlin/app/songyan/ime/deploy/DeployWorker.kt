@@ -280,7 +280,7 @@ class DeployWorker private constructor(
                     .write(if (success) DeployState.READY else DeployState.FAILED, queued.request.requestId)
             }
             requests.purgeOlderThan(STATUS_RETENTION_MS)
-            app.storage.purgeDownloads(STATUS_RETENTION_MS)
+            app.storage.purgeAbandonedRequests(STATUS_RETENTION_MS)
         }
     }
 

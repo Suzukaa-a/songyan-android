@@ -16,6 +16,14 @@ data class NativeRailSnapshot(
     val isComposing: Boolean,
 )
 
+/** Only [replacement] goes into the UTF-16 range. [label] can include unchanged neighbours. */
+data class VoiceReplacement(
+    val start: Int,
+    val end: Int,
+    val replacement: String,
+    val label: String? = null,
+)
+
 /**
  * The consumer-side engine contract: the only engine surface the keyboard and the settings UI
  * depend on. Implementations (the real librime bridge, and the demo engine used by tests) run every
@@ -165,6 +173,13 @@ interface EngineBackend {
         count: Int,
     ): List<ReadingCandidate>? = null
 
+    /** In engine order, without changing the typing context, composition or learning state. */
+    suspend fun voiceChoices(
+        text: String,
+        start: Int,
+        end: Int,
+    ): List<VoiceReplacement> = emptyList()
+
     /** Optional word completions for the ABC page; null = the schema cannot be selected. */
     suspend fun wordCompletions(
         prefix: String,
@@ -204,6 +219,12 @@ interface EngineBackend {
 
     /** Only verified switches for the active resource/schema. False is a value, not a capability. */
     suspend fun optionStates(): List<EngineOptionState> = emptyList()
+
+    /** Empty text clears any context carried over from the last editor. */
+    suspend fun setNeuralContext(textBeforeCursor: String) = Unit
+
+    /** Text the editor accepted directly, outside the engine's own commit path. */
+    suspend fun appendEditorText(text: String) = Unit
 
     /**
      * Whether this engine can really stop writing learning data while input continues (a genuine
@@ -269,8 +290,8 @@ interface EngineBackend {
     fun bumpNativeImeGenerationHint(): Long = 0L
 
     /**
-     * Main-thread callback invoked when an asynchronous Stage 2 neural rescore finishes while
-     * still matching the currently displayed composition generation.
+     * Delivers revised candidates or idle post-commit predictions on the main thread.
+     * The backend drops stale results before invoking the callback.
      */
     var onAsyncSnapshotUpdated: ((EngineSnapshot) -> Unit)?
         get() = null

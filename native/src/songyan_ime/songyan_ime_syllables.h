@@ -50,7 +50,7 @@ enum FuzzyFlag : uint32_t {
   kFuzzyAll = (1u << 11) - 1u,
 };
 
-// Bitmask for v10 language pack routing (prevents cross-language bleed).
+// Languages supported by the active phonetic scheme.
 enum AllowedPack : uint8_t {
   kPackNone = 0u,
   kPackCmn = 1u << 0,
@@ -75,44 +75,47 @@ inline SchemaRoute RouteSongyanSchema(std::string_view schema_id, bool is_t9_lay
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
+  // A double-pinyin telephone pair encodes an initial and a final. The
+  // generated prism preserves that mapping; the Mandarin digit trie cannot.
+  if (is_t9_layout) return route;
   if (schema_id == "songyan_flypy") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kXiaohe;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_double_pinyin") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kZiranma;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_mspy") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kMicrosoft;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_abc") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kAbc;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_sogou") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kSogou;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
   }
   if (schema_id == "songyan_ziguang") {
     route.handled = true;
-    route.mode = is_t9_layout ? InputMode::kT9NineKey : InputMode::kDoublePinyin;
+    route.mode = InputMode::kDoublePinyin;
     route.dp_layout = DoublePinyinLayout::kZiguang;
     route.allowed_packs = kPackCmn | kPackEn;
     return route;
@@ -745,94 +748,6 @@ inline std::string EncodeDoublePinyin(std::string_view syl, DoublePinyinLayout l
   }
   if (f == '\0') return {};
   return std::string{init, f};
-}
-
-// -----------------------------------------------------------------------------
-// Fuzzy Pinyin expansion (11 independent presets, 2-pass closure).
-// -----------------------------------------------------------------------------
-
-struct FuzzySyllableMatch {
-  uint16_t syllable_id;
-  bool is_fuzzy;
-};
-
-inline void ExpandMandarinFuzzy(uint16_t base_id, uint32_t fuzzy_flags,
-                                std::vector<FuzzySyllableMatch>& out) {
-  out.clear();
-  if (base_id >= kMandarinSyllableCount) return;
-  out.push_back({base_id, false});
-  if (fuzzy_flags == kFuzzyNone) return;
-
-  std::vector<std::string> frontier;
-  frontier.emplace_back(kMandarinSyllables[base_id].spelling);
-
-  auto add_variant = [&](const std::string& cand, std::vector<std::string>& next) {
-    const uint16_t id = LookupMandarinId(cand);
-    if (id == kInvalidSyllableId) return;
-    for (const auto& existing : out) {
-      if (existing.syllable_id == id) return;
-    }
-    out.push_back({id, true});
-    next.push_back(cand);
-  };
-
-  for (int pass = 0; pass < 2; ++pass) {
-    std::vector<std::string> next;
-    for (const std::string& s : frontier) {
-      const size_t len = s.size();
-      if ((fuzzy_flags & kFuzzyZhZ) != 0u) {
-        if (len >= 2 && s[0] == 'z' && s[1] == 'h') add_variant("z" + s.substr(2), next);
-        else if (len >= 1 && s[0] == 'z' && (len == 1 || s[1] != 'h')) add_variant("zh" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyChC) != 0u) {
-        if (len >= 2 && s[0] == 'c' && s[1] == 'h') add_variant("c" + s.substr(2), next);
-        else if (len >= 1 && s[0] == 'c' && (len == 1 || s[1] != 'h')) add_variant("ch" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyShS) != 0u) {
-        if (len >= 2 && s[0] == 's' && s[1] == 'h') add_variant("s" + s.substr(2), next);
-        else if (len >= 1 && s[0] == 's' && (len == 1 || s[1] != 'h')) add_variant("sh" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyNL) != 0u) {
-        if (len >= 1 && s[0] == 'n') add_variant("l" + s.substr(1), next);
-        else if (len >= 1 && s[0] == 'l') add_variant("n" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyRL) != 0u) {
-        if (len >= 1 && s[0] == 'r') add_variant("l" + s.substr(1), next);
-        else if (len >= 1 && s[0] == 'l') add_variant("r" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyFH) != 0u) {
-        if (len >= 1 && s[0] == 'f') add_variant("h" + s.substr(1), next);
-        else if (len >= 1 && s[0] == 'h') add_variant("f" + s.substr(1), next);
-      }
-      if ((fuzzy_flags & kFuzzyAnAng) != 0u) {
-        if (len >= 2 && s.compare(len - 2, 2, "an") == 0) {
-          const char prev = (len >= 3) ? s[len - 3] : '\0';
-          if (prev != 'i' && prev != 'u') add_variant(s + "g", next);
-        } else if (len >= 3 && s.compare(len - 3, 3, "ang") == 0) {
-          const char prev = (len >= 4) ? s[len - 4] : '\0';
-          if (prev != 'i' && prev != 'u') add_variant(s.substr(0, len - 1), next);
-        }
-      }
-      if ((fuzzy_flags & kFuzzyEnEng) != 0u) {
-        if (len >= 2 && s.compare(len - 2, 2, "en") == 0) add_variant(s + "g", next);
-        else if (len >= 3 && s.compare(len - 3, 3, "eng") == 0) add_variant(s.substr(0, len - 1), next);
-      }
-      if ((fuzzy_flags & kFuzzyInIng) != 0u) {
-        if (len >= 2 && s.compare(len - 2, 2, "in") == 0) add_variant(s + "g", next);
-        else if (len >= 3 && s.compare(len - 3, 3, "ing") == 0) add_variant(s.substr(0, len - 1), next);
-      }
-      if ((fuzzy_flags & kFuzzyIanIang) != 0u) {
-        if (len >= 3 && s.compare(len - 3, 3, "ian") == 0) add_variant(s + "g", next);
-        else if (len >= 4 && s.compare(len - 4, 4, "iang") == 0) add_variant(s.substr(0, len - 1), next);
-      }
-      if ((fuzzy_flags & kFuzzyUanUang) != 0u) {
-        if (len >= 3 && s.compare(len - 3, 3, "uan") == 0) add_variant(s + "g", next);
-        else if (len >= 4 && s.compare(len - 4, 4, "uang") == 0) add_variant(s.substr(0, len - 1), next);
-      }
-    }
-    if (next.empty()) break;
-    frontier = std::move(next);
-  }
 }
 
 }  // namespace songyan::ime

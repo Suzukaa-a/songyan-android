@@ -1,5 +1,8 @@
 package app.songyan.ime.rime
 
+/** Long enough that the language model can still add a sentence to a single candidate. */
+internal const val LONG_INPUT_CHARS = 7
+
 /** One candidate produced by the native `songyan_ime` C++20 decoder middleware. */
 data class NativeImeCandidate(
     val text: String,
@@ -24,7 +27,7 @@ data class NativeImeRailItem(
     val isFuzzy: Boolean = false,
 )
 
-/** Immutable snapshot produced by either Stage 1 (fast lattice/lexicon) or Stage 2 (v10 neural rescore). */
+/** Immutable snapshot produced by either Stage 1 (fast lattice/lexicon) or Stage 2 (neural rescore). */
 data class NativeImeSnapshot(
     val generation: Long,
     val lmRescored: Boolean,
@@ -140,7 +143,7 @@ class NativeImeTwoStageScheduler {
                 allowStage2 &&
                     !snapshot.lmRescored &&
                     snapshot.isComposing &&
-                    snapshot.candidates.isNotEmpty() &&
+                    (snapshot.candidates.isNotEmpty() || snapshot.rawInput.length >= LONG_INPUT_CHARS) &&
                     snapshot.generation == latestHintGeneration
 
             if (eligibleForStage2) {

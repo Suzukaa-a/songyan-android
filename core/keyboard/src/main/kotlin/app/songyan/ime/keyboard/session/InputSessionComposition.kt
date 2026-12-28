@@ -3,6 +3,7 @@ package app.songyan.ime.keyboard.session
 import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.keyboard.engine.EngineBackendError
 import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import kotlinx.coroutines.CancellationException
 
 // Composition confirmation, candidate deletion/confirmation and discard for [InputSession], split out to
@@ -21,6 +22,9 @@ internal suspend fun InputSession.commitCompositionImpl(): Boolean {
     return try {
         val delivered: Boolean
         if (snapshot.candidates.isEmpty()) {
+            // Return explicitly requests the spelling on native 9-key. A symbol or
+            // layout change must not make that choice for an unresolved reading.
+            if (layout == KeyboardLayoutKind.PHONE9 && engine.nativeRailSnapshot?.isComposing == true) return false
             val raw = snapshot.rawInput
             val parts = confirmedTextAndRawTail()
             val letters = exactTokenLetters()

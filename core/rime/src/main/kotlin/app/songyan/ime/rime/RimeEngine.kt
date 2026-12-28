@@ -1,5 +1,6 @@
 package app.songyan.ime.rime
 
+import app.songyan.ime.keyboard.engine.VoiceReplacement
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1004,47 +1005,6 @@ class RimeEngine private constructor(
                 .orEmpty()
         }
 
-    /**
-     * Mounts a SongyanOmni v10 modular language pack (`.sypack`) onto the active v10 session.
-     * Fails closed on hash mismatch or legacy v9 `.sylm` models.
-     */
-    suspend fun mountLanguagePack(path: File): Boolean =
-        dispatcher.onEngine {
-            RimeNative.nativeLmMountPack(path.absolutePath)
-        }
-
-    /** Unmounts a previously mounted v10 modular language pack by name (e.g. `"yue"`). */
-    suspend fun unmountLanguagePack(packName: String): Boolean =
-        dispatcher.onEngine {
-            if (packName.isEmpty()) return@onEngine false
-            RimeNative.nativeLmUnmountPack(packName)
-        }
-
-    /**
-     * Overrides the allowed v10 language packs (e.g. `listOf("cmn", "en", "yue")`).
-     * Passing null or an empty list clears the host override and restores schema-aware routing.
-     */
-    suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean =
-        dispatcher.onEngine {
-            val filtered = packNames?.filter { it.isNotEmpty() }.orEmpty()
-            RimeNative.nativeLmSetAllowedPacks(if (filtered.isEmpty()) null else filtered.toTypedArray())
-        }
-
-    /**
-     * Inspects a SongyanLM model header (`SYLM`, `SYBS`, `SYPK`, or `SYAS`) via the native engine
-     * without loading model weights. Returns null if the native library is unavailable or invalid.
-     */
-    suspend fun inspectModelFileNative(path: File): SongyanModelHeaderInfo? =
-        dispatcher.onEngine {
-            if (!RimeNative.ensureLoaded()) return@onEngine null
-            val longs = LongArray(RimeNative.LM_INSPECT_LONG_COUNT)
-            val strings = RimeNative.nativeLmInspectFile(path.absolutePath, longs) ?: return@onEngine null
-            RimeNative.decodeModelInspect(longs, strings)
-        }
-
-    /** Pure-JVM header inspection for `SYLM`, `SYBS`, `SYPK`, and `SYAS` files. */
-    fun inspectModelFile(path: File): SongyanModelHeaderInfo? = SongyanModelValidator.inspect(path)
-
     // ---- SongyanIME (native C++20 two-stage decoder middleware) ------------
 
     /**
@@ -1080,7 +1040,11 @@ class RimeEngine private constructor(
     suspend fun nativeImeRefreshOptions(): Boolean =
         dispatcher.onEngine {
             if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
-            RimeNative.nativeImeRefreshOptions(session)
+            if (!RimeNative.nativeImeRefreshOptions(session)) return@onEngine false
+            // Refreshing a schema reloads its privacy defaults. Apply the editor's
+            // stricter policy on the same queue before the next candidate read.
+            if (learningSuppressed) RimeNative.nativeImeSetPrivacy(session, true)
+            true
         }
 
     suspend fun isNativeImeActive(): Boolean =
@@ -1206,6 +1170,19 @@ class RimeEngine private constructor(
                     railInts,
                 ) ?: return@onEngine null
             RimeNative.decodeNativeImeSnapshot(header, candInts, railInts, strings)
+        }
+
+    internal suspend fun nativeImeVoiceChoices(
+        text: String,
+        start: Int,
+        end: Int,
+    ): List<VoiceReplacement> =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired || learningSuppressed) {
+                return@onEngine emptyList()
+            }
+            val json = RimeNative.nativeImeVoiceChoices(session, text, start, end) ?: return@onEngine emptyList()
+            parseVoiceChoices(json)
         }
 
     suspend fun nativeImePredictNext(maxResults: Int = 8): List<String> =

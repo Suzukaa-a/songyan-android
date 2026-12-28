@@ -2,6 +2,7 @@
 // Single-turn atomic C ABI (`syime_*`) wrapper over songyan::ime::ImeEngine.
 #include "songyan_ime_bridge.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -10,45 +11,18 @@
 #include "songyan_ime_engine.h"
 #include "songyan_ime_lexicon.h"
 #include "songyan_ime_syllables.h"
-#include "songyan_ime_v10_scorer.h"
+#include "songyan_ime_scorer.h"
 
 struct SyImeEngine {
   std::shared_ptr<songyan::ime::InMemoryImeLexicon> mem_lexicon;
   std::shared_ptr<songyan::ime::IImeLexicon> lexicon;
   std::shared_ptr<songyan::ime::IImeScorer> scorer;
   std::unique_ptr<songyan::ime::ImeEngine> engine;
+  // A host can suppress learning independently of the bound Rime context.
+  bool host_privacy = false;
 };
 
 namespace {
-
-class CallbackScorer final : public songyan::ime::IImeScorer {
- public:
-  CallbackScorer(SyImeScorerFn fn, void* user_data)
-      : fn_(fn), user_data_(user_data) {}
-
-  void ScoreCandidates(std::string_view context_left,
-                       uint8_t allowed_packs,
-                       const std::vector<std::string_view>& candidates,
-                       std::vector<float>& out_scores) const override {
-    out_scores.assign(candidates.size(), 0.0f);
-    if (!fn_ || candidates.empty()) return;
-    std::string ctx(context_left);
-    std::vector<std::string> owned;
-    std::vector<const char*> ptrs;
-    owned.reserve(candidates.size());
-    ptrs.reserve(candidates.size());
-    for (auto sv : candidates) {
-      owned.emplace_back(sv);
-      ptrs.push_back(owned.back().c_str());
-    }
-    fn_(user_data_, ctx.c_str(), allowed_packs, ptrs.data(), ptrs.size(),
-        out_scores.data());
-  }
-
- private:
-  SyImeScorerFn fn_;
-  void* user_data_;
-};
 
 struct SnapshotArena {
   std::string preedit;
@@ -109,13 +83,14 @@ int32_t syime_bind_rime_session(SyImeEngine* engine,
   if (!engine || !engine->engine) return 0;
   songyan::ime::RimeSessionBindingInfo info;
   auto rime_lex = songyan::ime::CreateRimeTableLexiconForSession(
-      rime_session_id, is_t9_layout != 0, &info, nullptr);
+      rime_session_id, is_t9_layout != 0, &info);
   if (!rime_lex || !info.valid) return 0;
 
   // Keep engine->engine immutable for SyImeEngine*'s entire lifetime so lock-free
   // generation atomics remain safe from key-input threads across schema switches
   // and generation stays strictly monotonic.
   engine->mem_lexicon.reset();
+  engine->host_privacy = false;
   engine->lexicon = std::move(rime_lex);
   engine->engine->SetLexicon(engine->lexicon);
 
@@ -152,11 +127,12 @@ int32_t syime_refresh_rime_options(SyImeEngine* engine,
   songyan::ime::RimeSessionBindingInfo info;
   info.enable_csw = cfg.enable_csw;
   if (!songyan::ime::ReadRimeSessionOptions(rime_session_id, cfg.mode, &info)) return 0;
+  cfg.fuzzy_flags = info.fuzzy_flags;
   cfg.enable_csw = info.enable_csw;
   cfg.enable_typo = info.enable_typo;
   cfg.enable_date_triggers = info.enable_date_triggers;
   cfg.enable_emoji = info.enable_emoji;
-  cfg.privacy_guard = info.privacy_guard;
+  cfg.privacy_guard = engine->host_privacy || info.privacy_guard;
   engine->engine->UpdateOptionsPreservingComposition(cfg);
   return 1;
 #else
@@ -166,21 +142,8 @@ int32_t syime_refresh_rime_options(SyImeEngine* engine,
 #endif
 }
 
-int32_t syime_attach_v10_session(SyImeEngine* engine, void* syv10_session_ptr) {
-#ifdef SONGYAN_IME_WITH_V10
-  if (!engine || !engine->engine) return 0;
-  engine->scorer = songyan::ime::CreateSyv10ImeScorer(syv10_session_ptr);
-  engine->engine->SetScorer(engine->scorer);
-  return (syv10_session_ptr == nullptr || engine->scorer != nullptr) ? 1 : 0;
-#else
-  (void)engine;
-  (void)syv10_session_ptr;
-  return 0;
-#endif
-}
-
 int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr) {
-#ifdef SONGYAN_IME_WITH_V10
+#ifdef SONGYAN_IME_WITH_SYLM
   if (!engine || !engine->engine) return 0;
   engine->scorer = songyan::ime::CreateSylmImeScorer(sylm_session_ptr);
   engine->engine->SetScorer(engine->scorer);
@@ -190,6 +153,42 @@ int32_t syime_attach_sylm_session(SyImeEngine* engine, void* sylm_session_ptr) {
   (void)sylm_session_ptr;
   return 0;
 #endif
+}
+
+char* syime_copy_voice_choices_json(SyImeEngine* engine, uintptr_t lookup_session,
+                                    const char* text_utf8,
+                                    int32_t start_utf16, int32_t end_utf16, int32_t max_results) {
+  if (!text_utf8 || start_utf16 < 0 || end_utf16 <= start_utf16 || max_results < 1 ||
+      (engine && engine->engine->Config().privacy_guard))
+    return nullptr;
+  auto lexicon = engine ? engine->lexicon : nullptr;
+#ifdef SONGYAN_IME_WITH_RIME
+  // Merged-key layouts can keep their Rime composition and still review a spoken phrase.
+  if (lookup_session) {
+    const std::string_view schema = engine && !engine->mem_lexicon
+                                         ? std::string_view(engine->engine->Config().schema_id)
+                                         : std::string_view{};
+    lexicon = songyan::ime::ResolveVoiceLexicon(lookup_session, lexicon, schema);
+  }
+#else
+  (void)lookup_session;
+#endif
+  if (!lexicon) return nullptr;
+  const auto choices = lexicon->VoiceChoices(text_utf8, start_utf16, end_utf16,
+                                              std::min(max_results, 8));
+  if (choices.empty()) return nullptr;
+
+  // Only validated Han replacements cross this boundary. The draft stays with the host.
+  std::string json = "[";
+  for (const auto& choice : choices) {
+    if (json.size() > 1) json += ',';
+    json += "{\"start\":" + std::to_string(choice.start) + ",\"end\":" +
+            std::to_string(choice.end) + ",\"replacement\":\"" + choice.replacement + '"';
+    if (!choice.label.empty()) json += ",\"label\":\"" + choice.label + '"';
+    json += '}';
+  }
+  json += ']';
+  return ::strdup(json.c_str());
 }
 
 int32_t syime_predict_next(SyImeEngine* engine,
@@ -241,13 +240,15 @@ void syime_set_config(SyImeEngine* engine, const SyImeConfig* config) {
   cfg.enable_csw = (config->enable_csw != 0);
   cfg.enable_jyutping_forgiving = (config->enable_jyutping_forgiving != 0);
   cfg.privacy_guard = (config->privacy_guard != 0);
+  engine->host_privacy = cfg.privacy_guard;
   cfg.lm_weight = config->lm_weight;
   engine->engine->SetConfig(cfg);
 }
 
 void syime_set_privacy(SyImeEngine* engine, int32_t enabled) {
   if (!engine || !engine->engine) return;
-  engine->engine->SetPrivacyGuard(enabled != 0);
+  engine->host_privacy = enabled != 0;
+  engine->engine->SetPrivacyGuard(engine->host_privacy);
 }
 
 void syime_set_context_left(SyImeEngine* engine, const char* context_left) {
@@ -255,17 +256,9 @@ void syime_set_context_left(SyImeEngine* engine, const char* context_left) {
   engine->engine->SetContextLeft(context_left ? context_left : "");
 }
 
-void syime_set_scorer_callback(SyImeEngine* engine,
-                               SyImeScorerFn fn,
-                               void* user_data) {
-  if (!engine || !engine->engine) return;
-  if (!fn) {
-    engine->scorer.reset();
-    engine->engine->SetScorer(nullptr);
-    return;
-  }
-  engine->scorer = std::make_shared<CallbackScorer>(fn, user_data);
-  engine->engine->SetScorer(engine->scorer);
+const char* syime_sync_context_left(SyImeEngine* engine, const char* utf8, size_t length) {
+  if (!engine || !engine->engine) return nullptr;
+  return engine->engine->SetContextLeft(utf8 ? std::string(utf8, length) : std::string()).c_str();
 }
 
 int32_t syime_add_memory_word(SyImeEngine* engine,
@@ -328,11 +321,6 @@ int32_t syime_lock_syllable(SyImeEngine* engine,
 int32_t syime_unlock_last(SyImeEngine* engine) {
   if (!engine || !engine->engine) return 0;
   return engine->engine->UnlockLast() ? 1 : 0;
-}
-
-void syime_clear_locks(SyImeEngine* engine) {
-  if (!engine || !engine->engine) return;
-  engine->engine->ClearLocks();
 }
 
 int32_t syime_select_candidate(SyImeEngine* engine, size_t candidate_index) {

@@ -10,6 +10,7 @@ enum class SettingsTarget(
     HOME("home"),
     ADD_SCHEME("add_scheme"),
     QUICK_CONTENT("quick_content"),
+    VOICE_INPUT("voice_input"),
 
     /** The phrases page with the "add phrase" dialog already open. */
     ADD_PHRASE("add_phrase"),

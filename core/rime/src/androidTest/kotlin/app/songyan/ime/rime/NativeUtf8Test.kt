@@ -75,6 +75,8 @@ class NativeUtf8Test {
                     compiledDir = deployment.compiledDir,
                 )
             try {
+                // A non-Songyan scheme must not start another session to supply dictation choices.
+                assertTrue(engine.nativeImeVoiceChoices("😀李明", 2, 4).isEmpty())
                 for (char in "smile") engine.processKey(RimeKey(RimeKey.baseKeycode(char)!!))
                 val snapshot = engine.readSnapshot()
                 assertEquals(listOf(EMOJI), snapshot.candidates.map { it.text })

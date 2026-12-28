@@ -130,6 +130,12 @@ class InputSession(
      */
     var numericTransportLayout: Boolean = false
 
+    // Return sends the raw spelling on a full keyboard, even during a delayed rerank.
+    val enterConfirmsCandidate: Boolean
+        get() =
+            inputLanguage.family != InputSchemeFamily.JAPANESE &&
+                (numericTransportLayout || (compactSpellingLayout && !engine.isNativeImeActive))
+
     /**
      * The candidate a confirming key must commit instead of the engine's highlight, as an absolute
      * index: a reading filter decides what space, return and the symbol keys confirm. [NO_TARGET]
@@ -511,9 +517,7 @@ class InputSession(
                         apply(engine.processKey(EngineBackend.RETURN_KEY))
                     } else if (snapshot.isComposing && confirmationTarget?.invoke() != null) {
                         commitComposition()
-                    } else if (snapshot.isComposing &&
-                        (numericTransportLayout || (compactSpellingLayout && !engine.isNativeImeActive))
-                    ) {
+                    } else if (snapshot.isComposing && enterConfirmsCandidate) {
                         // On non-native folded layouts or numeric transport, raw input is key codes
                         // rather than letters, so Return confirms the highlighted candidate like
                         // Space does. Native 9-key resolves spelled letters in RETURN_KEY directly.
@@ -971,6 +975,13 @@ class InputSession(
      */
     internal fun applyAsyncRescoredSnapshot(newSnapshot: EngineSnapshot) {
         if (retired || mode != InputMode.CHINESE) return
+        if (newSnapshot.isPrediction) {
+            if (snapshot.isComposing || snapshot.isAsciiMode || snapshot.schemaID != newSnapshot.schemaID) return
+            compositionRevision += 1
+            snapshot = newSnapshot.copy(committed = "")
+            onUpdate?.invoke()
+            return
+        }
         if (!snapshot.isComposing || !newSnapshot.isComposing) return
         if (newSnapshot.rawInput != snapshot.rawInput) return
         val next = newSnapshot.copy(committed = "")

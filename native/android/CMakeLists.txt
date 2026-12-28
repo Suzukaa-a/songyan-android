@@ -192,7 +192,6 @@ file(GLOB JNI_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/jni/*.cc")
 file(GLOB BRIDGE_SOURCES "${NATIVE_ROOT}/src/*.cc")
 set(SONGYAN_LM_SOURCES
   "${NATIVE_ROOT}/src/songyan_lm/sylm_engine.cc"
-  "${NATIVE_ROOT}/src/songyan_lm/songyan_omni_v10.cpp"
   "${NATIVE_ROOT}/src/songyan_lm/sygr_engine.cc"
   "${NATIVE_ROOT}/src/songyan_lm/songyan_lm_rime.cc")
 set(SONGYAN_IME_CPP17_SOURCES
@@ -201,23 +200,22 @@ set(SONGYAN_IME_CPP20_SOURCES
   "${NATIVE_ROOT}/src/songyan_ime/songyan_ime_lattice.cc"
   "${NATIVE_ROOT}/src/songyan_ime/songyan_ime_engine.cc"
   "${NATIVE_ROOT}/src/songyan_ime/songyan_ime_bridge.cc"
-  "${NATIVE_ROOT}/src/songyan_ime/songyan_ime_v10_scorer.cc")
+  "${NATIVE_ROOT}/src/songyan_ime/songyan_ime_scorer.cc")
 # Always optimize the neural, grammar, and native IME kernels so debug APKs stay responsive during typing.
 set_source_files_properties(
-  "${NATIVE_ROOT}/src/songyan_lm/sylm_engine.cc"
   "${NATIVE_ROOT}/src/songyan_lm/sygr_engine.cc"
   PROPERTIES COMPILE_OPTIONS "-O3")
 set_source_files_properties(
-  "${NATIVE_ROOT}/src/songyan_lm/songyan_omni_v10.cpp"
+  "${NATIVE_ROOT}/src/songyan_lm/sylm_engine.cc"
   PROPERTIES COMPILE_OPTIONS "-std=c++20;-O3")
 set_source_files_properties(
   ${SONGYAN_IME_CPP17_SOURCES}
   PROPERTIES COMPILE_OPTIONS "-std=c++17;-O2"
-  COMPILE_DEFINITIONS "SONGYAN_IME_WITH_RIME=1;SONGYAN_IME_WITH_V10=1")
+  COMPILE_DEFINITIONS "SONGYAN_IME_WITH_RIME=1;SONGYAN_IME_WITH_SYLM=1")
 set_source_files_properties(
   ${SONGYAN_IME_CPP20_SOURCES}
   PROPERTIES COMPILE_OPTIONS "-std=c++20;-O3"
-  COMPILE_DEFINITIONS "SONGYAN_IME_WITH_RIME=1;SONGYAN_IME_WITH_V10=1")
+  COMPILE_DEFINITIONS "SONGYAN_IME_WITH_RIME=1;SONGYAN_IME_WITH_SYLM=1")
 # Bionic names the same nanosecond timestamp field st_mtim.
 set_source_files_properties("${NATIVE_ROOT}/src/rime_spelling.cc" PROPERTIES COMPILE_DEFINITIONS st_mtimespec=st_mtim)
 add_library(songyan_rime SHARED "${CMAKE_CURRENT_BINARY_DIR}/engine_marker.cc" ${JNI_SOURCES} ${BRIDGE_SOURCES}

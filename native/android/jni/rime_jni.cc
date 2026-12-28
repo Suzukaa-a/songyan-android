@@ -939,7 +939,7 @@ ENTRY jboolean JNI_FN(nativeLmIsLoaded)(JNIEnv*, jclass) {
 ENTRY void JNI_FN(nativeLmSetEnabled)(JNIEnv*, jclass, jboolean enabled) {
   SONGYAN_JNI_TRY
 #ifdef RB_WITH_SONGYAN_LM
-  sylm_rime_set_enabled(enabled == JNI_TRUE ? 1 : 0);
+  rb_lm_set_enabled(enabled == JNI_TRUE ? 1 : 0);
 #else
   (void)enabled;
 #endif
@@ -1023,133 +1023,6 @@ ENTRY void JNI_FN(nativeLmUnloadGrammar)(JNIEnv*, jclass) {
   sylm_rime_unload_grammar();
 #endif
   SONGYAN_JNI_CATCH_VOID()
-}
-
-ENTRY jboolean JNI_FN(nativeLmMountPack)(JNIEnv* env, jclass, jstring path) {
-  SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
-  ScopedString p(env, path);
-  if (p.c_str() == nullptr) return JNI_FALSE;
-  return sylm_rime_mount_pack(p.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
-#else
-  (void)env;
-  (void)path;
-  return JNI_FALSE;
-#endif
-  SONGYAN_JNI_CATCH(JNI_FALSE)
-}
-
-ENTRY jboolean JNI_FN(nativeLmUnmountPack)(JNIEnv* env, jclass, jstring pack_name) {
-  SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
-  ScopedString name(env, pack_name);
-  if (name.c_str() == nullptr) return JNI_FALSE;
-  return sylm_rime_unmount_pack(name.c_str()) == 0 ? JNI_TRUE : JNI_FALSE;
-#else
-  (void)env;
-  (void)pack_name;
-  return JNI_FALSE;
-#endif
-  SONGYAN_JNI_CATCH(JNI_FALSE)
-}
-
-ENTRY jboolean JNI_FN(nativeLmSetAllowedPacks)(JNIEnv* env, jclass, jobjectArray pack_names) {
-  SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
-  if (pack_names == nullptr) {
-    return sylm_rime_set_allowed_packs(nullptr, 0) == 0 ? JNI_TRUE : JNI_FALSE;
-  }
-  const jsize count = env->GetArrayLength(pack_names);
-  if (count <= 0) {
-    return sylm_rime_set_allowed_packs(nullptr, 0) == 0 ? JNI_TRUE : JNI_FALSE;
-  }
-  std::vector<std::string> names;
-  names.reserve(static_cast<size_t>(count));
-  for (jsize i = 0; i < count; ++i) {
-    auto elem = static_cast<jstring>(env->GetObjectArrayElement(pack_names, i));
-    if (elem == nullptr) continue;
-    ScopedString s(env, elem);
-    env->DeleteLocalRef(elem);
-    if (s.c_str() != nullptr && s.c_str()[0] != '\0') {
-      names.emplace_back(s.c_str());
-    }
-  }
-  std::vector<const char*> ptrs;
-  ptrs.reserve(names.size());
-  for (const auto& name : names) {
-    ptrs.push_back(name.c_str());
-  }
-  return sylm_rime_set_allowed_packs(ptrs.empty() ? nullptr : ptrs.data(), ptrs.size()) == 0
-             ? JNI_TRUE
-             : JNI_FALSE;
-#else
-  (void)env;
-  (void)pack_names;
-  return JNI_FALSE;
-#endif
-  SONGYAN_JNI_CATCH(JNI_FALSE)
-}
-
-// Header-only model inspection crossing, decoded by RimeNative.decodeModelInspect.
-//   longs (11): 0 formatVersion, 1 capabilities, 2 fileBytes, 3 estActiveRamBytes, 4 vocabSize,
-//               5 dModel, 6 nLayers, 7 nHeads, 8 nKvHeads, 9 qatBits, 10 numEmbeddedPacks
-//   strings (3): 0 formatMagic, 1 tierOrPackName, 2 archHashHex (empty for legacy SYLM)
-ENTRY jobjectArray JNI_FN(nativeLmInspectFile)(JNIEnv* env, jclass, jstring path,
-                                               jlongArray longs) {
-  SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
-  constexpr jsize kInspectLongs = 11;
-  if (longs == nullptr || env->GetArrayLength(longs) < kInspectLongs) return nullptr;
-  ScopedString p(env, path);
-  if (p.c_str() == nullptr || p.c_str()[0] == '\0') return nullptr;
-  syv10_base_info_t info{};
-  if (sylm_rime_inspect_file(p.c_str(), &info) != 0) return nullptr;
-
-  const jlong numeric[kInspectLongs] = {
-      static_cast<jlong>(info.format_version),
-      static_cast<jlong>(info.capabilities),
-      static_cast<jlong>(info.file_bytes),
-      static_cast<jlong>(info.est_active_ram_bytes),
-      static_cast<jlong>(info.vocab_size),
-      static_cast<jlong>(info.d_model),
-      static_cast<jlong>(info.n_layers),
-      static_cast<jlong>(info.n_heads),
-      static_cast<jlong>(info.n_kv_heads),
-      static_cast<jlong>(info.qat_bits),
-      static_cast<jlong>(info.num_embedded_packs),
-  };
-  env->SetLongArrayRegion(longs, 0, kInspectLongs, numeric);
-  if (env->ExceptionCheck()) return nullptr;
-
-  std::string magic(info.format_magic, sizeof(info.format_magic));
-  size_t tier_len = 0;
-  while (tier_len < sizeof(info.tier) && info.tier[tier_len] != '\0') ++tier_len;
-  std::string tier(info.tier, tier_len);
-
-  bool has_hash = false;
-  for (uint8_t b : info.arch_hash) {
-    if (b != 0) {
-      has_hash = true;
-      break;
-    }
-  }
-  std::string hash_hex;
-  if (has_hash) {
-    static constexpr char kHex[] = "0123456789abcdef";
-    hash_hex.reserve(64);
-    for (uint8_t b : info.arch_hash) {
-      hash_hex.push_back(kHex[b >> 4]);
-      hash_hex.push_back(kHex[b & 0x0F]);
-    }
-  }
-  return ToJavaStringArray(env, {magic, tier, hash_hex});
-#else
-  (void)env;
-  (void)path;
-  (void)longs;
-  return nullptr;
-#endif
-  SONGYAN_JNI_CATCH(nullptr)
 }
 
 // ---- SongyanIME (native C++20 two-stage decoder middleware) ----------------
@@ -1526,6 +1399,27 @@ ENTRY jobjectArray JNI_FN(nativeImeRescoreIfCurrent)(JNIEnv* env, jclass, jlong 
   (void)out_header;
   (void)out_cand_ints;
   (void)out_rail_ints;
+  return nullptr;
+#endif
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
+ENTRY jstring JNI_FN(nativeImeVoiceChoices)(JNIEnv* env, jclass, jlong session, jstring text,
+                                            jint start, jint end) {
+  SONGYAN_JNI_TRY
+#if defined(RB_WITH_SONGYAN_IME) && defined(RB_HAS_IME_VOICE_CHOICES)
+  if (!text || start < 0 || end <= start || end > env->GetStringLength(text)) return nullptr;
+  ScopedString window(env, text);
+  // Ask for a few more than the panel shows: some are already present in the ASR list.
+  return NewStringOwning(env, rb_copy_ime_voice_choices_json(SESSION_ID(session), window.c_str(),
+                                                            start, end, 8),
+                         [](char* json) { free(json); });
+#else
+  (void)env;
+  (void)session;
+  (void)text;
+  (void)start;
+  (void)end;
   return nullptr;
 #endif
   SONGYAN_JNI_CATCH(nullptr)

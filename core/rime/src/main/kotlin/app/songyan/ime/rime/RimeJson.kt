@@ -1,14 +1,29 @@
 package app.songyan.ime.rime
 
+import app.songyan.ime.keyboard.engine.VoiceReplacement
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+internal fun parseVoiceChoices(json: String): List<VoiceReplacement> {
+    val entries = runCatching { Json.parseToJsonElement(json) as? JsonArray }.getOrNull() ?: return emptyList()
+    return entries.mapNotNull { entry ->
+        val item = entry as? JsonObject ?: return@mapNotNull null
+        val start = (item["start"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+        val end = (item["end"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+        val value = item["replacement"] as? JsonPrimitive ?: return@mapNotNull null
+        if (!value.isString) return@mapNotNull null
+        val label = (item["label"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
+        VoiceReplacement(start, end, value.content, label?.content)
+    }
+}
 
 /** How the highlighted segment should be displayed, from the schema's capability. */
 enum class RimeDisplayMode(

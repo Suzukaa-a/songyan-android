@@ -27,14 +27,18 @@ import app.songyan.ime.keyboard.engine.ReadingRailRead
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
 import app.songyan.ime.keyboard.engine.SchemaKeyProfile
 import app.songyan.ime.keyboard.engine.TextSelection
+import app.songyan.ime.keyboard.engine.VoiceReplacement
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -50,6 +54,7 @@ import java.util.concurrent.atomic.AtomicReference
 class RimeEngineBackend internal constructor(
     private val engine: RimeEnginePort,
     private val optionSupport: OptionSupport? = null,
+    predictionDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) : EngineBackend {
     constructor(
         engine: RimeEngine,
@@ -85,8 +90,10 @@ class RimeEngineBackend internal constructor(
         sharedDirectory: String,
         userDirectory: String,
     ) {
-        // The engine is created with its directories by RimeEngine.createPrebuilt;
-        // the backend only needs the schema list the running engine reports.
+        // The process-wide filter also corrects spelling without a neural model.
+        // A private editor in the previous session may have left it disabled.
+        engine.setNeuralEnabled(!neuralSuppressed)
+        engine.setNeuralPendingKeys(lastPendingKeyCount)
         refreshSchemas()
         val snap = readEngineSnapshot()
         mutableSnapshot.value = snap
@@ -322,6 +329,7 @@ class RimeEngineBackend internal constructor(
     }
 
     override suspend fun dismissPrediction(): EngineSnapshot {
+        cancelPendingPrediction()
         if (isNativeImeMiddlewareActive) {
             val current = mutableSnapshot.value
             if (!current.isPrediction) return current.copy(committed = "")
@@ -734,7 +742,11 @@ class RimeEngineBackend internal constructor(
     }
 
     override suspend fun shutdown() {
-        setPendingKeyCount(0)
+        synchronized(pendingKeyLock) {
+            acceptsPendingKeys = false
+            lastPendingKeyCount = 0
+            engine.setNeuralPendingKeys(0)
+        }
         nativeImeBound = false
         nativeImeIsT9 = false
         nativeImeIsDoublePinyin = false
@@ -744,7 +756,7 @@ class RimeEngineBackend internal constructor(
         nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
         onNativeImeRescored = null
         onAsyncSnapshotUpdated = null
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         nativeImeScheduler.resetForNewSession()
         nativeImeScope.cancel()
         runCatching { engine.close() }
@@ -779,6 +791,7 @@ class RimeEngineBackend internal constructor(
     override suspend fun setLearningSuppressed(suppressed: Boolean): Boolean {
         neuralSuppressed = suppressed
         if (suppressed) {
+            cancelPendingPrediction()
             clearTouchOffsets()
             storedNativeContextLeft = ""
         }
@@ -1033,6 +1046,9 @@ class RimeEngineBackend internal constructor(
     @Volatile
     private var neuralSuppressed = false
 
+    private val pendingKeyLock = Any()
+    private var acceptsPendingKeys = true
+
     @Volatile
     private var lastPendingKeyCount = 0
 
@@ -1044,13 +1060,15 @@ class RimeEngineBackend internal constructor(
 
     fun setNeuralPredictionEnabled(enabled: Boolean) {
         neuralPredictionEnabled = enabled
+        if (!enabled) cancelPendingPrediction()
     }
 
     override fun setPendingKeyCount(count: Int) {
         val clamped = count.coerceAtLeast(0)
-        if (lastPendingKeyCount == clamped) return
-        lastPendingKeyCount = clamped
-        if (neuralModelLoaded) {
+        // Late key completions from a retired keyboard must not silence its successor.
+        synchronized(pendingKeyLock) {
+            if (!acceptsPendingKeys || lastPendingKeyCount == clamped) return
+            lastPendingKeyCount = clamped
             engine.setNeuralPendingKeys(clamped)
         }
     }
@@ -1077,15 +1095,12 @@ class RimeEngineBackend internal constructor(
         activeTier3OnDemand = enabled
     }
 
-    private val mountedLanguagePacks = LinkedHashMap<String, String>()
-
     suspend fun loadNeuralModel(path: java.io.File): Boolean {
         val targetPath = path.absolutePath
         if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return true
         val ok = catchingNonCancellation { engine.loadNeuralModel(path) }.getOrDefault(false)
         neuralModelLoaded = ok
         loadedNeuralModelPath = if (ok) targetPath else null
-        mountedLanguagePacks.clear()
         if (ok) {
             catchingNonCancellation { engine.setNeuralEnabled(!neuralSuppressed) }
         }
@@ -1095,10 +1110,10 @@ class RimeEngineBackend internal constructor(
     // The native model is process-wide and outlives this backend: a backend over a new generation
     // starts with the flag clear while the previous one's model is still loaded, so always unload.
     suspend fun unloadNeuralModel() {
+        cancelPendingPrediction()
         catchingNonCancellation { engine.unloadNeuralModel() }
         neuralModelLoaded = false
         loadedNeuralModelPath = null
-        mountedLanguagePacks.clear()
     }
 
     private var songyanGrammarLoaded = false
@@ -1120,9 +1135,15 @@ class RimeEngineBackend internal constructor(
         loadedSongyanGrammarPath = null
     }
 
-    suspend fun setNeuralContext(textBeforeCursor: String) {
+    override suspend fun appendEditorText(text: String) {
+        if (!neuralModelLoaded && !isNativeImeMiddlewareActive) return
+        setNeuralContext(storedNativeContextLeft + text)
+    }
+
+    override suspend fun setNeuralContext(textBeforeCursor: String) {
         if (neuralSuppressed) return
         val tail = textBeforeCursor.takeLast(MAX_NEURAL_CONTEXT_CHARS)
+        if (tail != storedNativeContextLeft) cancelPendingPrediction()
         storedNativeContextLeft = tail
         if (neuralModelLoaded) {
             catchingNonCancellation { engine.setNeuralContext(tail) }
@@ -1135,67 +1156,15 @@ class RimeEngineBackend internal constructor(
         catchingNonCancellation { engine.trimNeuralMemory() }
     }
 
-    suspend fun mountLanguagePack(path: java.io.File): Boolean {
-        if (!neuralModelLoaded) return false
-        val packName = withContext(Dispatchers.IO) { SongyanModelValidator.inspect(path)?.packName }
-        val targetPath = path.absolutePath
-        if (packName != null && mountedLanguagePacks[packName] == targetPath) return true
-        val ok = catchingNonCancellation { engine.mountLanguagePack(path) }.getOrDefault(false)
-        if (ok && packName != null) {
-            mountedLanguagePacks[packName] = targetPath
-        }
-        return ok
-    }
-
-    suspend fun unmountLanguagePack(packName: String): Boolean {
-        if (packName.isEmpty()) return false
-        val ok = catchingNonCancellation { engine.unmountLanguagePack(packName) }.getOrDefault(false)
-        mountedLanguagePacks.remove(packName)
-        return ok
-    }
-
-    /**
-     * Synchronizes mounted v10 `.sypack` files with [packs] (pre-discovered on IO): unmounts
-     * stale packs and mounts newly discovered or relocated ones without thrashing unchanged packs.
-     */
-    suspend fun syncLanguagePacks(packs: List<DiscoveredLanguagePack>): List<String> {
-        if (!neuralModelLoaded) return emptyList()
-        val desiredNames = packs.mapTo(HashSet()) { it.packName }
-        for (stale in mountedLanguagePacks.keys.toList()) {
-            if (stale !in desiredNames) {
-                unmountLanguagePack(stale)
-            }
-        }
-        val active = ArrayList<String>(packs.size)
-        for (pack in packs) {
-            val targetPath = pack.file.absolutePath
-            if (mountedLanguagePacks[pack.packName] == targetPath) {
-                active.add(pack.packName)
-                continue
-            }
-            val ok = catchingNonCancellation { engine.mountLanguagePack(pack.file) }.getOrDefault(false)
-            if (ok) {
-                mountedLanguagePacks[pack.packName] = targetPath
-                active.add(pack.packName)
-            }
-        }
-        return active
-    }
-
-    suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean =
-        catchingNonCancellation { engine.setAllowedLanguagePacks(packNames) }.getOrDefault(false)
-
-    fun inspectModelFile(path: java.io.File): SongyanModelHeaderInfo? = engine.inspectModelFile(path)
-
     // ---- SongyanIME native two-stage middleware ----------------------------
 
-    private val nativeImeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val nativeImeScope = CoroutineScope(SupervisorJob() + predictionDispatcher)
     private val nativeImeScheduler = NativeImeTwoStageScheduler()
-    private val pendingStage2Job = AtomicReference<Job?>(null)
+    private val pendingPrediction = AtomicReference<Job?>(null)
     private val lastStage1KeystrokeMs = AtomicLong(0L)
 
-    private fun cancelPendingStage2Job() {
-        pendingStage2Job.getAndSet(null)?.cancel()
+    private fun cancelPendingPrediction() {
+        pendingPrediction.getAndSet(null)?.cancel()
     }
 
     @Volatile
@@ -1242,7 +1211,7 @@ class RimeEngineBackend internal constructor(
                 nativeImePageIndex = 0
                 nativeImeOptionsDirty = false
                 nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
-                cancelPendingStage2Job()
+                cancelPendingPrediction()
                 lastStage1KeystrokeMs.set(0L)
                 nativeImeScheduler.resetForNewSession()
             }
@@ -1268,6 +1237,16 @@ class RimeEngineBackend internal constructor(
 
     override val isNativeImeActive: Boolean
         get() = isNativeImeMiddlewareActive
+
+    override suspend fun voiceChoices(
+        text: String,
+        start: Int,
+        end: Int,
+    ): List<VoiceReplacement> {
+        // A compact layout may type through librime while sharing the same Songyan dictionary.
+        if (neuralSuppressed || mutableSnapshot.value.isComposing || hasActiveRimeSubMenu) return emptyList()
+        return catchingNonCancellation { engine.nativeImeVoiceChoices(text, start, end) }.getOrDefault(emptyList())
+    }
 
     override val nativeRailSnapshot: NativeRailSnapshot?
         get() {
@@ -1298,7 +1277,7 @@ class RimeEngineBackend internal constructor(
      * immediately invalidates any queued or in-flight Stage 2 rescore.
      */
     override fun bumpNativeImeGenerationHint(): Long {
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         val nativeGen = engine.bumpNativeImeGenerationHint()
         return nativeImeScheduler.bumpGenerationFromMainThread(nativeGen)
     }
@@ -1307,7 +1286,7 @@ class RimeEngineBackend internal constructor(
     suspend fun refreshNativeImeBinding(): Boolean = syncNativeImeBindingForActiveSchema(mutableSnapshot.value.schemaID)
 
     private suspend fun resetNativeImeBinding(clearEngine: Boolean) {
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         lastStage1KeystrokeMs.set(0L)
         if (clearEngine) {
             nativeImeClear()
@@ -1439,7 +1418,12 @@ class RimeEngineBackend internal constructor(
             else -> {
                 // Non-composition key (punctuation, digits on 26-key, etc.): confirm any active
                 // native composition first, then let librime's punctuator handle the symbol.
-                val prefixCommit = if (nativeImeLastSnapshot.isComposing) commitAllNativeComposition() else ""
+                val prefixCommit =
+                    if (nativeImeLastSnapshot.isComposing) {
+                        commitAllNativeComposition() ?: return publishNativeSnapshot(nativeImeLastSnapshot)
+                    } else {
+                        ""
+                    }
                 val key = RimeKey.fromKeyValue(keyValue) ?: return null
                 val result =
                     try {
@@ -1476,49 +1460,43 @@ class RimeEngineBackend internal constructor(
     private suspend fun confirmTopNativeCandidate(): EngineSnapshot {
         val current = nativeImeLastSnapshot
         if (current.candidates.isNotEmpty()) {
-            val snap = nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE)
-            if (snap != null) return publishNativeSnapshot(snap, allowPostCommitPrediction = true)
+            val snap =
+                nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE)
+                    ?: return currentSnapshot().copy(committed = "")
+            return publishNativeSnapshot(snap, allowPostCommitPrediction = true)
         }
+        if (nativeImeIsT9) return currentSnapshot().copy(committed = "")
         val rawCommit = current.committedPrefix + current.rawInput
         nativeImeClear()
         appendNativeContextLeft(rawCommit)
         return publishNativeSnapshot(NativeImeSnapshot.EMPTY).copy(committed = rawCommit)
     }
 
-    private suspend fun commitAllNativeComposition(): String {
-        val out = StringBuilder()
-        var clearedFallback = false
-        var guard = 0
-        while (nativeImeLastSnapshot.isComposing && guard++ < 8) {
+    private suspend fun commitAllNativeComposition(): String? {
+        // A partial choice consumes keys without committing its prefix. Only the final
+        // choice delivers the whole text. Keep a stalled composition editable.
+        while (true) {
             val current = nativeImeLastSnapshot
             if (current.candidates.isEmpty()) {
-                out.append(current.committedPrefix).append(current.rawInput)
+                if (nativeImeIsT9) return null
+                val raw = current.committedPrefix + current.rawInput
                 nativeImeClear()
-                clearedFallback = true
-                break
+                nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+                appendNativeContextLeft(raw)
+                return raw
             }
-            val snap = nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE) ?: break
+            val snap = nativeImeSelectCandidate(0, limit = NATIVE_IME_PAGE_SIZE) ?: return null
             nativeImeLastSnapshot = snap
-            if (snap.commitText.isNotEmpty()) {
-                out.append(snap.commitText)
-                break
+            if (!snap.isComposing) {
+                if (!neuralSuppressed) {
+                    storedNativeContextLeft =
+                        (storedNativeContextLeft + snap.commitText).takeLast(MAX_NEURAL_CONTEXT_CHARS)
+                }
+                nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
+                return snap.commitText
             }
+            if (snap.rawInput.length >= current.rawInput.length) return null
         }
-        if (nativeImeLastSnapshot.isComposing) {
-            nativeImeClear()
-            clearedFallback = true
-        }
-        nativeImePageIndex = 0
-        nativeImeLastSnapshot = NativeImeSnapshot.EMPTY
-        val committed = out.toString()
-        if (committed.isNotEmpty() && !neuralSuppressed) {
-            val updated = (storedNativeContextLeft + committed).takeLast(MAX_NEURAL_CONTEXT_CHARS)
-            storedNativeContextLeft = updated
-            if (clearedFallback) {
-                catchingNonCancellation { engine.setNativeImeContextLeft(updated) }
-            }
-        }
-        return committed
     }
 
     private suspend fun selectNativeCandidateByIndex(index: Int): EngineSnapshot {
@@ -1571,34 +1549,62 @@ class RimeEngineBackend internal constructor(
             }
         }
         val schema = nativeImeSchemaID.ifEmpty { mutableSnapshot.value.schemaID }
-        var mapped = toEngineSnapshot(native, schema)
-        val shouldPredict =
-            (allowPostCommitPrediction && native.commitText.isNotEmpty()) || forcePostCommitPrediction
-        if (shouldPredict &&
-            !native.isComposing &&
-            neuralModelLoaded &&
-            neuralPredictionEnabled &&
-            !neuralSuppressed
-        ) {
-            val preds = catchingNonCancellation { engine.nativeImePredictNext(8) }.getOrDefault(emptyList())
-            if (preds.isNotEmpty()) {
-                mapped =
-                    mapped.copy(
-                        candidates =
-                            preds.mapIndexed { idx, text ->
-                                Candidate(index = idx, text = text, comment = "")
-                            },
+        val mapped = toEngineSnapshot(native, schema)
+        cancelPendingPrediction()
+        mutableSnapshot.value = mapped.copy(committed = "")
+        if ((allowPostCommitPrediction && native.commitText.isNotEmpty()) || forcePostCommitPrediction) {
+            scheduleNativePrediction()
+        }
+        return mapped
+    }
+
+    // Refresh the shared prefix after dispatching the commit. A context window
+    // rollover needs a full prefill even when the next key cancels prediction.
+    private fun scheduleNativePrediction() {
+        val idle = mutableSnapshot.value
+        val context = storedNativeContextLeft
+        val epoch = nativeImeScheduler.sessionEpoch
+        val hint = nativeImeScheduler.latestGenerationHint
+
+        fun stillIdle(): Boolean =
+            isNativeImeHandlingComposition &&
+                neuralModelLoaded &&
+                neuralPredictionEnabled &&
+                !neuralSuppressed &&
+                !idle.isComposing &&
+                !idle.isAsciiMode &&
+                context.isNotEmpty() &&
+                context == storedNativeContextLeft &&
+                epoch == nativeImeScheduler.sessionEpoch &&
+                hint == nativeImeScheduler.latestGenerationHint &&
+                mutableSnapshot.value === idle &&
+                lastPendingKeyCount == 0
+
+        if (onAsyncSnapshotUpdated == null || !stillIdle()) return
+        val job =
+            nativeImeScope.launch {
+                if (!stillIdle()) return@launch
+                val start = System.nanoTime()
+                catchingNonCancellation { engine.setNeuralContext(context) }
+                val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+                if (elapsedMs < PREDICTION_IDLE_MS) delay(PREDICTION_IDLE_MS - elapsedMs)
+                if (!stillIdle()) return@launch
+                val words = catchingNonCancellation { engine.nativeImePredictNext(8) }.getOrNull()
+                if (words.isNullOrEmpty() || !stillIdle()) return@launch
+                val deliver = onAsyncSnapshotUpdated ?: return@launch
+                val prediction =
+                    idle.copy(
+                        candidates = words.mapIndexed { i, word -> Candidate(index = i, text = word, comment = "") },
                         highlightedIndex = 0,
                         isPrediction = true,
-                        isComposing = false,
                         pageIndex = 0,
-                        pageSize = preds.size,
+                        pageSize = words.size,
                         isLastPage = true,
                     )
+                mutableSnapshot.value = prediction
+                deliver(prediction)
             }
-        }
-        mutableSnapshot.value = mapped.copy(committed = "")
-        return mapped
+        pendingPrediction.getAndSet(job)?.cancel()
     }
 
     /**
@@ -1606,13 +1612,13 @@ class RimeEngineBackend internal constructor(
      * the exact generation currently displayed on screen and cancels any in-flight Stage 2.
      */
     fun bindUserActionToDisplayedNativeGeneration(): Long {
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         val nativeGen = engine.bumpNativeImeGenerationHint()
         return nativeImeScheduler.bindUserActionToDisplayedGeneration(nativeGen)
     }
 
     suspend fun bindNativeImeMiddleware(isT9Layout: Boolean): Boolean {
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         lastStage1KeystrokeMs.set(0L)
         if (!nativeImeEnabled) {
             nativeImeBound = false
@@ -1646,7 +1652,7 @@ class RimeEngineBackend internal constructor(
             lastPendingKeyCount > 0 ||
             !fast.isComposing ||
             fast.lmRescored ||
-            fast.candidates.size <= 1
+            (fast.candidates.size <= 1 && fast.rawInput.length < LONG_INPUT_CHARS)
         ) {
             return fast
         }
@@ -1685,7 +1691,7 @@ class RimeEngineBackend internal constructor(
     }
 
     suspend fun nativeImeClear() {
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         lastStage1KeystrokeMs.set(0L)
         nativeImePageIndex = 0
         catchingNonCancellation { engine.nativeImeClear() }
@@ -1733,6 +1739,7 @@ class RimeEngineBackend internal constructor(
     }
 
     suspend fun setNativeImePrivacy(enabled: Boolean) {
+        if (enabled) cancelPendingPrediction()
         catchingNonCancellation { engine.setNativeImePrivacy(enabled) }
     }
 
@@ -1911,7 +1918,7 @@ class RimeEngineBackend internal constructor(
         // Never schedule delayed post-render Stage-2 rewrites for Page-1 candidates:
         // synchronous rescoring in [fetchNativeSnapshot] (when pending keys == 0) keeps
         // the visible candidate strip jitter-free.
-        cancelPendingStage2Job()
+        cancelPendingPrediction()
         val decision =
             nativeImeScheduler.acceptStage1(
                 snapshot = snapshot,
@@ -2119,6 +2126,8 @@ class RimeEngineBackend internal constructor(
     }
 
     companion object {
+        private const val PREDICTION_IDLE_MS = 32L
+
         /** The schema id librime's switcher reports while its menu is open (rime/schema.cc). */
         private const val SCHEME_MENU_SCHEMA_ID = ".default"
         private const val TOUCH_OFFSET_PROPERTY = "songyan_lm.touch"

@@ -5,10 +5,12 @@ import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.keyboard.engine.EngineBackendError
 import app.songyan.ime.keyboard.engine.KeyboardResourceSet
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
+import app.songyan.ime.keyboard.engine.VoiceReplacement
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -337,14 +339,6 @@ class RimeEngineBackendNativeWiringTest {
 
         override suspend fun trimNeuralMemory() = Unit
 
-        override suspend fun mountLanguagePack(path: File): Boolean = false
-
-        override suspend fun unmountLanguagePack(packName: String): Boolean = false
-
-        override suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean = false
-
-        override fun inspectModelFile(path: File): SongyanModelHeaderInfo? = null
-
         override fun nativeImeCurrentGeneration(): Long = nativeGeneration
 
         override fun bumpNativeImeGenerationHint(): Long = ++nativeGeneration
@@ -526,7 +520,17 @@ class RimeEngineBackendNativeWiringTest {
             return out
         }
 
-        override suspend fun nativeImePredictNext(maxResults: Int): List<String> = emptyList()
+        var nextWords: List<String> = emptyList()
+
+        override suspend fun nativeImePredictNext(maxResults: Int): List<String> = nextWords.take(maxResults)
+
+        var voiceReply = "[]"
+
+        override suspend fun nativeImeVoiceChoices(
+            text: String,
+            start: Int,
+            end: Int,
+        ): List<VoiceReplacement> = parseVoiceChoices(voiceReply)
 
         override fun close() = Unit
     }
@@ -541,6 +545,68 @@ class RimeEngineBackendNativeWiringTest {
         assertTrue(backend.isNativeImeActive)
         return backend to port
     }
+
+    @Test
+    fun dictationChoicesAreReadOnlyAndUnavailableInPrivateOrBusySessions() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+            port.voiceReply =
+                """[{"start":3,"end":4,"replacement":"铭","label":"李铭"},{"start":2,"end":4,"replacement":"黎明"}]"""
+            val options = listOf(VoiceReplacement(3, 4, "铭", "李铭"), VoiceReplacement(2, 4, "黎明"))
+            val before = backend.currentSnapshot()
+            assertEquals(options, backend.voiceChoices("🙂李明", 2, 4))
+            assertEquals(before, backend.currentSnapshot())
+            backend.setLearningSuppressed(true)
+            assertTrue(backend.voiceChoices("🙂李明", 2, 4).isEmpty())
+            backend.setLearningSuppressed(false)
+            assertEquals(options, backend.voiceChoices("🙂李明", 2, 4))
+            backend.processKey("n")
+            val composing = backend.currentSnapshot()
+            assertTrue(backend.voiceChoices("🙂李明", 2, 4).isEmpty())
+            assertEquals(composing, backend.currentSnapshot())
+            backend.cancelComposition()
+            backend.useNativeImeMiddleware = false
+            assertEquals(options, backend.voiceChoices("🙂李明", 2, 4))
+        }
+
+    @Test
+    fun commitArrivesBeforePredictionAndNewInputCancelsPendingWords() =
+        runTest {
+            val port =
+                FakeRimeEnginePort().apply {
+                    allowNeuralLoad = true
+                    nextWords = listOf("今天", "明天")
+                }
+            val backend = RimeEngineBackend(port, predictionDispatcher = StandardTestDispatcher(testScheduler))
+            backend.setup("", "")
+            assertTrue(backend.refreshNativeImeBinding())
+            assertTrue(backend.loadNeuralModel(File("fake.sylm")))
+            val delivered = mutableListOf<String>()
+            backend.onAsyncSnapshotUpdated = { state ->
+                assertEquals("", state.committed)
+                assertTrue(state.isPrediction)
+                delivered.addAll(state.candidates.map { it.text })
+            }
+            backend.processKey("n")
+            val first = backend.selectCandidate(0)
+            assertTrue(first.committed.isNotEmpty())
+            assertFalse(first.isPrediction)
+            assertTrue(delivered.isEmpty())
+            testScheduler.advanceUntilIdle()
+            assertEquals(port.nextWords, delivered)
+            assertEquals("今天", backend.selectCandidate(0).committed)
+            backend.bumpNativeImeGenerationHint()
+            backend.processKey("w")
+            testScheduler.advanceUntilIdle()
+            assertEquals("w", backend.currentSnapshot().rawInput)
+            assertFalse(backend.currentSnapshot().isPrediction)
+            assertEquals(port.nextWords, delivered)
+            backend.selectCandidate(0)
+            backend.setLearningSuppressed(true)
+            testScheduler.advanceUntilIdle()
+            assertFalse(backend.currentSnapshot().isPrediction)
+            backend.shutdown()
+        }
 
     @Test
     fun defaultNativeMiddlewareFlagIsEnabledByDefault() =
@@ -989,7 +1055,7 @@ class RimeEngineBackendNativeWiringTest {
                     nativeRescoreReorder = true
                 }
             val (backend, _) = createBoundBackend(port)
-            assertTrue(backend.loadNeuralModel(File("fake.sybase")))
+            assertTrue(backend.loadNeuralModel(File("fake.sylm")))
 
             val asyncDeliveries = AtomicInteger(0)
             val rescoredCallbacks = AtomicInteger(0)
@@ -1018,7 +1084,7 @@ class RimeEngineBackendNativeWiringTest {
                     nativeRescoreReorder = true
                 }
             val (backend, _) = createBoundBackend(port)
-            assertTrue(backend.loadNeuralModel(File("fake.sybase")))
+            assertTrue(backend.loadNeuralModel(File("fake.sylm")))
 
             val asyncDeliveries = AtomicInteger(0)
             backend.onAsyncSnapshotUpdated = { asyncDeliveries.incrementAndGet() }

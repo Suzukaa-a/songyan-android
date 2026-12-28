@@ -1,5 +1,6 @@
 package app.songyan.ime.rime
 
+import app.songyan.ime.keyboard.engine.VoiceReplacement
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
@@ -128,14 +129,6 @@ internal interface RimeEnginePort {
 
     suspend fun trimNeuralMemory()
 
-    suspend fun mountLanguagePack(path: File): Boolean
-
-    suspend fun unmountLanguagePack(packName: String): Boolean
-
-    suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean
-
-    fun inspectModelFile(path: File): SongyanModelHeaderInfo?
-
     fun nativeImeCurrentGeneration(): Long
 
     fun bumpNativeImeGenerationHint(): Long
@@ -184,6 +177,12 @@ internal interface RimeEnginePort {
     ): NativeImeSnapshot?
 
     suspend fun nativeImePredictNext(maxResults: Int = 8): List<String>
+
+    suspend fun nativeImeVoiceChoices(
+        text: String,
+        start: Int,
+        end: Int,
+    ): List<VoiceReplacement>
 
     fun close()
 }
@@ -318,15 +317,6 @@ internal class RimeEnginePortAdapter(
 
     override suspend fun trimNeuralMemory() = engine.trimNeuralMemory()
 
-    override suspend fun mountLanguagePack(path: File): Boolean = engine.mountLanguagePack(path)
-
-    override suspend fun unmountLanguagePack(packName: String): Boolean = engine.unmountLanguagePack(packName)
-
-    override suspend fun setAllowedLanguagePacks(packNames: List<String>?): Boolean =
-        engine.setAllowedLanguagePacks(packNames)
-
-    override fun inspectModelFile(path: File): SongyanModelHeaderInfo? = engine.inspectModelFile(path)
-
     override fun nativeImeCurrentGeneration(): Long = engine.nativeImeCurrentGeneration()
 
     override fun bumpNativeImeGenerationHint(): Long = engine.bumpNativeImeGenerationHint()
@@ -375,6 +365,12 @@ internal class RimeEnginePortAdapter(
     ): NativeImeSnapshot? = engine.nativeImeRescoreIfCurrent(expectedGeneration, offset, limit)
 
     override suspend fun nativeImePredictNext(maxResults: Int): List<String> = engine.nativeImePredictNext(maxResults)
+
+    override suspend fun nativeImeVoiceChoices(
+        text: String,
+        start: Int,
+        end: Int,
+    ): List<VoiceReplacement> = engine.nativeImeVoiceChoices(text, start, end)
 
     override fun close() = engine.close()
 }

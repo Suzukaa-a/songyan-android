@@ -1,9 +1,10 @@
 // Original Songyan implementation; GPL-3.0-only (see repository LICENSE).
-// Unified zero-copy IImeLexicon interface (Phase 1: RimeTableLexicon over
-// deployed songyan-pinyin tables/userdb/OpenCC; Phase 2: drop-in mmap .sydict).
+// The dictionary interface, with RimeTableLexicon reading the deployed tables, the user
+// dictionary and OpenCC.
 #ifndef SONGYAN_IME_LEXICON_H_
 #define SONGYAN_IME_LEXICON_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -17,11 +18,27 @@
 
 namespace songyan::ime {
 
+struct SyllableLattice;
+
+struct ImeGeneration {
+  const std::atomic<uint64_t>& current;
+  uint64_t expected;
+  bool stale() const { return current.load(std::memory_order_acquire) != expected; }
+};
+
+inline constexpr size_t kShortPhraseScanLimit = 48;
+
 struct LexiconEntry {
   std::string text;
   float log_prob = -10.0f;
   bool is_user_word = false;
   uint32_t commit_count = 0;
+};
+
+// A prism lookup covers many readings. Keep the selected reading with the
+// word so that a shortcut and its full spelling share one learning record.
+struct AbbrevPhrase : LexiconEntry {
+  std::vector<uint16_t> syllable_ids;
 };
 
 struct EnglishEntry {
@@ -31,10 +48,71 @@ struct EnglishEntry {
   bool exact_match = false;
 };
 
+// Below sentence length, the keyboard can offer an indexed word without
+// fitting a sentence or touching cold grammar pages on every keystroke.
+inline constexpr size_t kMinSentenceSpellingKeys = 7;
+
+// Add at most two exact readings. Reserve four more T9 spelling slots only
+// when the entire grammar beam favours a repair over literal readings.
+inline constexpr size_t kMinExactSentenceKeys = 20;
+inline constexpr size_t kSpellingChoices = 8;
+inline constexpr size_t kExactChoices = 2;
+inline constexpr size_t kFuzzyChoices = 3;
+inline constexpr size_t kT9RepairChoices = 4;
+
+enum class SpellingSearch { kWord, kSentence, kInitials, kSentenceWithExact, kKeypadTerm };
+
+struct SpellingMatch {
+  std::string text;
+  std::vector<uint16_t> ids;
+  float logp = 0;
+  float edit = 0;
+  float lexical_logp = 0;
+  size_t tail_offset = 0;  // Byte offset of the last dictionary entry.
+  double grammar_sum = 0;  // Before blending with dictionary weights or charging for edits.
+  uint64_t text_hash = 0;  // Set on the search's partial sentences only.
+  float score() const { return logp - 6.f * edit; }
+};
+
+inline constexpr size_t kMaxReviewSyllables = 64;
+
+struct SentenceAlternative {
+  std::string text;
+  std::vector<uint16_t> ids;
+  bool single;
+  float grammar_delta;
+  float priority;
+};
+
+// UTF-16 offsets within the draft window supplied by the caller.
+struct VoiceChoice {
+  int32_t start;
+  int32_t end;
+  std::string replacement;
+  std::string label;
+};
+
 // Abstract lexicon backing all 4 Songyan input modes (Mandarin + Jyutping + EN/CSW).
 class IImeLexicon {
  public:
   virtual ~IImeLexicon() = default;
+
+  virtual std::vector<VoiceChoice> VoiceChoices(std::string_view, int32_t, int32_t, int32_t) {
+    return {};
+  }
+
+  virtual std::vector<SentenceAlternative> SentenceAlternatives(
+      std::string_view, const std::string&, const std::vector<uint16_t>&,
+      const std::vector<float>&, const ImeGeneration&) const {
+    return {};
+  }
+
+  // Older schemes have no syllable index and continue using the original lattice.
+  virtual std::vector<SpellingMatch> LookupSpellings(std::string_view, const std::string&,
+                                                     const ImeGeneration&, SpellingSearch,
+                                                     const SyllableLattice* = nullptr) const {
+    return {};
+  }
 
   // Looks up multi-syllable words (len >= 1) in the active primary dictionary.
   virtual void LookupWords(InputMode mode,
@@ -64,9 +142,11 @@ class IImeLexicon {
   virtual void LookupAbbrevPhrases(InputMode mode,
                                    std::string_view raw_code,
                                    size_t max_results,
-                                   std::vector<LexiconEntry>& out) const {
+                                   bool include_user_words,
+                                   std::vector<AbbrevPhrase>& out) const {
     (void)mode;
     (void)raw_code;
+    (void)include_user_words;
     (void)max_results;
     out.clear();
   }
@@ -80,8 +160,7 @@ class IImeLexicon {
                              std::vector<EnglishEntry>& out) const = 0;
 
   // Returns bigram log-probability boost for `prev_word -> cur_word` (0 if none).
-  virtual float LookupBigram(std::string_view prev_word,
-                             std::string_view cur_word) const = 0;
+  virtual float LookupBigram(std::string_view, std::string_view) const { return 0.f; }
 
   // Records a committed phrase into user learning (strictly NO-OP if privacy_guard).
   virtual void RecordCommit(InputMode mode,
@@ -123,6 +202,10 @@ class IImeLexicon {
 
   // Refreshes live session options (OpenCC script & emoji toggles) without clearing state.
   virtual void RefreshSessionOptions(uintptr_t rime_session_id) { (void)rime_session_id; }
+
+  // The regular lookup resolves these whole readings and scores their words.
+  virtual std::vector<std::vector<uint16_t>> LookupLongReadings(
+      const SyllableLattice&, size_t, size_t, bool) const { return {}; }
 };
 
 // Fast in-memory lexicon for host unit tests, CI benchmarks, and standalone tools.
@@ -228,16 +311,20 @@ bool ReadRimeSessionOptions(uintptr_t rime_session_id,
                             InputMode mode,
                             RimeSessionBindingInfo* out_info);
 
+// Resolve the live layout before borrowing the composer's dictionary.
+std::shared_ptr<IImeLexicon> ResolveVoiceLexicon(uintptr_t rime_session_id,
+                                                  const std::shared_ptr<IImeLexicon>& bound,
+                                                  std::string_view bound_schema);
+
 // Phase 1/2 zero-copy adapter over a live rime::Session (`rime::Service::instance()
 // .GetSession(rime_session_id)`): binds primary `rime::Dictionary` tables,
-// `rime::UserDictionary`, `songyan_en` dictionary, OpenCC converter, and optional
-// `.sygr` grammar model. Returns nullptr (fail closed) if the active schema is not
-// a Songyan recipe schema or fails to load its primary table.
+// `rime::UserDictionary`, `songyan_en` dictionary and OpenCC converter. The grammar
+// is resolved at lookup time because it may change after binding. Returns nullptr
+// for unsupported schemas or a missing primary table.
 std::shared_ptr<IImeLexicon> CreateRimeTableLexiconForSession(
     uintptr_t rime_session_id,
     bool is_t9_layout,
-    RimeSessionBindingInfo* out_info = nullptr,
-    const void* sygr_model_ptr = nullptr);
+    RimeSessionBindingInfo* out_info = nullptr);
 #endif
 
 }  // namespace songyan::ime

@@ -394,45 +394,6 @@ internal object RimeNative {
         topK: Int,
     ): Array<String?>?
 
-    external fun nativeLmMountPack(path: String): Boolean
-
-    external fun nativeLmUnmountPack(packName: String): Boolean
-
-    external fun nativeLmSetAllowedPacks(packNames: Array<String>?): Boolean
-
-    external fun nativeLmInspectFile(
-        path: String,
-        longs: LongArray,
-    ): Array<String?>?
-
-    const val LM_INSPECT_LONG_COUNT = 11
-
-    fun decodeModelInspect(
-        longs: LongArray,
-        strings: Array<String?>,
-    ): SongyanModelHeaderInfo? {
-        if (longs.size < LM_INSPECT_LONG_COUNT || strings.size < 3) return null
-        val kind = SongyanModelKind.fromMagic(strings[0].orEmpty()) ?: return null
-        val tierOrPack = strings[1].orEmpty().ifEmpty { null }
-        val archHashHex = strings[2].orEmpty().ifEmpty { null }
-        return SongyanModelHeaderInfo(
-            kind = kind,
-            formatVersion = longs[0].toInt(),
-            fileSize = longs[2],
-            declaredFileSize = longs[2],
-            vocabSize = longs[4].toInt(),
-            dModel = longs[5].toInt(),
-            nLayers = longs[6].toInt(),
-            qatBits = longs[9].toInt(),
-            tier = if (kind == SongyanModelKind.V10_PACK) null else tierOrPack,
-            packName = if (kind == SongyanModelKind.V10_PACK) tierOrPack else null,
-            embeddedPacks = emptyList(),
-            archHashHex = archHashHex,
-            capabilities = longs[1].toInt(),
-            estActiveRamBytes = longs[3],
-        )
-    }
-
     // ---- SongyanIME (native C++20 two-stage decoder middleware) ------------
 
     external fun nativeImeBindSession(
@@ -517,6 +478,13 @@ internal object RimeNative {
     external fun nativeImePredictNext(
         session: Long,
         maxResults: Int,
+    ): String?
+
+    external fun nativeImeVoiceChoices(
+        session: Long,
+        text: String,
+        start: Int,
+        end: Int,
     ): String?
 
     const val NATIVE_IME_HEADER_COUNT = 9

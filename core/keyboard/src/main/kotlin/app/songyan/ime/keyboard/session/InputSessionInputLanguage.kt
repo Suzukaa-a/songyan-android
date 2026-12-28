@@ -5,6 +5,9 @@ import app.songyan.ime.keyboard.engine.EngineOptionState
 import app.songyan.ime.keyboard.engine.InputLanguageProfile
 import app.songyan.ime.keyboard.engine.InputLanguageResolver
 
+/** The source alphabet already read for the input language, without another engine call on a key press. */
+val InputSession.sourceAlphabet: String get() = alphabetCache[selectedSchemaID].orEmpty()
+
 /**
  * Keeps [InputSession.inputLanguage] current without putting schema reads on the key path.
  *

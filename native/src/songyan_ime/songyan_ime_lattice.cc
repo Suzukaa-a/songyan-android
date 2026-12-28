@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 
 namespace songyan::ime {
@@ -415,45 +416,81 @@ void RecomputeReachability(SyllableLattice& lat, std::string_view raw_input) {
   }
 }
 
-// Helper for fuzzy-swapping Double Pinyin keys when an intermediate fuzzy
-// syllable does not exist canonically (e.g. f/h -> `ho` wanting `fo`).
-std::vector<std::pair<char, char>> FuzzyDoublePinyinKeyVariants(
-    char k0, char k1, DoublePinyinLayout layout, uint32_t fuzzy_flags) {
-  std::vector<std::pair<char, char>> out;
-  out.push_back({k0, k1});
-  if (fuzzy_flags == kFuzzyNone) return out;
-
-  std::vector<std::pair<char, char>> init_pairs;
-  if (layout == DoublePinyinLayout::kAbc) {
-    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'a', 'z'});
-    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'e', 'c'});
-    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'v', 's'});
-  } else if (layout == DoublePinyinLayout::kZiguang) {
-    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'u', 'z'});
-    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'a', 'c'});
-    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'i', 's'});
-  } else {
-    if (fuzzy_flags & kFuzzyZhZ) init_pairs.push_back({'v', 'z'});
-    if (fuzzy_flags & kFuzzyChC) init_pairs.push_back({'i', 'c'});
-    if (fuzzy_flags & kFuzzyShS) init_pairs.push_back({'u', 's'});
-  }
-  if (fuzzy_flags & kFuzzyNL) init_pairs.push_back({'n', 'l'});
-  if (fuzzy_flags & kFuzzyRL) init_pairs.push_back({'r', 'l'});
-  if (fuzzy_flags & kFuzzyFH) init_pairs.push_back({'f', 'h'});
-
-  std::vector<char> k0_alts = {k0};
-  for (const auto& p : init_pairs) {
-    if (k0 == p.first) k0_alts.push_back(p.second);
-    else if (k0 == p.second) k0_alts.push_back(p.first);
-  }
-  for (char a : k0_alts) {
-    if (a == k0) continue;
-    out.push_back({a, k1});
-  }
-  return out;
-}
+// Derive what the user may type from each dictionary reading. The reverse
+// direction loses nonstandard syllables such as "zuang" for "zhuang".
+using FuzzyIndex = std::unordered_map<std::string, std::vector<FuzzyReading>>;
 
 }  // namespace
+
+const std::vector<FuzzyReading>& LookupFuzzyReadings(
+    const std::string& code, InputMode mode, DoublePinyinLayout layout) {
+  constexpr size_t kFull = DoublePinyinAutomaton::kLayoutCount;
+  constexpr size_t kT9 = kFull + 1;
+  const size_t slot = mode == InputMode::kT9NineKey ? kT9
+                      : mode == InputMode::kPinyin26 ? kFull
+                      : static_cast<size_t>(layout);
+  static std::array<std::once_flag, kT9 + 1> once;
+  static std::array<FuzzyIndex, kT9 + 1> indexes;
+  auto& index = indexes[slot];
+  std::call_once(once[slot], [&] {
+    struct Pair {
+      std::string_view a, b;
+      uint32_t flags;
+      std::string_view Other(std::string_view value) const {
+        return a == value ? b : (b == value ? a : std::string_view{});
+      }
+    };
+    constexpr Pair initials[] = {{"zh", "z", kFuzzyZhZ}, {"ch", "c", kFuzzyChC},
+                                 {"sh", "s", kFuzzyShS}, {"n", "l", kFuzzyNL},
+                                 {"r", "l", kFuzzyRL}, {"f", "h", kFuzzyFH}};
+    constexpr Pair finals[] = {{"an", "ang", kFuzzyAnAng}, {"en", "eng", kFuzzyEnEng},
+                               {"in", "ing", kFuzzyInIng}, {"ian", "iang", kFuzzyIanIang},
+                               {"uan", "uang", kFuzzyUanUang}};
+    for (uint16_t id = 0; id < kMandarinSyllableCount; ++id) {
+      const auto& syllable = kMandarinSyllables[id];
+      const std::string_view canonical(syllable.spelling);
+      if (mode == InputMode::kT9NineKey && IsMandarinRailJunk(canonical)) continue;
+      const auto initial = canonical.substr(0, syllable.initial_len);
+      const auto final = canonical.substr(syllable.initial_len);
+      auto add = [&](std::string spelling, uint32_t flags) {
+        if (mode == InputMode::kDoublePinyin) {
+          std::string alt;
+          const auto code = EncodeDoublePinyin(spelling, layout, &alt);
+          if (!code.empty()) index[code].push_back({spelling, id, flags});
+          if (!alt.empty()) index[alt].push_back({spelling, id, flags});
+        } else if (mode == InputMode::kT9NineKey) {
+          index[LettersToT9Digits(spelling)].push_back({spelling, id, flags});
+        } else {
+          index[spelling].push_back({spelling, id, flags});
+          if (spelling == "lve" || spelling == "nve") {
+            spelling[1] = 'u';
+          } else if (spelling.size() >= 2 && spelling[1] == 'u' &&
+                     std::string_view("jqxy").find(spelling[0]) != std::string_view::npos) {
+            spelling[1] = 'v';
+          } else {
+            return;
+          }
+          index[spelling].push_back({spelling, id, flags});
+        }
+      };
+      auto add_finals = [&](std::string_view onset, uint32_t flags) {
+        if (flags) add(std::string(onset).append(final), flags);
+        for (const auto& pair : finals) {
+          const auto alt = pair.Other(final);
+          if (!alt.empty()) add(std::string(onset).append(alt), flags | pair.flags);
+        }
+      };
+      add_finals(initial, kFuzzyNone);
+      for (const auto& pair : initials) {
+        const auto alt = pair.Other(initial);
+        if (!alt.empty()) add_finals(alt, pair.flags);
+      }
+    }
+  });
+  static const std::vector<FuzzyReading> empty;
+  const auto it = index.find(code);
+  return it == index.end() ? empty : it->second;
+}
 
 bool IsModeInputKey(char ch, InputMode mode, DoublePinyinLayout dp_layout) {
   if (ch == '\'') return true;
@@ -524,8 +561,20 @@ SyllableLattice BuildSyllableLattice(
     return false;
   };
 
-  std::vector<FuzzySyllableMatch> fuzzy_buf;
-  fuzzy_buf.reserve(8);
+  const bool fuzzy = opts.fuzzy_flags && !IsJyutpingMode(opts.mode);
+  auto add_fuzzy = [&](size_t start, size_t length) {
+    for (const auto& reading : LookupFuzzyReadings(lower.substr(start, length), opts.mode,
+                                                    opts.dp_layout)) {
+      if ((reading.flags & opts.fuzzy_flags) != reading.flags) continue;
+      LatticeEdge edge;
+      edge.start = static_cast<uint16_t>(start);
+      edge.end = static_cast<uint16_t>(start + length);
+      edge.syllable_id = reading.id;
+      edge.is_fuzzy = true;
+      edge.penalty = kPenaltyFuzzy;
+      AddLatticeEdge(lat.edges[start], edge);
+    }
+  };
 
   const size_t n = lat.length;
 
@@ -539,7 +588,9 @@ SyllableLattice BuildSyllableLattice(
       const size_t max_len = std::min(kMaxSyllableKeys, n - i);
       for (size_t len = 1; len <= max_len; ++len) {
         if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+        if (fuzzy) add_fuzzy(i, len);
         const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+        if (!node && fuzzy) continue;
         if (!node) break;
 
         for (uint16_t id : node->exact_ids) {
@@ -548,17 +599,13 @@ SyllableLattice BuildSyllableLattice(
           // Demote 1-digit `o` inside multi-digit strings so it doesn't fragment `ni/mi/wo`.
           const float single_vowel_pen =
               (len == 1 && n > 1 && (sp == "o" || sp == "e")) ? 1.40f : 0.0f;
-          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
-          for (const auto& fm : fuzzy_buf) {
-            LatticeEdge e;
-            e.start = static_cast<uint16_t>(i);
-            e.end = static_cast<uint16_t>(i + len);
-            e.syllable_id = fm.syllable_id;
-            e.is_exact = !fm.is_fuzzy;
-            e.is_fuzzy = fm.is_fuzzy;
-            e.penalty = (fm.is_fuzzy ? kPenaltyFuzzy : 0.0f) + single_vowel_pen;
-            AddLatticeEdge(lat.edges[i], e);
-          }
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + len);
+          e.syllable_id = id;
+          e.is_exact = true;
+          e.penalty = single_vowel_pen;
+          AddLatticeEdge(lat.edges[i], e);
         }
         // Trailing prefix completion at the live end of input (e.g. `9674` -> `74` has
         // exact `qi/ri/si` AND prefix `shi/shuo/shen/sheng` so `我是` wins!). Do NOT emit
@@ -692,35 +739,14 @@ SyllableLattice BuildSyllableLattice(
       if (i + 2 <= n && !span_touches_lock(i, i + 2) && !span_has_sep(i, i + 2)) {
         const auto& base_ids = dp.LookupPair(opts.dp_layout, lower[i], lower[i + 1]);
         for (uint16_t id : base_ids) {
-          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
-          for (const auto& fm : fuzzy_buf) {
-            LatticeEdge e;
-            e.start = static_cast<uint16_t>(i);
-            e.end = static_cast<uint16_t>(i + 2);
-            e.syllable_id = fm.syllable_id;
-            e.is_exact = !fm.is_fuzzy;
-            e.is_fuzzy = fm.is_fuzzy;
-            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
-            AddLatticeEdge(lat.edges[i], e);
-          }
+          LatticeEdge e;
+          e.start = static_cast<uint16_t>(i);
+          e.end = static_cast<uint16_t>(i + 2);
+          e.syllable_id = id;
+          e.is_exact = true;
+          AddLatticeEdge(lat.edges[i], e);
         }
-        // Handle fuzzy initial pairs where base pair has no canonical syllable (e.g. ho->fo).
-        if (opts.fuzzy_flags != kFuzzyNone && base_ids.empty()) {
-          const auto alts = FuzzyDoublePinyinKeyVariants(
-              lower[i], lower[i + 1], opts.dp_layout, opts.fuzzy_flags);
-          for (size_t ai = 1; ai < alts.size(); ++ai) {
-            const auto& alt_ids = dp.LookupPair(opts.dp_layout, alts[ai].first, alts[ai].second);
-            for (uint16_t id : alt_ids) {
-              LatticeEdge e;
-              e.start = static_cast<uint16_t>(i);
-              e.end = static_cast<uint16_t>(i + 2);
-              e.syllable_id = id;
-              e.is_fuzzy = true;
-              e.penalty = kPenaltyFuzzy;
-              AddLatticeEdge(lat.edges[i], e);
-            }
-          }
-        }
+        if (fuzzy) add_fuzzy(i, 2);
       }
       // Trailing odd key (mid-syllable completion at segment end).
       const bool at_seg_end = (i + 1 == n) || (lower[i + 1] == '\'');
@@ -765,7 +791,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSubBase + 0.55f * tc;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -780,7 +805,6 @@ SyllableLattice BuildSyllableLattice(
             e.is_typo = true;
             e.penalty = kPenaltyTypoSwap;
             AddLatticeEdge(lat.edges[i], e);
-            lat.used_typo_edges = true;
           }
         }
       }
@@ -801,31 +825,17 @@ SyllableLattice BuildSyllableLattice(
     const size_t max_len = std::min(kMaxSyllableKeys, n - i);
     for (size_t len = 1; len <= max_len; ++len) {
       if (span_touches_lock(i, i + len) || span_has_sep(i, i + len)) break;
+      if (fuzzy) add_fuzzy(i, len);
       const auto* node = trie.Walk(std::string_view(lower.data() + i, len));
+      if (!node && fuzzy) continue;
       if (!node) break;
-
       for (uint16_t id : node->exact_ids) {
-        if (!is_jp) {
-          ExpandMandarinFuzzy(id, opts.fuzzy_flags, fuzzy_buf);
-          for (const auto& fm : fuzzy_buf) {
-            LatticeEdge e;
-            e.start = static_cast<uint16_t>(i);
-            e.end = static_cast<uint16_t>(i + len);
-            e.syllable_id = fm.syllable_id;
-            e.is_exact = !fm.is_fuzzy;
-            e.is_fuzzy = fm.is_fuzzy;
-            e.penalty = fm.is_fuzzy ? kPenaltyFuzzy : 0.0f;
-            AddLatticeEdge(lat.edges[i], e);
-          }
-        } else {
-          LatticeEdge e;
-          e.start = static_cast<uint16_t>(i);
-          e.end = static_cast<uint16_t>(i + len);
-          e.syllable_id = id;
-          e.is_exact = true;
-          e.penalty = 0.0f;
-          AddLatticeEdge(lat.edges[i], e);
-        }
+        LatticeEdge e;
+        e.start = static_cast<uint16_t>(i);
+        e.end = static_cast<uint16_t>(i + len);
+        e.syllable_id = id;
+        e.is_exact = true;
+        AddLatticeEdge(lat.edges[i], e);
       }
 
       if (is_jp && opts.enable_jyutping_forgiving) {
@@ -913,7 +923,6 @@ SyllableLattice BuildSyllableLattice(
           ce.is_typo = true;
           ce.penalty = kPenaltyTypoDoubleTap;
           AddLatticeEdge(lat.edges[s], ce);
-          lat.used_typo_edges = true;
         }
       }
     }
@@ -1020,7 +1029,6 @@ SyllableLattice BuildSyllableLattice(
           e.is_typo = true;
           e.penalty = 0.65f;  // Strong targeted transposition fix.
           AddLatticeEdge(lat.edges[n - 4], e);
-          lat.used_typo_edges = true;
         }
       }
     }
@@ -1198,7 +1206,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = del_pen;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1224,7 +1231,6 @@ SyllableLattice BuildSyllableLattice(
                 e.is_typo = true;
                 e.penalty = (len == 1) ? 2.25f : 1.85f;
                 AddLatticeEdge(lat.edges[i], e);
-                lat.used_typo_edges = true;
               }
             }
           }
@@ -1268,7 +1274,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSwap;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1296,7 +1301,6 @@ SyllableLattice BuildSyllableLattice(
               e.is_typo = true;
               e.penalty = kPenaltyTypoSubBase + 0.55f * tc + exact_overwrite_pen;
               AddLatticeEdge(lat.edges[i], e);
-              lat.used_typo_edges = true;
             }
           }
         }
@@ -1339,30 +1343,42 @@ std::vector<RailOption> ComputeRailOptions(
     const SyllableLattice& lattice,
     size_t boundary_pos,
     size_t max_options,
-    uint16_t top1_syllable_id) {
+    uint16_t top1_syllable_id,
+    size_t shown_end) {
   std::vector<RailOption> out;
   if (boundary_pos >= lattice.length) return out;
   const auto& bucket = lattice.edges[boundary_pos];
   out.reserve(bucket.size());
 
   const bool single_trailing_key = (boundary_pos + 1 == lattice.length);
-  const bool use_strict =
-      (boundary_pos < lattice.strict_can_reach_end.size()) &&
-      lattice.strict_can_reach_end[boundary_pos];
-
-  // Detect whether any multi-key exact syllable exists at this boundary so 1-digit `o`/`e`
-  // don't clutter 9-key rails for normal words like `64426` (`ni`/`mi`).
+  const bool nine_key = lattice.mode == InputMode::kT9NineKey;
+  // Only hide a single vowel or initial if a longer alternative can
+  // actually complete the rest of the input. A typo can leave just one path.
+  const auto& reachable = lattice.strict_can_reach_end[boundary_pos]
+                              ? lattice.strict_can_reach_end
+                              : lattice.can_reach_end;
+  auto selectable = [&](const LatticeEdge& e) {
+    // Reachability at a separator already includes the following segment.
+    // A mixed candidate can complete the suffix via the English dictionary.
+    // The pinyin-only reachability table cannot see that continuation.
+    const bool displayed = nine_key && e.is_exact && e.syllable_id == top1_syllable_id;
+    return !e.is_typo && (displayed || !reachable[boundary_pos] || reachable[e.end]);
+  };
+  bool only_initials = nine_key;
   bool has_multi_exact = false;
-  for (const auto& e : bucket) {
-    if (e.is_exact && (e.end - e.start) >= 2) {
-      has_multi_exact = true;
-      break;
+  if (nine_key) {
+    for (const auto& e : bucket) {
+      if (!selectable(e) || e.is_abbrev) continue;
+      only_initials = false;
+      if (e.is_exact && e.end - e.start >= 2) {
+        has_multi_exact = true;
+        break;
+      }
     }
   }
-
   for (const auto& e : bucket) {
-    if (e.is_typo) continue;
-    if (e.is_abbrev && !single_trailing_key) continue;
+    if (!selectable(e)) continue;
+    if (e.is_abbrev && !single_trailing_key && !only_initials) continue;
     const std::string_view sp = SyllableSpelling(lattice.mode, e.syllable_id);
     if (!IsJyutpingMode(lattice.mode)) {
       if (IsMandarinRailJunk(sp)) continue;
@@ -1371,16 +1387,6 @@ std::vector<RailOption> ComputeRailOptions(
         continue;
       }
     }
-    // Prefer edges that strictly reach the end of input (without mid-word 1-digit abbrev);
-    // fall back to general reachability when no strict parse exists.
-    size_t next_pos = e.end;
-    while (next_pos < lattice.length && lattice.separator_after[next_pos]) ++next_pos;
-    if (use_strict) {
-      if (next_pos > lattice.length || !lattice.strict_can_reach_end[next_pos]) continue;
-    } else if (lattice.can_reach_end[boundary_pos]) {
-      if (next_pos > lattice.length || !lattice.can_reach_end[next_pos]) continue;
-    }
-
     RailOption opt;
     opt.syllable_id = e.syllable_id;
     opt.spelling = std::string(sp);
@@ -1398,10 +1404,14 @@ std::vector<RailOption> ComputeRailOptions(
   //   3. Longer covering span FIRST for exact/fuzzy matches (e.g. `zhong` 0..5 before `yi` 0..2,
   //      `zheng` 3..8 before `yi` 3..5, `hen/gen` 0..3 before `ge/he` 0..2, `chi` 0..3 before `bi`).
   //   4. Corpus frequency (`common_rank`).
-  std::sort(out.begin(), out.end(), [top1_syllable_id](const RailOption& a, const RailOption& b) {
+  std::sort(out.begin(), out.end(), [top1_syllable_id, shown_end](const RailOption& a, const RailOption& b) {
     const bool a_top = (top1_syllable_id != kInvalidSyllableId && a.syllable_id == top1_syllable_id);
     const bool b_top = (top1_syllable_id != kInvalidSyllableId && b.syllable_id == top1_syllable_id);
     if (a_top != b_top) return a_top > b_top;
+    // When ren is displayed as reng, its last key belongs to this selection.
+    const bool shown_a = a.is_fuzzy && a.span_end == shown_end;
+    const bool shown_b = b.is_fuzzy && b.span_end == shown_end;
+    if (a_top && shown_a != shown_b) return shown_a;
     if (a.is_exact != b.is_exact) return a.is_exact > b.is_exact;
     if (a.is_fuzzy != b.is_fuzzy) return a.is_fuzzy < b.is_fuzzy;
     const uint16_t a_span = static_cast<uint16_t>(a.span_end - a.span_start);

@@ -17,6 +17,7 @@ object SongyanPinyinScheme {
     const val PRIMARY_SCHEMA_FILE = "songyan_pinyin.schema.yaml"
     const val MANIFEST_FILE = "manifest.yaml"
     const val SETTINGS_FILE_NAME = "songyan_app_settings.yaml"
+    const val SPELLING_INDEX = "dicts/songyan_spelling.syki"
     const val CONTRACT_VERSION = 1
 
     /** Latest Songyan Pinyin scheme package version expected by this app release. */
@@ -188,14 +189,6 @@ object SongyanPinyinPatchContract {
     const val SONGYAN_LM_30M_BYTES = 18_000_000L
     const val SONGYAN_LM_50M_BYTES = 29_000_000L
 
-    /** Legacy v9 managed language model filenames kept so future v10 upgrades still reclaim them. */
-    val LEGACY_V9_NEURAL_FILES: Set<String> =
-        setOf(
-            SONGYAN_LM_18M_FILE,
-            SONGYAN_LM_30M_FILE,
-            SONGYAN_LM_50M_FILE,
-        )
-
     /** Canonical grammar filenames managed automatically by `songyan-pinyin` performance tiers. */
     val MANAGED_GRAMMAR_FILES: Set<String>
         get() =
@@ -206,33 +199,19 @@ object SongyanPinyinPatchContract {
                     .map { it.fileName.lowercase() } + SONGYAN_GRAM_12M_FILE.lowercase()
             ).toSet()
 
-    /** Canonical language model filenames managed automatically by `songyan-pinyin` (including legacy v9). */
+    /** Canonical language model filenames managed automatically by `songyan-pinyin`. */
     val MANAGED_NEURAL_FILES: Set<String>
         get() =
             (
                 SongyanPinyinSettings.PerformanceTier.entries
                     .flatMap { it.requiredFiles() }
                     .filter { it.kind == SongyanPinyinSettings.ModelFileKind.LANGUAGE_MODEL }
-                    .map { it.fileName.lowercase() } + LEGACY_V9_NEURAL_FILES.map { it.lowercase() }
+                    .map { it.fileName.lowercase() }
             ).toSet()
-
-    /** Canonical modular language pack filenames managed automatically by `songyan-pinyin`. */
-    val MANAGED_PACK_FILES: Set<String>
-        get() =
-            SongyanPinyinSettings.PerformanceTier.entries
-                .flatMap { it.requiredFiles() }
-                .filter { it.kind == SongyanPinyinSettings.ModelFileKind.LANGUAGE_PACK }
-                .map { it.fileName.lowercase() }
-                .toSet()
 
     fun isManagedGrammarFileName(fileName: String): Boolean = fileName.lowercase() in MANAGED_GRAMMAR_FILES
 
     fun isManagedNeuralFileName(fileName: String): Boolean = fileName.lowercase() in MANAGED_NEURAL_FILES
-
-    fun isManagedPackFileName(fileName: String): Boolean = fileName.lowercase() in MANAGED_PACK_FILES
-
-    fun isLegacyV9NeuralFileName(fileName: String): Boolean =
-        fileName.lowercase() in LEGACY_V9_NEURAL_FILES.map { it.lowercase() }
 }
 
 /**
@@ -260,7 +239,6 @@ data class SongyanPinyinSettings(
     enum class ModelFileKind {
         GRAMMAR,
         LANGUAGE_MODEL,
-        LANGUAGE_PACK,
     }
 
     /** One downloadable model artifact required by a [PerformanceTier]. */
@@ -272,7 +250,6 @@ data class SongyanPinyinSettings(
     ) {
         val isGrammar: Boolean get() = kind == ModelFileKind.GRAMMAR
         val isLanguageModel: Boolean get() = kind == ModelFileKind.LANGUAGE_MODEL
-        val isLanguagePack: Boolean get() = kind == ModelFileKind.LANGUAGE_PACK
     }
 
     /**
@@ -289,7 +266,6 @@ data class SongyanPinyinSettings(
         val neuralApproxBytes: Long,
         val tier3Enabled: Boolean,
         val tier3OnDemand: Boolean,
-        val languagePacks: List<Pair<String, Long>> = emptyList(),
     ) {
         @SerialName("off")
         OFF(
@@ -340,7 +316,7 @@ data class SongyanPinyinSettings(
 
         val sliderIndex: Int get() = ordinal
 
-        /** Required model artifacts in download order (grammar, language model, then language packs). */
+        /** Required model artifacts in download order (grammar, then language model). */
         fun requiredFiles(): List<ModelFileSpec> =
             buildList {
                 grammarFileName?.let { name ->
@@ -363,69 +339,37 @@ data class SongyanPinyinSettings(
                         ),
                     )
                 }
-                for ((packName, approxBytes) in languagePacks) {
-                    add(
-                        ModelFileSpec(
-                            fileName = packName,
-                            url = SongyanPinyinPatchContract.MODEL_BASE_URL + packName,
-                            approxBytes = approxBytes,
-                            kind = ModelFileKind.LANGUAGE_PACK,
-                        ),
-                    )
-                }
             }
 
         /** Required files that are not yet present in the local model store. */
         fun missingFiles(
             installedGrammarNames: Collection<String>,
             installedNeuralNames: Collection<String>,
-            installedPackNames: Collection<String> = emptySet(),
         ): List<ModelFileSpec> {
             val grammarLower = installedGrammarNames.map { it.lowercase() }.toSet()
             val neuralLower = installedNeuralNames.map { it.lowercase() }.toSet()
-            val packLower = installedPackNames.map { it.lowercase() }.toSet()
             return requiredFiles().filter { spec ->
                 val target = spec.fileName.lowercase()
                 when (spec.kind) {
                     ModelFileKind.GRAMMAR -> target !in grammarLower
                     ModelFileKind.LANGUAGE_MODEL -> target !in neuralLower
-                    ModelFileKind.LANGUAGE_PACK -> target !in packLower
                 }
             }
         }
 
-        /**
-         * True when a non-OFF tier is still running a superseded managed file (such as legacy v9
-         * `.sylm` after a tier moves to v10 `.sybase`) or lacks any required artifact.
-         */
         fun hasManagedUpgradePending(
             activeNeuralFileName: String?,
             installedGrammarNames: Collection<String>,
             installedNeuralNames: Collection<String>,
-            installedPackNames: Collection<String> = emptySet(),
-            targetFiles: List<ModelFileSpec> = requiredFiles(),
         ): Boolean {
             if (this == OFF) return false
-            val targetNeural =
-                targetFiles.firstOrNull { it.kind == ModelFileKind.LANGUAGE_MODEL }?.fileName
-            if (targetNeural != null &&
-                activeNeuralFileName != null &&
-                !activeNeuralFileName.equals(targetNeural, ignoreCase = true) &&
-                SongyanPinyinPatchContract.isManagedNeuralFileName(activeNeuralFileName)
+            if (activeNeuralFileName == null) return true
+            if (SongyanPinyinPatchContract.isManagedNeuralFileName(activeNeuralFileName) &&
+                !activeNeuralFileName.equals(neuralFileName, ignoreCase = true)
             ) {
                 return true
             }
-            val grammarLower = installedGrammarNames.map { it.lowercase() }.toSet()
-            val neuralLower = installedNeuralNames.map { it.lowercase() }.toSet()
-            val packLower = installedPackNames.map { it.lowercase() }.toSet()
-            return targetFiles.any { spec ->
-                val target = spec.fileName.lowercase()
-                when (spec.kind) {
-                    ModelFileKind.GRAMMAR -> target !in grammarLower
-                    ModelFileKind.LANGUAGE_MODEL -> target !in neuralLower
-                    ModelFileKind.LANGUAGE_PACK -> target !in packLower
-                }
-            }
+            return missingFiles(installedGrammarNames, installedNeuralNames).isNotEmpty()
         }
 
         companion object {

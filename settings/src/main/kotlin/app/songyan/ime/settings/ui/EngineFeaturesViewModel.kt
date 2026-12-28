@@ -174,8 +174,6 @@ class EngineFeaturesViewModel(
 
     fun deleteNeuralModel(name: String) = launchChange { gateway.deleteNeuralModel(name) }
 
-    fun deleteNeuralPack(name: String) = launchChange { gateway.deleteNeuralPack(name) }
-
     fun setNeuralPrediction(enabled: Boolean) = withSchema { gateway.setNeuralPrediction(it, enabled) }
 
     fun importNeuralModel(uri: Uri) = withSchema { gateway.importNeuralModel(it, uri) }

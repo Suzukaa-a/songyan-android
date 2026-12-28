@@ -37,7 +37,6 @@ data class SongyanPinyinUiState(
     val userOwned: Set<SongyanPinyinSettings.FeatureGroup> = emptySet(),
     val installedGrammarFiles: Set<String> = emptySet(),
     val installedNeuralFiles: Set<String> = emptySet(),
-    val installedPackFiles: Set<String> = emptySet(),
     val downloadedManagedBytes: Long = 0L,
     val upgradePending: Boolean = false,
     val pendingTierDownload: PendingTierDownload? = null,
@@ -112,7 +111,6 @@ class SongyanPinyinViewModel(
                         userOwned = snapshot.userOwned,
                         installedGrammarFiles = snapshot.installedGrammarFiles,
                         installedNeuralFiles = snapshot.installedNeuralFiles,
-                        installedPackFiles = snapshot.installedPackFiles,
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         upgradePending = snapshot.upgradePending,
                         typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
@@ -146,7 +144,6 @@ class SongyanPinyinViewModel(
                         userOwned = snapshot.userOwned,
                         installedGrammarFiles = snapshot.installedGrammarFiles,
                         installedNeuralFiles = snapshot.installedNeuralFiles,
-                        installedPackFiles = snapshot.installedPackFiles,
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         upgradePending = snapshot.upgradePending,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
@@ -189,7 +186,6 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: current.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: emptySet(),
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
-                            installedPackFiles = refreshed?.installedPackFiles ?: emptySet(),
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
                             upgradePending = refreshed?.upgradePending ?: false,
                             savedNotice = true,
@@ -205,7 +201,6 @@ class SongyanPinyinViewModel(
                             draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
@@ -279,7 +274,6 @@ class SongyanPinyinViewModel(
             tier.missingFiles(
                 state.installedGrammarFiles,
                 state.installedNeuralFiles,
-                state.installedPackFiles,
             )
         if (missing.isEmpty()) {
             applyPerformanceTier(tier, downloadsNeeded = false)
@@ -297,7 +291,7 @@ class SongyanPinyinViewModel(
 
     /**
      * Upgrades or repairs the currently active non-OFF tier in place when [SongyanPinyinUiState.upgradePending]
-     * is true (for example, when a newer app release switches the active tier from v9 `.sylm` to v10 `.sybase`).
+     * is true.
      */
     fun requestUpgradeCurrentTier() {
         val state = mutable.value
@@ -308,7 +302,6 @@ class SongyanPinyinViewModel(
             tier.missingFiles(
                 state.installedGrammarFiles,
                 state.installedNeuralFiles,
-                state.installedPackFiles,
             )
         if (missing.isEmpty()) {
             applyPerformanceTier(tier, downloadsNeeded = false)
@@ -342,7 +335,6 @@ class SongyanPinyinViewModel(
             tier.missingFiles(
                 state.installedGrammarFiles,
                 state.installedNeuralFiles,
-                state.installedPackFiles,
             )
         applyPerformanceTier(tier, downloadsNeeded = missing.isNotEmpty())
     }
@@ -383,7 +375,6 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: current.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
@@ -451,7 +442,6 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: current.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
@@ -471,7 +461,6 @@ class SongyanPinyinViewModel(
                             draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            installedPackFiles = refreshed?.installedPackFiles ?: current.installedPackFiles,
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
@@ -555,7 +544,6 @@ class SongyanPinyinViewModel(
                             userOwned = refreshed?.userOwned ?: it.userOwned,
                             installedGrammarFiles = refreshed?.installedGrammarFiles ?: it.installedGrammarFiles,
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
-                            installedPackFiles = refreshed?.installedPackFiles ?: it.installedPackFiles,
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: it.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: it.upgradePending,
                             savedNotice = true,

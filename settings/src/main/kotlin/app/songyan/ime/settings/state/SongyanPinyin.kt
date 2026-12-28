@@ -13,8 +13,6 @@ data class SongyanPinyinSnapshot(
     val installedGrammarFiles: Set<String> = emptySet(),
     /** Canonical file names of locally installed neural language models present on disk. */
     val installedNeuralFiles: Set<String> = emptySet(),
-    /** Canonical file names of locally installed v10 modular language packs present on disk. */
-    val installedPackFiles: Set<String> = emptySet(),
     /** Total bytes occupied on disk by app-managed models for `songyan-pinyin`. */
     val downloadedManagedBytes: Long = 0L,
     /** True when the active non-OFF tier is running a superseded legacy file or lacks required files. */

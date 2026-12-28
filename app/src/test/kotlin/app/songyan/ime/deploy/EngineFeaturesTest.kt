@@ -573,7 +573,7 @@ class EngineFeaturesTest {
             val spSchema = schemaText.replace("schema_id: $id", "schema_id: songyan_pinyin")
             File(dirs.source, "songyan_pinyin.schema.yaml").writeText(spSchema)
             File(engine.compiledDir, "songyan_pinyin.schema.yaml").writeText(spSchema)
-            val model = EngineFeatureSettings.StoredFile(name = "songyan-lm-v10.sybase", size = 1024, sha256 = "abc")
+            val model = EngineFeatureSettings.StoredFile(name = "songyan-lm-18m.sylm", size = 1024, sha256 = "abc")
             val settings =
                 EngineFeatureSettings(
                     typoCorrection = false,

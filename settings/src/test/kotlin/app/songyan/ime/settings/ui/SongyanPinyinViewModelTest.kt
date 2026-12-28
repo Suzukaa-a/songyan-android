@@ -101,7 +101,6 @@ class SongyanPinyinViewModelTest {
                         settings = prev.settings.copy(performanceTier = PerformanceTier.OFF),
                         installedGrammarFiles = emptySet(),
                         installedNeuralFiles = emptySet(),
-                        installedPackFiles = emptySet(),
                         downloadedManagedBytes = 0L,
                     )
             }

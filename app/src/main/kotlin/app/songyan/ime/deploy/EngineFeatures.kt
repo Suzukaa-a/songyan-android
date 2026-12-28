@@ -193,7 +193,7 @@ internal class EngineFeatures(
                     add("        engine/filters/@after last: songyan_lm_filter")
                     if (isSongyanPinyinPackage && SongyanPinyinScheme.isKnownSchema(id)) {
                         val tier = settings.songyanPinyin.performanceTier
-                        // Manual .sybase/.sylm imports leave performanceTier == OFF; enable Tier-3
+                        // Manual .sylm imports leave performanceTier == OFF; enable Tier-3
                         // whenever a neural model is explicitly bound to this schema.
                         val tier3Enabled = tier.tier3Enabled || tier == SongyanPinyinSettings.PerformanceTier.OFF
                         add("        songyan_lm/tier3: $tier3Enabled")

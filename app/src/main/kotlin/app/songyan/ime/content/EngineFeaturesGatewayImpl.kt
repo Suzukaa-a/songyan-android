@@ -16,7 +16,6 @@ import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
-import app.songyan.ime.rime.SongyanModelKind
 import app.songyan.ime.rime.SongyanModelValidator
 import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
@@ -95,7 +94,6 @@ internal class EngineFeaturesGatewayImpl(
                         else -> choice.model?.let { GrammarSelection.Model(it) } ?: GrammarSelection.Off
                     },
                 neuralModels = settings.neuralModels.map(::info),
-                neuralPacks = settings.neuralPacks.map(::info),
                 neuralModel = settings.neural[schemaId]?.model,
                 neuralPrediction = settings.neural[schemaId]?.prediction ?: true,
             )
@@ -281,20 +279,6 @@ internal class EngineFeaturesGatewayImpl(
             if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
         }
 
-    override suspend fun deleteNeuralPack(name: String): FeatureChangeResult =
-        deleteModel(
-            inUse = { settings ->
-                settings.neural.values.any { it.model?.endsWith(".sybase", ignoreCase = true) == true }
-            },
-            update = { settings ->
-                settings.copy(
-                    neuralPacks = settings.neuralPacks.filter { it.name != name },
-                )
-            },
-        ).also { result ->
-            if (result is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
-        }
-
     /** A model no input method uses only leaves the store; one in use takes a deployment without it. */
     private suspend fun deleteModel(
         inUse: (EngineFeatureSettings) -> Boolean,
@@ -310,7 +294,13 @@ internal class EngineFeaturesGatewayImpl(
     ): FeatureChangeResult =
         storeNeural(
             schemaId,
-            importFile(uriSource(uri), displayName(uri), storage.neuralModelsDir, ::neuralName, NEURAL),
+            importFile(
+                uriSource(uri),
+                displayName(uri),
+                storage.neuralModelsDir,
+                { sha, _ -> neuralFileName(sha) },
+                NEURAL,
+            ),
         )
 
     override suspend fun importNeuralModelFromUrl(
@@ -318,7 +308,10 @@ internal class EngineFeaturesGatewayImpl(
         url: String,
         progress: (TransferProgress) -> Unit,
     ): FeatureChangeResult =
-        storeNeural(schemaId, downloaded(url, storage.neuralModelsDir, ::neuralName, NEURAL, progress))
+        storeNeural(
+            schemaId,
+            downloaded(url, storage.neuralModelsDir, { sha, _ -> neuralFileName(sha) }, NEURAL, progress),
+        )
 
     override fun cancelRunning() = client.cancelCurrent()
 
@@ -366,28 +359,16 @@ internal class EngineFeaturesGatewayImpl(
         when (imported) {
             is Imported.Refused -> imported.result
             is Imported.Stored ->
-                if (imported.file.name.endsWith(".sypack")) {
-                    deleteModel(
-                        inUse = { settings ->
-                            settings.neural.values.any { it.model?.endsWith(".sybase", ignoreCase = true) == true }
-                        },
-                        update = { settings ->
-                            val packs = settings.neuralPacks.filter { it.name != imported.file.name } + imported.file
-                            settings.copy(neuralPacks = packs)
-                        },
-                    )
-                } else {
-                    change { settings ->
-                        val models = settings.neuralModels.filter { it.name != imported.file.name } + imported.file
-                        val map = settings.neural.toMutableMap()
-                        val prev = map[schemaId]
-                        map[schemaId] =
-                            EngineFeatureSettings.NeuralChoice(
-                                model = imported.file.name,
-                                prediction = prev?.prediction ?: true,
-                            )
-                        settings.copy(neuralModels = models, neural = map)
-                    }
+                change { settings ->
+                    val models = settings.neuralModels.filter { it.name != imported.file.name } + imported.file
+                    val map = settings.neural.toMutableMap()
+                    val prev = map[schemaId]
+                    map[schemaId] =
+                        EngineFeatureSettings.NeuralChoice(
+                            model = imported.file.name,
+                            prediction = prev?.prediction ?: true,
+                        )
+                    settings.copy(neuralModels = models, neural = map)
                 }
         }
 
@@ -595,11 +576,6 @@ internal class EngineFeaturesGatewayImpl(
         file: File,
     ): String = grammarFileName(sha, file)
 
-    private fun neuralName(
-        sha: String,
-        file: File,
-    ) = neuralFileName(sha, file)
-
     private suspend fun displayName(uri: Uri): String? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -624,25 +600,6 @@ internal class EngineFeaturesGatewayImpl(
             }
 
         internal fun neuralFileName(sha: String): String = "songyan-lm-" + sha.take(NAME_DIGEST) + ".sylm"
-
-        internal fun neuralFileName(
-            sha: String,
-            file: File,
-        ): String {
-            val info = SongyanModelValidator.inspect(file) ?: return neuralFileName(sha)
-            return when (info.kind) {
-                SongyanModelKind.V10_BASE -> "songyan-lm-" + sha.take(NAME_DIGEST) + ".sybase"
-                SongyanModelKind.V10_PACK -> {
-                    val safePack =
-                        info.packName
-                            .orEmpty()
-                            .filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }
-                            .ifEmpty { "pack" }
-                    "songyan-pack-$safePack-" + sha.take(NAME_DIGEST) + ".sypack"
-                }
-                else -> neuralFileName(sha)
-            }
-        }
 
         internal fun validateGrammarFile(file: File) = GRAMMAR.validate(file)
 
@@ -750,14 +707,8 @@ internal class EngineFeaturesGatewayImpl(
 
         private val NEURAL =
             FileKind(R.string.features_error_neural_file) { file ->
-                val info =
-                    SongyanModelValidator.inspect(file)
-                        ?: throw IOException("invalid SongyanLM header (expected SYLM v1/v2, SYBS, or SYPK)")
-                if (info.kind != SongyanModelKind.LEGACY_V9 &&
-                    info.kind != SongyanModelKind.V10_BASE &&
-                    info.kind != SongyanModelKind.V10_PACK
-                ) {
-                    throw IOException("unsupported SongyanLM file kind: ${info.kind}")
+                if (!SongyanModelValidator.isValidModelFile(file)) {
+                    throw IOException("invalid SYLM header")
                 }
             }
     }

@@ -30,10 +30,8 @@ data class EngineFeatureSettings(
     @SerialName("grammarModels") val grammarModels: List<StoredFile> = emptyList(),
     /** Input method id to its grammar choice; absent keeps what the scheme itself configures. */
     @SerialName("grammar") val grammar: Map<String, GrammarChoice> = emptyMap(),
-    /** Imported neural language models (.sylm / .sybase). */
+    /** Imported neural language models (.sylm). */
     @SerialName("neuralModels") val neuralModels: List<StoredFile> = emptyList(),
-    /** Imported v10 modular language packs (.sypack), mounted automatically for matching .sybase models. */
-    @SerialName("neuralPacks") val neuralPacks: List<StoredFile> = emptyList(),
     /** Input method id to its neural language model choice; absent means off. */
     @SerialName("neural") val neural: Map<String, NeuralChoice> = emptyMap(),
     /** Dedicated app-managed settings for the `songyan-pinyin` scheme package only. */
@@ -89,7 +87,14 @@ data class EngineFeatureSettings(
         fun decode(text: String?): EngineFeatureSettings =
             text?.let {
                 try {
-                    json.decodeFromString(serializer(), it)
+                    val settings = json.decodeFromString(serializer(), it)
+                    settings.copy(
+                        neuralModels = settings.neuralModels.filter { it.name.endsWith(".sylm", ignoreCase = true) },
+                        neural =
+                            settings.neural.filterValues { choice ->
+                                choice.model == null || choice.model.endsWith(".sylm", ignoreCase = true)
+                            },
+                    )
                 } catch (_: IllegalArgumentException) {
                     null
                 }

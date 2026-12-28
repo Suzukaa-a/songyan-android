@@ -78,15 +78,6 @@ class EngineFeatureStore(
         return storage.neuralModelFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
     }
 
-    /** The stored v10 modular language pack named [name] in [settings], or null. */
-    fun neuralPack(
-        settings: EngineFeatureSettings,
-        name: String,
-    ): File? {
-        val stored = settings.neuralPacks.firstOrNull { it.name == name } ?: return null
-        return storage.neuralModelFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
-    }
-
     /** Deletes stored feature files [settings] does not name (and abandoned temporary files). Call inside [lock]. */
     fun deleteUnnamed(settings: EngineFeatureSettings) {
         val database = settings.predictionDatabase?.name
@@ -98,9 +89,15 @@ class EngineFeatureStore(
         for (file in storage.grammarModelsDir.listFiles().orEmpty()) {
             if (file.isFile && file.name !in models) file.delete()
         }
-        val neural = (settings.neuralModels + settings.neuralPacks).map { it.name }.toSet()
+        val neural = settings.neuralModels.map { it.name }.toSet()
         for (file in storage.neuralModelsDir.listFiles().orEmpty()) {
-            if (file.isFile && file.name !in neural) file.delete()
+            // Keep older, unsupported imports on disk when other features change.
+            if (file.isFile &&
+                file.name !in neural &&
+                (file.extension.equals("sylm", ignoreCase = true) || file.name.startsWith(".import-"))
+            ) {
+                file.delete()
+            }
         }
     }
 

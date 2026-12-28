@@ -72,11 +72,6 @@ internal class SongyanPinyinGatewayImpl(
                     .filter { store.neuralModel(all, it.name) != null }
                     .mapNotNull { it.displayName ?: it.name }
                     .toSet()
-            val installedPacks =
-                all.neuralPacks
-                    .filter { store.neuralPack(all, it.name) != null }
-                    .mapNotNull { it.displayName ?: it.name }
-                    .toSet()
             val managedBytes = downloadedManagedBytes(all, store)
             val userOwned = detectUserOwnedFeatures(sourceId, schemaIds)
             val yueSupported =
@@ -101,14 +96,12 @@ internal class SongyanPinyinGatewayImpl(
                     activeNeuralFileName = activeNeuralFileName,
                     installedGrammarNames = installedGrammar,
                     installedNeuralNames = installedNeural,
-                    installedPackNames = installedPacks,
                 )
             SongyanPinyinSnapshot(
                 settings = loadedSettings,
                 userOwned = userOwned,
                 installedGrammarFiles = installedGrammar,
                 installedNeuralFiles = installedNeural,
-                installedPackFiles = installedPacks,
                 downloadedManagedBytes = managedBytes,
                 upgradePending = upgradePending,
                 cantoneseLexiconSupported = yueSupported,
@@ -317,11 +310,6 @@ internal class SongyanPinyinGatewayImpl(
                                                 neuralModels =
                                                     current.neuralModels.filter { it.name != stored.name } + stored,
                                             )
-                                        ModelFileKind.LANGUAGE_PACK ->
-                                            current.copy(
-                                                neuralPacks =
-                                                    current.neuralPacks.filter { it.name != stored.name } + stored,
-                                            )
                                     }
                                 store.write(updated)
                             }
@@ -373,14 +361,8 @@ internal class SongyanPinyinGatewayImpl(
                     if (spec.isGrammar) {
                         EngineFeaturesGatewayImpl.grammarFileName(sha, temp)
                     } else {
-                        EngineFeaturesGatewayImpl.neuralFileName(sha, temp)
+                        EngineFeaturesGatewayImpl.neuralFileName(sha)
                     }
-                if (spec.kind == ModelFileKind.LANGUAGE_PACK && !storedName.endsWith(".sypack")) {
-                    throw IllegalStateException("expected .sypack for ${spec.fileName}, got $storedName")
-                }
-                if (spec.kind == ModelFileKind.LANGUAGE_MODEL && storedName.endsWith(".sypack")) {
-                    throw IllegalStateException("expected base model for ${spec.fileName}, got $storedName")
-                }
                 val stored = EngineFeatureSettings.StoredFile(storedName, size, sha, spec.fileName)
                 store.lock {
                     Files.move(
@@ -409,7 +391,6 @@ internal class SongyanPinyinGatewayImpl(
             when (spec.kind) {
                 ModelFileKind.GRAMMAR -> settings.grammarModels
                 ModelFileKind.LANGUAGE_MODEL -> settings.neuralModels
-                ModelFileKind.LANGUAGE_PACK -> settings.neuralPacks
             }
         return list.firstOrNull { stored ->
             val label = stored.displayName ?: stored.name
@@ -417,7 +398,6 @@ internal class SongyanPinyinGatewayImpl(
                 when (spec.kind) {
                     ModelFileKind.GRAMMAR -> store.grammarModel(settings, stored.name) != null
                     ModelFileKind.LANGUAGE_MODEL -> store.neuralModel(settings, stored.name) != null
-                    ModelFileKind.LANGUAGE_PACK -> store.neuralPack(settings, stored.name) != null
                 }
         }
     }
@@ -495,7 +475,6 @@ internal class SongyanPinyinGatewayImpl(
             store: EngineFeatureStore,
             managedGrammarNames: Set<String> = SongyanPinyinPatchContract.MANAGED_GRAMMAR_FILES,
             managedNeuralNames: Set<String> = SongyanPinyinPatchContract.MANAGED_NEURAL_FILES,
-            managedPackNames: Set<String> = SongyanPinyinPatchContract.MANAGED_PACK_FILES,
         ): Long {
             val grammarBytes =
                 settings.grammarModels
@@ -507,12 +486,7 @@ internal class SongyanPinyinGatewayImpl(
                     .filter {
                         isManagedStoredFile(it, managedNeuralNames) && store.neuralModel(settings, it.name) != null
                     }.sumOf { it.size }
-            val packBytes =
-                settings.neuralPacks
-                    .filter {
-                        isManagedStoredFile(it, managedPackNames) && store.neuralPack(settings, it.name) != null
-                    }.sumOf { it.size }
-            return grammarBytes + neuralBytes + packBytes
+            return grammarBytes + neuralBytes
         }
 
         /**
@@ -529,7 +503,6 @@ internal class SongyanPinyinGatewayImpl(
             targetFiles: List<ModelFileSpec> = tier.requiredFiles(),
             managedGrammarNames: Set<String> = SongyanPinyinPatchContract.MANAGED_GRAMMAR_FILES,
             managedNeuralNames: Set<String> = SongyanPinyinPatchContract.MANAGED_NEURAL_FILES,
-            managedPackNames: Set<String> = SongyanPinyinPatchContract.MANAGED_PACK_FILES,
         ): EngineFeatureSettings {
             val songyanSchemas = SongyanPinyinScheme.ALL_SCHEMA_IDS.toSet()
             val grammarMap = previous.grammar.toMutableMap()
@@ -567,7 +540,6 @@ internal class SongyanPinyinGatewayImpl(
                 targetFiles = if (tier == PerformanceTier.OFF) emptyList() else targetFiles,
                 managedGrammarNames = managedGrammarNames,
                 managedNeuralNames = managedNeuralNames,
-                managedPackNames = managedPackNames,
             )
         }
 
@@ -580,7 +552,6 @@ internal class SongyanPinyinGatewayImpl(
             previous: EngineFeatureSettings,
             managedGrammarNames: Set<String> = SongyanPinyinPatchContract.MANAGED_GRAMMAR_FILES,
             managedNeuralNames: Set<String> = SongyanPinyinPatchContract.MANAGED_NEURAL_FILES,
-            managedPackNames: Set<String> = SongyanPinyinPatchContract.MANAGED_PACK_FILES,
         ): EngineFeatureSettings {
             val songyanSchemas = SongyanPinyinScheme.ALL_SCHEMA_IDS.toSet()
             val managedGrammarStoredNames =
@@ -619,7 +590,6 @@ internal class SongyanPinyinGatewayImpl(
                 targetFiles = emptyList(),
                 managedGrammarNames = managedGrammarNames,
                 managedNeuralNames = managedNeuralNames,
-                managedPackNames = managedPackNames,
             )
         }
 
@@ -631,7 +601,6 @@ internal class SongyanPinyinGatewayImpl(
             targetFiles: List<ModelFileSpec>,
             managedGrammarNames: Set<String>,
             managedNeuralNames: Set<String>,
-            managedPackNames: Set<String>,
         ): EngineFeatureSettings {
             val targetGrammarLower =
                 targetFiles
@@ -641,11 +610,6 @@ internal class SongyanPinyinGatewayImpl(
             val targetNeuralLower =
                 targetFiles
                     .filter { it.kind == ModelFileKind.LANGUAGE_MODEL }
-                    .map { it.fileName.lowercase() }
-                    .toSet()
-            val targetPackLower =
-                targetFiles
-                    .filter { it.kind == ModelFileKind.LANGUAGE_PACK }
                     .map { it.fileName.lowercase() }
                     .toSet()
             val otherGrammarRefs =
@@ -660,7 +624,6 @@ internal class SongyanPinyinGatewayImpl(
                     .values
                     .mapNotNull { it.model }
                     .toSet()
-            val otherUsesSybase = otherNeuralRefs.any { it.endsWith(".sybase", ignoreCase = true) }
 
             val keptGrammar =
                 settings.grammarModels.filter { stored ->
@@ -678,17 +641,9 @@ internal class SongyanPinyinGatewayImpl(
                         labelLower !in managedNeuralNames ||
                         labelLower in targetNeuralLower
                 }
-            val keptPacks =
-                settings.neuralPacks.filter { stored ->
-                    val labelLower = (stored.displayName ?: stored.name).lowercase()
-                    labelLower !in managedPackNames ||
-                        labelLower in targetPackLower ||
-                        otherUsesSybase
-                }
             return settings.copy(
                 grammarModels = keptGrammar,
                 neuralModels = keptNeural,
-                neuralPacks = keptPacks,
             )
         }
     }

@@ -22,7 +22,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -54,7 +53,7 @@ import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 
 /**
- * Unified grammar (.sygr / .gram), language (.sylm / .sybase), and modular language pack (.sypack)
+ * Grammar (.sygr, .gram) and language (.sylm)
  * model settings for the input scheme in use. Shows installed models inline for one-tap switching,
  * lets the user switch between input methods of the active scheme without leaving the screen, and
  * supports applying the current choices to every input method in the scheme in a single deploy.
@@ -151,9 +150,6 @@ fun MethodModelsScreen(
                         onDeleteNeural = { model ->
                             deletingModel = PendingDelete(kind = KIND_NEURAL, name = model.name)
                         },
-                        onDeleteNeuralPack = { pack ->
-                            deletingModel = PendingDelete(kind = KIND_PACK, name = pack.name)
-                        },
                         onNeuralPrediction = viewModel::setNeuralPrediction,
                         onImportNeural = { neuralPicker.launch(arrayOf("*/*")) },
                         onImportNeuralFromLink = { linkTarget = LINK_NEURAL },
@@ -183,7 +179,6 @@ fun MethodModelsScreen(
             val model =
                 when (pending.kind) {
                     KIND_GRAMMAR -> snapshot.grammarModels.firstOrNull { it.name == pending.name }
-                    KIND_PACK -> snapshot.neuralPacks.firstOrNull { it.name == pending.name }
                     else -> snapshot.neuralModels.firstOrNull { it.name == pending.name }
                 }
             if (model != null) {
@@ -195,7 +190,6 @@ fun MethodModelsScreen(
                         val bodyRes =
                             when (pending.kind) {
                                 KIND_GRAMMAR -> R.string.models_delete_grammar_body
-                                KIND_PACK -> R.string.models_delete_pack_body
                                 else -> R.string.models_delete_neural_body
                             }
                         Text(stringResource(bodyRes))
@@ -206,7 +200,6 @@ fun MethodModelsScreen(
                                 deletingModel = null
                                 when (pending.kind) {
                                     KIND_GRAMMAR -> viewModel.deleteGrammarModel(model.name)
-                                    KIND_PACK -> viewModel.deleteNeuralPack(model.name)
                                     else -> viewModel.deleteNeuralModel(model.name)
                                 }
                             },
@@ -266,7 +259,6 @@ private fun ModelRows(
     onImportGrammarFromLink: () -> Unit,
     onSelectNeural: (String?) -> Unit,
     onDeleteNeural: (StoredFeatureFile) -> Unit,
-    onDeleteNeuralPack: (StoredFeatureFile) -> Unit,
     onNeuralPrediction: (Boolean) -> Unit,
     onImportNeural: () -> Unit,
     onImportNeuralFromLink: () -> Unit,
@@ -416,36 +408,6 @@ private fun ModelRows(
         subtitle = null,
         onClick = { if (enabled) onImportNeuralFromLink() },
     )
-
-    if (snapshot.neuralPacks.isNotEmpty()) {
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        SectionHeader(stringResource(R.string.features_neural_packs_section))
-        for (pack in snapshot.neuralPacks) {
-            val friendly = friendlyModelLabel(pack.displayName)
-            val sizeText = Formatter.formatShortFileSize(context, pack.size)
-            val detail =
-                if (friendly == pack.displayName) {
-                    sizeText
-                } else {
-                    "${pack.displayName} · $sizeText"
-                }
-            ListItem(
-                headlineContent = { Text(friendly) },
-                supportingContent = { Text(detail) },
-                trailingContent = {
-                    IconButton(
-                        onClick = { if (enabled) onDeleteNeuralPack(pack) },
-                        enabled = enabled,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Delete,
-                            contentDescription = stringResource(R.string.models_delete, pack.displayName),
-                        )
-                    }
-                },
-            )
-        }
-    }
 }
 
 @Composable
@@ -530,7 +492,6 @@ private data class PendingDelete(
 
 private const val KIND_GRAMMAR = "grammar"
 private const val KIND_NEURAL = "neural"
-private const val KIND_PACK = "pack"
 private const val LINK_GRAMMAR = "grammar"
 private const val LINK_NEURAL = "neural"
 private const val SONGYAN_GRAM_12M_FILE = "songyan_gram_12m.sygr"

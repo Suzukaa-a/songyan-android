@@ -1,11 +1,17 @@
 package app.songyan.ime.benchmark
 
+import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Point
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * The user journeys that the Macrobenchmarks measure and the Baseline Profile covers: open the
@@ -65,16 +71,21 @@ object ImeJourney {
      * the first screen, or show a system dialog over it, so a few tries are made before giving up
      * with what is on screen.
      */
-    fun MacrobenchmarkScope.openTryout() {
+    fun MacrobenchmarkScope.openTryout(): Keyboard {
         repeat(OPEN_TRIES) {
             // An ANR dialog that appeared before the setting took effect.
             device.findObject(By.text("Wait"))?.click()
             startActivityAndWait()
             awaitEngineReady()
+            // The editor requests focus as soon as it appears. Clearing after
+            // navigation would lose the only key positions for this layout.
+            shell("logcat -c")
             device.wait(Until.findObject(By.text("试打")), UI_TIMEOUT_MS)?.click()
             // The settings home has a search field of its own; only the 试打 screen has the 输入类型 chips.
             if (device.wait(Until.hasObject(By.text("输入类型")), UI_TIMEOUT_MS)) {
-                device.wait(Until.findObject(By.clazz("android.widget.EditText")), UI_TIMEOUT_MS)?.let { return }
+                if (device.wait(Until.hasObject(By.clazz("android.widget.EditText")), UI_TIMEOUT_MS)) {
+                    return awaitKeyboard()
+                }
             }
             device.pressBack()
         }
@@ -94,6 +105,40 @@ object ImeJourney {
         device.wait(Until.gone(By.text("正在准备输入方案…")), KEYBOARD_TIMEOUT_MS)
     }
 
+    // Clean installs hide the internal fallback scheme. Import the same offline
+    // dictionary through the settings app so both journeys use a real layout.
+    private fun MacrobenchmarkScope.importPinyin() {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val resolver = context.contentResolver
+        val metadata =
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "songyan-benchmark.zip")
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            }
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, metadata))
+        try {
+            val assets = context.createPackageContext(PACKAGE, 0).assets
+            ZipOutputStream(checkNotNull(resolver.openOutputStream(uri))).use { out ->
+                for (name in listOf("songyan_quanpin.schema.yaml", "songyan_basic.dict.yaml")) {
+                    out.putNextEntry(ZipEntry(name))
+                    assets.open("rime/builtin/$name").use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+            }
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setClassName(PACKAGE, "app.songyan.ime.SongyanSettingsActivity")
+                    .setDataAndType(uri, "application/zip")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+            checkNotNull(device.wait(Until.findObject(By.text("导入")), UI_TIMEOUT_MS)) { "No package prompt" }.click()
+            check(device.wait(Until.hasObject(By.textContains("内置全拼")), KEYBOARD_TIMEOUT_MS)) { "Pinyin import failed" }
+            device.pressBack()
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
     /**
      * Picks the keyboard shape on the settings 我的键盘 screen; the choice is stored, so every
      * journey sets the one it measures.
@@ -108,8 +153,19 @@ object ImeJourney {
                 device.pressBack()
                 return@repeat
             }
+            if (device.hasObject(By.text("尚未安装输入方案。"))) {
+                importPinyin()
+                return@repeat
+            }
             row.click()
-            // Every input scheme lists the same shapes; the first row is the built-in 全拼.
+            // Importing a schema activates only its default layout.
+            val add = checkNotNull(device.wait(Until.findObject(By.text("添加键盘")), UI_TIMEOUT_MS))
+            if (!device.hasObject(By.text(name))) {
+                add.click()
+                checkNotNull(device.wait(Until.findObject(By.text(name)), UI_TIMEOUT_MS)) { "no $name option" }.click()
+                checkNotNull(device.wait(Until.findObject(By.text("添加 (1)")), UI_TIMEOUT_MS)).click()
+                check(device.wait(Until.gone(By.text("添加 (1)")), UI_TIMEOUT_MS)) { "could not add $name" }
+            }
             checkNotNull(device.wait(Until.findObject(By.text(name)), UI_TIMEOUT_MS)) { "no $name row" }.click()
             device.waitForIdle()
             device.pressBack()
@@ -127,6 +183,10 @@ object ImeJourney {
         val field =
             checkNotNull(device.findObject(By.clazz("android.widget.EditText"))) { "no text field to focus" }
         field.click()
+        return awaitKeyboard()
+    }
+
+    private fun MacrobenchmarkScope.awaitKeyboard(): Keyboard {
         val deadline = SystemClock.uptimeMillis() + KEYBOARD_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             val lines = perfLines()

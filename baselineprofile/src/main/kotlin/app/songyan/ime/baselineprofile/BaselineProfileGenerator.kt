@@ -10,7 +10,6 @@ import app.songyan.ime.benchmark.ImeJourney.hideKeyboard
 import app.songyan.ime.benchmark.ImeJourney.openTryout
 import app.songyan.ime.benchmark.ImeJourney.pickCandidate
 import app.songyan.ime.benchmark.ImeJourney.prepareDevice
-import app.songyan.ime.benchmark.ImeJourney.showKeyboard
 import app.songyan.ime.benchmark.ImeJourney.type
 import app.songyan.ime.benchmark.ImeJourney.useLayout
 import org.junit.Rule
@@ -32,8 +31,7 @@ class BaselineProfileGenerator {
         rule.collect(packageName = PACKAGE, includeInStartupProfile = true) {
             prepareDevice()
             useLayout(LAYOUT_26)
-            openTryout()
-            val keyboard = showKeyboard()
+            val keyboard = openTryout()
             ensureChinese(keyboard)
             repeat(2) {
                 pickCandidate(type(keyboard, LETTERS))

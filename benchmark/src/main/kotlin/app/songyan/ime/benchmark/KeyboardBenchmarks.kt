@@ -53,9 +53,8 @@ class KeyboardBenchmarks {
             setupBlock = {
                 prepareDevice()
                 useLayout(LAYOUT_26)
-                openTryout()
                 // Warm the IME process and the engine, then start from a hidden keyboard.
-                showKeyboard()
+                openTryout()
                 hideKeyboard()
             },
         ) {
@@ -88,10 +87,8 @@ class KeyboardBenchmarks {
         setupBlock = {
             prepareDevice()
             useLayout(layout)
+            // The first show after a layout change can still draw the previous layout.
             openTryout()
-            // The first show after a layout change still draws the previous layout; the second one
-            // draws the chosen one and logs its key boxes.
-            showKeyboard()
             hideKeyboard()
             ensureChinese(showKeyboard(), keys.take(2))
             hideKeyboard()

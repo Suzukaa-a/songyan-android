@@ -21,7 +21,7 @@ object SongyanPinyinScheme {
     const val CONTRACT_VERSION = 1
 
     /** Latest Songyan Pinyin scheme package version expected by this app release. */
-    const val LATEST_PACKAGE_VERSION = "1.0.6"
+    const val LATEST_PACKAGE_VERSION = "1.0.7"
 
     /** Canonical input methods in the `songyan-pinyin` package (9-key & 14-key are folded natively via CompactSchemaAdapter). */
     val ALL_SCHEMA_IDS: List<String> =

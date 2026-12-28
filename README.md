@@ -24,8 +24,8 @@ English · [简体中文](README.zh-CN.md)
 | **Engine & Schemes** | Built on [RIME](https://rime.im). One-tap install and in-app update prompts for **Songyan Pinyin** (Full Pinyin, Xiaohe, Ziranma, Microsoft Double Pinyin), plus any third-party RIME scheme (rime-ice, wanxiang, Zhuyin, Cangjie, Quick, Jyutping, Japanese, Lua scripts, `custom.yaml`). |
 | **On-Device Models & Typo Repair** | Local CPU inference for `.sygr` grammar models and `.sylm` language models (whole-sentence reranking, broken-keystroke typo repair, next-word prediction), plus `.gram` support. 26-key Songyan Pinyin also repairs neighboring-key slips via touch position even without a language model. |
 | **Multi-Key Folding** | Automatically folds any 26-key RIME scheme onto **9, 14, or 18 keys** with shared dictionaries, user learning, and mixed Chinese-English input. |
-| **Layouts, Sizing & Themes** | Edit every key, built-in page (including live 123 numpad preview), 9/14/18-key code grouping, split cut points, toolbar, custom fonts, Material You dynamic color, live draggable keyboard height (`60%–125%`), and live draggable one-handed width. Layout and appearance JSON files are shared with [Songyan for iOS](https://github.com/Suzukaa-a/songyan-ios). |
-| **Typing & Extensions** | Multi-layout glide typing (Songyan Pinyin), local English word memory, progressive delete gestures, post-commit undo, rich-media clipboard (images/GIFs/videos), hardware keyboards, JavaScript scripts, voice scripts, and standalone third-party extensions. |
+| **Layouts, Sizing & Themes** | Edit every key, built-in page (including live 123 numpad preview), 9/14/18-key code grouping, split cut points, toolbar, custom fonts, Material You dynamic color, live draggable keyboard height (`50%–150%`), and live draggable one-handed width. Layout and appearance JSON files are shared with [Songyan for iOS](https://github.com/Suzukaa-a/songyan-ios). |
+| **Typing & Extensions** | Multi-layout glide typing (Songyan Pinyin), local English word memory, progressive delete gestures, post-commit undo, rich-media clipboard (images/GIFs/videos), hardware keyboards, offline dictation, JavaScript, and third-party extensions. |
 
 ## Songyan Pinyin, Dictionaries & On-Device Models
 
@@ -46,7 +46,7 @@ English · [简体中文](README.zh-CN.md)
 </p>
 
 - **Direct editing & custom key codes:** Edit built-in layouts and pages directly (with one-tap reset to defaults); the 123 numpad editor previews the full grid, side rails, and bottom row together. Define which letters share each key on 9-, 14-, and 18-key layouts directly in the editor.
-- **Live keyboard height & one-handed width:** Adjust keyboard height continuously from **`60%–125%`** in **Input Options** or drag directly on the live keyboard via Quick Settings. Automatic bottom gap adapts to full-screen gesture navigation (or manually up to `96 dp`). In one-handed mode, drag the side handle to resize keyboard width live with proportional font scaling.
+- **Live keyboard height & one-handed width:** Adjust keyboard height continuously from **`50%–150%`** in **Input Options** or drag directly on the live keyboard via Quick Settings. Automatic bottom gap adapts to full-screen gesture navigation (or manually up to `96 dp`). In one-handed mode, drag the side handle to resize keyboard width live with proportional font scaling.
 - **Large & foldable screens:** Splits into two halves past your width threshold with configurable per-row cut points, center gap, alignment, full-frame side margins, key spacing, and font scaling.
 
 <p align="center">
@@ -65,7 +65,8 @@ English · [简体中文](README.zh-CN.md)
 - **Typo repair & English memory:** 26-key neighboring-key touch-position correction works even with the language model off (including trailing `-ian`/`-ain` transpositions and Ziranma/Microsoft Double Pinyin), and English mode surfaces spelling suggestions for mistyped words. Completed English words are remembered locally (disabled in password and `IME_FLAG_NO_PERSONALIZED_LEARNING` fields).
 - **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
 - **Clipboard, phrases & hardware keyboards:** Opt-in clipboard history (10–200 items, including quick-paste chips for images, GIFs, and videos), phrases, symbol library, emoji panel, and Bluetooth / hardware keyboard typing through the active RIME scheme (with candidate bar and F4 menu).
-- **Scripts, voice & external extensions:** Add JavaScript snippets with preview and undo; bind a voice script to the microphone button; install standalone apps built with [`:addon-api`](addon-api/README.md) (Apache-2.0) under **Settings → Extensions** for text tools, on-device voice input, or embedded custom panels.
+- **Offline dictation**. In **Voice input**, turn on **Offline recognition**, then download the model (about 694 MB) or import its ZIP file, and allow microphone access. Hold the toolbar microphone and speak. Slide down to cancel or up to lock recording. On release, the keyboard inserts the text or lets you review it first, depending on your settings.
+- **Scripts and extensions** — Preview JavaScript results before replacing or inserting text. Install extensions built with [`:addon-api`](addon-api/README.md) (Apache-2.0) and enable text tools, voice input or custom panels under **Settings → Extensions**.
 
 ## Install
 
@@ -82,8 +83,8 @@ The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally 
 <summary>Full privacy policy</summary>
 
 - **Local storage:** Learned words, phrases, clipboard history (off by default), settings, layouts, appearances, and RIME configs live in app-private storage and are removed on uninstall.
-- **Network requests:** Downloads in Settings go directly to the file host (e.g. GitHub, Hugging Face). Scripts send only the text they operate on to declared hosts or addresses you configure (plain `http` is restricted to localhost / LAN).
-- **Voice input:** Records audio only while the microphone button is active with a voice script selected, hands the temporary file to that script, and deletes it afterward.
+- **Network requests** — Downloads in Settings go directly to the file host, such as GitHub or Hugging Face. Scripts can send their input to declared hosts or addresses you configure. Plain `http` is restricted to localhost and LAN addresses.
+- **Voice input** — With an offline model, recognition runs on the device and audio stays in memory. A selected voice script receives the recording. A selected extension handles its own recording and recognition.
 - **Extensions:** Separate apps installed by you; Android manages their permissions.
 - **Android backup:** When enabled on the device, system backup includes learned words, phrases, settings, layouts, appearances, and RIME configs, excluding clipboard history.
 - **Permissions:** Internet / network state for user-initiated downloads and scripts; microphone for voice input; foreground service and notification while preparing a scheme; vibration for key haptics.
@@ -97,8 +98,8 @@ The RIME engine, `.sygr` / `.sylm` models, and learned dictionaries run locally 
 | **songyan-android** (this repo) | Customizable RIME keyboard for Android |
 | [songyan-ios](https://github.com/Suzukaa-a/songyan-ios) | Customizable RIME keyboard for iPhone and iPad |
 | [songyan-pinyin](https://github.com/Suzukaa-a/songyan-pinyin) | Modern Simplified Chinese Pinyin & Double Pinyin RIME scheme, lexicon, Cantonese table & hotwords |
-| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | On-device `.sylm` language models, `.sygr` grammar models, C++ `mmap` runtimes & `librime` plugin |
-| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device streaming Mandarin / Cantonese / English ASR (`.syasr`) & standalone Android addon |
+| [songyan-lm](https://github.com/Suzukaa-a/songyan-lm) | Typing, grammar and speech recognition models, on-device inference and the `librime` plugin |
+| [songyan-asr](https://github.com/Suzukaa-a/songyan-asr) | On-device cleanup, punctuation and number formatting for Songyan dictation |
 
 ## Community
 

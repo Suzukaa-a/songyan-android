@@ -37,7 +37,7 @@ class KeyboardSmokeTest {
                         preedit = { _, _ -> },
                         delete = {},
                         moveCursor = {},
-                        action = {},
+                        action = { false },
                         error = { throw AssertionError(it) },
                     ),
                 )
@@ -94,7 +94,7 @@ class KeyboardSmokeTest {
                         preedit = { _, _ -> },
                         delete = {},
                         moveCursor = {},
-                        action = {},
+                        action = { false },
                         error = { throw AssertionError(it) },
                     ),
                 )

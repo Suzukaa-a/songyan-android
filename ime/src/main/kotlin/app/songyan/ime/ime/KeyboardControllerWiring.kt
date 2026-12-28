@@ -6,6 +6,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.ime.panels.QuickSettingChange
+import app.songyan.ime.ime.voice.VoiceButton
+import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.support.SettingsTarget
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
@@ -238,6 +242,16 @@ internal fun KeyboardController.wireViews() {
             FeedbackKind.TICK -> feedback.tick(keyboard)
         }
     }
+    toolbar.onVoiceStatusChanged = { syncBand() }
+    toolbar.voiceButton =
+        VoiceButton(
+            toolbar,
+            scope,
+            voiceInput,
+            holdDelay = { keyboard.longPressDelayMs() },
+            settings = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
+            feedback = { feedback.hold(toolbar) },
+        )
     toolbar.onAction = { action ->
         when (action) {
             ToolbarView.Action.CLIPBOARD -> openClipboardPanel()
@@ -278,6 +292,7 @@ internal fun KeyboardController.wireViews() {
     wireCandidateChoices(candidates)
     candidates.onExpanded = {
         if (!barOnly) keyboard.visibility = if (it) View.GONE else View.VISIBLE
+        syncBand()
         syncBackOwnership()
     }
     menu.onSchema = { id -> enqueue { chooseSchema(id) } }
@@ -311,6 +326,25 @@ internal fun KeyboardController.wireViews() {
     observePreferences()
     observeKana12Preferences()
     observeLayoutCatalog()
+}
+
+internal suspend fun InputSession.findAfterRefresh(
+    shown: EngineSnapshot,
+    text: String,
+    comment: String,
+    absoluteIndex: Int,
+): Int? {
+    val now = snapshot
+    if (!now.isComposing || now.schemaID != shown.schemaID || now.rawInput != shown.rawInput) return null
+    val size = now.pageSize
+    CandidateRelease.relocate(text, comment, now.candidates)?.let { return now.pageIndex * size + it.index }
+    // The expanded grid reads beyond the engine's current page. A word near a page boundary
+    // can cross it during rescoring. One bounded, read-only lookup leaves the highlight intact.
+    if (size <= 0 || !supportsReadOnlyBrowsing) return null
+    val start = (absoluteIndex - size).coerceAtLeast(0)
+    val nearby = engine.readCandidates(start, size * 2 + 1)
+    val match = CandidateRelease.relocate(text, comment, nearby) ?: return null
+    return start + nearby.indexOf(match)
 }
 
 /**
@@ -393,6 +427,7 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
         abandonLiveGlide()
         val revision = session?.compositionRevision
         val suggested = bar.suggestionRow
+        val shown = if (choice.absoluteIndex >= 0) menuDuringRefresh() else null
         enqueue {
             // Every candidate selection ends the composition the kana model claimed a tail of.
             kana12Reset()
@@ -418,31 +453,23 @@ internal fun KeyboardController.wireCandidateChoices(bar: CandidateBarView) {
             // A queued key the engine handled by itself (a page key, a moved highlight) leaves the
             // list as it was: a candidate of a paged list is still addressed by its absolute index,
             // whatever page the engine is on now.
-            val sameListAbsolute = !shownIsCurrent && sameList && choice.absoluteIndex >= 0
+            val sameListAbsolute = sameList && choice.absoluteIndex >= 0
+            val snap = active.snapshot
             val target: Int? =
-                if (shownIsCurrent) {
-                    choice.index
-                } else {
-                    val snap = active.snapshot
-                    if (!snap.isComposing && !snap.isPrediction) {
-                        null
-                    } else if (sameListAbsolute) {
-                        choice.absoluteIndex
-                    } else {
-                        // A queued key already moved the engine on: the cell now holds another word, so
-                        // the tapped word is looked up again on the engine's page, or the tap is dropped.
-                        CandidateRelease.relocate(choice.text, choice.comment, snap.candidates)?.index
-                    }
+                when {
+                    !shownIsCurrent && !snap.isComposing && !snap.isPrediction -> null
+                    shown != null -> active.findAfterRefresh(shown, choice.text, choice.comment, choice.absoluteIndex)
+                    sameListAbsolute -> choice.absoluteIndex
+                    shownIsCurrent -> choice.index
+                    // A queued key already moved the engine on: the cell can now hold another word.
+                    else -> CandidateRelease.relocate(choice.text, choice.comment, snap.candidates)?.index
                 }
             if (target != null && !(policy.suppressesPrediction && active.snapshot.isPrediction)) {
                 settleGlideEnglishCommit()
                 selectingCandidate = true
                 try {
                     ImePerf.commitRunStart()
-                    if ((shownIsCurrent && choice.absoluteIndex >= 0) || sameListAbsolute) {
-                        active.selectCandidateAbsolute(choice.absoluteIndex)
-                    } else if (shownIsCurrent && candidatesFiltered) {
-                        // A filtered list is numbered by absolute index, not by engine page.
+                    if (shown != null || sameListAbsolute || (shownIsCurrent && candidatesFiltered)) {
                         active.selectCandidateAbsolute(target)
                     } else {
                         active.selectCandidate(target)

@@ -11,6 +11,7 @@ class ToolbarLayoutTest {
         // Holding 中/英 opens the keyboard menu, so its button starts off but keeps its place.
         assertEquals(
             listOf(
+                ToolbarItem.VOICE_INPUT,
                 ToolbarItem.CLIPBOARD,
                 ToolbarItem.EMOJI,
                 ToolbarItem.EDIT,
@@ -19,8 +20,21 @@ class ToolbarLayoutTest {
             ),
             ToolbarLayout.DEFAULT.shown,
         )
-        assertEquals(ToolbarItem.INPUT_METHODS, ToolbarLayout.DEFAULT.entries[1].item)
+        assertEquals(ToolbarItem.INPUT_METHODS, ToolbarLayout.DEFAULT.entries[2].item)
         assertTrue(ToolbarLayout.DEFAULT.isDefault)
+    }
+
+    @Test
+    fun olderLayoutsKeepTheirOrderAfterTheMicrophoneAndHideItWhenVoiceIsOff() {
+        val old = ToolbarLayout.parse("edit,-input_methods,emoji,clipboard,-one_hand,-settings")
+        val choice = listOf(ToolbarItem.EDIT, ToolbarItem.EMOJI, ToolbarItem.CLIPBOARD)
+        assertEquals(choice, old.shownFor(voiceInputEnabled = false))
+        assertEquals(listOf(ToolbarItem.VOICE_INPUT) + choice, old.shownFor(voiceInputEnabled = true))
+        val moved = old.moveLater(ToolbarItem.VOICE_INPUT)
+        assertEquals(choice, moved.shownFor(voiceInputEnabled = false))
+        assertEquals(ToolbarItem.VOICE_INPUT, ToolbarLayout.parse(moved.toWire()).shownFor(true)[1])
+        val hidden = moved.withShown(ToolbarItem.VOICE_INPUT, false)
+        assertEquals(choice, ToolbarLayout.parse(hidden.toWire()).shownFor(true))
     }
 
     @Test
@@ -54,7 +68,10 @@ class ToolbarLayoutTest {
     fun unknownRepeatedAndMissingNamesAreRepaired() {
         val parsed = ToolbarLayout.parse("settings,bogus,-edit,settings,clipboard")
         assertEquals(ToolbarItem.entries.size, parsed.entries.size)
-        assertEquals(listOf(ToolbarItem.SETTINGS, ToolbarItem.EDIT, ToolbarItem.CLIPBOARD), order(parsed).take(3))
+        assertEquals(
+            listOf(ToolbarItem.SETTINGS, ToolbarItem.EDIT, ToolbarItem.CLIPBOARD),
+            order(parsed).drop(1).take(3),
+        )
         assertFalse(ToolbarItem.EDIT in parsed.shown)
         // Items the value never mentioned come back on, so an old value cannot hide a new button.
         assertTrue(ToolbarItem.ONE_HAND in parsed.shown)
@@ -64,17 +81,17 @@ class ToolbarLayoutTest {
     fun aStoredToolsEntryFromAnEarlierBuildIsDropped() {
         val parsed = ToolbarLayout.parse("edit,tools,-tools,emoji")
         assertEquals(ToolbarItem.entries.size, parsed.entries.size)
-        assertEquals(listOf(ToolbarItem.EDIT, ToolbarItem.EMOJI), order(parsed).take(2))
+        assertEquals(listOf(ToolbarItem.EDIT, ToolbarItem.EMOJI), order(parsed).drop(1).take(2))
     }
 
     @Test
     fun movingStopsAtTheEnds() {
         val first = ToolbarLayout.DEFAULT
-        assertFalse(first.canMoveEarlier(ToolbarItem.CLIPBOARD))
-        assertEquals(first, first.moveEarlier(ToolbarItem.CLIPBOARD))
+        assertFalse(first.canMoveEarlier(ToolbarItem.VOICE_INPUT))
+        assertEquals(first, first.moveEarlier(ToolbarItem.VOICE_INPUT))
         assertFalse(first.canMoveLater(ToolbarItem.SETTINGS))
         assertEquals(first, first.moveLater(ToolbarItem.SETTINGS))
-        assertEquals(ToolbarItem.INPUT_METHODS, first.moveEarlier(ToolbarItem.INPUT_METHODS).entries[0].item)
+        assertEquals(ToolbarItem.CLIPBOARD, first.moveEarlier(ToolbarItem.CLIPBOARD).entries[0].item)
     }
 
     @Test

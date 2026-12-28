@@ -63,7 +63,7 @@ class ToolbarActionsTest {
 
         val offered =
             ToolbarActions.assemble(ToolbarLayout.DEFAULT, false, false, true, voiceAvailable = true)
-        assertEquals(a.VOICE_INPUT, offered.dropLast(1).last())
+        assertEquals(a.VOICE_INPUT, offered.first())
         assertEquals(a.HIDE, offered.last())
 
         // After a committed result the same slot offers undo instead of another take.
@@ -76,21 +76,27 @@ class ToolbarActionsTest {
                 voiceAvailable = true,
                 voiceUndoAvailable = true,
             )
-        assertEquals(a.VOICE_UNDO, undo.dropLast(1).last())
+        assertEquals(a.VOICE_UNDO, undo.first())
         assertEquals(false, a.VOICE_INPUT in undo)
     }
 
     @Test
-    fun theMicrophoneSitsBeforeTheSystemSwitcher() {
+    fun movingOrHidingTheMicrophoneAlsoMovesOrHidesUndo() {
+        val moved = ToolbarLayout.DEFAULT.moveLater(ToolbarItem.VOICE_INPUT).moveLater(ToolbarItem.VOICE_INPUT)
         val shown =
             ToolbarActions.assemble(
-                ToolbarLayout.DEFAULT,
+                moved,
                 false,
                 switcher = true,
                 oneHandAvailable = true,
                 voiceAvailable = true,
             )
-        assertEquals(listOf(a.VOICE_INPUT, a.SWITCH_INPUT_METHOD, a.HIDE), shown.takeLast(3))
+        assertEquals(listOf(a.CLIPBOARD, a.VOICE_INPUT), shown.take(2))
+        assertEquals(listOf(a.SWITCH_INPUT_METHOD, a.HIDE), shown.takeLast(2))
+        assertEquals(a.VOICE_UNDO, ToolbarActions.assemble(moved, false, false, true, voiceUndoAvailable = true)[1])
+        val hidden = moved.withShown(ToolbarItem.VOICE_INPUT, false)
+        assertEquals(assemble(), ToolbarActions.assemble(hidden, false, false, true, voiceAvailable = true))
+        assertEquals(assemble(), ToolbarActions.assemble(hidden, false, false, true, voiceUndoAvailable = true))
     }
 
     @Test
@@ -98,7 +104,7 @@ class ToolbarActionsTest {
         assertEquals(true, a.CLIPBOARD.chosen)
         assertEquals(false, a.HIDE.chosen)
         assertEquals(false, a.SWITCH_INPUT_METHOD.chosen)
-        assertEquals(false, a.VOICE_INPUT.chosen)
+        assertEquals(true, a.VOICE_INPUT.chosen)
     }
 
     @Test

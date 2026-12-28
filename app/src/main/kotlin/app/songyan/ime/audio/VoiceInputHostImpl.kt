@@ -14,8 +14,9 @@ import app.songyan.ime.script.ScriptCatalogCache
 import app.songyan.ime.script.ScriptRegistry
 import app.songyan.ime.script.ScriptRegistryHolder
 import app.songyan.ime.script.ScriptRunOutcome
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.songyan.ime.voice.DeviceSpeech
+import app.songyan.ime.voice.VoiceChoice
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The app's side of the keyboard's voice input, living in the input method process.
@@ -46,6 +47,20 @@ class VoiceInputHostImpl(
             .firstOrNull { it.id == id && it.needsAudio && it.availableOnThisHost }
             ?.let { VoiceScript(it.id, it.name.ifBlank { it.id }) }
 
+    override fun isOnDevice(id: String): Boolean = VoiceChoice.fromId(id) != null
+
+    override suspend fun transcribeOnDevice(
+        id: String,
+        audio: Flow<ByteArray>,
+        previewActive: () -> Boolean,
+        receivedBytes: () -> Int,
+        onAlternatives: ((String) -> Unit)?,
+        onPreview: suspend (String) -> Unit,
+    ): String? {
+        val choice = VoiceChoice.fromId(id) ?: return null
+        return DeviceSpeech.transcribe(context, choice, audio, previewActive, receivedBytes, onAlternatives, onPreview)
+    }
+
     override fun hasMicrophonePermission(): Boolean = MicrophonePermission.isGranted(context)
 
     override suspend fun awaitMicrophonePermission(): Boolean {
@@ -56,47 +71,42 @@ class VoiceInputHostImpl(
         return MicrophonePermission.awaitOutcome(permissionTimeoutMs) == MicrophonePermission.Outcome.GRANTED
     }
 
-    override fun startRecording(): VoiceInputProblem? =
-        when (val start = recorder.start()) {
+    override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? =
+        when (val start = recorder.start(onPcm)) {
             VoiceRecordingStart.Started -> null
             is VoiceRecordingStart.Rejected -> start.error.toProblem()
         }
 
+    override fun monitorRecording(report: (VoiceInputProblem) -> Unit): VoiceInputProblem? =
+        recorder.monitorRecording { report(it.toProblem()) }?.toProblem()
+
     override suspend fun stopRecording(): VoiceRecordingResult =
-        withContext(Dispatchers.IO) {
-            when (val outcome = recorder.stop()) {
-                is VoiceRecordingOutcome.Recorded -> {
-                    val file = outcome.clip.file
-                    try {
-                        VoiceRecordingResult.Recorded(file.readBytes(), outcome.clip.durationMs)
-                    } finally {
-                        file.delete()
-                    }
-                }
-                is VoiceRecordingOutcome.Failed -> {
-                    // A take that failed or timed out may still hold a file; drop it with the take.
-                    recorder.cancel()
-                    VoiceRecordingResult.Failed(outcome.error.toProblem())
-                }
-                VoiceRecordingOutcome.NotRecording -> {
-                    recorder.cancel()
-                    VoiceRecordingResult.Failed(VoiceInputProblem.RECORDING_FAILED)
-                }
-            }
+        when (val outcome = recorder.stop()) {
+            VoiceRecordingOutcome.Streamed -> VoiceRecordingResult.Streamed
+            is VoiceRecordingOutcome.Recorded ->
+                VoiceRecordingResult.Recorded(
+                    outcome.clip.wav,
+                    outcome.clip.durationMs,
+                )
+            is VoiceRecordingOutcome.Failed -> VoiceRecordingResult.Failed(outcome.error.toProblem())
+            VoiceRecordingOutcome.NotRecording -> VoiceRecordingResult.Failed(VoiceInputProblem.RECORDING_FAILED)
         }
 
     override fun cancelRecording() {
         recorder.cancel()
     }
 
-    override val maxTakeMillis: Long get() = VoiceRecordingPolicy.PROVISIONAL_MAX_DURATION_MS
+    override val maxTakeMillis: Long get() = VoiceRecordingPolicy.MAX_DURATION_MS
 
     override fun addonProvider(id: String): AddonVoiceProvider? = addonSession?.provider(id)
 
     override fun startAddonVoice(
         providerId: String,
         listener: AddonVoiceListener,
-    ): VoiceInputProblem? = addonSession?.start(providerId, listener) ?: VoiceInputProblem.SCRIPT_FAILED
+    ): VoiceInputProblem? {
+        val session = addonSession ?: return VoiceInputProblem.SCRIPT_FAILED
+        return session.start(providerId, listener)
+    }
 
     override fun stopAddonVoice() {
         addonSession?.stop()

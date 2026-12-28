@@ -113,6 +113,7 @@ import app.songyan.ime.settings.ui.screens.ShuangpinHintScreen
 import app.songyan.ime.settings.ui.screens.SongyanPinyinSettingsScreen
 import app.songyan.ime.settings.ui.screens.ToolbarScreen
 import app.songyan.ime.settings.ui.screens.TryOutScreen
+import app.songyan.ime.settings.ui.screens.VoiceInputScreen
 import kotlinx.coroutines.launch
 
 /** The feature view model, owned by the activity so a download keeps going across pages. */
@@ -194,6 +195,7 @@ object SettingsRoutes {
     ): String = "useContent/" + (if (page) "page" else "layout") + "/" + Uri.encode(id)
 
     const val QUICK_CONTENT = "quickContent?addPhrase={addPhrase}"
+    const val VOICE_INPUT = "voiceInput"
     const val SCRIPTS = "scripts"
     const val EXTENSIONS = "extensions"
     const val SCRIPT_DETAIL = "scripts/{id}"
@@ -262,6 +264,7 @@ object SettingsRoutes {
             SettingsTarget.ADD_SCHEME -> ADD_SCHEME
             SettingsTarget.QUICK_CONTENT -> quickContent()
             SettingsTarget.ADD_PHRASE -> quickContent(addPhrase = true)
+            SettingsTarget.VOICE_INPUT -> VOICE_INPUT
         }
 }
 
@@ -853,6 +856,10 @@ private fun NavGraphBuilder.settingsGraph(
             onBack = topBack(navController),
             startWithAddPhrase = entry.arguments?.getBoolean("addPhrase") == true,
         )
+    }
+
+    composable(SettingsRoutes.VOICE_INPUT) {
+        VoiceInputScreen(onBack = topBack(navController))
     }
 
     composable(SettingsRoutes.SCRIPTS) {

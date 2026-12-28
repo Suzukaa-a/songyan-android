@@ -18,6 +18,7 @@ import app.songyan.ime.content.SymbolCatalog
 import app.songyan.ime.ime.panels.QuickContentPanelContent
 import app.songyan.ime.ime.panels.QuickContentPanelDataSource
 import app.songyan.ime.ime.panels.QuickInsertHost
+import app.songyan.ime.ime.voice.VoiceInputHost
 import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
@@ -195,6 +196,7 @@ internal class FeatureHost(
     val backend: EngineBackend,
     layout: String = "qwerty26",
     schemaID: String = "",
+    private val voice: VoiceInputHost = VoiceInputHost.NONE,
 ) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context: Context = instrumentation.targetContext
@@ -346,6 +348,8 @@ internal class FeatureHost(
             override val keyFlickDirection = keyFlickFlow
             override val doubleSpacePeriod = doubleSpacePeriodFlow
             override val commitUndo = commitUndoFlow
+            override val voiceInputEnabled = MutableStateFlow(voice !== VoiceInputHost.NONE)
+            override val voiceInputScriptId = MutableStateFlow("offline")
             override val t9QuickSymbols = quickSymbolsFlow
             override val colorMode = colorModeFlow
             override val hideIdleToolbar = hideToolbarFlow
@@ -421,16 +425,7 @@ internal class FeatureHost(
                     context,
                     scope,
                     editor.keyboardCallbacks(
-                        action = {
-                            val policy = EditorPolicy.from(info)
-                            if (policy.action == EditorInfo.IME_ACTION_NONE ||
-                                policy.action == EditorInfo.IME_ACTION_UNSPECIFIED
-                            ) {
-                                editor.sendReturn(policy.returnsNewline)
-                            } else {
-                                connection.performEditorAction(if (info.actionId != 0) info.actionId else policy.action)
-                            }
-                        },
+                        action = { editor.performAction(EditorPolicy.from(info), info.actionId) },
                         onCommitted = { controller.onTextInserted() },
                         panelsChanged = { backOwned = it },
                         openSettings = { settingsOpened++ },
@@ -438,6 +433,7 @@ internal class FeatureHost(
                         inputMethods = inputMethods,
                     ),
                     preferences,
+                    voiceInputHost = voice,
                     quickContentDataSource = data,
                     quickInsert = quickInsert,
                     copiedChipSource =
@@ -528,6 +524,32 @@ internal class FeatureHost(
     }
 
     fun tapBar(label: String) = tap(label, CandidateBarView::class.java)
+
+    /** Exercise hit testing and key dispatch, including the timing path skipped by accessibility clicks. */
+    fun pressKey(
+        label: String,
+        prefix: Boolean = false,
+    ) {
+        main {
+            val view = find(KeyboardView::class.java)
+            val labels = labels(view)
+            val index = labels.indexOfFirst { if (prefix) it.startsWith(label) else it.equals(label, true) }
+            assertTrue("no key '$label' in $labels", index >= 0)
+            touchItem(KeyboardView::class.java, index)
+        }
+        awaitIdle()
+    }
+
+    /** Send the down/up pair on the main thread without waiting for the engine queue. */
+    fun touchItem(
+        type: Class<out View>,
+        index: Int,
+    ) {
+        val point = keyCenter(find(type), index)
+        val start = SystemClock.uptimeMillis()
+        touch(type, start, MotionEvent.ACTION_DOWN, point, start)
+        touch(type, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point, start)
+    }
 
     /**
      * The virtual index of the first drawn key whose stable action matches [match]; -1 when the
@@ -652,7 +674,7 @@ internal class FeatureHost(
         }
 
     private fun keyCenter(
-        view: KeyboardView,
+        view: View,
         index: Int,
     ): Pair<Float, Float> {
         val bounds = Rect()

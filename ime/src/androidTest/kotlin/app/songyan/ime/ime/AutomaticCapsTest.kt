@@ -8,6 +8,7 @@ import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -116,6 +117,28 @@ class AutomaticCapsTest {
         rig.check("after delete of the space")
         rig.onMain { rig.editor.sendReturn(true) }
         rig.check("after newline")
+    }
+
+    @Test
+    fun aRejectedLineBreakDoesNotStartANewSentence() {
+        val inputType = sentences or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val rig = Rig("This sentence", inputType)
+        rig.check("mid-sentence")
+        rig.onMain {
+            rig.counting =
+                Counting(
+                    object : InputConnectionWrapper(rig.raw, true) {
+                        override fun commitText(
+                            text: CharSequence?,
+                            newCursorPosition: Int,
+                        ) = false
+                    },
+                )
+            val info = EditorInfo().also { rig.field.onCreateInputConnection(it) }
+            assertFalse(rig.editor.performAction(EditorPolicy.from(info), info.actionId))
+            assertEquals("This sentence", rig.field.text.toString())
+        }
+        rig.check("after rejecting the line break")
     }
 
     @Test

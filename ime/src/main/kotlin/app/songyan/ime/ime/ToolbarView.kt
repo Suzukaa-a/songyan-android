@@ -5,24 +5,31 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.format.DateUtils
 import android.view.MotionEvent
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.candidate.ToolbarCapacity
 import app.songyan.ime.candidate.ToolbarItem
 import app.songyan.ime.candidate.ToolbarLayout
+import app.songyan.ime.ime.voice.VoiceButton
 
 /**
  * The idle row of the keyboard's top band: while nothing is being composed the candidate row shows
  * these shortcuts instead, so the band keeps its height and the keyboard never jumps when the first
  * key starts a composition. Each entry is a 24 dp icon in a 48 dp-tall touch area; the entries share
- * the width evenly.
+ * the remaining width after the local microphone.
  */
 class ToolbarView(
     context: Context,
@@ -47,7 +54,15 @@ class ToolbarView(
         ;
 
         /** The user-chosen item this action stands for; null for the collapse button and system-driven entries. */
-        val item: ToolbarItem? get() = ToolbarItem.entries.firstOrNull { it.name == name }
+        val item: ToolbarItem?
+            get() =
+                if (this ==
+                    VOICE_UNDO
+                ) {
+                    ToolbarItem.VOICE_INPUT
+                } else {
+                    ToolbarItem.entries.firstOrNull { it.name == name }
+                }
 
         /** Whether overflow may drop it: only the user's own choices, never the system-driven ones. */
         val chosen: Boolean get() = item != null
@@ -87,6 +102,47 @@ class ToolbarView(
         }
 
     var onAction: (Action) -> Unit = {}
+    internal var voiceButton: VoiceButton? = null
+    internal var onVoiceStatusChanged: () -> Unit = {}
+    internal val microphoneWidth: Int get() = (60 * density).toInt()
+    internal var besidePredictions = false
+        set(value) {
+            if (field == value) return
+            field = value
+            resetSlots()
+            announceItemsChanged()
+            invalidate()
+        }
+
+    private var voiceRevealStart = 0L
+    private var voiceReadyStart = 0L
+    private val voiceClip = Path()
+
+    // Captions change during a hold. Preserve hit targets and gesture
+    // instructions without rebuilding the toolbar or moving focus.
+    internal var voiceDraft: String? = null
+        set(value) {
+            if (field == value) return
+            if (field == null || value == null) captionWidth = 0f
+            field = value
+            voiceCaption = null
+            invalidate()
+        }
+
+    internal var voiceStatus: String? = null
+        set(value) {
+            if (field == value) return
+            val needsLayout = (field == null) != (value == null)
+            field = value
+            resetSlots()
+            announceItemsChanged()
+            invalidate()
+            if (needsLayout) {
+                voiceRevealStart =
+                    if (value != null && voiceButton?.preparing == true) SystemClock.uptimeMillis() else 0L
+                onVoiceStatusChanged()
+            }
+        }
 
     /** A finger landed on an entry: the same tick a key gives at touch-down. */
     var onPressFeedback: () -> Unit = {}
@@ -132,6 +188,7 @@ class ToolbarView(
      * user's order, so the first choices stay.
      */
     private fun entries(): List<Action> {
+        if (showingVoice || besidePredictions) return VOICE_ENTRY
         val cached = entryCache
         if (cached != null && entryCacheWidth == width) return cached
         val kept =
@@ -156,9 +213,14 @@ class ToolbarView(
     private fun resetSlots() {
         slotCache = null
         entryCache = null
+        voiceCaption = null
     }
 
-    /** Slot boxes of the drawn entries: the width shared equally. */
+    // Leave as much of the strip as possible for words without moving
+    // the microphone out from under a finger as predictions arrive.
+    internal val offlineMicrophone: Boolean
+        get() = Action.VOICE_INPUT in actions && voiceButton?.offline == true
+
     private var slotCache: List<Rect>? = null
     private var slotCacheWidth = -1
     private var slotCacheHeight = -1
@@ -168,12 +230,22 @@ class ToolbarView(
         if (cached != null && slotCacheWidth == width && slotCacheHeight == height) return cached
         val entries = entries()
         if (entries.isEmpty() || width <= 0) return emptyList()
-        val iconWidth = (width / entries.size).coerceAtLeast(1)
-        var left = 0
         val result = ArrayList<Rect>(entries.size)
-        for (index in entries.indices) {
-            result += Rect(left, 0, left + iconWidth, height)
-            left += iconWidth
+        val pinned =
+            !showingVoice &&
+                entries.size > 1 &&
+                entries.first().item == ToolbarItem.VOICE_INPUT &&
+                voiceButton?.offline == true
+        var left = 0
+        if (pinned) {
+            val available = width - ((entries.size - 1) * ToolbarCapacity.MIN_ICON_SLOT_DP * density).toInt()
+            left = microphoneWidth.coerceAtMost(available.coerceAtLeast(width / entries.size))
+            result += Rect(0, 0, left, height)
+        }
+        for (index in result.size until entries.size) {
+            val right = left + (width - left) / (entries.size - index)
+            result += Rect(left, 0, right, height)
+            left = right
         }
         slotCache = result
         slotCacheWidth = width
@@ -268,10 +340,15 @@ class ToolbarView(
         // Icons, chip and notice share the candidates' content line (BarContentLine).
         val drop = dropPx
         val entries = entries()
+        if (showingVoice) {
+            drawVoiceButton(canvas, voiceDraft ?: requireNotNull(voiceStatus))
+            return
+        }
         val boxes = slots()
         for ((index, entry) in entries.withIndex()) {
             val slot = boxes.getOrNull(index) ?: break
-            val pressedNow = index == down
+            val isMicrophone = entry == Action.VOICE_INPUT || entry == Action.VOICE_UNDO
+            val pressedNow = index == down || (isMicrophone && voiceButton?.pressed == true)
             val fading = index == fadeIndex && fadeAlpha > 0f
             if (pressedNow || fading) {
                 val radius = metrics.candidateChipRadiusDp * density
@@ -302,11 +379,264 @@ class ToolbarView(
             val cy = (slot.exactCenterY() + drop).toInt()
             icon.setBounds(slot.centerX() - half, cy - half, slot.centerX() + half, cy + half)
             icon.draw(canvas)
+            if (isMicrophone && pressedNow && ImeMotion.enabled) {
+                val progress = voiceButton?.holdProgress(drawingTime)
+                if (progress != null) {
+                    val cx = slot.exactCenterX()
+                    val radius = half + 2 * density
+                    voiceRing.color = palette.accent
+                    bounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+                    canvas.drawArc(bounds, -90f, 360f * progress, false, voiceRing)
+                    if (progress < 1f) postInvalidateOnAnimation()
+                }
+            }
         }
+    }
+
+    private val voiceRing =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 1.5f * density
+        }
+
+    private val showingVoice: Boolean
+        get() =
+            voiceStatus != null &&
+                (Action.VOICE_INPUT in actions || (Action.VOICE_UNDO in actions && voiceButton?.preparing == true))
+    private var voiceCaption: String? = null
+    private var voiceTextSize = 0f
+    private var captionWidth = 0f
+    private var advance = 0f
+    private var advanceStart = 0L
+    private var voiceAccent = 0
+    private var captionRoom = 0f
+    private var tailFade: Shader? = null
+    private var shownSecond = -1
+    private var elapsed = ""
+    private val wave = floatArrayOf(3f, 9f, 14f, 8f, 4f)
+    private val clockPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.RIGHT
+            fontFeatureSettings = "tnum"
+            textSize = 12f * density
+        }
+
+    private fun drawVoiceButton(
+        canvas: Canvas,
+        message: String,
+    ) {
+        val cy = contentCentreY()
+        val margin = CHIP_MARGIN_DP * density
+        val radius = minOf(18f * density, cy - 3 * density, height - cy - 3 * density).coerceAtLeast(0f)
+        val now = SystemClock.uptimeMillis()
+        val button = voiceButton
+        val neutral = ColorUtils.blendARGB(palette.background, palette.key, 0.83f)
+        paint.color = neutral
+        if (button?.listening == true) {
+            if (voiceReadyStart == 0L) voiceReadyStart = now
+            val mix =
+                if (ImeMotion.enabled) {
+                    (
+                        (now - voiceReadyStart).toFloat() /
+                            ImeMotion.duration(
+                                140,
+                            )
+                    ).coerceAtMost(1f)
+                } else {
+                    1f
+                }
+            paint.color = ColorUtils.blendARGB(neutral, palette.accent, 0.2f * mix)
+            if (mix < 1f) postInvalidateOnAnimation()
+        } else {
+            voiceReadyStart = 0L
+        }
+        val backing = ColorUtils.setAlphaComponent(paint.color, 255)
+        voiceAccent = if (ColorUtils.calculateContrast(palette.accent, backing) >= 3) palette.accent else palette.text
+        val saved = canvas.save()
+        if (ImeMotion.enabled && voiceRevealStart > 0 && button != null && width > 2 * (margin + radius)) {
+            // Reveal in place from the actual press. Text and icons retain their natural size.
+            val progress =
+                (
+                    (now - voiceRevealStart).toFloat() /
+                        ImeMotion.duration(
+                            ImeMotion.PANEL_MS,
+                        )
+                ).coerceIn(0f, 1f)
+            val remain = (1f - progress) * (1f - progress)
+            val origin = button.origin.coerceIn(margin + radius, width - margin - radius)
+            val left = margin + (origin - radius - margin) * remain
+            val right = width - margin - (width - margin - origin - radius) * remain
+            voiceClip.rewind()
+            voiceClip.addRoundRect(left, cy - radius, right, cy + radius, radius, radius, Path.Direction.CW)
+            canvas.clipPath(voiceClip)
+        }
+        canvas.drawRoundRect(margin, cy - radius, width - margin, cy + radius, radius, radius, paint)
+        drawVoiceContents(canvas, message, cy, margin)
+        canvas.restoreToCount(saved)
+    }
+
+    private fun drawVoiceContents(
+        canvas: Canvas,
+        message: String,
+        cy: Float,
+        margin: Float,
+    ) {
+        val preparing = voiceButton?.preparing == true
+        val resource = if (preparing) R.drawable.ic_toolbar_voice_preparing else iconOf(Action.VOICE_INPUT)
+        val locked = resource == R.drawable.ic_toolbar_voice_stop
+        val live = voiceButton?.active == true && resource == R.drawable.ic_toolbar_mic
+        val timed = live && voiceDraft != null
+        val x = margin + 40 * density
+        val inset =
+            when {
+                locked -> 42
+                timed -> 56
+                else -> 14
+            }
+        val right = width - margin - inset * density
+        drawVoiceCaption(canvas, message, x, cy, (right - x).coerceAtLeast(0f))
+        val leading = margin + 21 * density
+        if (live || locked) drawMeter(canvas, leading, cy, timed)
+        if (live) return
+        val cx = if (locked) width - leading else leading
+        val icon = drawable(resource) ?: return
+        val half = (10 * density).toInt()
+        icon.setTint(if (preparing) palette.muted else voiceAccent)
+        icon.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
+        if (preparing && ImeMotion.enabled) {
+            val radius = 14f * density
+            voiceRing.color = palette.muted
+            bounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            val progress = voiceButton?.holdProgress(drawingTime)
+            val rotation = if (progress == null) (drawingTime % 850) * 360f / 850 else 0f
+            canvas.drawArc(bounds, rotation - 90f, 360f * (progress ?: 0.7f), false, voiceRing)
+            postInvalidateOnAnimation()
+        }
+        if (resource == R.drawable.ic_toolbar_voice_busy && ImeMotion.enabled) {
+            val period = (900 * ImeMotion.scale).toLong().coerceAtLeast(1)
+            val phase = (drawingTime % period).toFloat() / period
+            icon.alpha = 255 - (220 * kotlin.math.abs(phase - 0.5f)).toInt()
+            postInvalidateOnAnimation()
+        }
+        icon.draw(canvas)
+        icon.alpha = 255
+    }
+
+    private fun drawMeter(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        timed: Boolean,
+    ) {
+        val button = voiceButton ?: return
+        val level = if (ImeMotion.enabled) button.inputLevel else 0.65f
+        paint.color = voiceAccent
+        for (i in wave.indices) {
+            val bar = cx + (i - 2) * 4 * density
+            val half = (4 + level * wave[i]) * density / 2
+            canvas.drawRoundRect(bar - density, cy - half, bar + density, cy + half, density, density, paint)
+        }
+        if (timed) {
+            val second = button.recordedSeconds
+            if (shownSecond != second) {
+                elapsed = DateUtils.formatElapsedTime(second.toLong()).removePrefix("0")
+                shownSecond = second
+            }
+            clockPaint.color = palette.muted
+            val baseline = BarContentLine.hanCentredBaseline(clockPaint, cy)
+            canvas.drawText(elapsed, width - 22 * density, baseline, clockPaint)
+        }
+        if (ImeMotion.enabled) {
+            postInvalidateDelayed(60L)
+        } else if (timed) {
+            postInvalidateDelayed(1_000L)
+        }
+    }
+
+    private fun drawVoiceCaption(
+        canvas: Canvas,
+        message: String,
+        x: Float,
+        cy: Float,
+        room: Float,
+    ) {
+        val now = SystemClock.uptimeMillis()
+        val liveText = voiceDraft != null
+        if (voiceCaption == null || captionRoom != room) {
+            val follow = liveText && captionWidth > 0f && captionRoom == room && ImeMotion.enabled
+            captionRoom = room
+            val size = metrics.candidateTextSizeSp * resources.configuration.fontScale * density
+            val measuring = TextPaint(textPaint)
+            measuring.textSize = minOf(size, height * 0.56f)
+            var caption = message
+            var wanted = measuring.measureText(caption)
+            // Keep both directions visible. TalkBack still gets the full instruction.
+            if (!liveText && wanted * 0.8f > room) {
+                voiceButton?.compactHint()?.let {
+                    caption = it
+                    wanted = measuring.measureText(it)
+                }
+            }
+            if (!liveText && wanted > room) measuring.textSize *= ((room - 1f) / wanted).coerceAtLeast(0.8f)
+            voiceTextSize = measuring.textSize
+            voiceCaption =
+                if (liveText) {
+                    message
+                } else {
+                    TextUtils.ellipsize(caption, measuring, room, TextUtils.TruncateAt.END).toString()
+                }
+            advance = if (follow) minOf(wanted - captionWidth, wanted - room, 54 * density) else 0f
+            advanceStart = now
+            captionWidth = if (liveText) wanted else measuring.measureText(requireNotNull(voiceCaption))
+            tailFade =
+                if (liveText && captionWidth > room) {
+                    LinearGradient(
+                        x,
+                        0f,
+                        x + 16 * density,
+                        0f,
+                        ColorUtils.setAlphaComponent(palette.text, 0),
+                        palette.text,
+                        Shader.TileMode.CLAMP,
+                    )
+                } else {
+                    null
+                }
+        }
+        textPaint.textSize = voiceTextSize
+        textPaint.color = palette.text
+        if (ImeMotion.enabled && voiceRevealStart != 0L) {
+            val elapsed = now - voiceRevealStart
+            val duration = ImeMotion.duration(ImeMotion.PANEL_MS)
+            if (elapsed < duration) {
+                textPaint.alpha = (textPaint.alpha * (0.5f + 0.5f * elapsed / duration)).toInt()
+                postInvalidateOnAnimation()
+            } else {
+                voiceRevealStart = 0L
+            }
+        }
+        canvas.save()
+        canvas.clipRect(x, 0f, x + room, height.toFloat())
+        textPaint.shader = tailFade
+        var left = x - (captionWidth - room).coerceAtLeast(0f)
+        if (advance > 0f && ImeMotion.enabled) {
+            val remain = 1f - (now - advanceStart).toFloat() / ImeMotion.duration(ImeMotion.PANEL_MS)
+            if (remain > 0) {
+                left += advance * remain * remain
+                postInvalidateOnAnimation()
+            } else {
+                advance = 0f
+            }
+        }
+        canvas.drawText(requireNotNull(voiceCaption), left, BarContentLine.hanCentredBaseline(textPaint, cy), textPaint)
+        textPaint.shader = null
+        canvas.restore()
     }
 
     private fun iconOf(action: Action): Int =
         when {
+            action == Action.VOICE_INPUT -> voiceButton?.icon() ?: action.iconRes
             action != Action.ONE_HAND -> action.iconRes
             oneHand == KeyboardOneHandMode.LEFT -> R.drawable.ic_qs_one_hand_left
             oneHand == KeyboardOneHandMode.RIGHT -> R.drawable.ic_qs_one_hand_right
@@ -498,6 +828,9 @@ class ToolbarView(
         return slots().getOrNull(index) ?: Rect()
     }
 
+    override fun itemText(index: Int): String? =
+        voiceDraft?.takeIf { showingVoice && entries().getOrNull(index) == Action.VOICE_INPUT }
+
     override fun itemLabel(index: Int): String {
         notice?.let { return context.getString(it.items[index].labelRes) }
         chip?.let { shown ->
@@ -508,6 +841,10 @@ class ToolbarView(
 
     /** The one-handed button says its state, the way the settings panel's tile does. */
     private fun actionLabel(action: Action): String {
+        if (action == Action.VOICE_INPUT) {
+            if (voiceButton?.preparing == true) return context.getString(R.string.ime_voice_opening)
+            voiceStatus?.let { return it }
+        }
         val label = context.getString(action.labelRes)
         if (action != Action.ONE_HAND) return label
         val value =
@@ -550,9 +887,14 @@ class ToolbarView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN && voiceButton?.follow(event) == true) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = itemAt(event.x, event.y)
+                if (notice == null && chip == null && voiceButton?.begin(event, entries().getOrNull(down)) == true) {
+                    down = -1
+                    return true
+                }
                 if (down >= 0) onPressFeedback()
                 invalidate()
             }
@@ -610,6 +952,7 @@ class ToolbarView(
     }
 
     override fun onDetachedFromWindow() {
+        voiceButton?.cancel()
         fadeAnimator?.cancel()
         fadeAnimator = null
         super.onDetachedFromWindow()
@@ -621,8 +964,10 @@ class ToolbarView(
     }
 
     companion object {
+        private val VOICE_ENTRY = listOf(Action.VOICE_INPUT)
         val DEFAULT_ACTIONS: List<Action> =
-            ToolbarLayout.DEFAULT.shown
+            ToolbarLayout.DEFAULT
+                .shownFor(voiceInputEnabled = false)
                 .map { Action.valueOf(it.name) } + Action.HIDE
 
         private const val ICON_DP = 24f

@@ -6,18 +6,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** The scratch directory of the takes: naming, and the cleanup a killed process needs. */
+/** Only clear abandoned WAVs from earlier versions. */
 class VoiceTakeFilesTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
-
-    @Test
-    fun aTakeIsNamedInItsOwnFilespace() {
-        val directory = temporaryFolder.newFolder(VoiceTakeFiles.DIRECTORY)
-        val file = VoiceTakeFiles.takeFile(directory, "1700000000000-1")
-        assertEquals("take-1700000000000-1.wav", file.name)
-        assertEquals(directory, file.parentFile)
-    }
 
     @Test
     fun pruningDeletesOnlyEarlierTakes() {

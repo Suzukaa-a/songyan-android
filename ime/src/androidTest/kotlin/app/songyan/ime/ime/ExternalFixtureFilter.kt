@@ -15,7 +15,20 @@ class ExternalFixtureFilter : Filter() {
     // Tests that need a real archive but live in a class that also runs without one.
     private val excludedMethods: Set<String> =
         buildSet {
-            if (InstrumentationRegistry.getArguments().getString("kagiroiFixture") == null) {
+            val arguments = InstrumentationRegistry.getArguments()
+            if (arguments.getString("pinyinPackage") == null) {
+                add(
+                    SongyanPinyinPackageDeviceTest::class.java.name +
+                        "#realDictionaryAndKeyboardKeepReadingsSelectableWithAndWithoutRescoring",
+                )
+            }
+            if ("30" !in arguments.getString("pinyinModels").orEmpty().split(',')) {
+                add(
+                    SongyanPinyinPackageDeviceTest::class.java.name +
+                        "#fullKeyboardConfirmsTheVisibleWordAndKeepsEnterForRawInput",
+                )
+            }
+            if (arguments.getString("kagiroiFixture") == null) {
                 add(
                     RealEngineTouchTest::class.java.name +
                         "#withTheChoiceOnAKana12SidewaysFlickStillTypesKanaAtTheCaret",

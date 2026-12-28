@@ -19,6 +19,9 @@ abstract class AccessibleCanvasView(
 
     protected abstract fun itemLabel(index: Int): String
 
+    /** A changing value can accompany a stable action, such as a live transcript. */
+    protected open fun itemText(index: Int): String? = null
+
     protected abstract fun activateItem(index: Int)
 
     protected abstract fun itemAt(
@@ -89,6 +92,7 @@ abstract class AccessibleCanvasView(
                     packageName = context.packageName
                     className = "android.widget.Button"
                     contentDescription = itemLabel(id)
+                    itemText(id)?.let { text = it }
                     isEnabled = this@AccessibleCanvasView.isEnabled && itemEnabled(id)
                     isClickable = true
                     val longClickable = itemLongClickable(id)

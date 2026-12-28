@@ -192,8 +192,7 @@ class RealEngineHardwareKeysTest : RealEngineEditorTestBase() {
             host.awaitIdle()
             assertEquals("a new field keeps the full keyboard", KeyboardLayoutKind.QWERTY26, host.controller.layoutKind)
             host.main { host.controller.setHardwareKeyboardAttached(false) }
-            host.awaitIdle()
-            assertEquals(KeyboardLayoutKind.PHONE9, host.controller.layoutKind)
+            host.awaitUntil("the user's own layout") { host.controller.layoutKind == KeyboardLayoutKind.PHONE9 }
         }
 
     @Test

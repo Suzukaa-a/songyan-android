@@ -1,0 +1,268 @@
+package app.songyan.ime.ime.voice
+
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import app.songyan.ime.ime.R
+import app.songyan.ime.ime.ToolbarView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/** Only the microphone owns the pointer. The rest of the toolbar still uses ordinary taps. */
+internal class VoiceButton(
+    private val view: ToolbarView,
+    private val scope: CoroutineScope,
+    private val voice: VoiceInputController,
+    private val holdDelay: () -> Long,
+    private val settings: () -> Unit,
+    private val feedback: () -> Unit,
+) {
+    private enum class Intent { FINISH, CANCEL, LOCK }
+
+    private val threshold = 36 * view.resources.displayMetrics.density
+    private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
+    private var pointer = MotionEvent.INVALID_POINTER_ID
+    private var x = 0f
+    private var y = 0f
+    private var held = false
+    private var wasListening = false
+    private var wasUndo = false
+    private var undoMoved = false
+    private var intent = Intent.FINISH
+    private var holdStart = 0L
+    private var holdDuration = 0L
+    private var pending: Job? = null
+    private var hint: Job? = null
+
+    val offline: Boolean get() = voice.onDevice()
+    val recordedSeconds: Int get() = voice.recordedSeconds
+    val inputLevel: Float get() = voice.inputLevel
+    val pressed: Boolean get() = pointer != MotionEvent.INVALID_POINTER_ID
+
+    val opening: Boolean get() = offline && voice.isOpening()
+    val listening: Boolean get() = offline && voice.isRecording()
+    val preparing: Boolean get() = opening || (pending != null && !held)
+    val origin: Float get() = x
+    val active: Boolean get() =
+        offline && (voice.isRecording() || voice.state == VoiceInputController.State.TRANSCRIBING)
+
+    // The ring follows the actual hold threshold, including a custom long-press delay.
+    fun holdProgress(now: Long): Float? {
+        if (pending == null || held || holdDuration <= 0) return null
+        return ((now - holdStart).toFloat() / holdDuration).coerceIn(0f, 1f)
+    }
+
+    fun icon(): Int? =
+        when {
+            !active -> null
+            intent == Intent.CANCEL -> R.drawable.ic_close
+            intent == Intent.LOCK -> R.drawable.ic_edit_up
+            !voice.isRecording() -> R.drawable.ic_toolbar_voice_busy
+            held -> R.drawable.ic_toolbar_mic
+            else -> R.drawable.ic_toolbar_voice_stop
+        }
+
+    // Only the button expands; the keyboard and the editor keep their height.
+    fun refresh() {
+        view.voiceDraft = if (active && intent == Intent.FINISH) voice.draft else null
+        if (!active && !preparing) {
+            if (hint == null) {
+                val draft = voice.review
+                view.voiceStatus =
+                    when {
+                        draft == null -> null
+                        draft.selectedIndex == null -> view.context.getString(R.string.ime_voice_choose_word)
+                        else -> view.context.getString(R.string.ime_voice_replace_word)
+                    }
+            }
+            return
+        }
+        clearHint()
+        view.voiceStatus = view.context.getString(gestureLabel)
+    }
+
+    private val gestureLabel: Int
+        get() =
+            when {
+                intent == Intent.CANCEL -> R.string.ime_voice_release_cancel
+                intent == Intent.LOCK -> R.string.ime_voice_release_lock
+                preparing -> R.string.ime_voice_prepare_gestures
+                voice.state == VoiceInputController.State.TRANSCRIBING -> R.string.ime_voice_cancel_recognition
+                held && voice.review != null -> R.string.ime_voice_replace_hold
+                held && voice.reviewBeforeCommit -> R.string.ime_voice_review_hold
+                held -> R.string.ime_voice_hold
+                else -> R.string.ime_voice_locked
+            }
+
+    fun compactHint(): String? {
+        if (!active && !preparing) return null
+        val brief =
+            when (gestureLabel) {
+                R.string.ime_voice_prepare_gestures,
+                R.string.ime_voice_hold,
+                R.string.ime_voice_review_hold,
+                R.string.ime_voice_replace_hold,
+                -> R.string.ime_voice_gestures_short
+                R.string.ime_voice_locked -> R.string.ime_voice_locked_short
+                R.string.ime_voice_cancel_recognition -> R.string.ime_voice_busy_short
+                else -> return null
+            }
+        return view.context.getString(brief)
+    }
+
+    fun showHint(message: String) {
+        if (active) return
+        hint?.cancel()
+        view.voiceStatus = message
+        hint =
+            scope.launch {
+                delay(2_000)
+                hint = null
+                refresh()
+            }
+    }
+
+    private fun clearHint() {
+        if (hint == null) return
+        hint?.cancel()
+        hint = null
+        view.voiceStatus = null
+    }
+
+    fun begin(
+        event: MotionEvent,
+        action: ToolbarView.Action?,
+    ): Boolean {
+        if (!voice.onDevice() ||
+            (action != ToolbarView.Action.VOICE_INPUT && action != ToolbarView.Action.VOICE_UNDO)
+        ) {
+            return false
+        }
+        clearHint()
+        // A tap to stop a pending hands-free take stays a cancellation even
+        // if the first microphone packet arrives before the finger lifts.
+        if (voice.isOpening() || voice.state == VoiceInputController.State.TRANSCRIBING) {
+            view.onPressFeedback()
+            voice.discard()
+            return true
+        }
+        if (voice.review != null && voice.review?.selectedIndex == null) return true
+        pointer = event.getPointerId(0)
+        x = event.x
+        y = event.y
+        wasListening = voice.isRecording()
+        wasUndo = action == ToolbarView.Action.VOICE_UNDO
+        undoMoved = false
+        view.onPressFeedback()
+        view.invalidate()
+        if (!wasListening) {
+            holdStart = SystemClock.uptimeMillis()
+            holdDuration = holdDelay()
+            voice.prepareHold()
+            pending =
+                scope.launch {
+                    delay(holdStart + holdDuration - SystemClock.uptimeMillis())
+                    if (!undoMoved || intent == Intent.LOCK) startListening()
+                }
+            refresh()
+        }
+        return true
+    }
+
+    private fun startListening() {
+        if (!voice.onDevice() || !voice.available()) {
+            reset()
+            return
+        }
+        if (!voice.hasPermission()) {
+            reset()
+            settings()
+            return
+        }
+        held = true
+        voice.onPressed(onListening = feedback, cancelAtLimit = { intent == Intent.CANCEL })
+        view.invalidate()
+    }
+
+    fun follow(event: MotionEvent): Boolean {
+        if (pointer == MotionEvent.INVALID_POINTER_ID) return false
+        val index = event.findPointerIndex(pointer)
+        if (index < 0 ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL ||
+            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        ) {
+            cancel()
+            return true
+        }
+        val dx = event.getX(index) - x
+        val dy = event.getY(index) - y
+        // A drag is never an undo tap. Keep tracking it past touch slop so
+        // an upward swipe can still reach the hands-free threshold.
+        if (wasUndo && !held && (abs(dx) > slop || abs(dy) > slop)) {
+            undoMoved = true
+        }
+        val next =
+            when {
+                dy <= -threshold -> Intent.LOCK
+                dy >= threshold -> Intent.CANCEL
+                else -> Intent.FINISH
+            }
+        if (intent != next) {
+            intent = next
+            if (voice.isRecording()) feedback()
+            refresh()
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            val choice = intent
+            // Sliding up explicitly requests hands-free input, even before the hold timer fires.
+            if (choice == Intent.LOCK && pending != null && !held) startListening()
+            val finishTake = wasListening || held
+            // A second take can already have auto-committed while the finger is still down.
+            val tap = pending != null && !held
+            reset()
+            when {
+                !voice.onDevice() -> Unit
+                finishTake && voice.isOpening() -> if (choice != Intent.LOCK) voice.discard()
+                finishTake && voice.isRecording() ->
+                    when (choice) {
+                        Intent.CANCEL -> voice.discard()
+                        Intent.LOCK -> Unit
+                        Intent.FINISH -> voice.onPressed()
+                    }
+                tap && wasUndo && !undoMoved && choice == Intent.FINISH -> voice.undo()
+                tap -> Unit
+                choice == Intent.CANCEL && active -> voice.discard()
+            }
+        }
+        return true
+    }
+
+    // The same field can move without a new startInput. End even a hands-free
+    // take so a delayed result cannot land at a different insertion point.
+    fun onEdit() {
+        clearHint()
+        if (pointer != MotionEvent.INVALID_POINTER_ID) cancel()
+        if (voice.state != VoiceInputController.State.IDLE && voice.onDevice()) voice.onEditorChanged()
+    }
+
+    fun cancel() {
+        clearHint()
+        val started = held
+        reset()
+        if (started) voice.discard()
+    }
+
+    private fun reset() {
+        voice.abandonHold()
+        pending?.cancel()
+        pending = null
+        pointer = MotionEvent.INVALID_POINTER_ID
+        held = false
+        intent = Intent.FINISH
+        refresh()
+        view.invalidate()
+    }
+}

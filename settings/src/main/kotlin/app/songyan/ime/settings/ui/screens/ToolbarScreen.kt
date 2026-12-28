@@ -53,6 +53,7 @@ const val TOOLBAR_RESET_TAG: String = "toolbar-reset"
 
 private fun itemName(item: ToolbarItem): Int =
     when (item) {
+        ToolbarItem.VOICE_INPUT -> R.string.voice_title
         ToolbarItem.CLIPBOARD -> R.string.toolbar_item_clipboard
         ToolbarItem.INPUT_METHODS -> R.string.toolbar_item_input_methods
         ToolbarItem.EMOJI -> R.string.toolbar_item_emoji
@@ -73,6 +74,7 @@ fun ToolbarScreen(
     widthDp: Float = LocalConfiguration.current.screenWidthDp.toFloat(),
 ) {
     val stored by preferences.toolbarLayout.collectAsStateWithLifecycle("")
+    val voiceInputEnabled by preferences.voiceInputEnabled.collectAsStateWithLifecycle(false)
     val layout = remember(stored) { ToolbarLayout.parse(stored) }
     val scope = rememberCoroutineScope()
     val limit = ToolbarCapacity.limit(widthDp)
@@ -102,11 +104,13 @@ fun ToolbarScreen(
             )
             var shownSoFar = 0
             for (entry in layout.entries) {
-                val overflow = entry.shown && shownSoFar >= limit
-                if (entry.shown) shownSoFar++
+                val enabled = entry.item != ToolbarItem.VOICE_INPUT || voiceInputEnabled
+                val overflow = enabled && entry.shown && shownSoFar >= limit
+                if (enabled && entry.shown) shownSoFar++
                 ToolbarItemRow(
                     item = entry.item,
                     shown = entry.shown,
+                    enabled = enabled,
                     overflow = overflow,
                     canMoveEarlier = layout.canMoveEarlier(entry.item),
                     canMoveLater = layout.canMoveLater(entry.item),
@@ -130,6 +134,7 @@ fun ToolbarScreen(
 private fun ToolbarItemRow(
     item: ToolbarItem,
     shown: Boolean,
+    enabled: Boolean,
     overflow: Boolean,
     canMoveEarlier: Boolean,
     canMoveLater: Boolean,
@@ -141,18 +146,26 @@ private fun ToolbarItemRow(
     val name = stringResource(itemName(item))
     val more = stringResource(R.string.toolbar_more, name)
     ListItem(
-        headlineContent = { Text(name) },
-        supportingContent = if (overflow) ({ Text(stringResource(R.string.toolbar_over_width)) }) else null,
+        headlineContent = {
+            Text(name, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+        },
+        supportingContent =
+            when {
+                !enabled -> ({ Text(stringResource(R.string.toolbar_voice_disabled)) })
+                overflow -> ({ Text(stringResource(R.string.toolbar_over_width)) })
+                else -> null
+            },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     IconButton(
                         onClick = { menuOpen = true },
+                        enabled = enabled,
                         modifier = Modifier.testTag(toolbarMenuTag(item)),
                     ) {
                         Icon(imageVector = Icons.Outlined.MoreVert, contentDescription = more)
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenu(expanded = menuOpen && enabled, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.toolbar_move_up)) },
                             enabled = canMoveEarlier,
@@ -173,6 +186,7 @@ private fun ToolbarItemRow(
                 }
                 Switch(
                     checked = shown,
+                    enabled = enabled,
                     onCheckedChange = onShownChange,
                     modifier = Modifier.testTag(toolbarSwitchTag(item)).semantics { contentDescription = name },
                 )

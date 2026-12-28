@@ -66,6 +66,11 @@ internal suspend fun KeyboardController.prepareSession(keepComposition: Boolean 
         active.reloadOptions()
         active.refresh()
         if (dispatchGeneration != generation) return
+        pendingEditorContext?.let {
+            pendingEditorContext = null
+            active.engine.setNeuralContext(it)
+            if (dispatchGeneration != generation) return
+        }
         ready = true
         candidates.status = null
     } finally {

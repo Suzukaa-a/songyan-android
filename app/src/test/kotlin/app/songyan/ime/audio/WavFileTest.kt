@@ -1,17 +1,12 @@
 package app.songyan.ime.audio
 
 import org.junit.Assert.assertEquals
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** The WAV container the recorder writes, checked byte by byte without a device. */
 class WavFileTest {
-    @get:Rule
-    val temporaryFolder = TemporaryFolder()
-
     private val format = VoiceRecordingPolicy.DEFAULT.format
 
     @Test
@@ -35,34 +30,22 @@ class WavFileTest {
     }
 
     @Test
-    fun patchingTheHeaderWritesTheRiffAndDataLengths() {
-        val file = temporaryFolder.newFile("take.wav")
-        file.writeBytes(WavFile.header(format))
-
-        WavFile.patchDataBytes(file, dataBytes = 32_000)
-
-        val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(36L + 32_000, bytes.getInt(4).toLong())
-        assertEquals(32_000, bytes.getInt(40))
-    }
-
-    @Test
-    fun patchingKeepsTheDeclaredFormatAndLeavesTheAudioToTheRecorder() {
-        val file = temporaryFolder.newFile("take.wav")
-        file.writeBytes(WavFile.header(format))
-
-        WavFile.patchDataBytes(file, dataBytes = 640)
-
-        val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(16_000, bytes.getInt(24))
-        assertEquals(1, bytes.getShort(22).toInt())
-        assertEquals(16, bytes.getShort(34).toInt())
-        assertEquals(WavFile.HEADER_BYTES, bytes.capacity())
+    fun aPartialLastReadKeepsOnlyTheCapturedFrames() {
+        val take = WavFile.Take(format)
+        val chunk = ByteArray(640) { it.toByte() }
+        repeat(50) { take.append(chunk, chunk.size) }
+        take.append(chunk, 6)
+        val audio = take.finish()
+        val bytes = ByteBuffer.wrap(audio).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(36 + 32_006, bytes.getInt(4))
+        assertEquals(32_006, bytes.getInt(40))
+        assertEquals(WavFile.HEADER_BYTES + 32_006, audio.size)
+        org.junit.Assert.assertArrayEquals(chunk.copyOf(6), audio.copyOfRange(audio.size - 6, audio.size))
     }
 
     @Test
     fun theHostCapIsTheProvisionalMinute() {
-        assertEquals(60_000L, VoiceRecordingPolicy.PROVISIONAL_MAX_DURATION_MS)
+        assertEquals(60_000L, VoiceRecordingPolicy.MAX_DURATION_MS)
         assertEquals(60_000L, VoiceRecordingPolicy.DEFAULT.maxDurationMs)
         assertEquals(16_000L * 2 * 60, VoiceRecordingPolicy.DEFAULT.maxDataBytes)
     }

@@ -34,9 +34,12 @@ import app.songyan.ime.ime.tools.ToolPanelController
 import app.songyan.ime.ime.tools.ToolPanelView
 import app.songyan.ime.ime.voice.VoiceInputController
 import app.songyan.ime.ime.voice.VoiceInputHost
+import app.songyan.ime.ime.voice.VoiceReviewPanel
 import app.songyan.ime.keyboard.engine.CandidateReadingFilter
 import app.songyan.ime.keyboard.engine.EngineBackend
+import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.engine.InputLanguage
+import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.SpellingRailChoices
 import app.songyan.ime.keyboard.layout.BuiltinTemplateSchemas
@@ -54,12 +57,14 @@ import app.songyan.ime.layout.UserKeyboards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What a generated companion certainly reads when the engine publishes no alphabet. */
 internal const val LATIN_LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -106,6 +111,7 @@ class KeyboardController(
     internal val onMenuOpening: () -> Unit = {},
 ) {
     internal val keyNames = KeyNames(context)
+    internal val microsoftIngHint by lazy { context.getString(R.string.ime_microsoft_ing) }
 
     data class Callbacks(
         val commit: (String, Boolean) -> Boolean,
@@ -113,7 +119,8 @@ class KeyboardController(
         val preedit: (String, InputLanguage) -> Unit,
         val delete: () -> Unit,
         val moveCursor: (Int) -> Unit,
-        val action: () -> Unit,
+        /** True only when Return inserted a line break into the editor. */
+        val action: () -> Boolean,
         val error: (Throwable) -> Unit,
         val panelsChanged: (Boolean) -> Unit = {},
         /** Opens the app's settings screen from the in-keyboard settings panel. */
@@ -159,6 +166,9 @@ class KeyboardController(
         val swipeSelectEnd: (delete: Boolean) -> Unit = {},
         /** Hands a hardware key event the engine left alone back to the app, unchanged. */
         val forwardKey: (KeyEvent) -> Unit = {},
+        val voiceDestination: (mayReplaceSelection: Boolean) -> VoiceInputController.Destination? = {
+            VoiceInputController.Destination(undo = { replaceBeforeCursor(it, "") })
+        },
     )
 
     /**
@@ -213,6 +223,7 @@ class KeyboardController(
         if (retired || value == engineNotice) return
         val wasShowing = engineNotice != null
         engineNotice = value
+        if (value != null) clearVoiceChoices()
         // The keys of a requested switch stay hidden until the new session draws them and fades
         // them in: until then they are the old input method's.
         if (value == null && wasShowing && announceWhenReady && ImeMotion.enabled) {
@@ -337,29 +348,118 @@ class KeyboardController(
     /** The script the user picked for voice input; null until one is picked. */
     internal var voiceInputScriptId: String? = null
 
+    private var voiceReviewPanel: VoiceReviewPanel? = null
+    private val alignReview =
+        View.OnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            voiceReviewPanel?.let { panel ->
+                val params = panel.layoutParams as FrameLayout.LayoutParams
+                if (params.topMargin != top || params.height != bottom - top) {
+                    params.topMargin = top
+                    params.height = bottom - top
+                    panel.layoutParams = params
+                }
+            }
+        }
+
+    private fun showVoiceReview() {
+        val draft = voiceInput.review
+        if (draft == null) {
+            val panel = voiceReviewPanel ?: return
+            keyboard.removeOnLayoutChangeListener(alignReview)
+            frame.removeView(panel)
+            keyboard.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            voiceReviewPanel = null
+            syncBackOwnership()
+            return
+        }
+        val panel =
+            voiceReviewPanel ?: VoiceReviewPanel(
+                context,
+                onInsert = voiceInput::confirmReview,
+                onCancel = {
+                    toolbar.voiceButton?.cancel()
+                    voiceInput.cancelReview()
+                },
+                onSelectionChanged = { toolbar.voiceButton?.refresh() },
+                onWordTapped = ::lookupVoiceChoices,
+            ).also {
+                voiceReviewPanel = it
+                keyboard.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                keyboard.addOnLayoutChangeListener(alignReview)
+                // The IME wraps its content. A match-parent transcript can expand the entire
+                // window before the scroll view gets a chance to constrain the words.
+                frame.addView(it, FrameLayout.LayoutParams(-1, keyboard.height).apply { topMargin = keyboard.top })
+                syncBackOwnership()
+            }
+        panel.bind(
+            draft,
+            keyboard.palette,
+            recording =
+                voiceInput.state != VoiceInputController.State.REVIEWING,
+        )
+    }
+
+    private fun lookupVoiceChoices() {
+        val draft = voiceInput.review ?: return
+        val active = session ?: return
+        val schema = active.engine.currentSnapshot().schemaID
+        val editor = generation
+
+        fun current(): Boolean {
+            if (generation != editor || retired || !ready || preparing || engineNotice != null) return false
+            if (policy.suppressesLearning || privateDirectInput || panelSearch != null) return false
+            if (voiceInput.review !== draft || voiceInput.state != VoiceInputController.State.REVIEWING) return false
+            if (session !== active || pendingBackend !== active.engine) return false
+            return !active.snapshot.isComposing && active.engine.currentSnapshot().schemaID == schema
+        }
+
+        if (!current()) return
+        val request = draft.beginLookup() ?: return
+        enqueue {
+            // Rime calls run to completion even if the UI that requested them is gone.
+            if (!current() || !draft.accepts(request)) return@enqueue
+            val replies = active.engine.voiceChoices(request.text, request.start, request.end)
+            if (!current() || !draft.accepts(request)) return@enqueue
+            val choices = withContext(Dispatchers.Default) { request.choices(replies) }
+            if (current() && draft.finishLookup(request, choices)) showVoiceReview()
+        }
+    }
+
+    private fun clearVoiceChoices() {
+        val draft = voiceInput.review ?: return
+        draft.clearKeyboardChoices()
+        showVoiceReview()
+    }
+
     /**
-     * The microphone button's behaviour: the app records and runs the audio script, this controller
-     * commits the returned text and offers to take it back. Nothing runs before the user presses it.
+     * The voice host records and recognizes speech; the keyboard controls the gesture,
+     * commits into the active field and offers to take the result back.
      */
     internal val voiceInput: VoiceInputController =
         VoiceInputController(
             context = context,
             scope = scope,
             host = voiceInputHost,
-            canWrite = { policy.fieldKind != FieldKind.PASSWORD },
+            canWrite = { policy.fieldKind != FieldKind.PASSWORD && panelSearch == null },
+            captureDestination = { callbacks.voiceDestination(!policy.privateInput) },
             isComposing = { session?.snapshot?.isComposing == true },
-            insert = { text -> callbacks.commit(text, false) },
-            replaceBeforeCursor = { expected, replacement -> callbacks.replaceBeforeCursor(expected, replacement) },
+            insert = { text ->
+                callbacks.commit(text, false).also { if (it) clearTypingContext() }
+            },
             onChanged = {
                 syncToolbar()
+                toolbar.voiceButton?.refresh()
+                showVoiceReview()
+                toolbar.invalidate()
                 render()
             },
+            onPreviewChanged = { toolbar.voiceButton?.refresh() },
             onMessage = { message ->
-                if (onVoiceMessage !=
-                    null
-                ) {
-                    onVoiceMessage.invoke(message)
-                } else {
+                onVoiceMessage?.invoke(message)
+                val button = toolbar.voiceButton
+                if (button != null && button.offline) {
+                    button.showHint(message)
+                } else if (onVoiceMessage == null) {
                     candidates.flash(message)
                 }
             },
@@ -375,6 +475,7 @@ class KeyboardController(
         get() = session?.inputLanguage?.language ?: InputLanguage.ZH_HANS
 
     internal var pendingBackend: EngineBackend? = null
+    internal var pendingEditorContext: String? = null
     internal var policy = EditorPolicy(false, false, false, EditorInfo.IME_ACTION_NONE)
 
     /** The page above the letter keyboard; null is the letter page itself. */
@@ -720,11 +821,7 @@ class KeyboardController(
      */
     internal val kana12 = Kana12BindingState()
 
-    /**
-     * Bumped when an input finishes: the presses still queued for it were meant for that field and
-     * must not type into the field that replaces it. A restart of the same field does not finish its
-     * input (it only starts it again), so the epoch stays and its queued presses still arrive.
-     */
+    /** Queued presses last through a restart only when the field keeps its privacy policy. */
     private var keyEpoch = 0
 
     val isComposing: Boolean
@@ -746,6 +843,7 @@ class KeyboardController(
     /** Debounced job for on-demand Tier-3 candidate refinement after a short typing pause. */
     private var tier3PauseJob: Job? = null
     private var tier3TriggerNonce: Long = 0L
+    private var refreshingCandidates: EngineSnapshot? = null
 
     internal fun recordTouchOffset(
         ch: Char,
@@ -829,7 +927,12 @@ class KeyboardController(
                         return@enqueue
                     }
                     val nonce = ++tier3TriggerNonce
-                    current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())
+                    refreshingCandidates = current.snapshot
+                    try {
+                        current.setProperty(TIER3_TRIGGER_PROPERTY, nonce.toString())
+                    } finally {
+                        refreshingCandidates = null
+                    }
                 }
             }
     }
@@ -855,6 +958,7 @@ class KeyboardController(
      * the inserted text never lands inside (or ahead of) a spelling still being typed.
      */
     internal fun insertText(text: String) {
+        toolbar.voiceButton?.onEdit()
         cancelTier3PauseTrigger()
         clearCommitUndo()
         enqueue {
@@ -998,6 +1102,17 @@ class KeyboardController(
         if (!retired) operations.trySend(generation to action)
     }
 
+    // A pause refresh can reorder the engine's menu before the strip gets to draw it.
+    // A queued key changes the composition itself, so its result must win instead.
+    internal fun menuDuringRefresh(): EngineSnapshot? =
+        refreshingCandidates?.takeIf {
+            queuedPresses == 0 &&
+                queuedRepeats == 0 &&
+                pendingHardwareKeys == 0 &&
+                !candidatesFiltered &&
+                session?.snapshot === it
+        }
+
     /**
      * Key presses outlive an input restart, but not the end of their input connection: they belong
      * to whatever editor is current when they run.
@@ -1019,7 +1134,29 @@ class KeyboardController(
             }
             return
         }
-        enqueuePress(action.type == LayoutActionKind.BACKSPACE) { dispatch(action, t9FirstKey, pressAt) }
+        val shown =
+            when (action.type) {
+                LayoutActionKind.SPACE ->
+                    menuDuringRefresh()?.takeUnless {
+                        // Space supplies the first tone in Zhuyin and starts conversion in Japanese.
+                        val family = session?.inputLanguage?.family
+                        family == InputSchemeFamily.ZHUYIN || family == InputSchemeFamily.JAPANESE
+                    }
+                LayoutActionKind.ENTER -> menuDuringRefresh()?.takeIf { session?.enterConfirmsCandidate == true }
+                else -> null
+            }
+        enqueuePress(action.type == LayoutActionKind.BACKSPACE) {
+            val target =
+                shown?.let { menu ->
+                    val word = menu.candidates.firstOrNull { it.index == menu.highlightedIndex } ?: return@let null
+                    val position = menu.pageIndex * menu.pageSize + word.index
+                    val active = session ?: return@enqueuePress
+                    val index = active.findAfterRefresh(menu, word.text, word.comment, position) ?: return@enqueuePress
+                    val now = active.snapshot
+                    index.takeUnless { it == now.pageIndex * now.pageSize + now.highlightedIndex }
+                }
+            dispatch(action, t9FirstKey, pressAt, target)
+        }
     }
 
     /**
@@ -1032,8 +1169,9 @@ class KeyboardController(
         press: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        toolbar.voiceButton?.onEdit()
         // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
-        // in-flight Stage 2 v10 rescore without waiting for the engine dispatcher.
+        // in-flight Stage 2 rescore without waiting for the engine dispatcher.
         session?.engine?.bumpNativeImeGenerationHint()
         cancelTier3PauseTrigger()
         clearCommitUndo()
@@ -1066,8 +1204,9 @@ class KeyboardController(
         step: suspend () -> Unit,
     ) {
         if (retired || engineNotice != null || announceWhenReady) return
+        toolbar.voiceButton?.onEdit()
         // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
-        // in-flight Stage 2 v10 rescore without waiting for the engine dispatcher.
+        // in-flight Stage 2 rescore without waiting for the engine dispatcher.
         session?.engine?.bumpNativeImeGenerationHint()
         cancelTier3PauseTrigger()
         clearCommitUndo()
@@ -1124,12 +1263,13 @@ class KeyboardController(
         val stroke = HardwareKeyMap.of(event)
         if (!owed && pendingHardwareKeys == 0 && (stroke == null || hardwareBypass)) return false
         ImePerf.keyDown()
+        val epoch = keyEpoch
         pendingHardwareKeys++
         enqueuePress {
             try {
                 runHardwareKey(event, stroke)
             } finally {
-                pendingHardwareKeys--
+                if (epoch == keyEpoch) pendingHardwareKeys--
             }
         }
         return true
@@ -1218,6 +1358,7 @@ class KeyboardController(
     internal fun syncBackOwnership() {
         callbacks.panelsChanged(
             menuOpen ||
+                voiceReviewPanel != null ||
                 candidates.expanded ||
                 panels?.isShowing == true ||
                 keyboard.popupOpen ||
@@ -1240,6 +1381,7 @@ class KeyboardController(
     }
 
     fun unbind() {
+        clearVoiceChoices()
         cancelTier3PauseTrigger()
         abandonLiveGlide()
         liveGlideCancelled = false
@@ -1272,8 +1414,26 @@ class KeyboardController(
         render()
     }
 
+    // A host can restart one connection with different privacy flags. Only
+    // ordinary restarts may carry queued keys and marked text across the change.
+    private fun privacyChanges(value: EditorPolicy): Boolean =
+        policy.privateInput != value.privateInput ||
+            policy.suppressesLearning != value.suppressesLearning ||
+            (policy.fieldKind == FieldKind.PASSWORD) != (value.fieldKind == FieldKind.PASSWORD)
+
+    private fun discardPendingInput() {
+        keyEpoch++
+        heldKeys.clear()
+        pendingHardwareKeys = 0
+        swallowedHardwareDowns.clear()
+        clearCommitUndo()
+        lastComposingRawInput = ""
+        pendingCommitForUndo = null
+    }
+
     fun configure(value: EditorPolicy) {
         val changed = value != policy
+        if (changed) clearVoiceChoices()
         if (value.privateInput || value.suppressesLearning || value.ascii) cancelTier3PauseTrigger()
         if (changed && windowShown) {
             copiedChipSource?.onInputStarted(
@@ -1281,6 +1441,10 @@ class KeyboardController(
                 acceptedMediaMimeTypes = value.contentMimeTypes,
                 allowMedia = value.allowsRichMediaChip,
             )
+        }
+        if (privacyChanges(value)) {
+            startInput(value, newEditor = false)
+            return
         }
         policy = value
         // A password field must not echo what is typed, not even as a magnified preview.
@@ -1302,11 +1466,21 @@ class KeyboardController(
     fun startInput(
         value: EditorPolicy,
         keepComposition: Boolean = false,
+        newEditor: Boolean = !keepComposition,
     ) {
+        val resetForPrivacy = privacyChanges(value)
+        if (resetForPrivacy) discardPendingInput()
+        // A host can decline cursor reads. Never seed a new editor with the last editor's words.
+        if (newEditor || resetForPrivacy || value.privateInput) pendingEditorContext = ""
         cancelTier3PauseTrigger()
         // Search spelling belongs to the query, even when the editor itself survives a restart.
-        val keepEditorComposition = keepComposition && panelSearch == null
+        val keepEditorComposition =
+            keepComposition &&
+                panelSearch == null &&
+                !resetForPrivacy &&
+                session?.learningEnabled != value.suppressesLearning
         // A voice take and its undo offer belong to the editor they were made in.
+        toolbar.voiceButton?.cancel()
         voiceInput.onEditorChanged()
         abandonLiveGlide()
         generation++
@@ -1331,9 +1505,27 @@ class KeyboardController(
         syncPageWithEditor()
         symbolMarksOverride = null
         closeAll()
+        if (resetForPrivacy) {
+            // Do not leave private spelling visible while the engine finishes an earlier key.
+            callbacks.preedit("", InputLanguage.ZH_HANS)
+            render()
+        }
         // A new editor never inherits the previous one's kana claim, queued behind its own session.
         enqueue { kana12Reset() }
         enqueue { prepareSession(keepEditorComposition) }
+    }
+
+    fun setNeuralContext(textBeforeCursor: String) {
+        if (policy.privateInput) return
+        // Queue cursor reads with commits so an old editor cannot overwrite a newer context.
+        enqueue {
+            val engine = pendingBackend
+            if (engine == null) {
+                pendingEditorContext = textBeforeCursor
+            } else {
+                engine.setNeuralContext(textBeforeCursor)
+            }
+        }
     }
 
     private fun syncPageWithEditor() {
@@ -1362,6 +1554,7 @@ class KeyboardController(
         menu.refreshAppearance()
         toolPanelView?.refreshAppearance()
         panels?.refreshAppearance()
+        if (voiceReviewPanel != null) showVoiceReview()
         render()
     }
 
@@ -1404,6 +1597,11 @@ class KeyboardController(
 
     /** The user moved the caret or the host changed the document: English guesses and post-commit predictions are stale. */
     fun onSelectionMovedExternally() {
+        toolbar.voiceButton?.onEdit()
+        clearTypingContext()
+    }
+
+    private fun clearTypingContext() {
         clearCommitUndo()
         resetEnglishWord()
         if (session?.takeIf { ready }?.snapshot?.isPrediction == true) {
@@ -1443,19 +1641,14 @@ class KeyboardController(
     }
 
     fun finishInput() {
+        clearVoiceChoices()
         cancelTier3PauseTrigger()
-        clearCommitUndo()
-        lastComposingRawInput = ""
-        pendingCommitForUndo = null
+        discardPendingInput()
         callbacks.swipeSelectEnd(false)
         inlineSuggestions.clear()
         abandonLiveGlide()
         generation++
         glideFinishInFlight = 0
-        keyEpoch++
-        heldKeys.clear()
-        pendingHardwareKeys = 0
-        swallowedHardwareDowns.clear()
         candidates.abandonLoad()
         ready = false
         resetEnglishWord()
@@ -1495,6 +1688,7 @@ class KeyboardController(
     fun onWindowHidden() {
         cancelTier3PauseTrigger()
         windowShown = false
+        toolbar.voiceButton?.cancel()
         voiceInput.onWindowHidden()
         copiedChipSource?.onInputFinished()
         inlineSuggestions.clear()
@@ -1681,6 +1875,7 @@ class KeyboardController(
     fun closeAll() {
         // A tool run belongs to the editor it read; closing or replacing that editor ends it.
         toolPanel?.onEditorChanged()
+        toolbar.voiceButton?.cancel()
         voiceInput.onEditorChanged()
         keyboard.closePopup()
         popupLayer.clear()
@@ -1699,6 +1894,11 @@ class KeyboardController(
      * the menu or the expanded candidates. Returns whether anything was open.
      */
     fun closePanels(): Boolean {
+        if (voiceReviewPanel != null) {
+            toolbar.voiceButton?.cancel()
+            voiceInput.cancelReview()
+            return true
+        }
         if (heightResizeOverlay.visibility == View.VISIBLE) {
             heightResizeOverlay.finish()
             return true
@@ -1745,6 +1945,7 @@ class KeyboardController(
         commitUndoOffer = null
         lastComposingRawInput = ""
         pendingCommitForUndo = null
+        toolbar.voiceButton?.cancel()
         voiceInput.dispose()
         toolPanel?.close()
         noticeTimer.removeCallbacks(endSwitchNotice)

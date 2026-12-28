@@ -229,14 +229,17 @@ internal fun KeyboardController.observePreferences() {
             enqueue { render() }
         }
     }
+    scope.launch { source.voiceInputReviewBeforeCommit.collect { voiceInput.reviewBeforeCommit = it } }
     scope.launch {
         source.voiceInputEnabled.collect {
+            if (voiceInputEnabled != it) toolbar.voiceButton?.cancel()
             voiceInputEnabled = it
             voiceInput.configure(voiceInputEnabled, voiceInputScriptId)
         }
     }
     scope.launch {
         source.voiceInputScriptId.collect {
+            if (voiceInputScriptId != it) toolbar.voiceButton?.cancel()
             voiceInputScriptId = it
             voiceInput.configure(voiceInputEnabled, voiceInputScriptId)
         }

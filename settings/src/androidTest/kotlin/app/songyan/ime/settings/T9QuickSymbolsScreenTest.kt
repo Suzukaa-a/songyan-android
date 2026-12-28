@@ -40,7 +40,7 @@ class T9QuickSymbolsScreenTest {
 
     @Test fun theFieldShowsItsEffectiveDefaultPreviewAndNothingIsToSave() {
         show()
-        compose.onNodeWithText("， 。 ？").assertExists()
+        compose.onNodeWithText("， 。 ？ ！").assertExists()
         compose.onNodeWithText(str(R.string.layout_editor_save)).assertIsNotEnabled()
     }
 
@@ -62,7 +62,7 @@ class T9QuickSymbolsScreenTest {
         runBlocking { preferences.setT9QuickSymbols("；") }
         show()
         field().performTextReplacement("")
-        compose.onNodeWithText("， 。 ？").assertExists()
+        compose.onNodeWithText("， 。 ？ ！").assertExists()
         assertEquals(
             null,
             source.registry.value!!

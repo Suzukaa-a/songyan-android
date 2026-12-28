@@ -16,8 +16,12 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.TextAttribute
+import app.songyan.ime.ime.voice.VoiceInputController
 import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.support.SettingsTarget
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.BreakIterator
 
 /**
@@ -508,6 +512,144 @@ class EditorConnection(
         onAfterEditorMutation?.invoke()
     }
 
+    private var voiceCaret: CompletableDeferred<Pair<Int, Int>>? = null
+
+    /** An immediate cursor update belongs only to a pending dictation, never to the next field. */
+    fun onVoiceCursorAnchor(
+        start: Int,
+        end: Int,
+    ) {
+        voiceCaret?.complete(start to end)
+    }
+
+    private suspend fun checkVoiceCaret(ic: InputConnection): Int? {
+        val editor = startedInfo
+        val reply = CompletableDeferred<Pair<Int, Int>>()
+        voiceCaret = reply
+        try {
+            // Before Android 13 the editor cannot filter out composing character data.
+            val requested =
+                Build.VERSION.SDK_INT >= 33 &&
+                    ic.requestCursorUpdates(
+                        InputConnection.CURSOR_UPDATE_IMMEDIATE,
+                        InputConnection.CURSOR_UPDATE_FILTER_INSERTION_MARKER,
+                    )
+            val anchor =
+                if (requested) {
+                    withTimeoutOrNull(100L) { reply.await() }
+                } else {
+                    // Give a selection change already queued by a limited editor time to arrive.
+                    delay(32L)
+                    null
+                }
+            if (editor !== startedInfo || connection() !== ic || selection.start != selection.end) return null
+            if (anchor == null) return selection.start
+            return anchor.first.takeIf { it >= 0 && it == anchor.second }
+        } finally {
+            if (voiceCaret === reply) voiceCaret = null
+        }
+    }
+
+    internal fun voiceDestination(mayReplaceSelection: Boolean): VoiceInputController.Destination? {
+        val start = minOf(selection.start, selection.end)
+        val length = maxOf(selection.start, selection.end) - start
+        // A private field can still move the caret. Remember its position, never its text.
+        if ((!mayReplaceSelection && length != 0) || length > VOICE_SELECTION_LIMIT) return null
+        val selected =
+            if (length == 0) {
+                ""
+            } else {
+                connection()?.getSelectedText(0)?.takeIf { it.length == length }?.toString() ?: return null
+            }
+        var insertionStart = start
+        val undo = { written: String -> undoVoice(insertionStart, written, selected, mayReplaceSelection) }
+        return VoiceInputController.Destination(undo) {
+            val ic = connection() ?: return@Destination false
+            val live = voiceSelectionStart(ic, selected, mayReplaceSelection) ?: return@Destination false
+            insertionStart =
+                when {
+                    live >= 0 -> live
+                    selected.isEmpty() -> checkVoiceCaret(ic) ?: return@Destination false
+                    else -> minOf(selection.start, selection.end)
+                }
+            start < 0 || insertionStart == start
+        }
+    }
+
+    private fun undoVoice(
+        start: Int,
+        written: String,
+        original: String,
+        mayReadText: Boolean,
+    ): Boolean {
+        val ic = connection() ?: return false
+        if (start < 0 || keyEventEditor || composing) return false
+        ic.beginBatchEdit()
+        try {
+            // The selection callback may still describe our commit while the user has
+            // moved to another copy of the same text. Check both on the same connection.
+            val end = start + written.length
+            if (voiceSelectionStart(ic, "", mayReadText) != end) return false
+            if (ic.getTextBeforeCursor(written.length, 0)?.toString() != written) return false
+            if (original.isEmpty()) {
+                if (!ic.deleteSurroundingText(written.length, 0)) return false
+            } else {
+                // An editor may accept deletion but reject a subsequent commit. Replace
+                // the exact range once, so a refusal leaves the dictation intact.
+                if (!ic.setSelection(start, end)) return false
+                var restored = false
+                try {
+                    if (ic.getSelectedText(0)?.toString() != written) return false
+                    restored = ic.commitText(original, 1)
+                    if (!restored) return false
+                } finally {
+                    if (!restored) ic.setSelection(end, end)
+                }
+            }
+            selection.forget()
+            forgetText()
+        } finally {
+            ic.endBatchEdit()
+        }
+        onAfterEditorMutation?.invoke()
+        return true
+    }
+
+    // Selection notifications can arrive after a tap on Insert or Undo.
+    private fun voiceSelectionStart(
+        ic: InputConnection,
+        expected: String,
+        mayReadText: Boolean,
+    ): Int? {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val around = ic.getSurroundingText(0, 0, 0)
+            if (around != null) {
+                val from = minOf(around.selectionStart, around.selectionEnd)
+                val to = maxOf(around.selectionStart, around.selectionEnd)
+                if (from < 0 || to - from != expected.length) return null
+                if (from != to && !TextUtils.equals(around.text.subSequence(from, to), expected)) return null
+                if (around.offset >= 0) return around.offset + from
+            }
+        }
+        // Older editors can return a live offset with a small extraction request. A private
+        // editor may ignore the size hint and send the whole field, so never ask it for one.
+        if (!TextUtils.equals(ic.getSelectedText(0) ?: "", expected)) return null
+        if (mayReadText) {
+            val request = ExtractedTextRequest().apply { hintMaxChars = 1 }
+            val extracted = ic.getExtractedText(request, 0)
+            if (extracted != null && extracted.startOffset >= 0) {
+                val from = minOf(extracted.selectionStart, extracted.selectionEnd)
+                val to = maxOf(extracted.selectionStart, extracted.selectionEnd)
+                if (from < 0 || to - from != expected.length) return null
+                return extracted.startOffset + from
+            }
+        }
+        val reported = minOf(selection.start, selection.end)
+        if (selection.known && maxOf(selection.start, selection.end) - reported != expected.length) return null
+        // The selection matches but there is no live offset. Never use a cached position to undo.
+        return EditorSelection.UNKNOWN
+    }
+
     /**
      * Replaces [expected] with [replacement] in one batch edit, only when the editor shows exactly
      * [expected] right before a bare caret; a selection would be overwritten by the replacement too.
@@ -669,6 +811,18 @@ class EditorConnection(
         return ic.getTextBeforeCursor(limit, 0)?.toString()
     }
 
+    /** A key event or a custom action can succeed without writing a newline. */
+    fun performAction(
+        policy: EditorPolicy,
+        actionId: Int,
+    ): Boolean {
+        if (policy.action == EditorInfo.IME_ACTION_NONE || policy.action == EditorInfo.IME_ACTION_UNSPECIFIED) {
+            return sendReturn(policy.returnsNewline) && policy.returnsNewline && !keyEventEditor
+        }
+        connection()?.performEditorAction(if (actionId != 0) actionId else policy.action)
+        return false
+    }
+
     /**
      * Delivers a plain Return, for an editor that asked for no action
      * ([EditorInfo.IME_ACTION_NONE]) or left the action unspecified.
@@ -684,15 +838,15 @@ class EditorConnection(
      * twice.
      *
      * @return whether the Return reached the editor; a key event counts even though it writes no
-     * text itself, and a missing connection is the only false.
+     * text itself. A missing connection or a rejected text edit returns false.
      */
     fun sendReturn(newlineAsText: Boolean): Boolean {
         val ic = connection() ?: return false
         if (newlineAsText && !keyEventEditor) {
-            val accepted = ic.commitText("\n", 1)
+            if (!ic.commitText("\n", 1)) return false
             selection.shifted(1)
             followText(0, "\n")
-            return accepted
+            return true
         }
         sendKey(ic, KeyEvent.KEYCODE_ENTER)
         selection.forget()
@@ -768,6 +922,9 @@ class EditorConnection(
         /** How much of the text before the cursor is kept to derive the automatic capital. */
         const val CAPS_WINDOW: Int = 64
 
+        // getSelectedText has no length parameter. Avoid copying a whole document into the IME.
+        private const val VOICE_SELECTION_LIMIT = 4096
+
         private const val CAPS_MODES =
             InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
                 InputType.TYPE_TEXT_FLAG_CAP_WORDS or
@@ -840,7 +997,7 @@ class EditorConnection(
  * service and the editor tests share, so a test exercises exactly what users get.
  */
 fun EditorConnection.keyboardCallbacks(
-    action: () -> Unit,
+    action: () -> Boolean,
     onCommitted: (String) -> Unit = {},
     panelsChanged: (Boolean) -> Unit = {},
     openSettings: () -> Unit = {},
@@ -864,6 +1021,7 @@ fun EditorConnection.keyboardCallbacks(
         hideKeyboard = hideKeyboard,
         openSettingsPage = openSettingsPage,
         contextBeforeCursor = { contextBeforeCursor(it) },
+        voiceDestination = ::voiceDestination,
         automaticCapsWanted = automaticCapsWanted,
         deleteBefore = { deleteBeforeCursor(it) },
         replaceBeforeCursor = { expected, replacement ->

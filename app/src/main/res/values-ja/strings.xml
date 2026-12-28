@@ -35,7 +35,7 @@
     <string name="dictionary_import_error_read">この辞書ファイルを読み取れません。</string>
     <string name="dictionary_import_error_url">https:// で始まるリンクを入力してください。</string>
     <string name="dictionary_import_error_url_file">リンクは .dict.yaml ファイルを直接指している必要があります。</string>
-    <string name="dictionary_import_error_download">辞書をダウンロードできませんでした。ネットワークを確認してやり直してください。</string>
+    <string name="dictionary_import_error_download">ダウンロードできませんでした。ネットワークを確認してやり直してください。</string>
     <string name="dictionary_import_error_download_timeout">ダウンロードに時間がかかりすぎたため停止しました。ネットワークを確認してやり直してください。</string>
     <string name="dictionary_import_error_redirects">リンクのリダイレクトが多すぎます。別のリンクを使ってください。</string>
     <string name="dictionary_import_error_insecure_redirect">リンクが安全でない http アドレスに転送されました。別のリンクを使ってください。</string>
@@ -102,7 +102,7 @@
     <string name="scheme_import_error_keyboard_companion">この入力パックは 14 キー、18 キー、9 キーでは使えないため、インポートしませんでした。設定ファイルを確認してください。</string>
     <string name="features_error_prediction_file">選んだファイルは有効な予測変換辞書（predict.db）ではありません。</string>
     <string name="features_error_grammar_file">選んだファイルは使える文法モデル（.sygr または .gram）ではありません。</string>
-    <string name="features_error_neural_file">選んだファイルは使える言語モデルまたは言語パックではありません。</string>
+    <string name="features_error_neural_file">言語モデルを読み込めません。.sylm ファイルを選んでください。</string>
     <string name="features_error_too_large">ファイルが大きすぎます。上限は 512 MB です。</string>
     <string name="features_error_read">選んだファイルを開けませんでした。もう一度選んでください。</string>
     <string name="features_error_save">保存できませんでした。やり直してください。</string>
@@ -183,4 +183,5 @@
     <string name="addon_panel_failed">拡張機能のパネルを開けませんでした。</string>
     <string name="addon_panel_opening">拡張機能を開いています…</string>
     <string name="addon_panel_retry">再試行</string>
+    <string name="voice_download_error_storage">空き容量が足りません。約 %1$s を空けてから、もう一度お試しください。</string>
 </resources>

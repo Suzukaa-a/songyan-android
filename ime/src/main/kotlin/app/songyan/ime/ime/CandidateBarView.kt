@@ -245,14 +245,15 @@ class CandidateBarView(
 
     var onUndoCommit: () -> Unit = {}
 
-    internal val hasUndoButton: Boolean
+    internal val compactPredictions: Boolean
         get() =
             !expanded &&
                 !sideMode &&
                 snapshot.isPrediction &&
                 snapshot.candidates.isNotEmpty() &&
-                !commitUndoText.isNullOrEmpty() &&
                 status == null
+
+    internal val hasUndoButton: Boolean get() = compactPredictions && !commitUndoText.isNullOrEmpty()
 
     /** The current gesture drags the readings section rather than the candidates. */
     internal var scrollingReadings = false

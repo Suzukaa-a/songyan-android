@@ -66,7 +66,10 @@ class EngineNoticeDeviceTest {
                         preedit = { _, _ -> },
                         delete = { deletes++ },
                         moveCursor = {},
-                        action = { actions++ },
+                        action = {
+                            actions++
+                            false
+                        },
                         error = { throw AssertionError(it) },
                         inputMethods = inputMethods,
                         engineNoticeAction = { noticeActions += it },

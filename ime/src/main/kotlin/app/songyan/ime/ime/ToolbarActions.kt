@@ -23,24 +23,22 @@ internal object ToolbarActions {
     ): List<ToolbarView.Action> {
         if (hidden) return emptyList()
         val chosen =
-            layout.shown
+            layout
+                .shownFor((voiceAvailable || voiceUndoAvailable) && !passwordField)
                 .filter { it != ToolbarItem.ONE_HAND || oneHandAvailable }
                 .filterNot { passwordField && (it == ToolbarItem.EMOJI || it == ToolbarItem.CLIPBOARD) }
-                .map { ToolbarView.Action.valueOf(it.name) }
-        // After a voice result the microphone slot offers to take it back; the two never show
-        // together, and neither is a user-chosen toolbar item.
-        val voice =
-            when {
-                voiceUndoAvailable -> ToolbarView.Action.VOICE_UNDO
-                voiceAvailable -> ToolbarView.Action.VOICE_INPUT
-                else -> null
-            }
-        return chosen +
-            listOfNotNull(
-                ToolbarView.Action.TOOLS.takeIf { toolsAvailable },
-                voice,
-                ToolbarView.Action.SWITCH_INPUT_METHOD.takeIf { switcher },
-                ToolbarView.Action.HIDE,
-            )
+                .map {
+                    if (it == ToolbarItem.VOICE_INPUT && voiceUndoAvailable) {
+                        ToolbarView.Action.VOICE_UNDO
+                    } else {
+                        ToolbarView.Action.valueOf(it.name)
+                    }
+                }
+        return buildList {
+            addAll(chosen)
+            if (toolsAvailable) add(ToolbarView.Action.TOOLS)
+            if (switcher) add(ToolbarView.Action.SWITCH_INPUT_METHOD)
+            add(ToolbarView.Action.HIDE)
+        }
     }
 }

@@ -14,6 +14,7 @@ import app.songyan.ime.layout.LayoutPageTarget
 internal suspend fun KeyboardController.typeSpace(
     active: InputSession,
     armedAt: Long,
+    confirmationIndex: Int?,
 ) {
     val eligible =
         doubleSpacePeriodEnabled &&
@@ -30,7 +31,7 @@ internal suspend fun KeyboardController.typeSpace(
         return
     }
     val delivered = deliveredCommits
-    active.tap(KeyAction.Space)
+    if (confirmationIndex == null) active.tap(KeyAction.Space) else active.selectCandidateAbsolute(confirmationIndex)
     if (eligible && deliveredCommits != delivered) doubleSpaceArmedAt = now
     if (page != null && typedOnSymbolPage && !policy.numeric && deliveredCommits != delivered) {
         if (!endLayoutVisit(LayoutPageTarget.LETTERS)) openPage(LayoutPageTarget.LETTERS)

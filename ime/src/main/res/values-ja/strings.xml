@@ -139,7 +139,9 @@
     <string name="ime_cursor_left">カーソルを左へ</string>
     <string name="ime_cursor_right">カーソルを右へ</string>
     <!-- Voice input -->
+    <string name="ime_voice_opening">マイクを準備中…</string>
     <string name="ime_voice_recording">録音中です。もう一度マイクを押すと終了します。</string>
+    <string name="ime_voice_cancel_recognition">認識中です。タップでキャンセルできます。</string>
     <string name="ime_voice_transcribing">録音を文字にしています…</string>
     <string name="ime_voice_permission_needed">マイクの使用が許可されていません。システム設定で許可してください。</string>
     <string name="ime_voice_no_microphone">この端末にはマイクがありません。</string>
@@ -148,7 +150,9 @@
     <string name="ime_voice_script_failed">音声スクリプトの実行に失敗しました。もう一度お試しください。</string>
     <string name="ime_voice_nothing_heard">文字を認識できませんでした。もう一度お試しください。</string>
     <string name="ime_voice_finish_input">入力中の文字を確定してから実行してください。</string>
-    <string name="ime_voice_undo_unavailable">文字が変わったため、元に戻せません。</string>
+    <string name="ime_voice_undo_unavailable">音声入力を取り消せませんでした。入力欄で修正してください。</string>
+    <string name="ime_voice_selection_unavailable">選択した文字は置き換えられません。入力したい位置をタップしてください。</string>
+    <string name="ime_voice_selection_changed">カーソルの位置または選択範囲が変わりました。もう一度話してください。</string>
     <string name="ime_voice_undone">元に戻しました。</string>
     <string name="ime_voice_no_script">先に設定で音声スクリプトを選んでください。</string>
     <string name="ime_toolbar_voice_undo">音声入力を元に戻す</string>
@@ -157,4 +161,22 @@
     <string name="ime_height_resize_reset">標準に戻す</string>
     <string name="ime_height_resize_done">完了</string>
     <string name="ime_height_resize_hint">上下にドラッグして高さを調整</string>
+    <string name="ime_voice_hold">離して入力、下でキャンセル、上で録音を固定。</string>
+    <string name="ime_voice_prepare_gestures">下でキャンセル、上で録音を固定</string>
+    <string name="ime_voice_gestures_short">↓ 中止　↑ 固定</string>
+    <string name="ime_voice_locked_short">タップで終了　↓ 中止</string>
+    <string name="ime_voice_busy_short">タップで中止</string>
+    <string name="ime_voice_review_hold">離して確認、下でキャンセル、上で録音を固定。</string>
+    <string name="ime_voice_replace_hold">離して置換、下でキャンセル、上で録音を固定</string>
+    <string name="ime_voice_choose_word">直す単語をタップ</string>
+    <string name="ime_voice_replace_word">長押しでもう一度話す</string>
+    <string name="ime_voice_release_cancel">離してキャンセル</string>
+    <string name="ime_voice_release_lock">離して録音を固定</string>
+    <string name="ime_voice_locked">タップで終了、下にスライドでキャンセル。</string>
+    <string name="ime_voice_model_failed">音声モデルを読み込めません。松煙でもう一度読み込んでください。</string>
+    <string name="ime_voice_review_insert">入力</string>
+    <string name="ime_voice_review_restore">「%1$s」に戻す</string>
+    <string name="ime_voice_review_deleted">削除済み</string>
+    <string name="ime_voice_review_has_choices">他の候補あり</string>
+    <string name="ime_voice_review_use">「%1$s」に変更</string>
 </resources>

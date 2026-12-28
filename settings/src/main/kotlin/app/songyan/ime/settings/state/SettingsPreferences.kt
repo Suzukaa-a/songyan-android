@@ -217,6 +217,10 @@ interface SettingsPreferences {
     /** The script the keyboard runs for voice input; null until one is picked. */
     val voiceInputScriptId: Flow<String?>
 
+    val voiceInputReviewBeforeCommit: Flow<Boolean>
+
+    suspend fun setVoiceInputReviewBeforeCommit(value: Boolean)
+
     suspend fun setVoiceInputEnabled(value: Boolean)
 
     suspend fun setVoiceInputScriptId(id: String?)
@@ -620,9 +624,15 @@ class InMemorySettingsPreferences(
 
     private val voiceEnabled = MutableStateFlow(false)
     private val voiceScript = MutableStateFlow<String?>(null)
+    private val voiceReview = MutableStateFlow(false)
 
     override val voiceInputEnabled: Flow<Boolean> = voiceEnabled.asStateFlow()
     override val voiceInputScriptId: Flow<String?> = voiceScript.asStateFlow()
+    override val voiceInputReviewBeforeCommit: Flow<Boolean> = voiceReview.asStateFlow()
+
+    override suspend fun setVoiceInputReviewBeforeCommit(value: Boolean) {
+        voiceReview.value = value
+    }
 
     override suspend fun setVoiceInputEnabled(value: Boolean) {
         voiceEnabled.value = value

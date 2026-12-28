@@ -3,6 +3,7 @@ package app.songyan.ime.audio
 import android.Manifest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -32,10 +33,11 @@ class VoiceRecorderNoPermissionDeviceTest {
     }
 
     @Test
-    fun withoutThePermissionAStartIsRejectedAndNothingIsRecorded() {
-        val recorder = VoiceRecorder(context)
-        assertEquals(VoiceRecordingStart.Rejected(VoiceRecordingError.NO_PERMISSION), recorder.start())
-        assertFalse("a refused take must not run", recorder.isRecording)
-        assertEquals(VoiceRecordingOutcome.NotRecording, recorder.stop())
-    }
+    fun withoutThePermissionAStartIsRejectedAndNothingIsRecorded() =
+        runBlocking {
+            val recorder = VoiceRecorder(context)
+            assertEquals(VoiceRecordingStart.Rejected(VoiceRecordingError.NO_PERMISSION), recorder.start())
+            assertFalse("a refused take must not run", recorder.isRecording)
+            assertEquals(VoiceRecordingOutcome.NotRecording, recorder.stop())
+        }
 }

@@ -16,6 +16,7 @@ import app.songyan.ime.content.LinkDownloadGatewayImpl
 import app.songyan.ime.content.SchemeImportGatewayImpl
 import app.songyan.ime.content.SongyanPinyinGatewayImpl
 import app.songyan.ime.content.StoredSourcesGatewayImpl
+import app.songyan.ime.content.VoiceModelDownloadGatewayImpl
 import app.songyan.ime.deploy.RimeDeployRunner
 import app.songyan.ime.engine.EngineOwnership
 import app.songyan.ime.engine.PublishedEngineFactory
@@ -40,6 +41,7 @@ import app.songyan.ime.settings.state.SettingsAppStateHolder
 import app.songyan.ime.settings.state.SettingsPreferencesHolder
 import app.songyan.ime.settings.state.SongyanPinyinHolder
 import app.songyan.ime.settings.state.StoredSourcesHolder
+import app.songyan.ime.settings.state.VoiceModelDownloadHolder
 import app.songyan.ime.state.AppSettingsPreferences
 import app.songyan.ime.state.AppSettingsStateSource
 import app.songyan.ime.state.localizedContext
@@ -184,6 +186,7 @@ class SongyanApplication : Application() {
             StoredSourcesHolder.install(StoredSourcesGatewayImpl(this, storage))
             EngineFeaturesHolder.install(EngineFeaturesGatewayImpl(this, storage))
             SongyanPinyinHolder.install(SongyanPinyinGatewayImpl(this, storage))
+            VoiceModelDownloadHolder.install(VoiceModelDownloadGatewayImpl(this, storage))
             HotwordsHolder.install(HotwordsGatewayImpl(this, storage))
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 val hw =

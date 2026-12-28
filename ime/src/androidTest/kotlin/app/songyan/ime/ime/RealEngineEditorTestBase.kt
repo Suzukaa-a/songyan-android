@@ -479,7 +479,7 @@ abstract class RealEngineEditorTestBase {
                 editor.keyboardCallbacks(
                     // As the service does: a multi-line field takes the newline as text. This host's
                     // field is not in a window, so a key event would never reach it.
-                    action = { editor.sendReturn(EditorPolicy.from(info).returnsNewline) },
+                    action = { editor.performAction(EditorPolicy.from(info), info.actionId) },
                     onCommitted = { controller.onTextInserted() },
                     panelsChanged = { backOwned = it },
                     hideKeyboard = { hidden = true },

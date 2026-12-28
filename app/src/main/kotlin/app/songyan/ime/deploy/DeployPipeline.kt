@@ -31,6 +31,7 @@ import app.songyan.ime.storage.SourceIds
 import app.songyan.ime.storage.SourceKind
 import app.songyan.ime.storage.SourceManifest
 import app.songyan.ime.userconfig.UserConfigStatus
+import app.songyan.ime.voice.VoicePackage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -112,11 +113,11 @@ class DeployPipeline(
                     val url = request.url ?: return failed(DictionaryImportProblemKind.UNSUPPORTED_URL.name)
                     val target = storage.downloadFile(request.requestId)
                     try {
-                        val limit = RecipeResourceBudget.MODEL_FILE.toLong()
                         fetcher.fetchFile(
                             url,
                             target,
-                            request.maxBytes?.coerceAtMost(limit) ?: limit,
+                            request.maxBytes?.coerceAtMost(VoicePackage.MAX_FILE_BYTES)
+                                ?: RecipeResourceBudget.MODEL_FILE.toLong(),
                             cancelled,
                             progress,
                         )

@@ -71,6 +71,7 @@ class SettingsSearchTest {
                 SettingsRoutes.COMPOSITION,
                 SettingsRoutes.LEARNING,
                 SettingsRoutes.quickContent(),
+                SettingsRoutes.VOICE_INPUT,
                 SettingsRoutes.SCRIPTS,
                 SettingsRoutes.EXTENSIONS,
                 SettingsRoutes.ONBOARDING,
@@ -104,9 +105,9 @@ class SettingsSearchTest {
     }
 
     @Test
-    fun voiceInputIsFoundOnTheScriptsPage() {
+    fun voiceSearchOpensTheDedicatedSettingsPage() {
         val entry = SettingsSearch.entries.single { it.title == R.string.voice_title }
-        assertEquals(SettingsRoutes.SCRIPTS, entry.route)
+        assertEquals(SettingsRoutes.VOICE_INPUT, entry.route)
         assertEquals(R.string.search_keywords_voice, entry.keywords)
     }
 

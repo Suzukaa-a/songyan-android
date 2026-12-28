@@ -6,104 +6,106 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "VoiceRecorder"
-
-private const val TAKE_WRITE_BUFFER_BYTES = 16 * 1024
 
 /** A chunk normally returns in tens of milliseconds; this only keeps a wedged device from hanging. */
 private const val AWAIT_TIMEOUT_MS = 3_000L
 
-/**
- * Records one 16 kHz mono 16-bit PCM take at a time in the input method process and writes it as a
- * WAV file.
- *
- * The input method process is what makes this possible without a foreground service: while the
- * keyboard window is visible the process counts as foreground, which is the platform fact P10
- * relies on. The caller stops the take when the keyboard hides, and nothing here outlives the
- * process.
- *
- * [start] opens the microphone on the calling thread (a fast platform call, safe on the main
- * thread) and captures on its own thread; [stop] joins that thread and patches the WAV header. A
- * take ends by itself at [VoiceRecordingPolicy.maxDurationMs], and such a finished take is still
- * collected with [stop]. Only one take runs at a time; keep one recorder and reuse it.
- */
+/** One microphone per visible input method. Opening and draining it can block on audio services. */
 class VoiceRecorder(
     private val context: Context,
     private val policy: VoiceRecordingPolicy = VoiceRecordingPolicy.DEFAULT,
 ) {
     private val lock = Any()
     private var take: Take? = null
-    private var takeCount = 0
+    private var opening: Any? = null
+    private var cleaned = false
 
     /** Whether audio is being captured right now. */
     val isRecording: Boolean
         get() = synchronized(lock) { take?.isCapturing == true }
 
-    /** How long the current or just finished take ran, in milliseconds; 0 when there is none. */
-    fun elapsedMs(): Long = synchronized(lock) { take?.elapsedMs() ?: 0L }
-
-    /**
-     * Opens the microphone and starts capturing.
-     *
-     * Every result except [VoiceRecordingStart.Started] leaves nothing running. The caller shows the
-     * matching message; for [VoiceRecordingError.NO_PERMISSION] it asks for the microphone through
-     * [MicrophonePermission.requestIntent] first and starts the take again afterwards.
-     */
-    fun start(): VoiceRecordingStart {
+    suspend fun start(onPcm: ((ByteArray) -> Unit)? = null): VoiceRecordingStart {
+        val ticket = Any()
         synchronized(lock) {
-            check(take?.isCapturing != true) { "a voice take is already running" }
-            // A take that ended at the cap and was never collected would keep its file forever.
-            discardUncollected()
-            if (!MicrophonePermission.isGranted(context)) {
-                return VoiceRecordingStart.Rejected(VoiceRecordingError.NO_PERMISSION)
+            check(opening == null && take?.isCapturing != true) { "a voice take is already running" }
+            take = null
+            opening = ticket
+        }
+        try {
+            return withContext(Dispatchers.IO) {
+                if (!MicrophonePermission.isGranted(context)) {
+                    return@withContext VoiceRecordingStart.Rejected(VoiceRecordingError.NO_PERMISSION)
+                }
+                if (!hasMicrophone()) {
+                    return@withContext VoiceRecordingStart.Rejected(VoiceRecordingError.NO_MICROPHONE)
+                }
+                val mic =
+                    openMicrophone() ?: return@withContext VoiceRecordingStart.Rejected(VoiceRecordingError.DEVICE_BUSY)
+                var attached = false
+                try {
+                    ensureActive()
+                    mic.record.startRecording()
+                    if (mic.record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        synchronized(lock) {
+                            ensureActive()
+                            if (opening === ticket) {
+                                take = Take(mic.record, mic.chunkBytes, onPcm).also { it.start() }
+                                attached = true
+                            }
+                        }
+                    }
+                } catch (error: SecurityException) {
+                    return@withContext VoiceRecordingStart.Rejected(VoiceRecordingError.NO_PERMISSION)
+                } catch (error: IllegalStateException) {
+                    ensureActive()
+                    Log.w(TAG, "cannot start the microphone", error)
+                } finally {
+                    if (!attached) mic.record.release()
+                }
+                if (!attached) return@withContext VoiceRecordingStart.Rejected(VoiceRecordingError.DEVICE_BUSY)
+                if (!cleaned) {
+                    cleaned = true
+                    VoiceTakeFiles.prune(File(context.cacheDir, VoiceTakeFiles.DIRECTORY))
+                }
+                VoiceRecordingStart.Started
             }
-            if (!hasMicrophone()) {
-                return VoiceRecordingStart.Rejected(VoiceRecordingError.NO_MICROPHONE)
-            }
-            val microphone = openMicrophone() ?: return VoiceRecordingStart.Rejected(VoiceRecordingError.DEVICE_BUSY)
-            takeCount++
-            val started = Take(microphone.record, microphone.chunkBytes, newTakeFile())
-            take = started
-            started.start()
-            return VoiceRecordingStart.Started
+        } finally {
+            synchronized(lock) { if (opening === ticket) opening = null }
         }
     }
 
-    /**
-     * Ends the running take, or collects one that already ended at the cap.
-     *
-     * Blocks until the capture thread is done; it returns as soon as the blocking audio read is
-     * released. [VoiceRecordingOutcome.NotRecording] means there was nothing to collect, so a
-     * repeated stop is harmless.
-     */
-    fun stop(): VoiceRecordingOutcome {
-        val running = synchronized(lock) { take } ?: return VoiceRecordingOutcome.NotRecording
+    // Registration and failure share the same lock. A reader may fail before
+    // start() returns, but no callback runs inside the recorder lock.
+    internal fun monitorRecording(report: (VoiceRecordingError) -> Unit): VoiceRecordingError? =
+        synchronized(lock) {
+            val running = take ?: return@synchronized null
+            running.onFailure = report
+            running.failure
+        }
+
+    suspend fun stop(): VoiceRecordingOutcome {
+        val running = synchronized(lock) { take.also { take = null } } ?: return VoiceRecordingOutcome.NotRecording
         running.requestStop()
-        val outcome = running.await()
-        synchronized(lock) { if (take === running) take = null }
-        return outcome
+        return withContext(Dispatchers.IO) { running.await() }
     }
 
-    /** Ends the running take, if any, and deletes its file; the outcome is dropped. */
+    /** Never join an audio driver from a touch event. A late open belongs to the discarded ticket. */
     fun cancel() {
-        val running = synchronized(lock) { take.also { take = null } } ?: return
-        running.requestStop()
-        running.await()
-        running.discard()
-    }
-
-    private fun discardUncollected() {
-        val finished = take ?: return
-        take = null
-        finished.requestStop()
-        finished.await()
-        finished.discard()
+        val running =
+            synchronized(lock) {
+                opening = null
+                take.also { take = null }
+            }
+        if (running?.isCapturing == true) running.requestStop()
     }
 
     /** The system's input device list; capture is refused before a device is even opened. */
@@ -135,9 +137,8 @@ class VoiceRecorder(
             Log.w(TAG, "the microphone cannot take ${format.sampleRateHz} Hz: $minBufferBytes")
             return null
         }
-        // About a tenth of a second per read: long enough to keep the recorder off the CPU, short
-        // enough that the cap ends the take within one chunk of the limit.
-        val chunkBytes = maxOf(minBufferBytes, format.byteRate / 10)
+        // Keep hardware buffering independent of the frame cadence.
+        val chunkBytes = format.byteRate / 50
         val record =
             try {
                 AudioRecord
@@ -150,7 +151,7 @@ class VoiceRecorder(
                             .setSampleRate(format.sampleRateHz)
                             .setChannelMask(channelMask)
                             .build(),
-                    ).setBufferSizeInBytes(chunkBytes * 2)
+                    ).setBufferSizeInBytes(maxOf(minBufferBytes, chunkBytes * 2))
                     .build()
             } catch (error: Exception) {
                 Log.w(TAG, "cannot open the microphone", error)
@@ -160,37 +161,19 @@ class VoiceRecorder(
             record.release()
             return null
         }
-        try {
-            record.startRecording()
-        } catch (error: Exception) {
-            Log.w(TAG, "cannot start the microphone", error)
-            record.release()
-            return null
-        }
-        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            record.release()
-            return null
-        }
         return Microphone(record, chunkBytes)
     }
-
-    /** A take the caller has not collected yet; one per microphone. */
-    private fun newTakeFile(): File =
-        VoiceTakeFiles.takeFile(
-            File(context.cacheDir, VoiceTakeFiles.DIRECTORY),
-            "${System.currentTimeMillis()}-$takeCount",
-        )
 
     private class Microphone(
         val record: AudioRecord,
         val chunkBytes: Int,
     )
 
-    /** One thread per take: reads PCM chunks, ends at the cap, and finalizes the WAV header. */
+    /** Deliver audio independently of the time taken by the recognizer. */
     private inner class Take(
         private val record: AudioRecord,
         private val chunkBytes: Int,
-        private val file: File,
+        private val onPcm: ((ByteArray) -> Unit)?,
     ) : Thread("songyan-voice-take") {
         @Volatile
         private var stopRequested = false
@@ -201,12 +184,10 @@ class VoiceRecorder(
         @Volatile
         private var outcome: VoiceRecordingOutcome? = null
 
-        private var ranForMs = 0L
-        private val startedAt = SystemClock.elapsedRealtime()
+        var onFailure: ((VoiceRecordingError) -> Unit)? = null
+        val failure: VoiceRecordingError? get() = (outcome as? VoiceRecordingOutcome.Failed)?.error
 
         val isCapturing: Boolean get() = capturing
-
-        fun elapsedMs(): Long = if (capturing) SystemClock.elapsedRealtime() - startedAt else ranForMs
 
         /**
          * Asks the capture to end. Stopping the record is what releases the thread's blocking read;
@@ -214,7 +195,7 @@ class VoiceRecorder(
          */
         fun requestStop() {
             stopRequested = true
-            runCatching { record.stop() }
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { runCatching { record.stop() } }
         }
 
         /** Waits for the capture thread and reports what it produced. */
@@ -223,64 +204,63 @@ class VoiceRecorder(
             return outcome ?: VoiceRecordingOutcome.Failed(VoiceRecordingError.RECORDING_FAILED)
         }
 
-        fun discard() {
-            file.delete()
-        }
-
         override fun run() {
             var dataBytes = 0L
             var end = VoiceTakeEnd.STOPPED_BY_CALLER
             try {
-                file.parentFile?.mkdirs()
-                // A killed process cannot delete its take; a new take clears those leftovers first.
-                file.parentFile?.let { VoiceTakeFiles.prune(it) }
-                val output = FileOutputStream(file).buffered(TAKE_WRITE_BUFFER_BYTES)
-                try {
-                    output.write(WavFile.header(policy.format))
-                    val buffer = ByteArray(chunkBytes)
-                    val maxDataBytes = policy.maxDataBytes
-                    while (!stopRequested) {
-                        val remaining = maxDataBytes - dataBytes
-                        if (remaining <= 0) {
-                            end = VoiceTakeEnd.REACHED_LIMIT
-                            break
-                        }
-                        val requested = minOf(buffer.size.toLong(), remaining).toInt()
-                        val read = record.read(buffer, 0, requested, AudioRecord.READ_BLOCKING)
-                        if (read > 0) {
-                            output.write(buffer, 0, read)
-                            dataBytes += read
-                        } else if (read != 0 && !stopRequested) {
-                            // A record stopped by requestStop also returns an error; only one seen
-                            // while the take is still meant to run is real.
-                            throw IOException("reading the microphone failed: $read")
-                        }
+                val output = if (onPcm == null) WavFile.Take(policy.format) else null
+                val buffer = ByteArray(chunkBytes)
+                val maxDataBytes = policy.maxDataBytes
+                while (!stopRequested) {
+                    val remaining = maxDataBytes - dataBytes
+                    if (remaining <= 0) {
+                        end = VoiceTakeEnd.REACHED_LIMIT
+                        break
                     }
-                } finally {
-                    output.close()
+                    val requested = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = record.read(buffer, 0, requested, AudioRecord.READ_BLOCKING)
+                    if (read > 0) {
+                        if (output != null) {
+                            output.append(buffer, read)
+                        } else {
+                            onPcm?.invoke(buffer.copyOf(read))
+                        }
+                        dataBytes += read
+                    } else if (read != 0 && !stopRequested) {
+                        // A record stopped by requestStop also returns an error; only one seen
+                        // while the take is still meant to run is real.
+                        throw IOException("reading the microphone failed: $read")
+                    }
                 }
-                WavFile.patchDataBytes(file, dataBytes)
                 val frames = dataBytes / policy.format.blockAlign
-                ranForMs = frames * 1_000 / policy.format.sampleRateHz
                 outcome =
-                    VoiceRecordingOutcome.Recorded(
-                        VoiceClip(
-                            file = file,
-                            format = policy.format,
-                            frames = frames,
-                            durationMs = ranForMs,
-                            end = end,
-                        ),
-                    )
-            } catch (error: Throwable) {
-                // The permission can be revoked mid-take; everything else is a device or file fault.
-                file.delete()
-                outcome =
-                    if (error is SecurityException) {
-                        VoiceRecordingOutcome.Failed(VoiceRecordingError.NO_PERMISSION)
+                    if (output != null) {
+                        VoiceRecordingOutcome.Recorded(
+                            VoiceClip(
+                                wav = output.finish(),
+                                format = policy.format,
+                                frames = frames,
+                                durationMs = frames * 1_000 / policy.format.sampleRateHz,
+                                end = end,
+                            ),
+                        )
                     } else {
-                        VoiceRecordingOutcome.Failed(VoiceRecordingError.RECORDING_FAILED)
+                        VoiceRecordingOutcome.Streamed
                     }
+            } catch (error: Throwable) {
+                val reason =
+                    if (error is SecurityException) {
+                        VoiceRecordingError.NO_PERMISSION
+                    } else {
+                        VoiceRecordingError.RECORDING_FAILED
+                    }
+                val report =
+                    synchronized(lock) {
+                        outcome = VoiceRecordingOutcome.Failed(reason)
+                        capturing = false
+                        onFailure
+                    }
+                report?.invoke(reason)
                 Log.w(TAG, "voice take failed", error)
             } finally {
                 capturing = false

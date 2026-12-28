@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.RimeConfigInfo
 import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.RimeConfigUiState
@@ -36,8 +37,8 @@ class RimeConfigRowsTest {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
                 SchemesScreen(
-                    schemes = emptyList(),
-                    inUseSchemeId = null,
+                    schemes = listOf(InstalledScheme("songyan_quanpin", "全拼")),
+                    inUseSchemeId = "songyan_quanpin",
                     importedDictionary = null,
                     dictionaryImport = DictionaryImportUiState.Idle,
                     dictionaryImportAvailable = true,

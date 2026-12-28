@@ -181,7 +181,7 @@ internal object TraditionalSchemeFixture {
      * library's test package cannot depend on, so the same bundled files are copied here; a package's
      * own file always wins.
      */
-    private fun supplement(
+    internal fun supplement(
         assets: AssetManager,
         source: File,
     ) {

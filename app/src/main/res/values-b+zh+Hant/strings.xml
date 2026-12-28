@@ -35,7 +35,7 @@
     <string name="dictionary_import_error_read">無法讀取這個詞庫檔案。</string>
     <string name="dictionary_import_error_url">請填以 https:// 開頭的連結。</string>
     <string name="dictionary_import_error_url_file">連結要直接指向 .dict.yaml 檔案。</string>
-    <string name="dictionary_import_error_download">下載詞庫失敗，請檢查網路後重試。</string>
+    <string name="dictionary_import_error_download">下載失敗，請檢查網路後重試。</string>
     <string name="dictionary_import_error_download_timeout">下載時間太長，已停止。請檢查網路後重試。</string>
     <string name="dictionary_import_error_redirects">連結跳轉次數過多，請更換連結。</string>
     <string name="dictionary_import_error_insecure_redirect">連結跳轉到了不安全的 http 位址，請換一個連結。</string>
@@ -91,9 +91,9 @@
     <string name="dictionary_import_error_row">「%1$s」第 %2$d 行的列數不對。</string>
     <string name="dictionary_import_error_word">「%1$s」第 %2$d 行的詞不是漢字。</string>
     <string name="dictionary_import_error_syllable_count">「%1$s」第 %2$d 行的拼音個數與字數不一致。</string>
-    <string name="dictionary_import_error_syllable_unknown">「%1$s」第 %2$d 行有無法識別的拼音。</string>
+    <string name="dictionary_import_error_syllable_unknown">「%1$s」第 %2$d 行有無法辨識的拼音。</string>
     <string name="dictionary_import_error_weight">「%1$s」第 %2$d 行的權重不是有效數字。</string>
-    <string name="dictionary_import_error_row_unknown">詞庫裡有無法識別的詞條。</string>
+    <string name="dictionary_import_error_row_unknown">詞庫裡有無法辨識的詞條。</string>
     <string name="dictionary_import_error_download_host">找不到這個連結的網址，請檢查連結。</string>
     <string name="dictionary_import_error_download_offline">沒有網路連線，請檢查網路後重試。</string>
     <string name="dictionary_import_error_download_server">伺服器出錯了（%1$s），請稍後重試。</string>
@@ -103,7 +103,7 @@
     <string name="scheme_import_error_keyboard_companion">這個輸入方案無法用於 14 鍵、18 鍵和 9 鍵，沒有匯入。請檢查方案裡的配置檔案。</string>
     <string name="features_error_prediction_file">所選檔案不是有效的聯想詞庫（predict.db）。</string>
     <string name="features_error_grammar_file">所選檔案不是可用的語法模型（.sygr 或 .gram）。</string>
-    <string name="features_error_neural_file">所選檔案不是可用的語言模型或語言包。</string>
+    <string name="features_error_neural_file">無法讀取語言模型，請選擇 .sylm 檔案。</string>
     <string name="features_error_too_large">檔案太大，最大支援 512 MB。</string>
     <string name="features_error_read">無法開啟所選檔案，請重新選擇。</string>
     <string name="features_error_save">未能儲存，請重試。</string>
@@ -182,4 +182,5 @@
     <string name="addon_panel_failed">擴充功能面板無法開啟。</string>
     <string name="addon_panel_opening">正在開啟擴充功能…</string>
     <string name="addon_panel_retry">重試</string>
+    <string name="voice_download_error_storage">儲存空間不足，請先騰出約 %1$s，再試一次。</string>
 </resources>

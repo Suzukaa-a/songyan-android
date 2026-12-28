@@ -148,6 +148,12 @@ class KeyboardPreferences(
             .map { it[KEY_VOICE_INPUT_ENABLED] ?: false }
             .distinctUntilChanged()
 
+    val voiceInputReviewBeforeCommit: Flow<Boolean> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_VOICE_INPUT_REVIEW_BEFORE_COMMIT] ?: false }
+            .distinctUntilChanged()
+
     /** The script the keyboard runs for voice input; null until the user picks one. */
     val voiceInputScriptId: Flow<String?> =
         appContext.keyboardDataStore.data
@@ -839,6 +845,10 @@ class KeyboardPreferences(
         appContext.keyboardDataStore.edit { it[KEY_NOTIFICATION_RATIONALE_SHOWN] = true }
     }
 
+    suspend fun setVoiceInputReviewBeforeCommit(value: Boolean) {
+        appContext.keyboardDataStore.edit { it[KEY_VOICE_INPUT_REVIEW_BEFORE_COMMIT] = value }
+    }
+
     suspend fun setVoiceInputEnabled(value: Boolean) {
         appContext.keyboardDataStore.edit { it[KEY_VOICE_INPUT_ENABLED] = value }
     }
@@ -966,6 +976,7 @@ class KeyboardPreferences(
         private val KEY_DISMISSED_SONGYAN_PINYIN_UPDATE_VERSION =
             stringPreferencesKey("dismissed_songyan_pinyin_update_version")
         private val KEY_VOICE_INPUT_ENABLED = booleanPreferencesKey("voice_input_enabled")
+        private val KEY_VOICE_INPUT_REVIEW_BEFORE_COMMIT = booleanPreferencesKey("voice_input_review_before_commit")
         private val KEY_VOICE_INPUT_SCRIPT_ID = stringPreferencesKey("voice_input_script_id")
         private val KEY_CANDIDATE_TEXT_SIZE = stringPreferencesKey("candidate_text_size")
         private val KEY_SHOW_CANDIDATE_COMMENTS = booleanPreferencesKey("show_candidate_comments")

@@ -156,6 +156,7 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
     implementation(project(":ime"))
     implementation(project(":settings"))
+    implementation(project(":voice"))
     implementation(project(":core:rime"))
     implementation(project(":core:keyboard"))
     implementation(project(":core:layout"))

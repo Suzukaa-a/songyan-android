@@ -202,6 +202,7 @@ object SettingsSearch {
                 R.string.candidate_bar_title,
             ),
             SearchEntry(SettingsRoutes.TOOLBAR, R.string.toolbar_title, R.string.row_options_title),
+            SearchEntry(SettingsRoutes.FEATURES, R.string.features_fuzzy_title, R.string.features_title),
             SearchEntry(
                 SettingsRoutes.MODELS,
                 R.string.row_models_title,
@@ -316,9 +317,9 @@ object SettingsSearch {
                 R.string.row_scripts_subtitle,
             ),
             SearchEntry(
-                SettingsRoutes.SCRIPTS,
+                SettingsRoutes.VOICE_INPUT,
                 R.string.voice_title,
-                R.string.row_scripts_title,
+                R.string.section_keyboard,
                 R.string.search_keywords_voice,
             ),
             SearchEntry(

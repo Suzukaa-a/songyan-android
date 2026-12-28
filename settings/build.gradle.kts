@@ -12,6 +12,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":voice"))
     api(project(":core:keyboard"))
     api(project(":core:layout"))
     api(project(":core:candidate"))

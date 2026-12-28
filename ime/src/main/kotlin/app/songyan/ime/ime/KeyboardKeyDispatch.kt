@@ -122,6 +122,7 @@ internal suspend fun KeyboardController.dispatch(
     action: LayoutAction,
     t9FirstKey: Boolean = false,
     pressAt: Double = kana12Now(),
+    confirmationIndex: Int? = null,
 ) {
     ImePerf.keyDispatchStart()
     val traceCookie = System.identityHashCode(action)
@@ -213,7 +214,11 @@ internal suspend fun KeyboardController.dispatch(
                 ) {
                     committingRawEnter = true
                     try {
-                        active.tap(KeyAction.Enter)
+                        if (confirmationIndex == null) {
+                            active.tap(KeyAction.Enter)
+                        } else {
+                            active.selectCandidateAbsolute(confirmationIndex)
+                        }
                     } finally {
                         committingRawEnter = false
                     }
@@ -221,14 +226,14 @@ internal suspend fun KeyboardController.dispatch(
                     noteCommitForEnglishWord("\n")
                     active?.dismissPrediction()
                     if (!fieldStillCurrent()) return
-                    callbacks.action()
+                    if (callbacks.action() && active != null) updateLiteralContext(active, "\n")
                 }
             }
             LayoutActionKind.SPACE -> {
                 lastGlideStrokeLengths.clear()
                 settleGlideEnglishCommit()
                 if (active != null) {
-                    typeSpace(active, spaceArmedAt)
+                    typeSpace(active, spaceArmedAt, confirmationIndex)
                 } else {
                     callbacks.commit(" ", false)
                 }
@@ -269,7 +274,9 @@ internal suspend fun KeyboardController.dispatch(
                     return
                 }
                 val delivered = deliveredCommits
-                if (active != null) {
+                if (active?.mode == InputMode.CHINESE) {
+                    if (active.insertLiteral(text)) updateLiteralContext(active, text)
+                } else if (active != null) {
                     active.tap(KeyAction.Literal(text))
                 } else {
                     callbacks.commit(text, selectingCandidate)
@@ -308,4 +315,15 @@ internal suspend fun KeyboardController.dispatch(
     } else {
         cancelTier3PauseTrigger()
     }
+}
+
+// The next key can start composing before the editor reports the new
+// selection. Preserve this direct edit in the same order as engine commits.
+private suspend fun KeyboardController.updateLiteralContext(
+    active: InputSession,
+    text: String,
+) {
+    if (active.mode != InputMode.CHINESE || panelSearch != null) return
+    if (policy.suppressesLearning || !fieldStillCurrent()) return
+    active.engine.appendEditorText(text)
 }

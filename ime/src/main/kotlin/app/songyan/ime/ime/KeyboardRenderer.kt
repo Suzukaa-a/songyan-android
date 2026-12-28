@@ -3,6 +3,7 @@ package app.songyan.ime.ime
 import android.os.SystemClock
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import app.songyan.ime.keyboard.display.ChosenReadings
 import app.songyan.ime.keyboard.display.CompositionText
 import app.songyan.ime.keyboard.display.ReadingInputCoverage
@@ -14,10 +15,12 @@ import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.session.sourceAlphabet
 import app.songyan.ime.keyboard.support.CommitUndoPolicy
 import app.songyan.ime.keyboard.support.ShiftState
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.CompactSpellingLayout
+import app.songyan.ime.layout.GeneratedLayouts
 import app.songyan.ime.layout.KeyboardCompositionKey
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutDefinition
@@ -108,6 +111,15 @@ internal fun KeyboardController.render() {
             catalogRevision = catalog.revision,
             pairing = catalog.registry.composition(compositionKey(), layoutFamilies()),
             layout = layoutKind,
+            microsoftIngHint =
+                if (layoutKind == KeyboardLayoutKind.QWERTY26 &&
+                    active != null &&
+                    GeneratedLayouts.usesMicrosoftIng(active.selectedSchemaID, active.sourceAlphabet)
+                ) {
+                    microsoftIngHint
+                } else {
+                    null
+                },
             englishDirectInput = english,
             symbolMarksAscii = marksAscii,
             languageSwitch = !policy.ascii && !privateDirectInput,
@@ -416,13 +428,40 @@ internal fun enterKeyLabelRes(action: Int): Int =
 internal fun KeyboardController.syncBand() {
     val undoChip = if (!barOnly) activeCommitUndoChip() else null
     val chip = if (bandIdle && !barOnly) undoChip ?: copiedChipSource?.current() else null
-    val wanted = BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
+    val withMic =
+        !bandIdle &&
+            !barOnly &&
+            candidates.compactPredictions &&
+            !candidates.snapshot.isComposing &&
+            toolbar.notice == null &&
+            toolbar.offlineMicrophone
+    val wanted =
+        if (voiceInput.review != null ||
+            ((bandIdle || withMic) && (toolbar.voiceButton?.active == true || toolbar.voiceStatus != null))
+        ) {
+            BandContent.TOOLBAR
+        } else {
+            BandContent.of(bandIdle, inlineSuggestions.hasSuggestions, chip != null)
+        }
     // The bar stands alone: idle it is the empty candidate bar, not the toolbar (no menu to open).
     val content = if (barOnly && wanted == BandContent.TOOLBAR) BandContent.CANDIDATES else wanted
     toolbar.chip = if (content == BandContent.CHIP) chip else null
     candidates.commitUndoText = if (content == BandContent.CANDIDATES && !sideCandidatesShown) undoChip?.text else null
+    // Keep the same touch target throughout a hold. The strip starts after
+    // its button, so neither view intercepts taps belonging to the other.
+    val split = withMic && content == BandContent.CANDIDATES
+    if (toolbar.besidePredictions != split) {
+        toolbar.besidePredictions = split
+        val space = if (split) toolbar.microphoneWidth else 0
+        toolbar.layoutParams =
+            (toolbar.layoutParams as FrameLayout.LayoutParams).apply {
+                width = if (split) space else FrameLayout.LayoutParams.MATCH_PARENT
+            }
+        candidates.layoutParams =
+            (candidates.layoutParams as FrameLayout.LayoutParams).apply { marginStart = space }
+    }
     toolbar.visibility =
-        if (content == BandContent.TOOLBAR || content == BandContent.CHIP) View.VISIBLE else View.GONE
+        if (split || content == BandContent.TOOLBAR || content == BandContent.CHIP) View.VISIBLE else View.GONE
     inlineSuggestions.visibility = if (content == BandContent.INLINE_SUGGESTIONS) View.VISIBLE else View.GONE
     candidates.visibility = if (content == BandContent.CANDIDATES) View.VISIBLE else View.GONE
 }

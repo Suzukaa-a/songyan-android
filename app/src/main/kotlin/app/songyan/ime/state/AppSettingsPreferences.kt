@@ -142,6 +142,10 @@ class AppSettingsPreferences(
 
     override val voiceInputEnabled: Flow<Boolean> = preferences.voiceInputEnabled
     override val voiceInputScriptId: Flow<String?> = preferences.voiceInputScriptId
+    override val voiceInputReviewBeforeCommit: Flow<Boolean> = preferences.voiceInputReviewBeforeCommit
+
+    override suspend fun setVoiceInputReviewBeforeCommit(value: Boolean) =
+        preferences.setVoiceInputReviewBeforeCommit(value)
 
     override suspend fun setVoiceInputEnabled(value: Boolean) = preferences.setVoiceInputEnabled(value)
 

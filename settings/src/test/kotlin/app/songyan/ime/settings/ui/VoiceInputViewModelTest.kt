@@ -10,6 +10,11 @@ import app.songyan.ime.settings.state.AddonCompatibility
 import app.songyan.ime.settings.state.AddonInfo
 import app.songyan.ime.settings.state.AddonSettingsGateway
 import app.songyan.ime.settings.state.InMemorySettingsPreferences
+import app.songyan.ime.settings.state.TransferProgress
+import app.songyan.ime.settings.state.VoiceDownloadException
+import app.songyan.ime.settings.state.VoiceModelDownloadGateway
+import app.songyan.ime.voice.VoiceModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -84,7 +89,6 @@ class VoiceInputViewModelTest {
 
             advanceUntilIdle()
 
-            assertFalse(model.uiState.value.loading)
             assertEquals(
                 listOf("first", "keep"),
                 model.uiState.value.scripts
@@ -126,7 +130,6 @@ class VoiceInputViewModelTest {
 
             advanceUntilIdle()
             assertTrue("an unreadable catalog must say so", model.uiState.value.failed)
-            assertFalse(model.uiState.value.loading)
 
             registry.failReload = false
             model.refresh()
@@ -181,6 +184,62 @@ class VoiceInputViewModelTest {
             assertEquals("keep", preferences.voiceInputScriptId.first())
             assertTrue(model.uiState.value.enabled)
             assertEquals("keep", model.uiState.value.selectedScriptId)
+        }
+
+    @Test
+    fun turningRecognitionOffKeepsPolishAndReviewChoices() =
+        runTest(dispatcher) {
+            val model = VoiceInputViewModel(registry, preferences)
+            advanceUntilIdle()
+            assertFalse(model.uiState.value.reviewBeforeCommit)
+            model.enableDevice({ installed }) { error("installed") }
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.deviceEnabled)
+            assertEquals("device", preferences.voiceInputScriptId.first())
+            model.selectScript("device:polish")
+            model.setReviewBeforeCommit(true)
+            model.setEnabled(false)
+            advanceUntilIdle()
+            assertFalse(model.uiState.value.deviceEnabled)
+
+            model.enableDevice({ installed }) { error("installed") }
+            advanceUntilIdle()
+            assertEquals("device:polish", preferences.voiceInputScriptId.first())
+            assertTrue(model.uiState.value.reviewBeforeCommit)
+        }
+
+    @Test
+    fun turningOnWithoutAModelAsksForOneAndKeepsTheActiveSource() =
+        runTest(dispatcher) {
+            registry.store(script("keep"))
+            val model = VoiceInputViewModel(registry, preferences)
+            model.selectScript("keep", enable = true)
+            advanceUntilIdle()
+            var asked = 0
+
+            model.enableDevice({ null }) { asked++ }
+            advanceUntilIdle()
+
+            assertEquals(1, asked)
+            assertEquals("keep", preferences.voiceInputScriptId.first())
+            assertTrue(preferences.voiceInputEnabled.first())
+        }
+
+    @Test
+    fun aMissingModelTurnsRecognitionOffButNotAnotherSource() =
+        runTest(dispatcher) {
+            preferences.setVoiceInputScriptId("device:polish")
+            preferences.setVoiceInputEnabled(true)
+            val model = VoiceInputViewModel(registry, preferences)
+            model.checkInstalled { null }
+            advanceUntilIdle()
+            assertFalse(preferences.voiceInputEnabled.first())
+
+            model.selectScript("keep", enable = true)
+            advanceUntilIdle()
+            model.checkInstalled { null }
+            advanceUntilIdle()
+            assertTrue(preferences.voiceInputEnabled.first())
         }
 
     @Test
@@ -309,4 +368,105 @@ class VoiceInputViewModelTest {
 
         override suspend fun cancel(id: String) = Unit
     }
+
+    private class FakeDownload : VoiceModelDownloadGateway {
+        var result = CompletableDeferred<VoiceModel>()
+        var cancelled = 0
+        override var running = false
+
+        override suspend fun download(
+            onInstalled: suspend (VoiceModel) -> Unit,
+            onProgress: (TransferProgress) -> Unit,
+        ): VoiceModel {
+            onProgress(TransferProgress(3, 10))
+            return result.await().also { onInstalled(it) }
+        }
+
+        override fun cancel() {
+            cancelled++
+            result.cancel()
+        }
+    }
+
+    private val installed = VoiceModel(hasPolish = true)
+
+    @Test
+    fun aDownloadShowsItsProgressAndTurnsTheModelOn() =
+        runTest(dispatcher) {
+            val gateway = FakeDownload()
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+            model.download(use = true)
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.downloading)
+            assertFalse("the rest of the page stays usable", model.uiState.value.busy)
+            assertEquals(TransferProgress(3, 10), model.uiState.value.transfer)
+
+            gateway.result.complete(installed)
+            advanceUntilIdle()
+            assertFalse(model.uiState.value.downloading)
+            assertEquals(installed, model.uiState.value.model)
+            assertTrue(model.uiState.value.deviceEnabled)
+        }
+
+    @Test
+    fun aDownloadReplacesAnotherSourceOnlyWhenRecognitionWasTurnedOn() =
+        runTest(dispatcher) {
+            registry.store(script("keep"), script("later"))
+            val gateway = FakeDownload()
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            model.selectScript("keep", enable = true)
+            advanceUntilIdle()
+
+            suspend fun finish(
+                replace: Boolean,
+                meanwhile: () -> Unit = {},
+            ): String? {
+                gateway.result = CompletableDeferred()
+                model.download(use = true, replace = replace)
+                advanceUntilIdle()
+                meanwhile()
+                advanceUntilIdle()
+                gateway.result.complete(installed)
+                advanceUntilIdle()
+                assertEquals(installed, model.uiState.value.model)
+                return preferences.voiceInputScriptId.first()
+            }
+
+            assertEquals("keep", finish(replace = false))
+            assertEquals("later", finish(replace = true) { model.selectScript("later", enable = true) })
+            assertEquals("device", finish(replace = true))
+        }
+
+    @Test
+    fun aCancelledDownloadIsNotAnErrorAndAFailedOneSaysWhy() =
+        runTest(dispatcher) {
+            val gateway = FakeDownload()
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            model.download(use = true)
+            advanceUntilIdle()
+            model.cancelDownload()
+            advanceUntilIdle()
+            assertEquals(1, gateway.cancelled)
+            assertFalse(model.uiState.value.downloading)
+            assertEquals(null, model.uiState.value.modelError)
+
+            gateway.result = CompletableDeferred()
+            model.download(use = true)
+            advanceUntilIdle()
+            gateway.result.completeExceptionally(VoiceDownloadException("offline"))
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.DOWNLOAD, model.uiState.value.modelError)
+            assertEquals("offline", model.uiState.value.downloadProblem)
+            assertFalse(preferences.voiceInputEnabled.first())
+        }
+
+    @Test
+    fun returningToThePageShowsTheDownloadStillRunning() =
+        runTest(dispatcher) {
+            val gateway = FakeDownload().apply { running = true }
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+            assertEquals(TransferProgress(3, 10), model.uiState.value.transfer)
+        }
 }

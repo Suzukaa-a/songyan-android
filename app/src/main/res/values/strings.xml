@@ -36,7 +36,7 @@
     <string name="dictionary_import_error_read">This dictionary file cannot be read.</string>
     <string name="dictionary_import_error_url">Enter a link that starts with https://.</string>
     <string name="dictionary_import_error_url_file">The link must point directly at a .dict.yaml file.</string>
-    <string name="dictionary_import_error_download">Downloading the dictionary failed. Check the network and try again.</string>
+    <string name="dictionary_import_error_download">The download failed. Check the network and try again.</string>
     <string name="dictionary_import_error_download_timeout">The download took too long and was stopped. Check the network and try again.</string>
     <string name="dictionary_import_error_redirects">The link redirects too many times. Use another link.</string>
     <string name="dictionary_import_error_insecure_redirect">The link redirects to an insecure http address. Use another link.</string>
@@ -100,7 +100,7 @@
     <string name="scheme_import_error_keyboard_companion">This input scheme cannot be set up for the 14-, 18- and 9-key layouts, so it was not imported. Check its configuration files.</string>
     <string name="features_error_prediction_file">The selected file is not a valid prediction database (predict.db).</string>
     <string name="features_error_grammar_file">The selected file is not a usable grammar model (.sygr or .gram).</string>
-    <string name="features_error_neural_file">The selected file is not a usable language model or language pack.</string>
+    <string name="features_error_neural_file">Cannot read this language model. Choose a .sylm file.</string>
     <string name="features_error_too_large">The file is too large. The limit is 512 MB.</string>
     <string name="features_error_read">The selected file could not be opened. Choose it again.</string>
     <string name="features_error_save">Could not save. Try again.</string>
@@ -182,4 +182,5 @@
     <string name="addon_panel_failed">The extension panel could not open.</string>
     <string name="addon_panel_opening">Opening extension…</string>
     <string name="addon_panel_retry">Retry</string>
+    <string name="voice_download_error_storage">Not enough storage. Free up about %1$s and try again.</string>
 </resources>

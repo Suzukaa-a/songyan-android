@@ -2,6 +2,8 @@ package app.songyan.ime.settings.platform
 
 import android.content.Context
 import android.content.res.AssetManager
+import app.songyan.ime.settings.R
+import app.songyan.ime.voice.DeviceSpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -48,13 +50,15 @@ object LicenseCatalog {
                     readAsset(context.assets, ANDROID_NOTICES),
                     readAsset(context.assets, NOTICES),
                 ).joinToString("\n\n")
-            LicenseBundle(
-                index =
-                    LicenceIndexBuilder.build(
-                        noticesText = noticesText,
-                        assets = assets,
-                    ),
-            )
+            val index = LicenceIndexBuilder.build(noticesText, assets)
+            val voice =
+                try {
+                    DeviceSpeech.license(context)
+                } catch (_: IOException) {
+                    null
+                } ?: return@withContext LicenseBundle(index)
+            val label = context.getString(R.string.voice_model_name)
+            return@withContext LicenseBundle(index.copy(extraTexts = index.extraTexts + LicenceText(label, voice)))
         }
 
     private fun collectLicenceFiles(

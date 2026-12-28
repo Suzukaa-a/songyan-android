@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 
 /**
  * Home at a larger system font (1.3, the size the visual audit found clipping): every row keeps its
- * title and subtitle on screen, there is no voice row (it lives on the Scripts page), and the list
+ * title and subtitle on screen, including voice input, and the list
  * keeps padding below the last row so the navigation bar cannot cut it at the end.
  */
 @RunWith(AndroidJUnit4::class)
@@ -53,10 +53,10 @@ class HomeScreenLargeFontTest {
     }
 
     @Test
-    fun voiceInputIsNotARowOfItsOwn() {
-        showHome(fontScale = 1.0f)
+    fun voiceInputAndScriptsRemainSeparateAtLargeFontSize() {
+        showHome(fontScale = 2.0f)
 
-        compose.onNodeWithText(string(R.string.voice_title)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.voice_title)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(string(R.string.row_scripts_title)).performScrollTo().assertIsDisplayed()
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -102,7 +103,7 @@ class LayoutEditorScreenTest {
         ) { compose.onAllNodesWithText(missing, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(str(R.string.layout_editor_save)).assertIsNotEnabled()
 
-        keyNode(1, 1, "QW").performClick()
+        keyNode(1, 1, "QW").performScrollTo().performClick().assertIsSelected()
         compose
             .onNode(hasSetTextAction() and hasText(str(R.string.layout_editor_key_codes)))
             .performTextReplacement("qe")
@@ -321,11 +322,12 @@ class LayoutEditorScreenTest {
         compose.onNodeWithText(str(R.string.layout_editor_rails_customize)).performScrollTo().performClick()
         railNode(R.string.layout_editor_rail_leading, 1, "，").performScrollTo().assertIsDisplayed()
         railNode(R.string.layout_editor_rail_trailing, 2, "重输").performScrollTo().assertIsDisplayed()
-        // Add a key to the left column and save: the layout stores four declared keys there.
-        compose
-            .onNodeWithContentDescription(str(R.string.layout_editor_rail_add_leading))
-            .performScrollTo()
-            .performClick()
+        // The default column is full. Replace the last symbol through the editor.
+        val add = compose.onNodeWithContentDescription(str(R.string.layout_editor_rail_add_leading))
+        add.performScrollTo().assertIsNotEnabled()
+        railNode(R.string.layout_editor_rail_leading, 4, "！").performScrollTo().performClick()
+        compose.onNodeWithContentDescription(str(R.string.layout_editor_rail_remove)).performScrollTo().performClick()
+        add.performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText(str(R.string.layout_editor_save)).performClick()
         compose.waitForIdle()
         val stored = source.registry.value!!.layout("phone9")!!

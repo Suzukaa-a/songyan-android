@@ -1,6 +1,7 @@
 package app.songyan.ime.settings
 
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -63,7 +64,22 @@ class ToolbarScreenTest {
         assertEquals("back to the default stores nothing", "", runBlocking { preferences.toolbarLayout.first() })
     }
 
+    @Test fun voiceToggleKeepsItsChoiceWhileVoiceInputIsUnavailable() {
+        show()
+        val toggle = compose.onNodeWithTag(toolbarSwitchTag(ToolbarItem.VOICE_INPUT))
+        toggle.assertIsNotEnabled().assertIsOn()
+        compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.VOICE_INPUT)).assertIsNotEnabled()
+        runBlocking { preferences.setVoiceInputEnabled(true) }
+        toggle.assertIsEnabled().performClick()
+        compose.waitForIdle()
+        runBlocking { preferences.setVoiceInputEnabled(false) }
+        toggle.assertIsNotEnabled().assertIsOff()
+        runBlocking { preferences.setVoiceInputEnabled(true) }
+        toggle.assertIsEnabled().assertIsOff()
+    }
+
     @Test fun everyItemCanBeTurnedOff() {
+        runBlocking { preferences.setVoiceInputEnabled(true) }
         show()
         for (item in ToolbarItem.entries - ToolbarItem.INPUT_METHODS) {
             compose.onNodeWithTag(toolbarSwitchTag(item)).performScrollTo().performClick()
@@ -77,7 +93,7 @@ class ToolbarScreenTest {
         compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.EDIT)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.toolbar_move_up)).performClick()
         compose.waitForIdle()
-        assertEquals(ToolbarItem.EDIT, stored().entries[2].item)
+        assertEquals(ToolbarItem.EDIT, stored().entries[3].item)
         compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.EDIT)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.toolbar_move_down)).performClick()
         compose.waitForIdle()
@@ -85,8 +101,9 @@ class ToolbarScreenTest {
     }
 
     @Test fun theFirstItemCannotMoveUp() {
+        runBlocking { preferences.setVoiceInputEnabled(true) }
         show()
-        compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.CLIPBOARD)).performScrollTo().performClick()
+        compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.VOICE_INPUT)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.toolbar_move_up)).assertIsNotEnabled()
     }
 

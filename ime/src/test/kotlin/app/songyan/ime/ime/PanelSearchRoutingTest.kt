@@ -36,7 +36,10 @@ class PanelSearchRoutingTest {
                 preedit = { text, _ -> editor += "preedit:$text" },
                 delete = { editor += "delete" },
                 moveCursor = { editor += "move:$it" },
-                action = { editor += "action" },
+                action = {
+                    editor += "action"
+                    false
+                },
                 error = {},
                 contextBeforeCursor = { "context" },
                 deleteBefore = { editor += "deleteBefore:$it" },

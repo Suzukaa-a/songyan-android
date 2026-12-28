@@ -3,6 +3,7 @@ package app.songyan.ime.settings
 import android.app.Application
 import android.net.Uri
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import app.songyan.ime.keyboard.support.SettingsTarget
@@ -131,10 +133,9 @@ class SettingsNavHostTest {
                 popUpTo(app.songyan.ime.settings.ui.SettingsRoutes.HOME)
             }
         }
-        compose
-            .onNode(hasText(str(R.string.schemes_scheme_import_link)) and hasClickAction())
-            .performScrollTo()
-            .performClick()
+        val importLink = hasText(str(R.string.schemes_scheme_import_link)) and hasClickAction()
+        compose.onNode(hasScrollAction()).performScrollToNode(importLink)
+        compose.onNode(importLink).performClick()
         compose
             .onNode(hasText(str(R.string.schemes_scheme_link_label)) and hasSetTextAction())
             .performTextInput("https://github.com/iDvel/rime-ice")
@@ -284,8 +285,10 @@ class SettingsNavHostTest {
                         inUseSchemeId = "quanpin",
                     ),
             )
-            tap(str(R.string.row_options_title))
-            tap(str(R.string.features_title))
+            val feature = str(R.string.features_fuzzy_title)
+            compose.onNodeWithText(str(R.string.search_placeholder)).performTextInput(feature)
+            val result = hasText(feature) and hasText(str(R.string.features_title))
+            compose.onNode(result).performClick()
             tap(str(R.string.features_link_import))
             compose.onNode(hasSetTextAction()).performTextInput("https://example.com/p.db")
             tap(str(R.string.features_link_confirm))
@@ -293,7 +296,7 @@ class SettingsNavHostTest {
             compose.waitUntil(5_000) { compose.onAllNodes(hasText(downloading)).fetchSemanticsNodes().isNotEmpty() }
 
             compose.onNodeWithContentDescription(str(R.string.action_back)).performClick()
-            tap(str(R.string.features_title))
+            compose.onNode(result).performClick()
             compose.waitUntil(5_000) { compose.onAllNodes(hasText(downloading)).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(hasText(str(R.string.features_stop)) and hasClickAction()).assertExists()
         } finally {

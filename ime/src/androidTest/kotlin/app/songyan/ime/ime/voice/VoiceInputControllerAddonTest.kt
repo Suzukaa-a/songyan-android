@@ -35,7 +35,8 @@ class VoiceInputControllerAddonTest {
 
         override fun hasMicrophonePermission(): Boolean = false
 
-        override fun startRecording(): VoiceInputProblem = VoiceInputProblem.NO_MICROPHONE
+        override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem =
+            VoiceInputProblem.NO_MICROPHONE
 
         override suspend fun stopRecording(): VoiceRecordingResult =
             VoiceRecordingResult.Failed(VoiceInputProblem.RECORDING_FAILED)
@@ -70,7 +71,7 @@ class VoiceInputControllerAddonTest {
 
     private class Recorder {
         val inserted: MutableList<String> = mutableListOf()
-        val replaced: MutableList<Pair<String, String>> = mutableListOf()
+        val undone: MutableList<String> = mutableListOf()
         val messages: MutableList<String> = mutableListOf()
         var changes: Int = 0
     }
@@ -89,9 +90,13 @@ class VoiceInputControllerAddonTest {
                 recorder.inserted += text
                 true
             },
-            replaceBeforeCursor = { expected, replacement ->
-                recorder.replaced += expected to replacement
-                true
+            captureDestination = {
+                VoiceInputController.Destination(
+                    undo = { inserted ->
+                        recorder.undone += inserted
+                        true
+                    },
+                )
             },
             onChanged = { recorder.changes += 1 },
             onMessage = { recorder.messages += it },
@@ -119,7 +124,7 @@ class VoiceInputControllerAddonTest {
         assertTrue(voice.undoAvailable())
 
         voice.undo()
-        assertEquals(listOf("你好" to ""), recorder.replaced)
+        assertEquals(listOf("你好"), recorder.undone)
         assertEquals(VoiceInputController.State.IDLE, voice.state)
     }
 

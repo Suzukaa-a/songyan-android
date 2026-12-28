@@ -1,6 +1,8 @@
 package app.songyan.ime.audio
 
 import android.Manifest
+import android.content.ContextWrapper
+import android.net.Uri
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -21,6 +23,10 @@ import app.songyan.ime.script.ScriptCatalogCache
 import app.songyan.ime.script.ScriptHeader
 import app.songyan.ime.script.ScriptRegistryHolder
 import app.songyan.ime.script.ScriptSourceOrigin
+import app.songyan.ime.settings.R
+import app.songyan.ime.settings.platform.LicenseCatalog
+import app.songyan.ime.voice.DeviceSpeech
+import app.songyan.ime.voice.VoiceChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -67,11 +73,10 @@ class VoiceInputPipelineDeviceTest {
 
     private lateinit var activeConnection: InputConnection
     private val editor = EditorConnection { activeConnection }
-    private val callbacks by lazy { editor.keyboardCallbacks(action = {}) }
+    private val callbacks by lazy { editor.keyboardCallbacks(action = { false }) }
     private var scriptId: String? = null
 
-    @Before
-    fun requireTheMicrophonePermission() {
+    private fun requireTheMicrophonePermission() {
         assertTrue(
             "grant RECORD_AUDIO first; adb -s <serial> shell pm grant ${context.packageName} " +
                 Manifest.permission.RECORD_AUDIO,
@@ -118,9 +123,9 @@ class VoiceInputPipelineDeviceTest {
             scope = scope,
             host = host,
             canWrite = { EditorPolicy.from(target.info).fieldKind != FieldKind.PASSWORD },
+            captureDestination = { callbacks.voiceDestination(!EditorPolicy.from(target.info).privateInput) },
             isComposing = { editor.composing },
             insert = { text -> callbacks.commit(text, false) },
-            replaceBeforeCursor = { expected, replacement -> callbacks.replaceBeforeCursor(expected, replacement) },
             onChanged = {},
             onMessage = { messages += it },
         )
@@ -155,8 +160,75 @@ class VoiceInputPipelineDeviceTest {
         throw AssertionError("the audio script never became available on this host")
     }
 
+    /** Runs when voice.zip and mixed.wav/txt are staged in cacheDir/voice-test. */
+    @Test
+    fun offlineTakeUsesTheInstalledModelAndCanBeUndoneInTheEditor() {
+        val choice = VoiceChoice()
+        val folder = context.cacheDir.resolve("voice-test")
+        assumeTrue("No voice.zip fixture", folder.resolve("voice.zip").isFile)
+        val isolated =
+            object : ContextWrapper(context) {
+                override fun getNoBackupFilesDir() = folder.resolve("models")
+            }
+        val archive = Uri.fromFile(folder.resolve("voice.zip"))
+        val audio = folder.resolve("mixed.wav").readBytes()
+        val expected = folder.resolve("mixed.txt").readText()
+        val actual = VoiceInputHostImpl(isolated, VoiceRecorder(context), ScriptCatalogCache(context))
+        val host =
+            object : VoiceInputHost by actual {
+                override fun hasMicrophonePermission() = true
+
+                override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? {
+                    val send = requireNotNull(onPcm)
+                    for (start in WavFile.HEADER_BYTES until audio.size step 640) {
+                        send(audio.copyOfRange(start, minOf(start + 640, audio.size)))
+                    }
+                    return null
+                }
+
+                override suspend fun stopRecording() = VoiceRecordingResult.Streamed
+            }
+        val original = "你好，"
+        val target = field(original)
+        val voice = controller(host, target)
+        try {
+            runBlocking { DeviceSpeech.install(isolated, archive) }
+            val modelLabel = context.getString(R.string.voice_model_name)
+            val credits = runBlocking { LicenseCatalog.load(isolated) }.index.entries.single { it.title == modelLabel }
+            val text = credits.texts.single().text
+            assertTrue(text.contains("FireRedASR2-AED"))
+            assertTrue(text.contains("Apache License"))
+            instrumentation.runOnMainSync {
+                voice.configure(enabled = true, scriptId = choice.id)
+                assertTrue(voice.available())
+                voice.onPressed()
+                assertTrue(voice.isRecording())
+                voice.onPressed()
+            }
+            val deadline = System.currentTimeMillis() + 30_000
+            var ready = false
+            while (!ready && System.currentTimeMillis() < deadline) {
+                instrumentation.runOnMainSync { ready = voice.undoAvailable() }
+                if (!ready) Thread.sleep(30)
+            }
+
+            fun canonical(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+
+            instrumentation.runOnMainSync {
+                assertTrue("No offline result in editor: $messages", ready)
+                assertEquals(canonical(original + expected), canonical(target.edit.text.toString()))
+                voice.undo()
+                assertEquals(original, target.edit.text.toString())
+            }
+        } finally {
+            instrumentation.runOnMainSync { voice.dispose() }
+            runBlocking { DeviceSpeech.remove(isolated) }
+        }
+    }
+
     @Test
     fun aRealTakeReachesTheAudioScriptAndItsTextIsCommittedAndUndone() {
+        requireTheMicrophonePermission()
         scriptId = installAudioScript()
         val target = field("你好")
         val original = target.edit.text.toString()
@@ -168,8 +240,14 @@ class VoiceInputPipelineDeviceTest {
         voice.configure(enabled = true, scriptId = scriptId)
         assertTrue("the microphone must be offered", voice.available())
 
-        voice.onPressed()
-        assertTrue("the take must be running", voice.isRecording())
+        instrumentation.runOnMainSync { voice.onPressed() }
+        val readyBy = System.currentTimeMillis() + 5_000
+        var listening = false
+        while (!listening && System.currentTimeMillis() < readyBy) {
+            instrumentation.runOnMainSync { listening = voice.isRecording() }
+            if (!listening) Thread.sleep(20)
+        }
+        assertTrue("the microphone never started: $messages", listening)
         Thread.sleep(900)
         // The IME process names no network class (NetworkIsolationTest) and the audio run shares the
         // tool path's ScriptRegistry plumbing; this also keeps the UI thread itself free of network.
@@ -247,7 +325,7 @@ class VoiceInputPipelineDeviceTest {
                     return false
                 }
 
-                override fun startRecording(): VoiceInputProblem? {
+                override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? {
                     starts += 1
                     return null
                 }

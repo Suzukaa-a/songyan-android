@@ -66,7 +66,7 @@ class ToolbarToolEntryRefreshDeviceTest {
                         preedit = { _, _ -> },
                         delete = {},
                         moveCursor = {},
-                        action = {},
+                        action = { false },
                         error = { throw AssertionError(it) },
                     ),
                     toolBridge =

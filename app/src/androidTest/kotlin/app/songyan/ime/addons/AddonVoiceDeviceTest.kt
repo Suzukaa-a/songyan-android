@@ -6,8 +6,11 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.songyan.ime.audio.VoiceInputHostImpl
+import app.songyan.ime.audio.VoiceRecorder
 import app.songyan.ime.ime.voice.AddonVoiceListener
 import app.songyan.ime.ime.voice.VoiceInputProblem
+import app.songyan.ime.script.ScriptCatalogCache
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -63,9 +66,8 @@ class AddonVoiceDeviceTest {
         store().write(StoredAddonState())
     }
 
-    private fun enabledRegistry(): AddonRegistry =
+    private fun enabledRegistry(registry: AddonRegistry = createAddonRegistry(targetContext)): AddonRegistry =
         runBlocking {
-            val registry = createAddonRegistry(targetContext)
             registry.scan(negotiate = true)
             registry.setEnabled(samplePackage, true)
             registry
@@ -73,12 +75,12 @@ class AddonVoiceDeviceTest {
 
     @Test
     fun theExtensionVoiceFlowProducesFinalTextAndIsRecorded() {
-        val registry = enabledRegistry()
-        val session = AddonVoiceSession(targetContext, registry)
+        val registry = enabledRegistry(checkNotNull(AddonRegistryHolder.current))
+        val host = VoiceInputHostImpl(targetContext, VoiceRecorder(targetContext), ScriptCatalogCache(targetContext))
         val recorder = Recorder()
-        val provider = session.provider(providerId)
+        val provider = host.addonProvider(providerId)
         assertNotNull("the enabled sample addon must offer voice", provider)
-        assertNull(session.start(providerId, recorder))
+        assertNull(host.startAddonVoice(providerId, recorder))
 
         assertTrue("the extension sent no final text", waitFor { recorder.finals.isNotEmpty() })
         assertTrue(recorder.finals.first().isNotBlank())

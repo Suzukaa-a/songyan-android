@@ -1,7 +1,5 @@
 package app.songyan.ime.audio
 
-import java.io.File
-
 /**
  * The host's policy for one voice take.
  *
@@ -11,12 +9,7 @@ import java.io.File
  * touching the capture code.
  */
 data class VoiceRecordingPolicy(
-    /**
-     * Provisional: the P10 plan gives no figure and the recogniser's input limit is not known yet, so
-     * one take stays inside the minute most speech services accept. Nothing else depends on this
-     * value; revisit it when the recogniser is chosen.
-     */
-    val maxDurationMs: Long = PROVISIONAL_MAX_DURATION_MS,
+    val maxDurationMs: Long = MAX_DURATION_MS,
 ) {
     init {
         require(maxDurationMs > 0) { "a take needs a positive cap, was $maxDurationMs ms" }
@@ -36,7 +29,7 @@ data class VoiceRecordingPolicy(
 
         const val BITS_PER_SAMPLE = 16
 
-        const val PROVISIONAL_MAX_DURATION_MS = 60_000L
+        const val MAX_DURATION_MS = 60_000L
 
         val DEFAULT = VoiceRecordingPolicy()
     }
@@ -76,7 +69,7 @@ enum class VoiceRecordingError {
      * capture holds it. */
     DEVICE_BUSY,
 
-    /** Reading or writing the take failed after it started; its file is discarded. */
+    /** The microphone stopped delivering audio during the take. */
     RECORDING_FAILED,
 }
 
@@ -91,6 +84,8 @@ sealed interface VoiceRecordingStart {
 
 /** What [VoiceRecorder.stop] reports: the finished take, or why there is none. */
 sealed interface VoiceRecordingOutcome {
+    data object Streamed : VoiceRecordingOutcome
+
     data class Recorded(
         val clip: VoiceClip,
     ) : VoiceRecordingOutcome
@@ -112,19 +107,14 @@ enum class VoiceTakeEnd {
     REACHED_LIMIT,
 }
 
-/**
- * One finished take, written in the app cache.
- *
- * The file belongs to the caller: delete it once the recogniser has read it, or when the user
- * abandons that step. [frames] is zero only when the caller stopped before the first chunk arrived.
- */
-data class VoiceClip(
-    val file: File,
+/** The take is released with the recognition request, including when the field changes. */
+class VoiceClip(
+    val wav: ByteArray,
     val format: WavFormat,
     val frames: Long,
     val durationMs: Long,
     val end: VoiceTakeEnd,
 ) {
-    /** PCM bytes after the WAV header; [file] is that plus [WavFile.HEADER_BYTES]. */
+    /** PCM bytes after the WAV header; [wav] is that plus [WavFile.HEADER_BYTES]. */
     val dataBytes: Long get() = frames * format.blockAlign
 }

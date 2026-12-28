@@ -155,6 +155,7 @@
     <string name="ime_ambiguity_restore_failed">Could not undo the spelling, so this key was ignored.</string>
     <string name="ime_rail_chosen">%1$s, chosen</string>
     <string name="ime_reading_pick">Reading %1$s</string>
+    <string name="ime_microsoft_ing" translatable="false">ing</string>
     <string name="ime_reading_lock">Spelling %1$s</string>
     <string name="ime_reading_row">Readings</string>
     <string name="ime_candidate_delete_word">Delete this word</string>
@@ -172,7 +173,9 @@
     <string name="ime_cursor_left">Move cursor left</string>
     <string name="ime_cursor_right">Move cursor right</string>
     <!-- Voice input -->
+    <string name="ime_voice_opening">Opening the microphone…</string>
     <string name="ime_voice_recording">Recording. Tap the microphone again to stop.</string>
+    <string name="ime_voice_cancel_recognition">Recognizing speech. Tap to cancel.</string>
     <string name="ime_voice_transcribing">Turning the recording into text…</string>
     <string name="ime_voice_permission_needed">Allow microphone access in system settings.</string>
     <string name="ime_voice_no_microphone">This device has no microphone.</string>
@@ -181,7 +184,9 @@
     <string name="ime_voice_script_failed">The voice script failed. Please try again.</string>
     <string name="ime_voice_nothing_heard">Nothing was recognized. Please try again.</string>
     <string name="ime_voice_finish_input">Confirm the text you are typing first.</string>
-    <string name="ime_voice_undo_unavailable">The text has changed, so it cannot be undone.</string>
+    <string name="ime_voice_undo_unavailable">Couldn’t undo dictation. Edit the text in the field.</string>
+    <string name="ime_voice_selection_unavailable">Cannot replace the selection. Place the cursor where you want to dictate.</string>
+    <string name="ime_voice_selection_changed">The cursor or selection changed. Dictate again.</string>
     <string name="ime_voice_undone">Undone.</string>
     <string name="ime_voice_no_script">Choose a voice script in Settings first.</string>
     <string name="ime_toolbar_voice_undo">Undo voice input</string>
@@ -190,4 +195,23 @@
     <string name="ime_height_resize_reset">Reset</string>
     <string name="ime_height_resize_done">Done</string>
     <string name="ime_height_resize_hint">Drag up or down to resize</string>
+    <string name="ime_voice_hold">Release to insert. Slide down to cancel or up to lock.</string>
+    <string name="ime_voice_prepare_gestures">Slide down to cancel or up to lock</string>
+    <string name="ime_voice_gestures_short">↓ Cancel ↑ Lock</string>
+    <string name="ime_voice_locked_short">Tap to stop ↓ Cancel</string>
+    <string name="ime_voice_busy_short">Tap to cancel</string>
+    <string name="ime_voice_review_hold">Release to review. Down to cancel, up to lock.</string>
+    <string name="ime_voice_replace_hold">Release to replace. Down to cancel, up to lock.</string>
+    <string name="ime_voice_choose_word">Tap a word to edit it</string>
+    <string name="ime_voice_replace_word">Hold to say it again</string>
+    <string name="ime_voice_release_cancel">Release to cancel</string>
+    <string name="ime_voice_release_lock">Release to lock recording</string>
+    <string name="ime_voice_locked">Tap to finish or slide down to cancel.</string>
+    <string name="ime_voice_model_failed">Could not read the voice model. Import it again in Songyan.</string>
+    <string name="ime_voice_review_insert">Insert</string>
+    <string name="ime_voice_review_restore">Restore “%1$s”</string>
+    <string name="ime_voice_review_deleted">Deleted</string>
+    <string name="ime_voice_review_has_choices">Alternatives available</string>
+    <string name="ime_voice_review_use">Replace with “%1$s”</string>
+    <string name="ime_voice_review_phrase" translatable="false">%1$s → %2$s</string>
 </resources>

@@ -6,6 +6,7 @@ import kotlin.math.floor
 enum class ToolbarItem(
     val wire: String,
 ) {
+    VOICE_INPUT("voice_input"),
     CLIPBOARD("clipboard"),
     INPUT_METHODS("input_methods"),
     EMOJI("emoji"),
@@ -34,6 +35,10 @@ data class ToolbarLayout(
 
     /** The shown items in order. */
     val shown: List<ToolbarItem> get() = entries.filter { it.shown }.map { it.item }
+
+    /** Disabling recognition hides the button without changing its position or the user's switch. */
+    fun shownFor(voiceInputEnabled: Boolean): List<ToolbarItem> =
+        if (voiceInputEnabled) shown else shown - ToolbarItem.VOICE_INPUT
 
     val isDefault: Boolean get() = this == DEFAULT
 
@@ -68,10 +73,10 @@ data class ToolbarLayout(
     fun toWire(): String = entries.joinToString(",") { (if (it.shown) "" else "-") + it.item.wire }
 
     companion object {
-        /** Today's idle toolbar, nothing turned off. */
         val DEFAULT: ToolbarLayout =
             ToolbarLayout(
                 listOf(
+                    ToolbarItem.VOICE_INPUT,
                     ToolbarItem.CLIPBOARD,
                     ToolbarItem.INPUT_METHODS,
                     ToolbarItem.EMOJI,
@@ -98,8 +103,13 @@ data class ToolbarLayout(
                 if (item !in seen) seen[item] = !off
             }
             if (seen.isEmpty()) return DEFAULT
-            for (item in DEFAULT.entries) if (item.item !in seen) seen[item.item] = true
-            return ToolbarLayout(seen.map { Entry(it.key, it.value) })
+            // Older keyboards drew the microphone ahead of the customizable buttons.
+            val entries = seen.mapTo(mutableListOf()) { Entry(it.key, it.value) }
+            if (ToolbarItem.VOICE_INPUT !in seen) entries.add(0, Entry(ToolbarItem.VOICE_INPUT, true))
+            for (item in DEFAULT.entries) {
+                if (item.item != ToolbarItem.VOICE_INPUT && item.item !in seen) entries.add(Entry(item.item, true))
+            }
+            return ToolbarLayout(entries)
         }
     }
 }

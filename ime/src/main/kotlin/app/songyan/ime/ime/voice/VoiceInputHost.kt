@@ -1,5 +1,7 @@
 package app.songyan.ime.ime.voice
 
+import kotlinx.coroutines.flow.Flow
+
 /** A stored audio script as the toolbar needs it: an id to run and a name for the user. */
 data class VoiceScript(
     val id: String,
@@ -42,8 +44,10 @@ enum class VoiceInputProblem {
     SCRIPT_FAILED,
 }
 
-/** One finished take: the WAV bytes the script receives, and how long the take ran. */
+/** A finished take has either supplied PCM to the local recognizer or a WAV to a script. */
 sealed interface VoiceRecordingResult {
+    data object Streamed : VoiceRecordingResult
+
     data class Recorded(
         val wav: ByteArray,
         val durationMs: Long,
@@ -81,6 +85,17 @@ interface VoiceInputHost {
     /** The installed, enabled, confirmed audio script with [id]; null when it cannot run here. */
     fun script(id: String): VoiceScript?
 
+    fun isOnDevice(id: String): Boolean = false
+
+    suspend fun transcribeOnDevice(
+        id: String,
+        audio: Flow<ByteArray>,
+        previewActive: () -> Boolean,
+        receivedBytes: () -> Int,
+        onAlternatives: ((String) -> Unit)?,
+        onPreview: suspend (String) -> Unit,
+    ): String? = null
+
     fun hasMicrophonePermission(): Boolean
 
     /**
@@ -90,13 +105,16 @@ interface VoiceInputHost {
      */
     suspend fun awaitMicrophonePermission(): Boolean = false
 
-    /** Opens the microphone; null means the take started, otherwise why it did not. */
-    fun startRecording(): VoiceInputProblem?
+    /** A supplied sink receives owned PCM16 packets from the recorder thread. */
+    suspend fun startRecording(onPcm: ((ByteArray) -> Unit)? = null): VoiceInputProblem?
 
-    /** Ends the take and returns its WAV bytes. Runs off the main thread. */
+    /** Report failures of this take. Return a failure immediately if the reader already stopped. */
+    fun monitorRecording(report: (VoiceInputProblem) -> Unit): VoiceInputProblem? = null
+
+    /** Returns the take as WAV bytes. Audio services and blocking reads run on an IO dispatcher. */
     suspend fun stopRecording(): VoiceRecordingResult
 
-    /** Ends a running take and throws its file away (keyboard hidden, another input started). */
+    /** Discards an opening or running take (keyboard hidden, another input started). */
     fun cancelRecording()
 
     /** The extension voice provider with [id] ("addon:<package>"); null when it is not enabled here. */
@@ -127,7 +145,6 @@ interface VoiceInputHost {
     val maxTakeMillis: Long get() = DEFAULT_MAX_TAKE_MILLIS
 
     companion object {
-        /** Provisional, like the recorder's cap: one utterance inside a minute. */
         const val DEFAULT_MAX_TAKE_MILLIS = 60_000L
 
         /** The host that offers nothing: preview builds and tests that do not wire voice input. */
@@ -137,7 +154,8 @@ interface VoiceInputHost {
 
                 override fun hasMicrophonePermission(): Boolean = false
 
-                override fun startRecording(): VoiceInputProblem = VoiceInputProblem.NO_MICROPHONE
+                override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem =
+                    VoiceInputProblem.NO_MICROPHONE
 
                 override suspend fun stopRecording(): VoiceRecordingResult =
                     VoiceRecordingResult.Failed(VoiceInputProblem.RECORDING_FAILED)

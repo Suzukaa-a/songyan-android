@@ -62,7 +62,7 @@ internal fun KeyboardController.Callbacks.routedThrough(search: () -> PanelSearc
         preedit = { text, language -> if (search() == null) preedit(text, language) },
         delete = { search()?.backspace() ?: delete() },
         moveCursor = { delta -> if (search() == null) moveCursor(delta) },
-        action = { search()?.submit() ?: action() },
+        action = { search()?.submit()?.let { false } ?: action() },
         contextBeforeCursor = { limit -> if (search() == null) contextBeforeCursor(limit) else null },
         deleteBefore = { count -> if (search() == null) deleteBefore(count) },
         replaceBeforeCursor = { expected, replacement ->

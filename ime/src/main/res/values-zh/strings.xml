@@ -139,7 +139,9 @@
     <string name="ime_cursor_left">光标左移</string>
     <string name="ime_cursor_right">光标右移</string>
     <!-- Voice input -->
+    <string name="ime_voice_opening">正在打开麦克风…</string>
     <string name="ime_voice_recording">正在录音，再点一次麦克风结束。</string>
+    <string name="ime_voice_cancel_recognition">正在识别，点按取消。</string>
     <string name="ime_voice_transcribing">正在把录音转成文字…</string>
     <string name="ime_voice_permission_needed">麦克风权限未开启，请在系统设置中允许。</string>
     <string name="ime_voice_no_microphone">这台设备没有麦克风。</string>
@@ -148,7 +150,9 @@
     <string name="ime_voice_script_failed">语音脚本运行失败了，请再试一次。</string>
     <string name="ime_voice_nothing_heard">没有识别出文字，请再试一次。</string>
     <string name="ime_voice_finish_input">请先确定正在输入的文字。</string>
-    <string name="ime_voice_undo_unavailable">文字已经变了，撤销不了。</string>
+    <string name="ime_voice_undo_unavailable">没能撤销听写，请在输入框里修改。</string>
+    <string name="ime_voice_selection_unavailable">无法替换选中的文字，请先点按要输入的位置。</string>
+    <string name="ime_voice_selection_changed">光标或选区变了，请重新听写。</string>
     <string name="ime_voice_undone">已撤销。</string>
     <string name="ime_voice_no_script">先在设置里选一个语音脚本。</string>
     <string name="ime_toolbar_voice_undo">撤销语音输入</string>
@@ -157,4 +161,22 @@
     <string name="ime_height_resize_reset">恢复默认</string>
     <string name="ime_height_resize_done">完成</string>
     <string name="ime_height_resize_hint">上下拖动调整键盘高度</string>
+    <string name="ime_voice_hold">松开上屏，下滑取消，上滑保持。</string>
+    <string name="ime_voice_prepare_gestures">下滑取消，上滑保持</string>
+    <string name="ime_voice_gestures_short">↓ 取消　↑ 保持</string>
+    <string name="ime_voice_locked_short">点按结束　↓ 取消</string>
+    <string name="ime_voice_busy_short">点按取消</string>
+    <string name="ime_voice_review_hold">松开校对，下滑取消，上滑保持。</string>
+    <string name="ime_voice_replace_hold">松开替换，下滑取消，上滑保持</string>
+    <string name="ime_voice_choose_word">点选要改的词</string>
+    <string name="ime_voice_replace_word">按住重说</string>
+    <string name="ime_voice_release_cancel">松开取消</string>
+    <string name="ime_voice_release_lock">松开后保持听写</string>
+    <string name="ime_voice_locked">点按结束，下滑取消。</string>
+    <string name="ime_voice_model_failed">无法读取语音模型，请在松烟里重新导入。</string>
+    <string name="ime_voice_review_insert">上屏</string>
+    <string name="ime_voice_review_restore">恢复「%1$s」</string>
+    <string name="ime_voice_review_deleted">已删除</string>
+    <string name="ime_voice_review_has_choices">有备选词</string>
+    <string name="ime_voice_review_use">改为「%1$s」</string>
 </resources>

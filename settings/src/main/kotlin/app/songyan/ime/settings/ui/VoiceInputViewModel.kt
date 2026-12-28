@@ -1,5 +1,7 @@
 package app.songyan.ime.settings.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,10 +14,19 @@ import app.songyan.ime.settings.state.AddonSettingsGateway
 import app.songyan.ime.settings.state.AddonSettingsHolder
 import app.songyan.ime.settings.state.SettingsPreferences
 import app.songyan.ime.settings.state.SettingsPreferencesHolder
+import app.songyan.ime.settings.state.TransferProgress
+import app.songyan.ime.settings.state.VoiceDownloadException
+import app.songyan.ime.settings.state.VoiceModelDownloadGateway
+import app.songyan.ime.settings.state.VoiceModelDownloadHolder
+import app.songyan.ime.voice.DeviceSpeech
+import app.songyan.ime.voice.VoiceChoice
+import app.songyan.ime.voice.VoiceModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -46,18 +57,34 @@ data class VoiceScriptOption(
     val enabled: Boolean = true,
 )
 
+enum class VoiceModelError { UNAVAILABLE, DOWNLOAD }
+
 /** Everything the Voice input page renders. */
 data class VoiceInputUiState(
-    val loading: Boolean = true,
     /** The catalog could not be read; the page offers a retry instead of an empty list. */
     val failed: Boolean = false,
-    /** The microphone button is offered in the keyboard toolbar. */
     val enabled: Boolean = false,
-    /** The script the keyboard runs; null until the user picks one. */
+    /** An explicit choice prevents falling through to another provider after a removal. */
     val selectedScriptId: String? = null,
     /** Stored scripts that declare `@input audio` and can run on this host, then voice addons. */
     val scripts: List<VoiceScriptOption> = emptyList(),
-)
+    val model: VoiceModel? = null,
+    val busy: Boolean = false,
+    /** A download leaves everything but the model itself usable: it may take a long time. */
+    val downloading: Boolean = false,
+    val transfer: TransferProgress? = null,
+    val modelError: VoiceModelError? = null,
+    /** What went wrong with the download, already localized; null when only general advice applies. */
+    val downloadProblem: String? = null,
+    val reviewBeforeCommit: Boolean = false,
+) {
+    /** The choice stored for the installed model; null while a script or an extension is chosen. */
+    val deviceChoice: VoiceChoice? get() = VoiceChoice.fromId(selectedScriptId)
+
+    val deviceEnabled: Boolean get() = enabled && deviceChoice != null
+
+    val modelBusy: Boolean get() = busy || downloading
+}
 
 /**
  * State of the Settings → Voice input page: the keyboard's own voice input switch and the audio script it
@@ -73,28 +100,42 @@ class VoiceInputViewModel(
     private val preferences: SettingsPreferences = SettingsPreferencesHolder.current,
     /** Installed extensions; one that supports voice is offered next to the audio scripts. */
     private val addons: AddonSettingsGateway = AddonSettingsHolder.current,
+    private val voiceDownload: VoiceModelDownloadGateway = VoiceModelDownloadHolder.current,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(VoiceInputUiState())
     val uiState: StateFlow<VoiceInputUiState> = mutable.asStateFlow()
 
     init {
         viewModelScope.launch {
-            combine(preferences.voiceInputEnabled, preferences.voiceInputScriptId) { enabled, id ->
-                enabled to id
-            }.collect { (enabled, id) ->
-                mutable.update { it.copy(enabled = enabled, selectedScriptId = id) }
+            combine(
+                preferences.voiceInputEnabled,
+                preferences.voiceInputScriptId,
+                preferences.voiceInputReviewBeforeCommit,
+            ) { enabled, id, review -> Triple(enabled, id, review) }.collect { (enabled, id, review) ->
+                mutable.update { it.copy(enabled = enabled, selectedScriptId = id, reviewBeforeCommit = review) }
             }
         }
         refresh()
+        if (voiceDownload.running) download(use = false)
+    }
+
+    /** Reads which model is installed; without one, recognition on the device cannot stay on. */
+    fun checkInstalled(installed: suspend () -> VoiceModel?) {
+        viewModelScope.launch {
+            val model = runCatching { installed() }.getOrElse { return@launch }
+            if (uiState.value.modelBusy) return@launch
+            mutable.update { it.copy(model = model) }
+            if (model == null && VoiceChoice.fromId(activeSource()) != null) preferences.setVoiceInputEnabled(false)
+        }
     }
 
     /** Re-reads the catalog: the Scripts page may have changed it while this page was away. */
     fun refresh() {
         viewModelScope.launch {
-            mutable.update { it.copy(loading = it.scripts.isEmpty(), failed = false) }
+            mutable.update { it.copy(failed = false) }
             val reloaded = runCatching { registry.reload() }
             if (reloaded.isFailure) {
-                mutable.update { it.copy(loading = false, failed = true) }
+                mutable.update { it.copy(failed = true) }
                 return@launch
             }
             val scripts =
@@ -129,7 +170,115 @@ class VoiceInputViewModel(
                             )
                         }.sortedBy { it.name.lowercase() }
                 }.getOrDefault(emptyList())
-            mutable.update { it.copy(loading = false, failed = false, scripts = scripts + addonOptions) }
+            mutable.update { it.copy(failed = false, scripts = scripts + addonOptions) }
+        }
+    }
+
+    /** Turns recognition on the device on; [onMissing] runs instead when no model is installed. */
+    fun enableDevice(
+        installed: suspend () -> VoiceModel?,
+        onMissing: () -> Unit,
+    ) {
+        updateModel {
+            val model = installed()
+            if (model != null) adopt(model, use = true) else onMissing()
+            model
+        }
+    }
+
+    /**
+     * Makes [model] the device choice. Without [use] it only replaces a device model already in use:
+     * another source stays selected, and recognition stays off. Reads the stored choice itself,
+     * because a download may finish after this page is gone.
+     */
+    private suspend fun adopt(
+        model: VoiceModel,
+        use: Boolean,
+    ) {
+        val id = preferences.voiceInputScriptId.first()
+        val enabled = preferences.voiceInputEnabled.first()
+        val previous = VoiceChoice.fromId(id)
+        if (use || id == null || previous != null) {
+            val choice = VoiceChoice(polish = model.hasPolish && previous?.polish == true)
+            if (previous != choice) preferences.setVoiceInputScriptId(choice.id)
+            if (use && !enabled) preferences.setVoiceInputEnabled(true)
+        }
+    }
+
+    /** With [use] the model starts serving the microphone, unless another source already does. */
+    fun install(
+        context: Context,
+        uri: Uri,
+        use: Boolean,
+    ) {
+        val app = context.applicationContext
+        updateModel {
+            DeviceSpeech.install(app, uri).also { adopt(it, use = use && activeSource() == null) }
+        }
+    }
+
+    /**
+     * With [use] the model starts serving the microphone once installed, unless another source
+     * already does. [replace] overrides that source too, for a download the user started by turning
+     * recognition on the device on; a source chosen while it runs still wins.
+     */
+    fun download(
+        use: Boolean,
+        replace: Boolean = false,
+    ) {
+        if (uiState.value.modelBusy) return
+        mutable.update { it.copy(downloading = true, transfer = null, modelError = null) }
+        viewModelScope.launch {
+            try {
+                val before = activeSource()
+                val model =
+                    voiceDownload.download(
+                        onInstalled = {
+                            adopt(it, use = use && (replace || before == null) && activeSource() == before)
+                        },
+                        onProgress = { progress -> mutable.update { it.copy(transfer = progress) } },
+                    )
+                mutable.update { it.copy(model = model) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val problem = (error as? VoiceDownloadException)?.reason
+                mutable.update { it.copy(modelError = VoiceModelError.DOWNLOAD, downloadProblem = problem) }
+            } finally {
+                mutable.update { it.copy(downloading = false, transfer = null) }
+            }
+        }
+    }
+
+    private suspend fun activeSource(): String? =
+        if (preferences.voiceInputEnabled.first()) preferences.voiceInputScriptId.first() else null
+
+    fun cancelDownload() = voiceDownload.cancel()
+
+    fun remove(context: Context) {
+        val app = context.applicationContext
+        updateModel {
+            DeviceSpeech.remove(app)
+            if (VoiceChoice.fromId(uiState.value.selectedScriptId) != null) {
+                preferences.setVoiceInputEnabled(false)
+                preferences.setVoiceInputScriptId(null)
+            }
+            null
+        }
+    }
+
+    private fun updateModel(change: suspend () -> VoiceModel?) {
+        if (uiState.value.modelBusy) return
+        mutable.update { it.copy(busy = true, modelError = null) }
+        viewModelScope.launch {
+            try {
+                val model = change()
+                mutable.update { it.copy(model = model, busy = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(modelError = VoiceModelError.UNAVAILABLE, busy = false) }
+            }
         }
     }
 
@@ -137,8 +286,18 @@ class VoiceInputViewModel(
         viewModelScope.launch { preferences.setVoiceInputEnabled(value) }
     }
 
-    fun selectScript(id: String) {
-        viewModelScope.launch { preferences.setVoiceInputScriptId(id) }
+    fun selectScript(
+        id: String,
+        enable: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            preferences.setVoiceInputScriptId(id)
+            if (enable) preferences.setVoiceInputEnabled(true)
+        }
+    }
+
+    fun setReviewBeforeCommit(value: Boolean) {
+        viewModelScope.launch { preferences.setVoiceInputReviewBeforeCommit(value) }
     }
 
     private fun ScriptSourceOrigin.toVoiceOrigin(): VoiceSourceOrigin =
@@ -157,13 +316,14 @@ class VoiceInputViewModel(
         private val registry: ScriptRegistry = ScriptRegistryHolder.current,
         private val preferences: SettingsPreferences = SettingsPreferencesHolder.current,
         private val addons: AddonSettingsGateway = AddonSettingsHolder.current,
+        private val voiceDownload: VoiceModelDownloadGateway = VoiceModelDownloadHolder.current,
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(
             modelClass: Class<T>,
             extras: CreationExtras,
         ): T {
             @Suppress("UNCHECKED_CAST")
-            return VoiceInputViewModel(registry, preferences, addons) as T
+            return VoiceInputViewModel(registry, preferences, addons, voiceDownload) as T
         }
     }
 }

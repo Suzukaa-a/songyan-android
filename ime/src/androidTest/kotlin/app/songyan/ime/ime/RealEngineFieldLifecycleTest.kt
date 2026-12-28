@@ -5,6 +5,7 @@ import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.songyan.ime.ime.panels.EditPanelView
@@ -540,6 +541,73 @@ class RealEngineFieldLifecycleTest : RealEngineEditorTestBase() {
             host.main { queue.complete(Unit) }
             host.awaitIdle()
             host.awaitField("n")
+        }
+
+    /** A host can change learning permission without closing the input connection. */
+    private fun Host.restartWithPolicy(
+        imeOptions: Int,
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+    ) {
+        info.inputType = inputType
+        info.imeOptions = imeOptions
+        val keep = editor.startInput(info, restarting = true)
+        val policy = EditorPolicy.from(info)
+        controller.startInput(policy, keep, newEditor = false)
+        controller.configure(policy)
+    }
+
+    @Test
+    fun queuedLettersDoNotCrossAPrivacyChangeOnRestart() =
+        withHost { host ->
+            host.start()
+
+            fun changePrivacy(
+                imeOptions: Int,
+                inputType: Int = InputType.TYPE_CLASS_TEXT,
+            ) {
+                val gate = CompletableDeferred<Unit>()
+                host.main { host.controller.enqueue { gate.await() } }
+                host.main {
+                    host.controller.enqueueKey(LayoutAction(LayoutActionKind.CODE, "h"))
+                    host.restartWithPolicy(imeOptions, inputType)
+                    host.controller.enqueueKey(LayoutAction(LayoutActionKind.CODE, "n"))
+                    gate.complete(Unit)
+                }
+                host.awaitIdle()
+                assertEquals("only the letter typed after the change reaches the field", "n", host.text())
+                host.tapDelete()
+                host.awaitField("")
+            }
+
+            val incognito = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            changePrivacy(incognito)
+            changePrivacy(incognito, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            changePrivacy(incognito)
+            changePrivacy(0)
+            changePrivacy(0, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+            changePrivacy(0)
+        }
+
+    @Test
+    fun aPrivateCompositionDoesNotBecomeAnOrdinaryOneOnRestart() =
+        withHost { host ->
+            host.start(initial = "abc", imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+            host.typeKeys("ni")
+            host.awaitField("abcni")
+            val gate = CompletableDeferred<Unit>()
+            var visible = ""
+            host.main { host.controller.enqueue { gate.await() } }
+            host.main {
+                host.restartWithPolicy(0)
+                visible = host.field.text.toString()
+                gate.complete(Unit)
+            }
+            host.awaitIdle()
+            assertEquals("the new field cannot display private spelling while the engine is busy", "abc", visible)
+            assertEquals("abc", host.text())
+            assertFalse(host.editor.composing)
+            host.tap("h")
+            host.awaitField("abch")
         }
 
     @Test

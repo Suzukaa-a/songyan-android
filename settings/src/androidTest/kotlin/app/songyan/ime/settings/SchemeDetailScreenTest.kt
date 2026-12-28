@@ -126,11 +126,11 @@ class SchemeDetailScreenTest {
     private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
 
     @Test
-    fun eachInputMethodOfThePackageInUseOpensItsModels() {
+    fun theModelSummaryOpensTheActiveInputMethodEvenWhenItIsNotFirst() {
         val models =
             mapOf(
-                "rime_ice" to EngineFeaturesSnapshot("rime_ice", grammar = Availability.AVAILABLE),
-                "double_pinyin" to EngineFeaturesSnapshot("double_pinyin", neuralModel = "lm.sylm"),
+                "rime_ice" to EngineFeaturesSnapshot("rime_ice"),
+                "double_pinyin" to EngineFeaturesSnapshot("double_pinyin", grammar = Availability.AVAILABLE),
             )
         show("scheme-1", listOf(ice), methodModels = models)
         val section = str(R.string.models_section)
@@ -143,7 +143,7 @@ class SchemeDetailScreenTest {
             )
         scrollTo(summary)
         compose.onNode(hasText(summary) and hasClickAction()).performClick()
-        assertEquals(listOf("rime_ice"), openedModels)
+        assertEquals(listOf("double_pinyin"), openedModels)
     }
 
     @Test

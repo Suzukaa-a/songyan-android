@@ -173,4 +173,6 @@ interface KeyboardPreferencesSource {
 
     /** The script the keyboard runs for voice input; null until the user picks one. */
     val voiceInputScriptId: Flow<String?> get() = flowOf(null)
+
+    val voiceInputReviewBeforeCommit: Flow<Boolean> get() = flowOf(false)
 }

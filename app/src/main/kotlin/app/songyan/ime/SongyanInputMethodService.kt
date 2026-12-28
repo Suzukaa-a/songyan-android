@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
@@ -161,6 +162,9 @@ class SongyanInputMethodService : InputMethodService() {
             override val commitUndo = store.commitUndo
             override val hideIdleToolbar = store.hideIdleToolbar
             override val toolbarLayout = store.toolbarLayout
+            override val voiceInputEnabled = store.voiceInputEnabled
+            override val voiceInputScriptId = store.voiceInputScriptId
+            override val voiceInputReviewBeforeCommit = store.voiceInputReviewBeforeCommit
             override val releaseHaptic = store.releaseHaptic
             override val oneHand = store.oneHand
             override val nineKeyCandidateSide = store.nineKeyCandidateSide
@@ -317,6 +321,7 @@ class SongyanInputMethodService : InputMethodService() {
 
     /** The restarted editor still shows the composition; the engine keeps it too. */
     private var keepComposition = false
+    private var newEditorPending = false
     private var root: FrameLayout? = null
     private var policy = EditorPolicy(false, false, false, EditorInfo.IME_ACTION_NONE)
 
@@ -829,7 +834,7 @@ class SongyanInputMethodService : InputMethodService() {
                 scope,
                 editor
                     .keyboardCallbacks(
-                        action = { performAction() },
+                        action = { currentInputEditorInfo?.let { editor.performAction(policy, it.actionId) } ?: false },
                         onCommitted = { text ->
                             // A private editor's text must not seed the repeat buffer: the buffer
                             // outlives the field and can be replayed into another app.
@@ -1118,6 +1123,7 @@ class SongyanInputMethodService : InputMethodService() {
         super.onStartInput(info, restarting)
         cancelNeuralContextSync()
         keepComposition = editor.startInput(info, restarting)
+        if (!restarting) newEditorPending = true
         inputToken++
         applyPolicy(EditorPolicy.from(info))
         // The repeat target is session state: a new input connection, or a private editor, must
@@ -1132,7 +1138,8 @@ class SongyanInputMethodService : InputMethodService() {
         val pad = controller ?: return
         if (controllerInput == inputToken) return
         controllerInput = inputToken
-        pad.startInput(policy, keepComposition)
+        pad.startInput(policy, keepComposition, newEditor = newEditorPending)
+        newEditorPending = false
     }
 
     override fun onStartInputView(
@@ -1174,7 +1181,7 @@ class SongyanInputMethodService : InputMethodService() {
             ) {
                 NeuralContextAction.CLEAR_IMMEDIATE -> {
                     cancelNeuralContextSync()
-                    runtime?.setNeuralContext("")
+                    controller?.setNeuralContext("")
                 }
 
                 NeuralContextAction.READ_DEFERRED -> scheduleNeuralContextRead(0L)
@@ -1212,6 +1219,13 @@ class SongyanInputMethodService : InputMethodService() {
         controller?.setAutomaticShift(caps != 0)
     }
 
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        if (cursorAnchorInfo != null) {
+            editor.onVoiceCursorAnchor(cursorAnchorInfo.selectionStart, cursorAnchorInfo.selectionEnd)
+        }
+    }
+
     override fun onUpdateSelection(
         oldSelStart: Int,
         oldSelEnd: Int,
@@ -1238,7 +1252,7 @@ class SongyanInputMethodService : InputMethodService() {
         ) {
             NeuralContextAction.CLEAR_IMMEDIATE -> {
                 cancelNeuralContextSync()
-                runtime?.setNeuralContext("")
+                controller?.setNeuralContext("")
             }
 
             NeuralContextAction.READ_DEFERRED -> {
@@ -1289,7 +1303,7 @@ class SongyanInputMethodService : InputMethodService() {
                 // (e.g. WebView/Flutter/custom Compose field) returns null from getTextBeforeCursor.
                 val beforeCursor = currentInputConnection?.getTextBeforeCursor(NEURAL_CONTEXT_WINDOW, 0)?.toString()
                 if (beforeCursor != null) {
-                    runtime?.setNeuralContext(beforeCursor)
+                    controller?.setNeuralContext(beforeCursor)
                 }
             }
     }
@@ -1400,19 +1414,6 @@ class SongyanInputMethodService : InputMethodService() {
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
         val strip = controller?.inlineSuggestions ?: return false
         return InlineAutofill.show(this, strip, response, ContextCompat.getMainExecutor(this))
-    }
-
-    private fun performAction() {
-        val info = currentInputEditorInfo ?: return
-        // An editor with no action (IME_ACTION_NONE, or a multi-line field: TextView forces the flag
-        // so Enter stays a line break) and one that left the action unspecified both get a plain
-        // Return. A custom action label (TextView#setImeActionLabel) is already resolved to that
-        // actionId by EditorPolicy, so it takes the branch below.
-        if (policy.action == EditorInfo.IME_ACTION_NONE || policy.action == EditorInfo.IME_ACTION_UNSPECIFIED) {
-            editor.sendReturn(policy.returnsNewline)
-            return
-        }
-        currentInputConnection?.performEditorAction(if (info.actionId != 0) info.actionId else policy.action)
     }
 
     /**

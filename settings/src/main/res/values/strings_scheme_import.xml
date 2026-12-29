@@ -88,7 +88,7 @@
     <string name="schemes_grammar_download">Download grammar model (about %1$d MB)</string>
     <string name="schemes_grammar_from_file">Import grammar model from a file</string>
     <string name="schemes_grammar_later">Later</string>
-    <string name="schemes_grammar_imported">Grammar model imported. Choose it under Input Options → Corrections and suggestions to start using it.</string>
+    <string name="schemes_grammar_imported">Grammar model imported. Choose it under Grammar &amp; Language Models to start using it.</string>
     <string name="schemes_grammar_choose">Choose it</string>
     <!-- Input scheme detail -->
     <string name="schemes_detail_status_section">Status</string>

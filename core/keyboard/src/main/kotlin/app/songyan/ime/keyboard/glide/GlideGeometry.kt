@@ -62,6 +62,8 @@ object GlideGeometry {
             return if (idx in 0 until KEY_COUNT) centers[idx] else null
         }
 
+        internal fun centerAt(index: Int): GlideKeyCenter? = if (index in 0 until KEY_COUNT) centers[index] else null
+
         /**
          * Returns keys within [maxDistKeys] key-widths of `(x, y)`, closest first.
          *
@@ -224,13 +226,28 @@ object GlideGeometry {
         tplShapeX: FloatArray,
         tplShapeY: FloatArray,
         tplLengthKeys: Float,
+    ): Float = templateCost(path, tplLocX, tplLocY, tplShapeX, tplShapeY, tplLengthKeys, offset = 0)
+
+    /**
+     * Allocation-free overload of [templateCost] reading a [SAMPLE_COUNT]-point template slice
+     * starting at [offset] in flat packed template buffers.
+     */
+    fun templateCost(
+        path: ResampledPath,
+        tplLocX: FloatArray,
+        tplLocY: FloatArray,
+        tplShapeX: FloatArray,
+        tplShapeY: FloatArray,
+        tplLengthKeys: Float,
+        offset: Int,
     ): Float {
         var locSum = 0f
         var locWeightSum = 0f
         var shapeSum = 0f
         for (i in 0 until SAMPLE_COUNT) {
-            val ldx = path.locX[i] - tplLocX[i]
-            val ldy = path.locY[i] - tplLocY[i]
+            val idx = offset + i
+            val ldx = path.locX[i] - tplLocX[idx]
+            val ldy = path.locY[i] - tplLocY[idx]
             val lDist = hypot(ldx, ldy)
             val w =
                 when {
@@ -241,8 +258,8 @@ object GlideGeometry {
             locSum += lDist * w
             locWeightSum += w
 
-            val sdx = path.shapeX[i] - tplShapeX[i]
-            val sdy = path.shapeY[i] - tplShapeY[i]
+            val sdx = path.shapeX[i] - tplShapeX[idx]
+            val sdy = path.shapeY[i] - tplShapeY[idx]
             shapeSum += hypot(sdx, sdy)
         }
         val meanLoc = locSum / locWeightSum
@@ -300,8 +317,42 @@ object GlideGeometry {
             allowPointTemplate: Boolean = false,
         ): Float {
             val tplLen = buildWordTemplate(code, keyMap, tmpRawX, tmpRawY, tplLocX, tplLocY, tplShapeX, tplShapeY)
-            if (tplLen < 0f || (tplLen <= 0f && !allowPointTemplate)) return Float.NaN
-            val geomCost = templateCost(path, tplLocX, tplLocY, tplShapeX, tplShapeY, tplLen)
+            return scoreTemplate(
+                tplLocX = tplLocX,
+                tplLocY = tplLocY,
+                tplShapeX = tplShapeX,
+                tplShapeY = tplShapeY,
+                tplLengthKeys = tplLen,
+                offset = 0,
+                logFreq = logFreq,
+                startDist = startDist,
+                endDist = endDist,
+                weights = weights,
+                allowPointTemplate = allowPointTemplate,
+            )
+        }
+
+        /**
+         * Allocation-free scoring of a precomputed template slice at [offset] in packed arrays
+         * (higher is better), or NaN when the template is invalid on this keyboard or costs more
+         * than [Weights.maxCost]. Preserves [allowPointTemplate], [weights], and [Weights.maxCost]
+         * rules identically to [score].
+         */
+        fun scoreTemplate(
+            tplLocX: FloatArray,
+            tplLocY: FloatArray,
+            tplShapeX: FloatArray,
+            tplShapeY: FloatArray,
+            tplLengthKeys: Float,
+            offset: Int,
+            logFreq: Float,
+            startDist: Float,
+            endDist: Float,
+            weights: Weights,
+            allowPointTemplate: Boolean = false,
+        ): Float {
+            if (tplLengthKeys < 0f || (tplLengthKeys <= 0f && !allowPointTemplate)) return Float.NaN
+            val geomCost = templateCost(path, tplLocX, tplLocY, tplShapeX, tplShapeY, tplLengthKeys, offset)
             val totalGeom = geomCost + (startDist + endDist) * weights.anchor
             if (totalGeom > weights.maxCost) return Float.NaN
             return -totalGeom + logFreq * weights.frequency

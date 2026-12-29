@@ -21,6 +21,8 @@ class EnglishGlideDecoder(
 
     private val buckets: Array<MutableList<Entry>> = Array(26 * 26) { ArrayList() }
 
+    internal val templateCache = GlideTemplateCache(buckets.size)
+
     init {
         for (entry in entries) {
             val idx = bucketIndex(entry.normalized)
@@ -79,6 +81,7 @@ class EnglishGlideDecoder(
         }
 
         // 2. Score static lexicon buckets matching nearby start & end keys.
+        val cacheSnapshot = templateCache.snapshotFor(gesture.keyMap)
         for ((sChar, sDist) in gesture.startKeys) {
             val sIdx = sChar - 'a'
             if (sIdx !in 0..25) continue
@@ -86,9 +89,40 @@ class EnglishGlideDecoder(
                 val eIdx = eChar - 'a'
                 if (eIdx !in 0..25) continue
                 if (isCancelled()) return emptyList()
-                val bucket = buckets[sIdx * 26 + eIdx]
-                for (entry in bucket) {
-                    consider(entry.word, entry.normalized, entry.logFreq, sDist, eDist)
+                val bucketIdx = sIdx * 26 + eIdx
+                val bucket = buckets[bucketIdx]
+                if (bucket.isEmpty()) continue
+                val templates =
+                    cacheSnapshot.getOrBuild(
+                        bucketIdx,
+                        gesture.keyMap,
+                        bucket.size,
+                    ) { bucket[it].normalized }
+                val locX = templates.locX
+                val locY = templates.locY
+                val shapeX = templates.shapeX
+                val shapeY = templates.shapeY
+                val tplLengths = templates.tplLengthKeys
+                for (i in 0 until bucket.size) {
+                    val entry = bucket[i]
+                    if (!seen.add(entry.normalized)) continue
+                    val score =
+                        gesture.scoreTemplate(
+                            tplLocX = locX,
+                            tplLocY = locY,
+                            tplShapeX = shapeX,
+                            tplShapeY = shapeY,
+                            tplLengthKeys = tplLengths[i],
+                            offset = i * GlideGeometry.SAMPLE_COUNT,
+                            logFreq = entry.logFreq,
+                            startDist = sDist,
+                            endDist = eDist,
+                            weights = WEIGHTS,
+                            allowPointTemplate = allowPointTemplate,
+                        )
+                    if (score.isNaN()) continue
+                    val bigramBonus = if (entry.normalized in bigramBoosts) 0.45f else 0f
+                    scored.add(GlideCandidate(text = entry.word, score = score + bigramBonus))
                 }
             }
         }

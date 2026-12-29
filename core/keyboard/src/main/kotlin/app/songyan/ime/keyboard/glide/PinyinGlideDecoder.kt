@@ -38,6 +38,8 @@ class PinyinGlideDecoder(
     private val buckets: Array<MutableList<Entry>> =
         Array(GlideGeometry.KEY_COUNT * GlideGeometry.KEY_COUNT) { ArrayList() }
 
+    internal val templateCache = GlideTemplateCache(buckets.size)
+
     private val syllablesByFirst: Array<List<String>> = buildSyllablesByFirst(profile)
 
     init {
@@ -64,6 +66,7 @@ class PinyinGlideDecoder(
         val seen = HashSet<String>(128)
 
         // Stage 1: Fast SHARK2 scoring over frequency-ranked Mandarin Pinyin/Shuangpin buckets.
+        val cacheSnapshot = templateCache.snapshotFor(gesture.keyMap)
         for ((sChar, sDist) in gesture.startKeys) {
             val sIdx = GlideGeometry.keyIndex(sChar)
             if (sIdx !in 0 until GlideGeometry.KEY_COUNT) continue
@@ -71,10 +74,31 @@ class PinyinGlideDecoder(
                 val eIdx = GlideGeometry.keyIndex(eChar)
                 if (eIdx !in 0 until GlideGeometry.KEY_COUNT) continue
                 if (isCancelled()) return emptyList()
-                val bucket = buckets[sIdx * GlideGeometry.KEY_COUNT + eIdx]
-                for (entry in bucket) {
+                val bucketIdx = sIdx * GlideGeometry.KEY_COUNT + eIdx
+                val bucket = buckets[bucketIdx]
+                if (bucket.isEmpty()) continue
+                val templates = cacheSnapshot.getOrBuild(bucketIdx, gesture.keyMap, bucket.size) { bucket[it].code }
+                val locX = templates.locX
+                val locY = templates.locY
+                val shapeX = templates.shapeX
+                val shapeY = templates.shapeY
+                val tplLengths = templates.tplLengthKeys
+                for (i in 0 until bucket.size) {
+                    val entry = bucket[i]
                     if (!seen.add(entry.code)) continue
-                    val score = gesture.score(entry.code, entry.logFreq, sDist, eDist, WEIGHTS)
+                    val score =
+                        gesture.scoreTemplate(
+                            tplLocX = locX,
+                            tplLocY = locY,
+                            tplShapeX = shapeX,
+                            tplShapeY = shapeY,
+                            tplLengthKeys = tplLengths[i],
+                            offset = i * GlideGeometry.SAMPLE_COUNT,
+                            logFreq = entry.logFreq,
+                            startDist = sDist,
+                            endDist = eDist,
+                            weights = WEIGHTS,
+                        )
                     if (!score.isNaN()) scored.add(GlideCandidate(text = entry.code, score = score))
                 }
             }

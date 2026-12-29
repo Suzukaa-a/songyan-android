@@ -503,6 +503,8 @@
     <string name="songyan_pinyin_models_body">Choose grammar and language models for Songyan Pinyin.</string>
     <string name="songyan_pinyin_coexistence_note">These settings are stored separately and leave your hand-edited custom files untouched.</string>
     <string name="songyan_pinyin_reset">Reset to defaults</string>
+    <string name="songyan_pinyin_reset_dialog_title">Reset to defaults?</string>
+    <string name="songyan_pinyin_reset_dialog_body">Resets script, candidate, and punctuation preferences to their defaults. Your current performance tier and next-word prediction setting will not change.</string>
     <string name="songyan_pinyin_saved_applied">Settings saved and applied.</string>
     <string name="songyan_pinyin_saved_pending">Settings saved. They will apply when you use Songyan Pinyin.</string>
     <string name="voice_home_subtitle">Offline recognition and microphone settings</string>

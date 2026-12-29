@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -31,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -90,8 +90,12 @@ fun SongyanPinyinSettingsScreen(
 ) {
     LaunchedEffect(sourceId, schemaIds) { viewModel.load(sourceId, schemaIds) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.flushPendingSave() }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var confirmClearModels by rememberSaveable { mutableStateOf(false) }
+    var confirmResetDefaults by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMessage =
         stringResource(
@@ -108,16 +112,6 @@ fun SongyanPinyinSettingsScreen(
         title = stringResource(R.string.songyan_pinyin_title),
         onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        actions = {
-            if (state.available && !state.loading) {
-                TextButton(
-                    onClick = viewModel::save,
-                    enabled = !state.saving && state.hasUnsavedChanges,
-                ) {
-                    Text(stringResource(R.string.features_save))
-                }
-            }
-        },
     ) { innerPadding ->
         Column(
             modifier =
@@ -160,7 +154,7 @@ fun SongyanPinyinSettingsScreen(
                 )
                 Row(modifier = Modifier.padding(horizontal = 8.dp)) {
                     if (state.failureRetryable) {
-                        TextButton(onClick = viewModel::retryTierChange) {
+                        TextButton(onClick = viewModel::retryFailure) {
                             Text(stringResource(R.string.features_retry))
                         }
                     }
@@ -183,6 +177,7 @@ fun SongyanPinyinSettingsScreen(
                         onOpenDictionaries = onOpenDictionaries,
                         onOpenModels = onOpenModels,
                         onRequestClearModels = { confirmClearModels = true },
+                        onRequestResetDefaults = { confirmResetDefaults = true },
                     )
             }
         }
@@ -223,6 +218,32 @@ fun SongyanPinyinSettingsScreen(
             },
         )
     }
+
+    if (confirmResetDefaults) {
+        AlertDialog(
+            onDismissRequest = { confirmResetDefaults = false },
+            title = { Text(stringResource(R.string.songyan_pinyin_reset_dialog_title)) },
+            text = { Text(stringResource(R.string.songyan_pinyin_reset_dialog_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetDefaults = false
+                        viewModel.resetToDefaults()
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.songyan_pinyin_reset),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetDefaults = false }) {
+                    Text(stringResource(R.string.features_cancel))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -233,6 +254,7 @@ private fun SongyanPinyinSettingsBody(
     onOpenDictionaries: (() -> Unit)? = null,
     onOpenModels: (() -> Unit)? = null,
     onRequestClearModels: () -> Unit = {},
+    onRequestResetDefaults: () -> Unit = {},
 ) {
     val editable = !state.saving
     val draft = state.draft
@@ -411,21 +433,13 @@ private fun SongyanPinyinSettingsBody(
         enabled = editable && !quickOwned,
     )
 
-    // 5. Save & Reset actions
+    // 5. Reset action
     SupportingNote(stringResource(R.string.songyan_pinyin_coexistence_note))
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Button(
-            onClick = viewModel::save,
-            enabled = editable && state.hasUnsavedChanges,
-            modifier = Modifier.weight(1f),
-        ) {
-            Text(stringResource(R.string.features_save))
-        }
         OutlinedButton(
-            onClick = viewModel::resetDraftToDefaults,
+            onClick = onRequestResetDefaults,
             enabled = editable && state.canReset,
         ) {
             Text(stringResource(R.string.songyan_pinyin_reset))

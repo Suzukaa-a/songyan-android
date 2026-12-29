@@ -14,11 +14,18 @@ import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinHolder
 import app.songyan.ime.settings.state.TransferProgress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Missing model files that require user confirmation before downloading for [tier]. */
 data class PendingTierDownload(
@@ -68,21 +75,28 @@ data class SongyanPinyinUiState(
 /**
  * Edits and saves app-managed settings for `songyan-pinyin`.
  *
- * Multiple toggles are batched into one draft and saved in a single deployment so switching
- * several fuzzy pairs or switches never triggers redundant recompilations. Performance tier
- * changes check local model files first, ask for confirmation before any download, and apply
- * immediately once all required files are present.
+ * Non-tier toggles update visible state optimistically and coalesce consecutive edits within a
+ * 600 ms debounce window into a single deployment, flushing any pending edits immediately when
+ * leaving the screen. Performance tier changes check local model files first, ask for confirmation
+ * before any download, and serialize with debounced saves so two deployments never run concurrently.
  */
 class SongyanPinyinViewModel(
     private val gateway: SongyanPinyinGateway = SongyanPinyinHolder.current,
     private val featuresGateway: EngineFeaturesGateway = EngineFeaturesHolder.current,
+    private val flushScope: CoroutineScope = defaultFlushScope,
+    private val debounceMs: Long = DEFAULT_DEBOUNCE_MS,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(SongyanPinyinUiState(loading = gateway.available))
     val uiState: StateFlow<SongyanPinyinUiState> = mutable.asStateFlow()
 
+    private val operationMutex = Mutex()
+    private var debounceJob: Job? = null
     private var currentSourceId: String? = null
     private var currentSchemaIds: List<String> = emptyList()
     private var lastRetryTier: PerformanceTier? = null
+    private var lastFailedSettings: SongyanPinyinSettings? = null
+    private var queuedFlushTarget: SongyanPinyinSettings? = null
+    private var tierOperationActive: Boolean = false
 
     fun load(
         sourceId: String,
@@ -157,59 +171,82 @@ class SongyanPinyinViewModel(
     fun clearManagedModels() {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
-        if (!state.available || state.saving) return
+        if (!state.available || tierOperationActive) return
+        debounceJob?.cancel()
+        debounceJob = null
         lastRetryTier = null
-        mutable.update {
-            it.copy(
-                saving = true,
-                cancellable = false,
-                transfer = null,
-                pendingTierDownload = null,
-                failure = null,
-                failureRetryable = false,
-                savedNotice = false,
-            )
-        }
+        lastFailedSettings = null
+        tierOperationActive = true
         viewModelScope.launch {
-            val result = gateway.clearManagedModels(sourceId)
-            val refreshed = gateway.load(sourceId, currentSchemaIds)
-            when (result) {
-                FeatureChangeResult.Success -> {
-                    val persisted =
-                        refreshed?.settings?.normalized()
-                            ?: state.saved.copy(performanceTier = PerformanceTier.OFF).normalized()
-                    mutable.update { current ->
-                        current.copy(
-                            saving = false,
-                            saved = persisted,
-                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
-                            userOwned = refreshed?.userOwned ?: current.userOwned,
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: emptySet(),
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
-                            downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
-                            upgradePending = refreshed?.upgradePending ?: false,
-                            savedNotice = true,
-                        )
-                    }
-                }
-                is FeatureChangeResult.Failure -> {
-                    mutable.update { current ->
-                        val persisted = refreshed?.settings?.normalized() ?: current.saved
-                        current.copy(
-                            saving = false,
-                            saved = persisted,
-                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            downloadedManagedBytes =
-                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
-                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
-                            failure = result.message,
+            try {
+                operationMutex.withLock {
+                    flushPendingBeforeTierOpLocked(sourceId)
+                    mutable.update {
+                        it.copy(
+                            saving = true,
+                            cancellable = false,
+                            transfer = null,
+                            pendingTierDownload = null,
+                            failure = null,
                             failureRetryable = false,
                             savedNotice = false,
                         )
                     }
+                    val result = gateway.clearManagedModels(sourceId)
+                    val refreshed = gateway.load(sourceId, currentSchemaIds)
+                    when (result) {
+                        FeatureChangeResult.Success -> {
+                            val persisted =
+                                refreshed?.settings?.normalized()
+                                    ?: mutable.value.saved
+                                        .copy(performanceTier = PerformanceTier.OFF)
+                                        .normalized()
+                            mutable.update { current ->
+                                current.copy(
+                                    saving = false,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                performanceTier = persisted.performanceTier,
+                                            ).normalized(),
+                                    userOwned = refreshed?.userOwned ?: current.userOwned,
+                                    installedGrammarFiles = refreshed?.installedGrammarFiles ?: emptySet(),
+                                    installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
+                                    downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
+                                    upgradePending = refreshed?.upgradePending ?: false,
+                                    savedNotice = true,
+                                )
+                            }
+                        }
+                        is FeatureChangeResult.Failure -> {
+                            mutable.update { current ->
+                                val persisted = refreshed?.settings?.normalized() ?: current.saved
+                                current.copy(
+                                    saving = false,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                performanceTier = persisted.performanceTier,
+                                            ).normalized(),
+                                    installedGrammarFiles =
+                                        refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                                    installedNeuralFiles =
+                                        refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                                    downloadedManagedBytes =
+                                        refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                                    upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                                    failure = result.message,
+                                    failureRetryable = false,
+                                    savedNotice = false,
+                                )
+                            }
+                        }
+                    }
                 }
+            } finally {
+                tierOperationActive = false
             }
         }
     }
@@ -217,42 +254,55 @@ class SongyanPinyinViewModel(
     /** Toggles adjacent-key typo correction (26-key) exclusively for Songyan Pinyin. */
     fun setTypoCorrection(enabled: Boolean) {
         val state = mutable.value
-        if (!state.available || state.saving || state.typoCorrection != Availability.AVAILABLE) return
+        if (!state.available || tierOperationActive || state.typoCorrection != Availability.AVAILABLE) return
         if (enabled == state.typoCorrectionOn) return
-        mutable.update {
-            it.copy(
-                saving = true,
-                cancellable = false,
-                transfer = null,
-                failure = null,
-                failureRetryable = false,
-                savedNotice = false,
-            )
-        }
+        val sourceId = currentSourceId
+        debounceJob?.cancel()
+        debounceJob = null
+        tierOperationActive = true
         viewModelScope.launch {
-            val result = featuresGateway.setTypoCorrection(enabled)
-            val refreshed = featuresGateway.load(SongyanPinyinScheme.PRIMARY_SCHEMA_ID)
-            when (result) {
-                FeatureChangeResult.Success ->
-                    mutable.update { current ->
-                        current.copy(
-                            saving = false,
-                            typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
-                            typoCorrectionOn = refreshed?.typoCorrectionOn ?: enabled,
-                            savedNotice = true,
-                        )
+            try {
+                operationMutex.withLock {
+                    if (sourceId != null) {
+                        flushPendingBeforeTierOpLocked(sourceId)
                     }
-                is FeatureChangeResult.Failure ->
-                    mutable.update { current ->
-                        current.copy(
-                            saving = false,
-                            typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
-                            typoCorrectionOn = refreshed?.typoCorrectionOn ?: current.typoCorrectionOn,
-                            failure = result.message,
+                    mutable.update {
+                        it.copy(
+                            saving = true,
+                            cancellable = false,
+                            transfer = null,
+                            failure = null,
                             failureRetryable = false,
                             savedNotice = false,
                         )
                     }
+                    val result = featuresGateway.setTypoCorrection(enabled)
+                    val refreshed = featuresGateway.load(SongyanPinyinScheme.PRIMARY_SCHEMA_ID)
+                    when (result) {
+                        FeatureChangeResult.Success ->
+                            mutable.update { current ->
+                                current.copy(
+                                    saving = false,
+                                    typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
+                                    typoCorrectionOn = refreshed?.typoCorrectionOn ?: enabled,
+                                    savedNotice = true,
+                                )
+                            }
+                        is FeatureChangeResult.Failure ->
+                            mutable.update { current ->
+                                current.copy(
+                                    saving = false,
+                                    typoCorrection = refreshed?.typoCorrection ?: current.typoCorrection,
+                                    typoCorrectionOn = refreshed?.typoCorrectionOn ?: current.typoCorrectionOn,
+                                    failure = result.message,
+                                    failureRetryable = false,
+                                    savedNotice = false,
+                                )
+                            }
+                    }
+                }
+            } finally {
+                tierOperationActive = false
             }
         }
     }
@@ -265,7 +315,7 @@ class SongyanPinyinViewModel(
      */
     fun selectPerformanceTier(tier: PerformanceTier) {
         val state = mutable.value
-        if (!state.available || state.saving) return
+        if (!state.available || tierOperationActive) return
         if (tier == state.activeTier) {
             mutable.update { it.copy(pendingTierDownload = null) }
             return
@@ -295,7 +345,7 @@ class SongyanPinyinViewModel(
      */
     fun requestUpgradeCurrentTier() {
         val state = mutable.value
-        if (!state.available || state.saving || !state.upgradePending) return
+        if (!state.available || tierOperationActive || !state.upgradePending) return
         val tier = state.activeTier
         if (tier == PerformanceTier.OFF) return
         val missing =
@@ -327,10 +377,38 @@ class SongyanPinyinViewModel(
         applyPerformanceTier(pending.tier, downloadsNeeded = true)
     }
 
+    fun retryFailure() {
+        if (lastRetryTier != null) {
+            retryTierChange()
+            return
+        }
+        val failed = lastFailedSettings ?: return
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving || tierOperationActive) return
+        val target =
+            failed
+                .copy(
+                    performanceTier = state.saved.performanceTier,
+                    neuralPrediction = state.saved.neuralPrediction,
+                ).normalized()
+        debounceJob?.cancel()
+        debounceJob = null
+        mutable.update {
+            it.copy(
+                draft = target,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        enqueueDebouncedSave(sourceId, target)
+    }
+
     fun retryTierChange() {
         val tier = lastRetryTier ?: return
         val state = mutable.value
-        if (!state.available || state.saving) return
+        if (!state.available || tierOperationActive) return
         val missing =
             tier.missingFiles(
                 state.installedGrammarFiles,
@@ -347,54 +425,77 @@ class SongyanPinyinViewModel(
     fun setNeuralPrediction(enabled: Boolean) {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
-        if (!state.available || state.saving) return
+        if (!state.available || tierOperationActive) return
         if (enabled == state.saved.neuralPrediction) return
-        mutable.update {
-            it.copy(
-                saving = true,
-                cancellable = false,
-                transfer = null,
-                failure = null,
-                failureRetryable = false,
-                savedNotice = false,
-            )
-        }
+        debounceJob?.cancel()
+        debounceJob = null
+        lastFailedSettings = null
+        tierOperationActive = true
         viewModelScope.launch {
-            val result = gateway.setNeuralPrediction(sourceId, enabled)
-            val refreshed = gateway.load(sourceId, currentSchemaIds)
-            when (result) {
-                FeatureChangeResult.Success -> {
-                    val persisted =
-                        refreshed?.settings?.normalized()
-                            ?: state.saved.copy(neuralPrediction = enabled).normalized()
-                    mutable.update { current ->
-                        current.copy(
-                            saving = false,
-                            saved = persisted,
-                            draft = current.draft.copy(neuralPrediction = persisted.neuralPrediction).normalized(),
-                            userOwned = refreshed?.userOwned ?: current.userOwned,
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            downloadedManagedBytes =
-                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
-                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
-                            savedNotice = true,
-                        )
-                    }
-                }
-                is FeatureChangeResult.Failure -> {
-                    mutable.update { current ->
-                        val persisted = refreshed?.settings?.normalized() ?: current.saved
-                        current.copy(
-                            saving = false,
-                            saved = persisted,
-                            draft = current.draft.copy(neuralPrediction = persisted.neuralPrediction).normalized(),
-                            failure = result.message,
+            try {
+                operationMutex.withLock {
+                    flushPendingBeforeTierOpLocked(sourceId)
+                    mutable.update {
+                        it.copy(
+                            saving = true,
+                            cancellable = false,
+                            transfer = null,
+                            failure = null,
                             failureRetryable = false,
                             savedNotice = false,
                         )
                     }
+                    val result = gateway.setNeuralPrediction(sourceId, enabled)
+                    val refreshed = gateway.load(sourceId, currentSchemaIds)
+                    when (result) {
+                        FeatureChangeResult.Success -> {
+                            val persisted =
+                                refreshed?.settings?.normalized()
+                                    ?: mutable.value.saved
+                                        .copy(neuralPrediction = enabled)
+                                        .normalized()
+                            mutable.update { current ->
+                                current.copy(
+                                    saving = false,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                neuralPrediction = persisted.neuralPrediction,
+                                            ).normalized(),
+                                    userOwned = refreshed?.userOwned ?: current.userOwned,
+                                    installedGrammarFiles =
+                                        refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                                    installedNeuralFiles =
+                                        refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                                    downloadedManagedBytes =
+                                        refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                                    upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                                    savedNotice = true,
+                                )
+                            }
+                        }
+                        is FeatureChangeResult.Failure -> {
+                            mutable.update { current ->
+                                val persisted = refreshed?.settings?.normalized() ?: current.saved
+                                current.copy(
+                                    saving = false,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                neuralPrediction = persisted.neuralPrediction,
+                                            ).normalized(),
+                                    failure = result.message,
+                                    failureRetryable = false,
+                                    savedNotice = false,
+                                )
+                            }
+                        }
+                    }
                 }
+            } finally {
+                tierOperationActive = false
             }
         }
     }
@@ -405,71 +506,95 @@ class SongyanPinyinViewModel(
     ) {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
-        if (!state.available || state.saving) return
+        if (!state.available || tierOperationActive) return
+        debounceJob?.cancel()
+        debounceJob = null
         lastRetryTier = null
-        mutable.update {
-            it.copy(
-                saving = true,
-                cancellable = downloadsNeeded,
-                transfer = if (downloadsNeeded) TransferProgress(0L, null) else null,
-                pendingTierDownload = null,
-                failure = null,
-                failureRetryable = false,
-                savedNotice = false,
-            )
-        }
+        lastFailedSettings = null
+        tierOperationActive = true
         viewModelScope.launch {
-            val result =
-                gateway.applyPerformanceTier(sourceId, tier) { progress ->
-                    mutable.update { current ->
-                        if (current.saving) current.copy(transfer = progress) else current
-                    }
-                }
-            val refreshed = gateway.load(sourceId, currentSchemaIds)
-            when (result) {
-                FeatureChangeResult.Success -> {
-                    val persisted =
-                        refreshed?.settings?.normalized()
-                            ?: state.saved.copy(performanceTier = tier).normalized()
-                    mutable.update { current ->
-                        current.copy(
-                            saving = false,
-                            cancellable = false,
-                            transfer = null,
-                            saved = persisted,
-                            // Keep any unsaved non-tier draft toggles while syncing the active tier.
-                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
-                            userOwned = refreshed?.userOwned ?: current.userOwned,
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            downloadedManagedBytes =
-                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
-                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
-                            savedNotice = true,
-                        )
-                    }
-                }
-                is FeatureChangeResult.Failure -> {
-                    if (result.retryable) lastRetryTier = tier
-                    mutable.update { current ->
-                        val persisted = refreshed?.settings?.normalized() ?: current.saved
-                        current.copy(
-                            saving = false,
-                            cancellable = false,
-                            transfer = null,
-                            saved = persisted,
-                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
-                            downloadedManagedBytes =
-                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
-                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
-                            failure = result.message,
-                            failureRetryable = result.retryable,
+            try {
+                operationMutex.withLock {
+                    flushPendingBeforeTierOpLocked(sourceId)
+                    mutable.update {
+                        it.copy(
+                            saving = true,
+                            cancellable = downloadsNeeded,
+                            transfer = if (downloadsNeeded) TransferProgress(0L, null) else null,
+                            pendingTierDownload = null,
+                            failure = null,
+                            failureRetryable = false,
                             savedNotice = false,
                         )
                     }
+                    val result =
+                        gateway.applyPerformanceTier(sourceId, tier) { progress ->
+                            mutable.update { current ->
+                                if (current.saving) current.copy(transfer = progress) else current
+                            }
+                        }
+                    val refreshed = gateway.load(sourceId, currentSchemaIds)
+                    when (result) {
+                        FeatureChangeResult.Success -> {
+                            val persisted =
+                                refreshed?.settings?.normalized()
+                                    ?: mutable.value.saved
+                                        .copy(performanceTier = tier)
+                                        .normalized()
+                            mutable.update { current ->
+                                current.copy(
+                                    saving = false,
+                                    cancellable = false,
+                                    transfer = null,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                performanceTier = persisted.performanceTier,
+                                            ).normalized(),
+                                    userOwned = refreshed?.userOwned ?: current.userOwned,
+                                    installedGrammarFiles =
+                                        refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                                    installedNeuralFiles =
+                                        refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                                    downloadedManagedBytes =
+                                        refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                                    upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                                    savedNotice = true,
+                                )
+                            }
+                        }
+                        is FeatureChangeResult.Failure -> {
+                            if (result.retryable) lastRetryTier = tier
+                            mutable.update { current ->
+                                val persisted = refreshed?.settings?.normalized() ?: current.saved
+                                current.copy(
+                                    saving = false,
+                                    cancellable = false,
+                                    transfer = null,
+                                    saved = persisted,
+                                    draft =
+                                        current.draft
+                                            .copy(
+                                                performanceTier = persisted.performanceTier,
+                                            ).normalized(),
+                                    installedGrammarFiles =
+                                        refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                                    installedNeuralFiles =
+                                        refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                                    downloadedManagedBytes =
+                                        refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                                    upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                                    failure = result.message,
+                                    failureRetryable = result.retryable,
+                                    savedNotice = false,
+                                )
+                            }
+                        }
+                    }
                 }
+            } finally {
+                tierOperationActive = false
             }
         }
     }
@@ -511,61 +636,61 @@ class SongyanPinyinViewModel(
         updateDraft { it.copy(quickDateTime = enabled) }
     }
 
-    fun resetDraftToDefaults() {
-        updateDraft { current ->
-            SongyanPinyinSettings.DEFAULT.copy(
-                performanceTier = current.performanceTier,
-                neuralPrediction = current.neuralPrediction,
-            )
-        }
-    }
-
-    fun save() {
+    /**
+     * Immediately resets all non-tier preferences to defaults and persists/deploys them while
+     * preserving the active performance tier and neural prediction state.
+     */
+    fun resetToDefaults() {
         val sourceId = currentSourceId ?: return
         val state = mutable.value
-        if (!state.available || state.saving || !state.hasUnsavedChanges) return
+        if (!state.available || state.saving || tierOperationActive || !state.canReset) return
+        debounceJob?.cancel()
+        debounceJob = null
+        lastRetryTier = null
+        lastFailedSettings = null
+        val target =
+            SongyanPinyinSettings.DEFAULT
+                .copy(
+                    performanceTier = state.saved.performanceTier,
+                    neuralPrediction = state.saved.neuralPrediction,
+                ).normalized()
+        mutable.update {
+            it.copy(
+                draft = target,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        enqueueDebouncedSave(sourceId, target)
+    }
+
+    /** Immediately flushes any pending debounced save on the non-cancellable [flushScope]. */
+    fun flushPendingSave() {
+        debounceJob?.cancel()
+        debounceJob = null
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || !state.hasUnsavedChanges) return
         val target =
             state.draft
                 .copy(
                     performanceTier = state.saved.performanceTier,
                     neuralPrediction = state.saved.neuralPrediction,
                 ).normalized()
-        mutable.update { it.copy(saving = true, failure = null, failureRetryable = false, savedNotice = false) }
-        viewModelScope.launch {
-            when (val result = gateway.save(sourceId, target)) {
-                FeatureChangeResult.Success -> {
-                    val refreshed = gateway.load(sourceId, currentSchemaIds)
-                    val persisted = refreshed?.settings?.normalized() ?: target
-                    mutable.update {
-                        it.copy(
-                            saving = false,
-                            saved = persisted,
-                            draft = persisted,
-                            userOwned = refreshed?.userOwned ?: it.userOwned,
-                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: it.installedGrammarFiles,
-                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
-                            downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: it.downloadedManagedBytes,
-                            upgradePending = refreshed?.upgradePending ?: it.upgradePending,
-                            savedNotice = true,
-                        )
-                    }
-                }
-                is FeatureChangeResult.Failure -> {
-                    mutable.update {
-                        it.copy(
-                            saving = false,
-                            failure = result.message,
-                            failureRetryable = false,
-                            savedNotice = false,
-                        )
-                    }
-                }
-            }
-        }
+        if (queuedFlushTarget == target) return
+        queuedFlushTarget = target
+        enqueueDebouncedSave(sourceId, target)
+    }
+
+    override fun onCleared() {
+        flushPendingSave()
+        super.onCleared()
     }
 
     fun dismissFailure() {
         lastRetryTier = null
+        lastFailedSettings = null
         mutable.update { it.copy(failure = null, failureRetryable = false) }
     }
 
@@ -574,13 +699,116 @@ class SongyanPinyinViewModel(
     }
 
     private fun updateDraft(transform: (SongyanPinyinSettings) -> SongyanPinyinSettings) {
+        val current = mutable.value
+        if (current.saving || tierOperationActive || !current.available) return
+        val nextDraft = transform(current.draft).normalized()
+        lastRetryTier = null
+        lastFailedSettings = null
+        queuedFlushTarget = null
         mutable.update { state ->
             if (state.saving || !state.available) {
                 state
             } else {
-                state.copy(draft = transform(state.draft).normalized(), savedNotice = false)
+                state.copy(
+                    draft = nextDraft,
+                    failure = null,
+                    failureRetryable = false,
+                    savedNotice = false,
+                )
             }
         }
+        scheduleDebouncedSave()
+    }
+
+    private fun scheduleDebouncedSave() {
+        debounceJob?.cancel()
+        debounceJob = null
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || !state.hasUnsavedChanges) return
+        debounceJob =
+            viewModelScope.launch {
+                delay(debounceMs)
+                debounceJob = null
+                enqueueDebouncedSave(sourceId, requestedTarget = null)
+            }
+    }
+
+    private fun enqueueDebouncedSave(
+        sourceId: String,
+        requestedTarget: SongyanPinyinSettings?,
+    ) {
+        flushScope.launch {
+            operationMutex.withLock {
+                performSaveLocked(sourceId, requestedTarget)
+            }
+        }
+    }
+
+    private suspend fun flushPendingBeforeTierOpLocked(sourceId: String) {
+        debounceJob?.cancel()
+        debounceJob = null
+        val state = mutable.value
+        if (!state.available || !state.hasUnsavedChanges) return
+        performSaveLocked(sourceId, requestedTarget = null)
+    }
+
+    private suspend fun performSaveLocked(
+        sourceId: String,
+        requestedTarget: SongyanPinyinSettings?,
+    ) {
+        val state = mutable.value
+        if (!state.available) {
+            queuedFlushTarget = null
+            return
+        }
+        val target =
+            (requestedTarget ?: state.draft)
+                .copy(
+                    performanceTier = state.saved.performanceTier,
+                    neuralPrediction = state.saved.neuralPrediction,
+                ).normalized()
+        queuedFlushTarget = null
+        if (target == state.saved.normalized()) return
+        mutable.update { it.copy(saving = true, failure = null, failureRetryable = false, savedNotice = false) }
+        when (val result = gateway.save(sourceId, target)) {
+            FeatureChangeResult.Success -> {
+                val refreshed = gateway.load(sourceId, currentSchemaIds)
+                val persisted = refreshed?.settings?.normalized() ?: target
+                lastFailedSettings = null
+                mutable.update {
+                    it.copy(
+                        saving = false,
+                        saved = persisted,
+                        draft = persisted,
+                        userOwned = refreshed?.userOwned ?: it.userOwned,
+                        installedGrammarFiles = refreshed?.installedGrammarFiles ?: it.installedGrammarFiles,
+                        installedNeuralFiles = refreshed?.installedNeuralFiles ?: it.installedNeuralFiles,
+                        downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: it.downloadedManagedBytes,
+                        upgradePending = refreshed?.upgradePending ?: it.upgradePending,
+                        savedNotice = true,
+                    )
+                }
+            }
+            is FeatureChangeResult.Failure -> {
+                lastFailedSettings = target
+                lastRetryTier = null
+                mutable.update {
+                    it.copy(
+                        saving = false,
+                        draft = it.saved,
+                        failure = result.message,
+                        failureRetryable = true,
+                        savedNotice = false,
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_DEBOUNCE_MS = 600L
+        private val defaultFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     }
 
     class Factory(

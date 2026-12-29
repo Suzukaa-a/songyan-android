@@ -503,6 +503,8 @@
     <string name="songyan_pinyin_models_body">为松烟拼音选择语法模型和语言模型。</string>
     <string name="songyan_pinyin_coexistence_note">这些设置会独立保存，不会改动你手写的自定义配置。</string>
     <string name="songyan_pinyin_reset">恢复默认</string>
+    <string name="songyan_pinyin_reset_dialog_title">恢复默认设置？</string>
+    <string name="songyan_pinyin_reset_dialog_body">将恢复简繁输出、候选与标点等默认设置，当前性能档位和上屏联想预测不会受影响。</string>
     <string name="songyan_pinyin_saved_applied">设置已保存并生效。</string>
     <string name="songyan_pinyin_saved_pending">设置已保存，切换到松烟拼音后生效。</string>
     <string name="voice_home_subtitle">离线识别与麦克风设置</string>

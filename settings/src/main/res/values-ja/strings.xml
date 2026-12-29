@@ -502,6 +502,8 @@
     <string name="songyan_pinyin_models_body">松煙ピンインで使う文法モデルと言語モデルを選びます。</string>
     <string name="songyan_pinyin_coexistence_note">これらの設定は独立して保存され、手動で編集したカスタム設定は変更されません。</string>
     <string name="songyan_pinyin_reset">初期値に戻す</string>
+    <string name="songyan_pinyin_reset_dialog_title">初期値に戻しますか？</string>
+    <string name="songyan_pinyin_reset_dialog_body">簡体字・繁体字、候補、句読点などの設定を初期値に戻します。現在のパフォーマンス段階と入力後の予測設定は維持されます。</string>
     <string name="songyan_pinyin_saved_applied">設定を保存して適用しました。</string>
     <string name="songyan_pinyin_saved_pending">設定を保存しました。松煙ピンインを使うと適用されます。</string>
     <string name="voice_home_subtitle">オフライン認識とマイクの設定</string>

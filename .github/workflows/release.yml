@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   # Cheap rejections first, so a wrong tag or missing secret does not wait for the emulator jobs.
   validate:
@@ -37,7 +41,7 @@ jobs:
       files: ${{ steps.version.outputs.files }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           # The version code counts commits, and the main check needs the branch history.
@@ -140,6 +144,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.validate.outputs.full }}
       VERSION_CODE: ${{ needs.validate.outputs.code }}
@@ -153,34 +159,34 @@ jobs:
       CCACHE_COMPRESS: "1"
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # The default also asks for the retired `tools` package, which sdkmanager no longer finds.
           packages: platform-tools
       - name: Install SDK components
         run: |
           sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370" "cmake;3.31.6"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - name: Install ccache
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
       # Reuse the 3-ABI native engine and ccache saved by the CI run that just passed on this
       # commit so Publish skips rebuilding librime and all native dependencies from scratch.
       - name: Restore ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .local/ccache
           key: ccache-v1-${{ runner.os }}-${{ github.sha }}
           restore-keys: ccache-v1-${{ runner.os }}-
       - name: Restore engine cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .local/native-cache
@@ -227,6 +233,14 @@ jobs:
               scripts/check-native-engine.sh "${apk}" --abi "${abi}"
             fi
           done
+      - name: Generate SHA-256 checksums
+        run: |
+          (cd dist && LC_ALL=C sha256sum *.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.apk
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -237,6 +251,8 @@ jobs:
           else
             notes="$(scripts/changelog-section.sh "${SECTION}")"
           fi
+          checksums="$(cat dist/SHA256SUMS.txt)"
+          notes="$(printf '%s\n\n### SHA-256 Checksum\n```\n%s\n```' "${notes}" "${checksums}")"
           flags=(--title "松烟 ${VERSION}" --notes "${notes}")
           if [[ "${PRERELEASE}" == true ]]; then
             flags+=(--prerelease --target "${GITHUB_SHA}")

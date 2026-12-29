@@ -30,7 +30,7 @@
 ## 松烟拼音、词库与端侧模型
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.gif" width="820" alt="松烟拼音与端侧语言模型演示 — 热词长句、冷门科技术语与生僻字整句重排">
+  <img src=".github/screenshots/lm-demo.webp" width="820" alt="松烟拼音与端侧语言模型演示 — 热词长句、冷门科技术语与生僻字整句重排">
 </p>
 
 **松烟拼音**位于初次引导与推荐列表首位，点按即可下载安装；有新版本时首页也会提示一键更新。
@@ -68,7 +68,7 @@
 - **离线语音输入**　在「语音输入」里打开「离线识别」，下载模型（约 694 MB）或导入 ZIP 文件，并允许使用麦克风。按住工具栏的麦克风说话，松开后可以直接上屏或先校对。下滑取消，上滑保持听写。
 
 <p align="center">
-  <img src=".github/screenshots/voice-demo.gif" width="820" alt="离线语音输入演示 — 松开直接上屏，或先校对改词再上屏">
+  <img src=".github/screenshots/voice-demo.webp" width="820" alt="离线语音输入演示 — 松开直接上屏，或先校对改词再上屏">
 </p>
 
 - **脚本与扩展**　添加 JavaScript 脚本后，可以预览结果，再替换或插入文字。你也可以安装基于 [`:addon-api`](addon-api/README.md)（Apache-2.0）开发的扩展，在「设置 → 扩展」中启用文字工具、语音输入或自定义面板。

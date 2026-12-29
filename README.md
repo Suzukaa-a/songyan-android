@@ -30,7 +30,7 @@ English · [简体中文](README.zh-CN.md)
 ## Songyan Pinyin, Dictionaries & On-Device Models
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.gif" width="820" alt="Songyan Pinyin and on-device LM demo — hotword long sentences, niche tech terms, and literary whole-sentence reranking">
+  <img src=".github/screenshots/lm-demo.webp" width="820" alt="Songyan Pinyin and on-device LM demo — hotword long sentences, niche tech terms, and literary whole-sentence reranking">
 </p>
 
 **Songyan Pinyin** sits at the top of onboarding and the recommended scheme list for one-tap installation, with in-app update cards when a newer version is available.
@@ -68,7 +68,7 @@ English · [简体中文](README.zh-CN.md)
 - **Offline dictation**. In **Voice input**, turn on **Offline recognition**, then download the model (about 694 MB) or import its ZIP file, and allow microphone access. Hold the toolbar microphone and speak. Slide down to cancel or up to lock recording. On release, the keyboard inserts the text or lets you review it first, depending on your settings.
 
 <p align="center">
-  <img src=".github/screenshots/voice-demo.gif" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
+  <img src=".github/screenshots/voice-demo.webp" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
 </p>
 
 - **Scripts and extensions** — Preview JavaScript results before replacing or inserting text. Install extensions built with [`:addon-api`](addon-api/README.md) (Apache-2.0) and enable text tools, voice input or custom panels under **Settings → Extensions**.

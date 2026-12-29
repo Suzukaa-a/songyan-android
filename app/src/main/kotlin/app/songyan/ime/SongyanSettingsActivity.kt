@@ -1,5 +1,6 @@
 package app.songyan.ime
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -66,4 +67,19 @@ class SongyanSettingsActivity : ComponentActivity() {
     /** The target an intent names, or null for a plain launch (launcher icon, notification). */
     private fun targetOf(intent: Intent?): SettingsTarget? =
         intent?.getStringExtra(SettingsTarget.EXTRA)?.let { SettingsTarget.fromId(it) }
+
+    companion object {
+        /**
+         * Opens settings on [target]. CLEAR_TOP reuses a running settings screen instead of
+         * stacking a second one, and the target makes it land on that page rather than wherever it
+         * was left.
+         */
+        fun intent(
+            context: Context,
+            target: SettingsTarget = SettingsTarget.HOME,
+        ): Intent =
+            Intent(context, SongyanSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(SettingsTarget.EXTRA, target.id)
+    }
 }

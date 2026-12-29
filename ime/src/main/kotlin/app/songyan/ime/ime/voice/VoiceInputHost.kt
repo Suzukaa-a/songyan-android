@@ -113,18 +113,11 @@ interface VoiceInputHost {
     fun hasMicrophonePermission(): Boolean
 
     /**
-     * Shows the system request and waits for its answer; false on a refusal or when no answer
-     * arrives in reasonable time (the system can silently refuse to show an activity started from
-     * the background). The answer comes from the transparent activity, never from a keyboard call.
+     * Shows the system request and waits for its answer. [VoicePermissionResult.BLOCKED] means
+     * Android denied the request without showing a dialog (permanently denied), in which case
+     * the permission activity opens voice input settings directly.
      */
-    suspend fun awaitMicrophonePermission(): Boolean = false
-
-    /**
-     * Shows the system request and distinguishes a normal refusal from a refusal where Android
-     * did not display a dialog (so the caller can fall back to app settings).
-     */
-    suspend fun requestMicrophonePermission(): VoicePermissionResult =
-        if (awaitMicrophonePermission()) VoicePermissionResult.GRANTED else VoicePermissionResult.DENIED
+    suspend fun requestMicrophonePermission(): VoicePermissionResult = VoicePermissionResult.DENIED
 
     /** A supplied sink receives owned PCM16 packets from the recorder thread. */
     suspend fun startRecording(onPcm: ((ByteArray) -> Unit)? = null): VoiceInputProblem?

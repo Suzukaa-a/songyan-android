@@ -33,7 +33,6 @@ internal class VoiceButton(
     private val scope: CoroutineScope,
     private val voice: VoiceInputController,
     private val holdDelay: () -> Long,
-    private val settings: () -> Unit,
     private val feedback: () -> Unit,
 ) : VoicePress {
     private enum class Intent { FINISH, CANCEL, LOCK }
@@ -232,7 +231,7 @@ internal class VoiceButton(
     fun toggle() {
         fromKey = true
         clearHint()
-        voice.onPressed(onListening = feedback, onPermissionBlocked = settings, cancelAtLimit = { false })
+        voice.onPressed(onListening = feedback, cancelAtLimit = { false })
     }
 
     private fun startListening() {
@@ -244,7 +243,6 @@ internal class VoiceButton(
             reset()
             voice.onPressed(
                 onListening = feedback,
-                onPermissionBlocked = settings,
                 cancelAtLimit = { intent == Intent.CANCEL },
             )
             return

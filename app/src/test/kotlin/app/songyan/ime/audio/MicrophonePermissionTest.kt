@@ -38,4 +38,77 @@ class MicrophonePermissionTest {
             MicrophonePermission.forgetPreviousOutcome()
             assertNull(MicrophonePermission.awaitOutcome(100))
         }
+
+    @Test
+    fun classifyOutcomeDistinguishesAllowRefuseBackOutEmptyAndBlocked() {
+        assertEquals(
+            MicrophonePermission.Outcome.GRANTED,
+            MicrophonePermission.classifyOutcome(
+                granted = true,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                elapsedMs = 10,
+            ),
+        )
+        // Interrupted or empty permission result (e.g., configuration change) must never be BLOCKED.
+        assertEquals(
+            MicrophonePermission.Outcome.DENIED,
+            MicrophonePermission.classifyOutcome(
+                granted = null,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                elapsedMs = 10,
+            ),
+        )
+        // First refusal sets rationale = true.
+        assertEquals(
+            MicrophonePermission.Outcome.DENIED,
+            MicrophonePermission.classifyOutcome(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = true,
+                elapsedMs = 900,
+            ),
+        )
+        // Second refusal had rationaleBefore = true, so a dialog was shown.
+        assertEquals(
+            MicrophonePermission.Outcome.DENIED,
+            MicrophonePermission.classifyOutcome(
+                granted = false,
+                rationaleBefore = true,
+                rationaleAfter = false,
+                elapsedMs = 50,
+            ),
+        )
+        // Backing out of the first dialog keeps rationale false before and after, but takes dialog time.
+        assertEquals(
+            MicrophonePermission.Outcome.DENIED,
+            MicrophonePermission.classifyOutcome(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                elapsedMs = MicrophonePermission.NO_DIALOG_THRESHOLD_MS,
+            ),
+        )
+        // Permanently refused returns immediately without showing a dialog.
+        assertEquals(
+            MicrophonePermission.Outcome.BLOCKED,
+            MicrophonePermission.classifyOutcome(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                elapsedMs = 50,
+            ),
+        )
+        // Missing timestamp fails safe to DENIED.
+        assertEquals(
+            MicrophonePermission.Outcome.DENIED,
+            MicrophonePermission.classifyOutcome(
+                granted = false,
+                rationaleBefore = false,
+                rationaleAfter = false,
+                elapsedMs = -1,
+            ),
+        )
+    }
 }

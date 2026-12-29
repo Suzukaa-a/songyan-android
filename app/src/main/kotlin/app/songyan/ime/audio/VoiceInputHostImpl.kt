@@ -69,9 +69,6 @@ class VoiceInputHostImpl(
 
     override fun hasMicrophonePermission(): Boolean = MicrophonePermission.isGranted(context)
 
-    override suspend fun awaitMicrophonePermission(): Boolean =
-        requestMicrophonePermission() == VoicePermissionResult.GRANTED
-
     override suspend fun requestMicrophonePermission(): VoicePermissionResult {
         if (MicrophonePermission.isGranted(context)) return VoicePermissionResult.GRANTED
         // The previous answer must not be taken for this request; the activity publishes the new one.

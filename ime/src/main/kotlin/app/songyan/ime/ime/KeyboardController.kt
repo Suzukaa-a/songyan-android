@@ -456,7 +456,6 @@ class KeyboardController(
                     candidates.flash(message)
                 }
             },
-            onPermissionBlocked = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
         )
 
     /**
@@ -1691,6 +1690,7 @@ class KeyboardController(
      */
     fun onWindowShown() {
         windowShown = true
+        voiceInput.onWindowShown()
         copiedChipSource?.onInputStarted(
             privateInput = policy.privateInput,
             acceptedMediaMimeTypes = policy.contentMimeTypes,

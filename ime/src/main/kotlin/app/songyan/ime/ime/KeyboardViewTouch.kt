@@ -142,10 +142,27 @@ internal fun KeyboardView.handleDown(
         BackspaceTrace.record(BackspaceTrace.Event.TOUCH_DOWN_DELETE, press.startedComposing)
         activate(press.snapshot)
     }
+    if (press.snapshot.action.type == LayoutActionKind.VOICE && beginVoice(press, held = false)) {
+        invalidateKey(slot)
+        return
+    }
     showPreview(press)
     postLongPress(press)
     invalidateKey(slot)
 }
+
+/** Gives the finger to the microphone. False when dictation takes no hold here: the key is then tapped. */
+private fun KeyboardView.beginVoice(
+    press: Press,
+    held: Boolean,
+): Boolean {
+    getLocationOnScreen(ownLocation)
+    press.voice = voicePress?.begin(ownLocation[0] + press.startX, ownLocation[1] + press.startY, held) == true
+    return press.voice
+}
+
+// getRawY(index) needs API 29.
+private fun MotionEvent.screenY(index: Int): Float = rawY - y + getY(index)
 
 /**
  * The magnified preview of a tapped character key, above the finger. Off in an editor that must
@@ -221,6 +238,8 @@ internal fun KeyboardView.fromLayer(bounds: KeyBounds): KeyBounds =
 internal fun KeyboardView.rollOver() {
     for (i in pointers.size() - 1 downTo 0) {
         val press = pointers.valueAt(i)
+        // What the second finger types ends the recording; the first finger has nothing to add.
+        if (press.voice) continue
         if (press.gliding) {
             // A second finger landing while gliding finishes the swiped word immediately so rapid
             // "glide word -> tap space/punctuation" flows seamlessly without dropping either input.
@@ -329,6 +348,16 @@ internal fun KeyboardView.systemLongPressMs(): Long = ViewConfiguration.getLongP
 
 internal fun KeyboardView.beginLongPress(press: Press) {
     when {
+        // While something is being typed the hold leaves the key to its ordinary use.
+        press.snapshot.holdsVoice && !typing() -> {
+            press.held = true
+            popupLayer?.hidePreview(0)
+            endFlick(press.key)
+            if (!beginVoice(press, held = true)) {
+                feedback(press.snapshot, FeedbackKind.HOLD)
+                onAction(LayoutAction(LayoutActionKind.VOICE))
+            }
+        }
         press.snapshot.isBackspace -> {
             press.held = true
             // A hold that began on a composition stops once that composition is gone: the next
@@ -370,7 +399,7 @@ internal fun KeyboardView.beginLongPress(press: Press) {
             feedback(press.snapshot, FeedbackKind.HOLD)
             onSymbolPanel()
         }
-        press.snapshot.longPress.isNotEmpty() -> {
+        press.snapshot.longPress.isNotEmpty() && !press.snapshot.holdsVoice -> {
             press.held = true
             feedback(press.snapshot, FeedbackKind.HOLD)
             openPopup(press)
@@ -461,6 +490,10 @@ internal fun KeyboardView.showPopup(
 internal fun KeyboardView.handleMove(event: MotionEvent) {
     for (i in 0 until event.pointerCount) {
         val press = pointers.get(event.getPointerId(i)) ?: continue
+        if (press.voice) {
+            voicePress?.move(event.screenY(i))
+            continue
+        }
         val x = event.getX(i)
         val y = event.getY(i)
         if (press.glideStartLetter != null) {
@@ -944,6 +977,7 @@ internal fun KeyboardView.handleUp(
         val y = event.getY(pointerIndex)
         val now = SystemClock.uptimeMillis()
         when {
+            press.voice -> voicePress?.release(event.screenY(pointerIndex))
             press.gliding -> {
                 glideTrail.add(x, y, now)
                 finishGlide(press)
@@ -1076,6 +1110,7 @@ internal fun KeyboardView.cancelTouches() {
         val press = pointers.valueAt(i)
         press.task?.let { timers.removeCallbacks(it) }
         fadeOut(press, now)
+        if (press.voice) voicePress?.cancel()
         if (press.deleteSwipe) {
             BackspaceTrace.record(BackspaceTrace.Event.TOUCH_SWIPE_CANCELLED)
             onDeleteSwipeEnd(false)

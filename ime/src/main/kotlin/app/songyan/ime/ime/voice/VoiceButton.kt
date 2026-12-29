@@ -11,6 +11,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+/** A finger on a keyboard key that dictates; positions are on the screen. */
+internal interface VoicePress {
+    /** [held] skips the hold delay: a long press already waited. False when only a tap works here. */
+    fun begin(
+        x: Float,
+        y: Float,
+        held: Boolean,
+    ): Boolean
+
+    fun move(y: Float)
+
+    fun release(y: Float)
+
+    fun cancel()
+}
+
 /** Only the microphone owns the pointer. The rest of the toolbar still uses ordinary taps. */
 internal class VoiceButton(
     private val view: ToolbarView,
@@ -19,12 +35,13 @@ internal class VoiceButton(
     private val holdDelay: () -> Long,
     private val settings: () -> Unit,
     private val feedback: () -> Unit,
-) {
+) : VoicePress {
     private enum class Intent { FINISH, CANCEL, LOCK }
 
     private val threshold = 36 * view.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     private var pointer = MotionEvent.INVALID_POINTER_ID
+    private val location = IntArray(2)
     private var x = 0f
     private var y = 0f
     private var held = false
@@ -45,6 +62,10 @@ internal class VoiceButton(
     val opening: Boolean get() = offline && voice.isOpening()
     val listening: Boolean get() = offline && voice.isRecording()
     val preparing: Boolean get() = opening || (pending != null && !held)
+
+    /** A dictation key started this: the row shows it even without a microphone of its own. */
+    var fromKey = false
+        private set
 
     /** Where the press landed in the row the button expands across. */
     var origin = 0f
@@ -140,28 +161,63 @@ internal class VoiceButton(
         ) {
             return false
         }
-        clearHint()
-        // A tap to stop a pending hands-free take stays a cancellation even
-        // if the first microphone packet arrives before the finger lifts.
-        if (voice.isOpening() || voice.state == VoiceInputController.State.TRANSCRIBING) {
-            view.onPressFeedback()
-            voice.discard()
-            return true
-        }
         if (voice.review != null && voice.review?.selectedIndex == null) return true
+        fromKey = false
+        view.onPressFeedback()
+        if (claim()) return true
         pointer = event.getPointerId(0)
         // The view changes place in its row as it expands, so the drag is measured on the screen.
         x = event.rawX
         y = event.rawY
         origin = view.left + event.x
-        wasListening = voice.isRecording()
         wasUndo = action == ToolbarView.Action.VOICE_UNDO
+        arm(holdDelay())
+        return true
+    }
+
+    override fun begin(
+        x: Float,
+        y: Float,
+        held: Boolean,
+    ): Boolean {
+        if (!voice.canHold()) return false
+        fromKey = true
+        if (claim()) return true
+        pointer = KEY_POINTER
+        this.y = y
+        view.getLocationOnScreen(location)
+        origin = x - location[0]
+        wasUndo = false
+        arm(if (held) 0L else holdDelay())
+        return true
+    }
+
+    /** A press while another is down, or while a take opens or is transcribed, only stops it. */
+    private fun claim(): Boolean {
+        clearHint()
+        if (pressed) {
+            cancel()
+            return true
+        }
+        // A tap to stop a pending hands-free take stays a cancellation even
+        // if the first microphone packet arrives before the finger lifts.
+        if (voice.isOpening() || voice.state == VoiceInputController.State.TRANSCRIBING) {
+            voice.discard()
+            return true
+        }
+        return false
+    }
+
+    private fun arm(delayMs: Long) {
+        wasListening = voice.isRecording()
         undoMoved = false
-        view.onPressFeedback()
         view.invalidate()
-        if (!wasListening) {
+        if (wasListening) return
+        if (delayMs <= 0L) {
+            startListening()
+        } else {
             holdStart = SystemClock.uptimeMillis()
-            holdDuration = holdDelay()
+            holdDuration = delayMs
             voice.prepareHold()
             pending =
                 scope.launch {
@@ -170,7 +226,13 @@ internal class VoiceButton(
                 }
             refresh()
         }
-        return true
+    }
+
+    /** Starts or ends a hands-free take: a tap from TalkBack, or dictation chosen from a list of options. */
+    fun toggle() {
+        fromKey = true
+        clearHint()
+        if (voice.canHold() && !voice.hasPermission()) settings() else voice.onPressed(feedback)
     }
 
     private fun startListening() {
@@ -205,6 +267,22 @@ internal class VoiceButton(
         if (wasUndo && !held && (abs(dx) > slop || abs(dy) > slop)) {
             undoMoved = true
         }
+        track(dy)
+        if (event.actionMasked == MotionEvent.ACTION_UP) lift()
+        return true
+    }
+
+    override fun move(y: Float) {
+        if (pointer == KEY_POINTER) track(y - this.y)
+    }
+
+    override fun release(y: Float) {
+        if (pointer != KEY_POINTER) return
+        track(y - this.y)
+        lift()
+    }
+
+    private fun track(dy: Float) {
         val next =
             when {
                 dy <= -threshold -> Intent.LOCK
@@ -216,29 +294,29 @@ internal class VoiceButton(
             if (voice.isRecording()) feedback()
             refresh()
         }
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val choice = intent
-            // Sliding up explicitly requests hands-free input, even before the hold timer fires.
-            if (choice == Intent.LOCK && pending != null && !held) startListening()
-            val finishTake = wasListening || held
-            // A second take can already have auto-committed while the finger is still down.
-            val tap = pending != null && !held
-            reset()
-            when {
-                !voice.onDevice() -> Unit
-                finishTake && voice.isOpening() -> if (choice != Intent.LOCK) voice.discard()
-                finishTake && voice.isRecording() ->
-                    when (choice) {
-                        Intent.CANCEL -> voice.discard()
-                        Intent.LOCK -> Unit
-                        Intent.FINISH -> voice.onPressed()
-                    }
-                tap && wasUndo && !undoMoved && choice == Intent.FINISH -> voice.undo()
-                tap -> Unit
-                choice == Intent.CANCEL && active -> voice.discard()
-            }
+    }
+
+    private fun lift() {
+        val choice = intent
+        // Sliding up explicitly requests hands-free input, even before the hold timer fires.
+        if (choice == Intent.LOCK && pending != null && !held) startListening()
+        val finishTake = wasListening || held
+        // A second take can already have auto-committed while the finger is still down.
+        val tap = pending != null && !held
+        reset()
+        when {
+            !voice.onDevice() -> Unit
+            finishTake && voice.isOpening() -> if (choice != Intent.LOCK) voice.discard()
+            finishTake && voice.isRecording() ->
+                when (choice) {
+                    Intent.CANCEL -> voice.discard()
+                    Intent.LOCK -> Unit
+                    Intent.FINISH -> voice.onPressed()
+                }
+            tap && wasUndo && !undoMoved && choice == Intent.FINISH -> voice.undo()
+            tap -> Unit
+            choice == Intent.CANCEL && active -> voice.discard()
         }
-        return true
     }
 
     // The same field can move without a new startInput. End even a hands-free
@@ -249,7 +327,7 @@ internal class VoiceButton(
         if (voice.state != VoiceInputController.State.IDLE && voice.onDevice()) voice.onEditorChanged()
     }
 
-    fun cancel() {
+    override fun cancel() {
         clearHint()
         val started = held
         reset()
@@ -265,5 +343,9 @@ internal class VoiceButton(
         intent = Intent.FINISH
         refresh()
         view.invalidate()
+    }
+
+    private companion object {
+        const val KEY_POINTER = -2
     }
 }

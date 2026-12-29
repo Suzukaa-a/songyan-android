@@ -519,6 +519,11 @@
     <string name="voice_spacing">中英文之間加空格</string>
     <string name="voice_spacing_on">例如：我很 like 這樣的設計。</string>
     <string name="voice_spacing_off">例如：我很like這樣的設計。</string>
+    <string name="voice_ending">句末標點</string>
+    <string name="voice_ending_off">關</string>
+    <string name="voice_ending_long">僅長句</string>
+    <string name="voice_ending_long_hint">超過 15 個字才加。</string>
+    <string name="voice_ending_on">開</string>
     <string name="voice_download">下載語音模型</string>
     <string name="voice_download_subtitle">約 694 MB，來自 Hugging Face。</string>
     <string name="voice_download_confirm_title">下載語音模型？</string>

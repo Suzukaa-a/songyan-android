@@ -64,7 +64,7 @@ object DeviceSpeech {
         folder: File,
         model: VoiceModel,
     ): Boolean {
-        val handle = VoiceNative.open(folder.path, model.hasPolish, spaced = false)
+        val handle = VoiceNative.open(folder.path, model.hasPolish, spaced = false, VoiceEnding.ON.code)
         if (handle != 0L) VoiceNative.close(handle)
         return handle != 0L
     }
@@ -94,7 +94,13 @@ object DeviceSpeech {
                     val installed = models.describe(folder)
                     if (choice.polish && !installed.hasPolish) return@withContext null
                     folder to
-                        VoiceNative.open(folder.path, choice.polish, choice.spaced, onAlternatives != null)
+                        VoiceNative.open(
+                            folder.path,
+                            choice.polish,
+                            choice.spaced,
+                            choice.ending.code,
+                            onAlternatives != null,
+                        )
                 }
             if (handle == 0L) return@withContext null
             try {
@@ -188,6 +194,7 @@ internal object VoiceNative {
         folder: String,
         polish: Boolean,
         spaced: Boolean,
+        ending: Int,
         review: Boolean = false,
     ): Long
 

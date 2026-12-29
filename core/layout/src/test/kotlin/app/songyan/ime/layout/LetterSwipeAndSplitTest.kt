@@ -94,29 +94,6 @@ class LetterSwipeTrackerTest {
 /** Ported from LayoutKitTests/LayoutSplitConfigurationTests. */
 class LayoutSplitConfigurationTest {
     @Test
-    fun standardRowsKeepOneCharacterWidthAtPhoneAndTabletWidths() {
-        for (width in listOf(280.0, 320.0, 393.0, 600.0, 768.0, 1024.0, 1366.0)) {
-            for (
-            split in
-            listOf(
-                null,
-                LayoutSplitConfiguration.of(rowBreaks = listOf(5, 4, 3), gapFraction = 0.24),
-            )
-            ) {
-                val geometry = StandardKeyRowGeometry.resolve(width, split)
-                assertEquals(width, geometry.keyWidth * 10 + 36 + geometry.gap, 0.001)
-                assertEquals(
-                    width,
-                    geometry.keyWidth * 7 + geometry.thirdRowSideWidth * 2 + 32 + geometry.gap,
-                    0.001,
-                )
-                assertTrue(geometry.keyWidth > 0.0)
-                assertTrue(geometry.thirdRowSideWidth > 0.0)
-            }
-        }
-    }
-
-    @Test
     fun splitRetractsInFloatingWidthAndReturnsOnWideSurface() {
         val split = LayoutSplitConfiguration.of(gapFraction = 0.4)
         assertEquals(0.0, split.gap(300.0, keyCount = 10), 1e-9)
@@ -128,9 +105,10 @@ class LayoutSplitConfigurationTest {
     fun automaticSpacingKeepsLargeTabletKeysWithinThumbReach() {
         val split = LayoutSplitConfiguration()
         for (width in listOf(834.0, 1024.0, 1194.0, 1366.0)) {
-            val geometry = StandardKeyRowGeometry.resolve(width, split)
-            assertTrue((width - geometry.gap) / 2 <= LayoutSplitConfiguration.MAXIMUM_THUMB_HALF_WIDTH + 1e-9)
-            assertTrue(geometry.keyWidth >= 32.0)
+            val gap = split.gap(width, keyCount = 10, spacing = 4.0)
+            val keyWidth = (width - gap - 36.0) / 10.0
+            assertTrue((width - gap) / 2 <= LayoutSplitConfiguration.MAXIMUM_THUMB_HALF_WIDTH + 1e-9)
+            assertTrue(keyWidth >= 32.0)
         }
     }
 
@@ -221,9 +199,6 @@ class LayoutSplitConfigurationTest {
     @Test
     fun splitOnlyHappensWhenTheUserTurnsItOn() {
         assertNull(LayoutSplitConfiguration.resolving(page = null, main = null))
-        val unsplit = StandardKeyRowGeometry.resolve(834.0, null)
-        assertEquals(0.0, unsplit.gap, 1e-9)
-        assertEquals(834.0, unsplit.keyWidth * 10 + 36, 0.001)
         for (width in listOf(320.0, 834.0)) {
             assertFalse(LayoutSplitConfiguration(activation = LayoutSplitConfiguration.Activation.OFF).isActive(width))
         }

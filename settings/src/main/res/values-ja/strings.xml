@@ -518,6 +518,11 @@
     <string name="voice_spacing">中国語と英語の間に空白を入れる</string>
     <string name="voice_spacing_on">例：我很 like 这样的设计。</string>
     <string name="voice_spacing_off">例：我很like这样的设计。</string>
+    <string name="voice_ending">文末の句読点</string>
+    <string name="voice_ending_off">オフ</string>
+    <string name="voice_ending_long">長い文のみ</string>
+    <string name="voice_ending_long_hint">15 文字を超えると付けます。</string>
+    <string name="voice_ending_on">オン</string>
     <string name="voice_download">音声モデルをダウンロード</string>
     <string name="voice_download_subtitle">約 694 MB。Hugging Face から取得します。</string>
     <string name="voice_download_confirm_title">音声モデルをダウンロードしますか？</string>

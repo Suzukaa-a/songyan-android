@@ -99,6 +99,9 @@ internal class KeyboardSwitcherPanel(
     var onPickInputMethod: () -> Unit = {}
     var onVoiceInput: () -> Unit = {}
 
+    /** A chip, close button or action row was tapped: the same press feedback a key gives. */
+    var onPressFeedback: () -> Unit = {}
+
     /** [packageName] of an extension whose own panel the user picked. */
     var onExtensionPanel: (String) -> Unit = {}
     internal val scroll: ScrollView
@@ -491,7 +494,7 @@ internal class KeyboardSwitcherPanel(
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                onPressFeedback()
                 onClick()
             }
             layoutParams =
@@ -537,7 +540,7 @@ internal class KeyboardSwitcherPanel(
                 headerClose = this
                 layoutParams = LayoutParams(padding(48), LayoutParams.MATCH_PARENT)
                 setOnClickListener {
-                    performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    onPressFeedback()
                     onClose()
                 }
             },
@@ -588,7 +591,7 @@ internal class KeyboardSwitcherPanel(
         }
         actionRows += row
         row.setOnClickListener {
-            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            onPressFeedback()
             onClick()
         }
         return row

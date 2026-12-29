@@ -344,8 +344,74 @@ object SettingsSearch {
             SearchEntry(SettingsRoutes.LICENSES, R.string.licenses_title, R.string.row_about_title),
         )
 
-    fun resolve(context: Context): List<SearchResult> =
-        entries.map {
+    /** Settings that live on the dedicated Songyan Pinyin page, shown only while Songyan Pinyin is active. */
+    val songyanPinyinEntries: List<SearchEntry> =
+        listOf(
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_title,
+                R.string.section_keyboard,
+                R.string.songyan_pinyin_entry_subtitle,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_perf_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_perf_section,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_script_section,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_tw_phrases_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_english_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_english_body,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_emoji_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_emoji_body,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_cantonese_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_cantonese_body,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_punctuation_section,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_paired_punct_title,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_full_shape_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_full_shape_body,
+            ),
+            SearchEntry(
+                SettingsRoutes.SONGYAN_PINYIN,
+                R.string.songyan_pinyin_quick_datetime_title,
+                R.string.songyan_pinyin_title,
+                R.string.songyan_pinyin_quick_datetime_body,
+            ),
+        )
+
+    fun resolve(context: Context): List<SearchResult> = resolveEntries(context, entries)
+
+    fun resolveSongyanPinyin(context: Context): List<SearchResult> = resolveEntries(context, songyanPinyinEntries)
+
+    private fun resolveEntries(
+        context: Context,
+        source: List<SearchEntry>,
+    ): List<SearchResult> =
+        source.map {
             SearchResult(
                 route = it.route,
                 title = context.getString(it.title),
@@ -354,6 +420,37 @@ object SettingsSearch {
                 anchor = it.anchor,
             )
         }
+
+    /**
+     * Adapts [baseResults] to the active scheme. When Songyan Pinyin is active ([songyanPinyinRoute]
+     * is non-null), model entries route to the Songyan Pinyin settings page instead of the hidden
+     * standalone Models page, and Songyan Pinyin controls are included alongside [extraSongyanResults].
+     */
+    fun indexForActiveScheme(
+        baseResults: List<SearchResult>,
+        songyanPinyinRoute: String?,
+        songyanPinyinResults: List<SearchResult> = emptyList(),
+        extraSongyanResults: List<SearchResult> = emptyList(),
+    ): List<SearchResult> {
+        if (songyanPinyinRoute == null) return baseResults
+        val remappedBase =
+            baseResults.map { result ->
+                if (result.route == SettingsRoutes.MODELS) {
+                    result.copy(route = songyanPinyinRoute)
+                } else {
+                    result
+                }
+            }
+        val remappedSongyan =
+            songyanPinyinResults.map { result ->
+                if (result.route == SettingsRoutes.SONGYAN_PINYIN) {
+                    result.copy(route = songyanPinyinRoute)
+                } else {
+                    result
+                }
+            }
+        return remappedBase + remappedSongyan + extraSongyanResults
+    }
 
     /**
      * The entries that contain every word of [query] in their title, section or keywords, ignoring

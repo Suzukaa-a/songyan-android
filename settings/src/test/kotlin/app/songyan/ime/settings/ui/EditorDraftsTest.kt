@@ -8,6 +8,7 @@ import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutInput
 import app.songyan.ime.layout.LayoutKey
+import app.songyan.ime.layout.LayoutOption
 import app.songyan.ime.layout.LayoutPageJump
 import app.songyan.ime.layout.LayoutPageTarget
 import app.songyan.ime.layout.LayoutRegistry
@@ -403,6 +404,19 @@ class EditorDraftsTest {
         assertTrue(KeyActionChoice.allowed(allowCode = false).contains(KeyActionChoice.GLOBE))
         val letter = LayoutKey("q", action = LayoutAction.code("q"))
         assertEquals(LayoutAction(LayoutActionKind.GLOBE), KeyActionChoice.GLOBE.actionFor(letter))
+    }
+
+    @Test
+    fun aDictationKeyIsNamedAfterWhatItDoesAndItsOptionCanBeRenamed() {
+        assertTrue(KeyActionChoice.allowed(allowCode = false).contains(KeyActionChoice.VOICE))
+        val key = VoiceKeyEditing.keyFor(LayoutKey("q", action = LayoutAction.code("q")))
+        assertEquals("语音", key.label)
+        assertEquals(LayoutActionKind.VOICE, key.action.type)
+        val renamed = VoiceKeyEditing.relabel(VoiceKeyEditing.option, "说")
+        assertEquals("说", renamed.label)
+        assertEquals(LayoutActionKind.VOICE, renamed.action.type)
+        val text = VoiceKeyEditing.relabel(LayoutOption("a", LayoutAction.literal("a")), "b")
+        assertEquals(LayoutAction.literal("b"), text.action)
     }
 
     // ---- jump keys ----

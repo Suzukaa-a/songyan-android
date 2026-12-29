@@ -88,7 +88,7 @@
     <string name="schemes_grammar_download">下载语法模型（约 %1$d MB）</string>
     <string name="schemes_grammar_from_file">从文件导入语法模型</string>
     <string name="schemes_grammar_later">稍后</string>
-    <string name="schemes_grammar_imported">语法模型已导入。到「输入选项 → 纠错与联想」选择它，就能用上。</string>
+    <string name="schemes_grammar_imported">语法模型已导入。到「语法与语言模型」选择它，就能用上。</string>
     <string name="schemes_grammar_choose">去选择</string>
     <!-- Input scheme detail -->
     <string name="schemes_detail_status_section">状态</string>

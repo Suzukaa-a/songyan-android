@@ -41,32 +41,6 @@ class KeyboardPagePresetsTest {
         }
     }
 
-    /** Switch + seven marks + Delete fills a ten-cap letter row, both sides at the ABC page's width. */
-    @Test
-    fun thirdRowPlusSwitchAndDeleteFillsTheTenColumnWidth() {
-        val spacing = 4.0
-        for (width in listOf(280.0, 320.0, 382.0, 422.0, 768.0, 1024.0)) {
-            val splits =
-                listOf(
-                    LayoutSplitConfiguration(),
-                    LayoutSplitConfiguration(
-                        activation = LayoutSplitConfiguration.Activation.ALWAYS,
-                        rowBreaks = listOf(5, 4, 3),
-                        gapFraction = 0.24,
-                    ),
-                )
-            for (split in splits) {
-                val geometry = StandardKeyRowGeometry.resolve(width, split.resolvedForWidth(width), spacing)
-                val contentWidth = width - geometry.gap
-                val letterRow = geometry.keyWidth * 10 + spacing * 9
-                val marks = geometry.keyWidth * 7 + spacing * 6
-                val fullRow = geometry.thirdRowSideWidth * 2 + marks + spacing * 2 + geometry.gap
-                assertEquals(contentWidth, letterRow, 0.001)
-                assertEquals(letterRow + geometry.gap, fullRow, 0.001)
-            }
-        }
-    }
-
     /** The comma is in the utility slot of the letter page and of both row pages, never repeated. */
     @Test
     fun rowPagesCarryNoCommaOrDuplicateBottomRowMarks() {

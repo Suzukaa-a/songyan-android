@@ -433,10 +433,8 @@ jobs:
             python3 scripts/check-instrumented-results.py --no-skips 30 settings/build/outputs/androidTest-results/connected
             ./gradlew --console=plain -Psongyan.abis=x86_64 -Pandroid.testInstrumentationRunnerArguments.notPackage=app.songyan.ime.addons -Pandroid.testInstrumentationRunnerArguments.numShards=4 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }} :app:connectedDebugAndroidTest
             python3 scripts/check-instrumented-results.py 10 app/build/outputs/androidTest-results/connected
-            if [ "${{ matrix.shard }}" = "0" ]; then
-              ./gradlew --console=plain -Psongyan.abis=x86_64 :voice:connectedDebugAndroidTest
-              python3 scripts/check-instrumented-results.py 2 voice/build/outputs/androidTest-results/connected
-            fi
+            [ "${{ matrix.shard }}" != "0" ] || ./gradlew --console=plain -Psongyan.abis=x86_64 :voice:connectedDebugAndroidTest
+            [ "${{ matrix.shard }}" != "0" ] || python3 scripts/check-instrumented-results.py 2 voice/build/outputs/androidTest-results/connected
       - uses: actions/upload-artifact@v4
         if: always()
         with:

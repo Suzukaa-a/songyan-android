@@ -9,15 +9,6 @@ import app.songyan.ime.packages.EngineFeatureReport.Availability
  */
 data class EngineFeaturesSnapshot(
     val schemaId: String,
-    val typoCorrection: Availability = Availability.UNSUPPORTED,
-    val typoCorrectionOn: Boolean = false,
-    val fuzzyPinyin: Availability = Availability.UNSUPPORTED,
-    /** Pair ids ([app.songyan.ime.packages.FuzzyPinyin.Pair.id]) the build mixes. */
-    val fuzzyPairs: Set<String> = emptySet(),
-    val prediction: Availability = Availability.UNSUPPORTED,
-    val predictionOn: Boolean = false,
-    /** The imported prediction database, or null. */
-    val predictionDatabase: StoredFeatureFile? = null,
     val lua: Availability = Availability.UNSUPPORTED,
     val luaComponents: List<LuaComponentInfo> = emptyList(),
     val grammar: Availability = Availability.UNSUPPORTED,
@@ -75,17 +66,6 @@ interface EngineFeaturesGateway {
     /** The features of [schemaId] in the active build, or null when there is no readable build. */
     suspend fun load(schemaId: String): EngineFeaturesSnapshot?
 
-    suspend fun setTypoCorrection(enabled: Boolean): FeatureChangeResult
-
-    suspend fun setFuzzyPinyin(
-        schemaId: String,
-        pairs: Set<String>,
-    ): FeatureChangeResult
-
-    suspend fun setPrediction(enabled: Boolean): FeatureChangeResult
-
-    suspend fun importPredictionDatabase(uri: Uri): FeatureChangeResult
-
     suspend fun setLuaComponent(
         schemaId: String,
         prescription: String,
@@ -99,12 +79,6 @@ interface EngineFeaturesGateway {
         schemaId: String,
         uri: Uri,
     ): FeatureChangeResult = importGrammarModel(uri)
-
-    /** Downloads a prediction database from an https link, then imports it like a picked file. */
-    suspend fun importPredictionDatabaseFromUrl(
-        url: String,
-        progress: (TransferProgress) -> Unit = {},
-    ): FeatureChangeResult
 
     /** Downloads a grammar model from an https link, then imports it like a picked file. */
     suspend fun importGrammarModelFromUrl(
@@ -172,17 +146,6 @@ class UnavailableEngineFeaturesGateway : EngineFeaturesGateway {
 
     override suspend fun load(schemaId: String): EngineFeaturesSnapshot? = null
 
-    override suspend fun setTypoCorrection(enabled: Boolean) = FeatureChangeResult.Failure(null)
-
-    override suspend fun setFuzzyPinyin(
-        schemaId: String,
-        pairs: Set<String>,
-    ) = FeatureChangeResult.Failure(null)
-
-    override suspend fun setPrediction(enabled: Boolean) = FeatureChangeResult.Failure(null)
-
-    override suspend fun importPredictionDatabase(uri: Uri) = FeatureChangeResult.Failure(null)
-
     override suspend fun setLuaComponent(
         schemaId: String,
         prescription: String,
@@ -190,11 +153,6 @@ class UnavailableEngineFeaturesGateway : EngineFeaturesGateway {
     ) = FeatureChangeResult.Failure(null)
 
     override suspend fun importGrammarModel(uri: Uri) = FeatureChangeResult.Failure(null)
-
-    override suspend fun importPredictionDatabaseFromUrl(
-        url: String,
-        progress: (TransferProgress) -> Unit,
-    ) = FeatureChangeResult.Failure(null)
 
     override suspend fun importGrammarModelFromUrl(
         url: String,

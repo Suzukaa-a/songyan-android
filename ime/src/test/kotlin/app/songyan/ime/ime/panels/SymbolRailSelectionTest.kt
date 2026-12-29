@@ -30,4 +30,78 @@ class SymbolRailSelectionTest {
         assertEquals(0, SymbolRailSelection.reopenIndex(emptyList(), false, "math"))
         assertEquals(0, SymbolRailSelection.reopenIndex(emptyList(), true, null))
     }
+
+    @Test
+    fun firstOpenWithEmptyRecentsSkipsToFirstPopulatedCategory() {
+        assertEquals(
+            1,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = true,
+                selectedCategoryId = null,
+                opening = true,
+                hasRecents = false,
+            ),
+        )
+        // With an empty catalog (only the Recent slot), index 0 is the only slot.
+        assertEquals(
+            0,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null),
+                recentsSelected = true,
+                selectedCategoryId = null,
+                opening = true,
+                hasRecents = false,
+            ),
+        )
+    }
+
+    @Test
+    fun chosenCategorySurvivesReopenEvenWhenRecentsExist() {
+        assertEquals(
+            2,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = false,
+                selectedCategoryId = "arrow",
+                opening = true,
+                hasRecents = true,
+            ),
+        )
+        assertEquals(
+            2,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = false,
+                selectedCategoryId = "arrow",
+                opening = true,
+                hasRecents = false,
+            ),
+        )
+        // Only a remembered Recent tab with items lands on Recent.
+        assertEquals(
+            0,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = true,
+                selectedCategoryId = null,
+                opening = true,
+                hasRecents = true,
+            ),
+        )
+    }
+
+    @Test
+    fun liveRefreshPreservesExplicitlySelectedEmptyRecentTab() {
+        assertEquals(
+            0,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = true,
+                selectedCategoryId = null,
+                opening = false,
+                hasRecents = false,
+            ),
+        )
+    }
 }

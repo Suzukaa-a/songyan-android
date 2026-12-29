@@ -34,13 +34,20 @@ Run the checks that match your change. CI runs the full gate on every pull reque
 
 ```bash
 ./gradlew checkDependencyBoundaries --no-configuration-cache
+./gradlew -p build-logic ktlintCheck
 ./gradlew ktlintCheck lint test assembleDebug assembleRelease :benchmark:assemble
+for script in scripts/*.sh native/scripts/*.sh; do bash -n "$script"; done
+shellcheck -S warning scripts/*.sh native/scripts/*.sh
 ```
 
 | Command | Use it when |
 | --- | --- |
 | `./gradlew checkDependencyBoundaries --no-configuration-cache` | before every pull request |
+| `./gradlew -p build-logic ktlintCheck` | before every pull request; `./gradlew -p build-logic ktlintFormat` fixes most findings in `build-logic` |
 | `./gradlew ktlintCheck` | before every pull request; `./gradlew ktlintFormat` fixes most findings |
+| `for script in scripts/*.sh native/scripts/*.sh; do bash -n "$script"; done` | shell script syntax check before every pull request |
+| `shellcheck -S warning scripts/*.sh native/scripts/*.sh` | shell script static analysis before every pull request |
+| `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v` | changes to helper scripts under `scripts/` |
 | `./gradlew lint test assembleDebug` | before every pull request |
 | `./gradlew :core:keyboard:test` | iterating on one module (any module path works) |
 | `./gradlew :core:rime:connectedDebugAndroidTest` | engine replay and learning cases; needs a device or emulator |

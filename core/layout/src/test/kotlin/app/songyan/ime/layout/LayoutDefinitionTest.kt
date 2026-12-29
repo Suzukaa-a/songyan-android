@@ -208,6 +208,7 @@ class LayoutDefinitionTest {
             LayoutActionKind.SHIFT,
             LayoutActionKind.SYMBOL_LOCK,
             LayoutActionKind.CLEAR_INPUT,
+            LayoutActionKind.VOICE,
         )
         ) {
             LayoutAction(kind).validate()

@@ -259,6 +259,7 @@
     <string name="layout_action_jump">跳轉到…</string>
     <string name="layout_action_symbol_lock">鎖定符號</string>
     <string name="layout_action_clear">重輸</string>
+    <string name="layout_action_voice">語音輸入</string>
     <string name="layout_action_next_layout">下一個佈局</string>
     <string name="layout_action_globe">切換輸入法</string>
     <string name="layout_action_globe_hint">開啟「%1$s」後顯示。</string>

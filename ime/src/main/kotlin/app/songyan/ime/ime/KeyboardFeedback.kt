@@ -3,7 +3,6 @@ package app.songyan.ime.ime
 import android.content.Context
 import android.database.ContentObserver
 import android.media.AudioManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -30,18 +29,11 @@ enum class FeedbackKind {
 
 /** Which platform haptic each key event uses; one place, so the constants are tested, not guessed. */
 internal object KeyHaptics {
-    /** Key down: the dedicated press tick where the platform has it, otherwise the older tap. */
-    fun press(sdk: Int): Int =
-        if (sdk >=
-            29
-        ) {
-            HapticFeedbackConstants.KEYBOARD_PRESS
-        } else {
-            HapticFeedbackConstants.KEYBOARD_TAP
-        }
+    /** Key down: the platform's dedicated keyboard press tick. */
+    const val PRESS: Int = HapticFeedbackConstants.KEYBOARD_PRESS
 
-    /** Key up completes the press/release pair; the platform only knows it from API 27. */
-    fun release(sdk: Int): Int? = if (sdk >= 27) HapticFeedbackConstants.KEYBOARD_RELEASE else null
+    /** Key up completes the press/release pair. */
+    const val RELEASE: Int = HapticFeedbackConstants.KEYBOARD_RELEASE
 
     /** Repeated deletes and caret steps use the light clock tick, so held keys do not buzz. */
     const val REPEAT: Int = HapticFeedbackConstants.CLOCK_TICK
@@ -63,7 +55,6 @@ class KeyboardFeedback(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private val resolver = context.contentResolver
-    private val sdk = Build.VERSION.SDK_INT
 
     /** The release tick is opt-in: some systems already answer a press with two vibrations. */
     @Volatile
@@ -113,7 +104,7 @@ class KeyboardFeedback(
         view: View,
         sound: Int = AudioManager.FX_KEYPRESS_STANDARD,
     ) {
-        vibrate(view, KeyHaptics.press(sdk))
+        vibrate(view, KeyHaptics.PRESS)
         playSound(sound)
     }
 
@@ -139,7 +130,7 @@ class KeyboardFeedback(
     /** Key up: completes the press/release pair so the platform can pick its release tick. */
     fun release(view: View) {
         if (!releaseEnabled) return
-        KeyHaptics.release(sdk)?.let { vibrate(view, it) }
+        vibrate(view, KeyHaptics.RELEASE)
     }
 
     private fun playSound(sound: Int) {

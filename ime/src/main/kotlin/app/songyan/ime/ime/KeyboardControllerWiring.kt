@@ -141,6 +141,7 @@ internal fun KeyboardController.wireViews() {
     }
     sideCandidates.onPopupChanged = { syncBackOwnership() }
     sideCandidates.onPressFeedback = { feedback.press(sideCandidates) }
+    sideCandidates.onHoldFeedback = { feedback.hold(sideCandidates) }
     wireCandidateChoices(sideCandidates)
     candidates.onPopupChanged = { syncBackOwnership() }
     candidates.onUndoCommit = { enqueue { undoLastCommit() } }
@@ -226,6 +227,7 @@ internal fun KeyboardController.wireViews() {
     }
     keyboard.onReleaseFeedback = { feedback.release(keyboard) }
     candidates.onPressFeedback = { feedback.press(candidates) }
+    candidates.onHoldFeedback = { feedback.hold(candidates) }
     readingRow.onPressFeedback = { feedback.press(readingRow) }
     toolbar.onPressFeedback = { feedback.press(toolbar) }
     keyboard.onFeedback = { action, kind ->
@@ -256,6 +258,7 @@ internal fun KeyboardController.wireViews() {
             settings = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
             feedback = { feedback.hold(toolbar) },
         )
+    keyboard.voicePress = toolbar.voiceButton
     toolbar.onAction = { action ->
         when (action) {
             ToolbarView.Action.CLIPBOARD -> openClipboardPanel()
@@ -327,6 +330,7 @@ internal fun KeyboardController.wireViews() {
         closeKeyboardMenu()
         onOpenExtensionPanel(packageName)
     }
+    menu.onPressFeedback = { feedback.press(menu) }
     observePreferences()
     observeKana12Preferences()
     observeLayoutCatalog()

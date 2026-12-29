@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -76,6 +76,13 @@ jobs:
       - name: Script helper tests
         if: matrix.part == 'lint-test'
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v
+      - name: Shell script checks
+        if: matrix.part == 'lint-test'
+        run: |
+          for script in scripts/*.sh native/scripts/*.sh; do
+            bash -n "$script"
+          done
+          shellcheck -S warning scripts/*.sh native/scripts/*.sh
       - name: Restore pinned OpenCC 1.1.9
         id: opencc
         if: matrix.part == 'lint-test'
@@ -114,7 +121,9 @@ jobs:
           key: ${{ steps.opencc.outputs.cache-primary-key }}
       - name: ktlint, lint and unit tests
         if: matrix.part == 'lint-test'
-        run: ./gradlew --console=plain ktlintCheck lint test
+        run: |
+          ./gradlew --console=plain -p build-logic ktlintCheck
+          ./gradlew --console=plain ktlintCheck lint test
       - name: Assemble debug and release APKs, the benchmark module and the script library
         if: matrix.part == 'assemble'
         run: ./gradlew --console=plain assembleDebug assembleRelease :benchmark:assemble :script:assembleDebug

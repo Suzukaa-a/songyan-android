@@ -9,6 +9,8 @@
 - 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
 - 听写后可以直接上屏，也可以「先校对」：容易听错的词会高亮，点按就能改选。
 - 「中英文之间加空格」（默认关闭）：听写时在英文两侧各加一个空格。
+- 「句末标点」：听写结果的句末标点可以选「关」「仅长句」或「开」，默认「仅长句」。
+- 「键盘布局」里，按键和长按选项可以设为「语音输入」。
 - 9 键、14 键和 18 键支持中英混输。
 - 「滑行输入」（默认关闭）：使用松烟拼音时，在字母键上连滑拼写全拼、双拼或英文。
 - 「上屏后提示撤销」（默认关闭）：撤回刚上屏的词，重新选字。
@@ -36,10 +38,13 @@
 - 大文件下载中断后会接着下载。
 - 输入方案和语法模型占用的存储空间更少。
 - 搜索设置后会直接跳到对应的选项。
+- 自定义词库统一放在「词库」页，「Rime 配置」改为单独的页面，都可以从「输入方案」页进入。
+- 搜索设置时可以找到「松烟拼音设置」里的选项。
 - 移除「在网页上编辑外观」。
 
 ### 修复
 
+- 关闭振动后，面板、键盘菜单和长按候选词仍会振动。
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
@@ -60,6 +65,8 @@
 - 9 键「符」键角上的 0 不能滑动输入。
 - 在编辑面板长按方向键或删除键，可能误触旁边的按键。
 - 部分中文输入方案的语言切换键没有显示「中/英」。
+- 符号、短语和剪贴板面板没有内容时，提示文字和按钮可能重叠。
+- 没有最近使用的符号时，符号面板会停在空的「最近」。
 
 ### New
 
@@ -68,6 +75,8 @@
 - Offline dictation in Voice input. Turn on Offline recognition to download the model (about 694 MB), then hold the toolbar microphone to speak. Release to finish, slide up to keep recording, or slide down to cancel.
 - Insert dictation immediately or review it first. Uncertain words are highlighted; tap one to pick another.
 - Space around English (off by default): put a space on each side of English words in Chinese dictation.
+- Closing punctuation: keep it off, for long sentences only (the default), or on in dictation.
+- In Keyboard layouts, a key or a long-press choice can be Voice input.
 - Type Chinese and English together on 9-key, 14-key and 18-key layouts.
 - Glide typing (off by default): with Songyan Pinyin, slide across the letters to type full pinyin, double pinyin or English.
 - Post-commit undo (off by default): take back the word you just inserted and choose again.
@@ -95,10 +104,13 @@
 - Interrupted downloads of large files pick up where they stopped.
 - Input schemes and grammar models take up less storage.
 - Settings search jumps straight to the option you choose.
+- Settings search finds the options in Songyan Pinyin settings.
 - Removed the web appearance editor.
+- Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 
 ### Fixed
 
+- Panels, the keyboard menu and held candidates still vibrated with Vibration turned off.
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.
@@ -119,6 +131,8 @@
 - The 0 in the corner of the 9-key 符 key could not be typed by swiping.
 - Holding an arrow or Delete in the editing panel could press a neighbouring key.
 - The language switch key did not show 中/英 for some Chinese input schemes.
+- The message and button in an empty symbol, phrase or clipboard panel could overlap.
+- The symbol panel opened on an empty Recent tab when there were no recent symbols.
 
 ## 0.2.0 (2026-11-20)
 

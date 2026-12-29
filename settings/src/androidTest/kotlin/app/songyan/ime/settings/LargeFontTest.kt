@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -42,11 +41,9 @@ import app.songyan.ime.settings.state.StoredSourceInfo
 import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.state.StoredSourceStatus
 import app.songyan.ime.settings.state.onboardingProgress
-import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.SettingsUiState
-import app.songyan.ime.settings.ui.screens.FuzzyPinyinDialog
 import app.songyan.ime.settings.ui.screens.HomeScreen
 import app.songyan.ime.settings.ui.screens.InputOptionsScreen
 import app.songyan.ime.settings.ui.screens.KeyboardFeelState
@@ -309,19 +306,13 @@ class LargeFontTest {
             SchemesScreen(
                 schemes = listOf(InstalledScheme("songyan-builtin", "松煙内蔵")),
                 inUseSchemeId = "songyan-builtin",
-                importedDictionary = null,
-                dictionaryImport = DictionaryImportUiState.Idle,
-                dictionaryImportAvailable = true,
-                onImportDictionaryFile = { _, _ -> },
-                onImportDictionaryFromUrl = { _, _ -> },
-                onRemoveImportedDictionary = {},
-                onDismissDictionaryImport = {},
                 schemeImport = SchemeImportUiState.Idle,
                 onDismissSchemeImport = {},
                 onCancelImport = {},
                 onRetryImport = {},
                 onUseScheme = {},
                 onBack = null,
+                rimeConfigAvailable = true,
                 sources =
                     listOf(
                         StoredSourceInfo("songyan-builtin", "松煙内蔵", StoredSourceKind.BUILTIN, inUse = true),
@@ -344,32 +335,6 @@ class LargeFontTest {
             )
         }
         assertEveryLanguageFits()
-    }
-
-    @Test
-    fun theFuzzyPinyinChoicesAreAtLeast48DpTallAtNormalFont() = assertFuzzyChoicesAtLeast48Dp(1f)
-
-    @Test
-    fun theFuzzyPinyinChoicesAreAtLeast48DpTallAtLargeFont() = assertFuzzyChoicesAtLeast48Dp(2f)
-
-    private fun assertFuzzyChoicesAtLeast48Dp(scale: Float) {
-        compose.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = scale)) {
-                SongyanTheme(dynamicColor = false) {
-                    FuzzyPinyinDialog(initial = emptySet(), onDismiss = {}, onSave = {})
-                }
-            }
-        }
-        val checkboxes = compose.onAllNodes(isToggleable()).fetchSemanticsNodes()
-        assertTrue(checkboxes.isNotEmpty())
-        val minimum = 48 * compose.density.density
-        for (node in checkboxes) {
-            assertTrue(
-                "row is ${node.size.height} px tall at font scale $scale",
-                node.size.height >= minimum - 1f,
-            )
-        }
     }
 
     @Test

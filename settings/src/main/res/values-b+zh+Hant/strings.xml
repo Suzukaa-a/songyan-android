@@ -513,7 +513,6 @@
     <string name="voice_commit_review">先校對</string>
     <string name="voice_offline">離線辨識</string>
     <string name="voice_model_name">松煙語音</string>
-    <string name="voice_stays_on_device">離線辨識只在裝置上處理錄音。</string>
     <string name="voice_polish">後處理</string>
     <string name="voice_polish_subtitle">補上標點，整理數字格式，去掉重複的詞和語氣詞。</string>
     <string name="voice_spacing">中英文之間加空格</string>

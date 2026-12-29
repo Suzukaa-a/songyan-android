@@ -212,7 +212,7 @@ internal fun LazyListScope.voiceInputSection(
     item(key = "device-switch") {
         SwitchRow(
             title = stringResource(R.string.voice_offline),
-            subtitle = stringResource(R.string.voice_stays_on_device),
+            subtitle = null,
             checked = state.deviceEnabled,
             enabled = !state.modelBusy,
             onCheckedChange = onDeviceEnabledChange,

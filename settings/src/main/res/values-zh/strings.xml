@@ -513,7 +513,6 @@
     <string name="voice_commit_review">先校对</string>
     <string name="voice_offline">离线识别</string>
     <string name="voice_model_name">松烟语音</string>
-    <string name="voice_stays_on_device">离线识别只在设备上处理录音。</string>
     <string name="voice_polish">后处理</string>
     <string name="voice_polish_subtitle">补上标点，整理数字格式，去掉重复的词和语气词。</string>
     <string name="voice_spacing">中英文之间加空格</string>

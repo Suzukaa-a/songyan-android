@@ -512,7 +512,6 @@
     <string name="voice_commit_review">確認してから入力</string>
     <string name="voice_offline">オフライン認識</string>
     <string name="voice_model_name">松煙音声</string>
-    <string name="voice_stays_on_device">オフライン認識では音声をこの端末で処理します。</string>
     <string name="voice_polish">後処理</string>
     <string name="voice_polish_subtitle">句読点を補い、数字の表記を整え、重複や言いよどみを取り除きます。</string>
     <string name="voice_spacing">中国語と英語の間に空白を入れる</string>

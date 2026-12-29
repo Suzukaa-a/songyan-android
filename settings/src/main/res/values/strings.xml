@@ -513,7 +513,6 @@
     <string name="voice_commit_review">Review first</string>
     <string name="voice_offline">Offline recognition</string>
     <string name="voice_model_name">Songyan Voice</string>
-    <string name="voice_stays_on_device">Offline recognition processes audio on this device.</string>
     <string name="voice_polish">Post-processing</string>
     <string name="voice_polish_subtitle">Adds punctuation, formats numbers, and removes repeated words and fillers.</string>
     <string name="voice_spacing">Space around English</string>

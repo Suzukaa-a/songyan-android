@@ -9,6 +9,34 @@ import org.junit.Test
 
 class VoiceReviewTest {
     @Test
+    fun editsKeepTheSpacingAroundEnglish() {
+        fun edited(
+            text: String,
+            word: String,
+            replacement: String,
+            spaced: Boolean = false,
+        ): String {
+            val review = VoiceReview(text, emptyList(), spaced)
+            review.select(review.words.indexOfFirst { it.original == word })
+            review.replaceSelected(replacement)
+            val result = review.text
+            review.restoreSelected()
+            assertEquals(text, review.text)
+            return result
+        }
+        // Two English words must not run together once the Chinese between them is gone.
+        assertEquals("app UI", edited("app的UI", "的", ""))
+        assertEquals("我really like你", edited("我很like你", "我很", "我really"))
+        assertEquals("app喜欢UI", edited("app like UI", "like", "喜欢"))
+        assertEquals("app 喜欢 UI", edited("app like UI", "like", "喜欢", spaced = true))
+        assertEquals("app like UI", edited("app的UI", "的", "like"))
+        assertEquals("很喜欢你", edited("很 like 你", "like", "喜欢", spaced = true))
+        assertEquals("很你", edited("很 like 你", "like", "", spaced = true))
+        assertEquals("I love it", edited("I like it", "like", "love"))
+        assertEquals("你好 明天", edited("你好 今天", "今天", "明天"))
+    }
+
+    @Test
     fun tappingChineseAddsOnlyDistinctKeyboardChoicesWithoutChangingTheDraft() {
         val text = "🧑‍💻 查 李明 GPU。"
         val at = text.indexOf("李明")

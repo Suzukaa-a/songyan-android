@@ -368,7 +368,7 @@
     <string name="layout_error_t9_behavior">この先頭キーの動作には 9 キーの配列が必要です。</string>
     <string name="layout_error_t9_symbols">クイック記号には 9 キーの配列と、重複のない最大 12 文字（スペース不可）が必要です。</string>
     <!-- Voice input -->
-    <string name="search_keywords_voice">音声 マイク 音声入力 ディクテーション 話す オフライン認識 音声モデル 入力 確認 校正</string>
+    <string name="search_keywords_voice">音声 マイク 音声入力 ディクテーション 話す オフライン認識 音声モデル 入力 確認 後処理 句読点 空白</string>
     <string name="voice_title">音声入力</string>
     <string name="voice_switch_title">他の音声入力を使う</string>
     <string name="voice_switch_needs_permission">先にマイクの使用を許可してください</string>
@@ -513,8 +513,11 @@
     <string name="voice_offline">オフライン認識</string>
     <string name="voice_model_name">松煙音声</string>
     <string name="voice_stays_on_device">オフライン認識では音声をこの端末で処理します。</string>
-    <string name="voice_polish">文章を整える</string>
-    <string name="voice_polish_subtitle">入力前に重複や言いよどみを整理します。</string>
+    <string name="voice_polish">後処理</string>
+    <string name="voice_polish_subtitle">句読点を補い、数字の表記を整え、重複や言いよどみを取り除きます。</string>
+    <string name="voice_spacing">中国語と英語の間に空白を入れる</string>
+    <string name="voice_spacing_on">例：我很 like 这样的设计。</string>
+    <string name="voice_spacing_off">例：我很like这样的设计。</string>
     <string name="voice_download">音声モデルをダウンロード</string>
     <string name="voice_download_subtitle">約 694 MB。Hugging Face から取得します。</string>
     <string name="voice_download_confirm_title">音声モデルをダウンロードしますか？</string>

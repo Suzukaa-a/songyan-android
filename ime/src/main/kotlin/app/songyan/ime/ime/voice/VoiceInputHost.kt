@@ -87,6 +87,9 @@ interface VoiceInputHost {
 
     fun isOnDevice(id: String): Boolean = false
 
+    /** Whether the recognizer with [id] puts a space on each side of English inside Chinese text. */
+    fun spacesEnglish(id: String): Boolean = false
+
     suspend fun transcribeOnDevice(
         id: String,
         audio: Flow<ByteArray>,

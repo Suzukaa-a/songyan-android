@@ -218,14 +218,27 @@ internal fun LazyListScope.voiceInputSection(
             onCheckedChange = onDeviceEnabledChange,
         )
     }
+    val choice = state.deviceChoice ?: VoiceChoice()
     if (state.deviceEnabled && model?.hasPolish == true) {
         item(key = "device-polish") {
             SwitchRow(
                 title = stringResource(R.string.voice_polish),
                 subtitle = stringResource(R.string.voice_polish_subtitle),
-                checked = state.deviceChoice?.polish == true,
+                checked = choice.polish,
                 enabled = !state.modelBusy,
-                onCheckedChange = { onSelect(VoiceChoice(polish = it).id) },
+                onCheckedChange = { onSelect(choice.copy(polish = it).id) },
+            )
+        }
+    }
+    if (state.deviceEnabled && model != null) {
+        item(key = "device-spacing") {
+            SwitchRow(
+                title = stringResource(R.string.voice_spacing),
+                subtitle =
+                    stringResource(if (choice.spaced) R.string.voice_spacing_on else R.string.voice_spacing_off),
+                checked = choice.spaced,
+                enabled = !state.modelBusy,
+                onCheckedChange = { onSelect(choice.copy(spaced = it).id) },
             )
         }
     }

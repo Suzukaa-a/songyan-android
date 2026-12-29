@@ -57,9 +57,21 @@ class VoiceModelsTest {
         assertNull(VoiceChoice.fromId("script"))
         assertNull(VoiceChoice.fromId("devices"))
         for (polish in listOf(true, false)) {
-            val choice = VoiceChoice(polish)
-            assertEquals(choice, VoiceChoice.fromId(choice.id))
+            for (spaced in listOf(true, false)) {
+                val choice = VoiceChoice(polish, spaced)
+                assertEquals(choice, VoiceChoice.fromId(choice.id))
+            }
         }
+    }
+
+    @Test
+    fun anAlternativeKeepsOnlyItsOwnPartOfTheFormattedSentence() {
+        val capitals = { text: String -> text.replace("api", "API") }
+        assertEquals("API", replacementInSentence("请调用RPI接口。", 3, 6, "api", capitals))
+        assertEquals("app", replacementInSentence("这个诶好。", 2, 3, "app") { it.replace("app", " app ") })
+        // A format that touches the rest of the sentence would shift the choice.
+        assertEquals("api", replacementInSentence("查 x 接口", 2, 3, "api") { it.replace(" ", "") })
+        assertEquals("api", replacementInSentence("短", 0, 9, "api", capitals))
     }
 
     @Test

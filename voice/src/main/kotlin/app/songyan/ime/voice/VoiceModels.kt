@@ -11,16 +11,21 @@ import java.util.zip.ZipInputStream
 /** Recognition by the installed model, as the voice source preference stores it. */
 data class VoiceChoice(
     val polish: Boolean = false,
+    /** Puts a space on each side of English inside Chinese text. */
+    val spaced: Boolean = false,
 ) {
-    val id: String get() = if (polish) "$DEVICE:$POLISH" else DEVICE
+    val id: String
+        get() = listOfNotNull(DEVICE, POLISH.takeIf { polish }, SPACED.takeIf { spaced }).joinToString(":")
 
     companion object {
         private const val DEVICE = "device"
         private const val POLISH = "polish"
+        private const val SPACED = "spaced"
 
         fun fromId(id: String?): VoiceChoice? {
             val parts = id?.split(':') ?: return null
-            return if (parts.first() == DEVICE) VoiceChoice(polish = POLISH in parts) else null
+            if (parts.first() != DEVICE) return null
+            return VoiceChoice(polish = POLISH in parts, spaced = SPACED in parts)
         }
     }
 }

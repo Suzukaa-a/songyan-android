@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -43,6 +44,20 @@ class DeviceSpeechTest {
             if (live) delay(startTime + (end - startByte) / 32 - SystemClock.elapsedRealtime())
             emit(audio.copyOfRange(start, end))
         }
+    }
+
+    @Test
+    fun mixedLanguageTextUsesChinesePunctuationCapitalsAndTheChosenSpacing() {
+        fun format(
+            text: String,
+            spaced: Boolean,
+        ) = requireNotNull(VoiceNative.format(text.encodeToByteArray(), spaced)).decodeToString()
+
+        val heard = "请打开 wifi,然后把 usb插上.😀"
+        assertEquals("请打开wifi，然后把USB插上。😀", format(heard, spaced = false))
+        assertEquals("请打开 wifi，然后把 USB 插上。😀", format(heard, spaced = true))
+        assertEquals("plan B, okay.", format("plan b, okay.", spaced = false))
+        assertEquals("", format("", spaced = true))
     }
 
     @Test
@@ -194,6 +209,12 @@ class DeviceSpeechTest {
                     )
                 }
                 val mixed = folder.resolve("mixed.wav").readBytes()
+                val tight = requireNotNull(DeviceSpeech.transcribe(context, choice, packets(mixed)))
+                val spaced =
+                    requireNotNull(DeviceSpeech.transcribe(context, choice.copy(spaced = true), packets(mixed)))
+                assertFalse(tight, Regex("\\p{IsHan} [A-Za-z]|[A-Za-z] \\p{IsHan}").containsMatchIn(tight))
+                assertFalse(spaced, Regex("\\p{IsHan}[A-Za-z]|[A-Za-z]\\p{IsHan}").containsMatchIn(spaced))
+                assertEquals(canonical(tight), canonical(spaced))
                 val separated = ByteArray(14 * 32_000)
                 phrase.copyInto(separated)
                 mixed.copyInto(separated, destinationOffset = 8 * 32_000, startIndex = 44)

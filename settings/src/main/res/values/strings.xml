@@ -369,7 +369,7 @@
     <string name="layout_error_t9_behavior">This first-key behavior needs a 9-key layout.</string>
     <string name="layout_error_t9_symbols">Quick symbols need a 9-key layout and up to 12 distinct characters, with no spaces.</string>
     <!-- Voice input -->
-    <string name="search_keywords_voice">voice speech dictation microphone speak mic offline recognition voice model insert immediately review first polish</string>
+    <string name="search_keywords_voice">voice speech dictation microphone speak mic offline recognition voice model insert immediately review first post-processing punctuation space</string>
     <string name="voice_title">Voice input</string>
     <string name="voice_switch_title">Use another voice source</string>
     <string name="voice_switch_needs_permission">Grant microphone access first</string>
@@ -514,8 +514,11 @@
     <string name="voice_offline">Offline recognition</string>
     <string name="voice_model_name">Songyan Voice</string>
     <string name="voice_stays_on_device">Offline recognition processes audio on this device.</string>
-    <string name="voice_polish">Polish text</string>
-    <string name="voice_polish_subtitle">Tidy up repeated words and spoken fillers before inserting text.</string>
+    <string name="voice_polish">Post-processing</string>
+    <string name="voice_polish_subtitle">Adds punctuation, formats numbers, and removes repeated words and fillers.</string>
+    <string name="voice_spacing">Space around English</string>
+    <string name="voice_spacing_on">Example: 我很 like 这样的设计。</string>
+    <string name="voice_spacing_off">Example: 我很like这样的设计。</string>
     <string name="voice_download">Download voice model</string>
     <string name="voice_download_subtitle">About 694 MB, from Hugging Face.</string>
     <string name="voice_download_confirm_title">Download the voice model?</string>

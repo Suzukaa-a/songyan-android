@@ -17,6 +17,7 @@ struct Speech {
   sym_aed* model = nullptr;
   sym_recording* recording = nullptr;
   syasr_postproc_t* editor = nullptr;
+  bool spaced = false;
 
   ~Speech() {
     if (editor) syasr_postproc_close(editor);
@@ -36,6 +37,17 @@ struct Speech {
     return sym_recording_open(model, nullptr, &recording) == SYM_OK;
   }
 };
+
+// Drafts and final text share one form, so nothing changes shape on release.
+jbyteArray display(JNIEnv* env, const char* text, size_t length, bool spaced) {
+  // Punctuation can grow from one byte to three, and English can gain two spaces.
+  std::vector<char> shown(length * 3 + 64);
+  const auto bytes = syasr_format_dictation(text, spaced, shown.data(), shown.size());
+  // JNI modified UTF-8 cannot represent four-byte Unicode characters directly.
+  auto out = env->NewByteArray(static_cast<jsize>(bytes));
+  if (out && bytes) env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes), reinterpret_cast<jbyte*>(shown.data()));
+  return out;
+}
 
 // The synchronous decoder polls on this JNI thread. Kotlin owns the job and
 // the native handle never has to outlive a concurrent cancel callback.
@@ -71,7 +83,7 @@ struct Take {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
-    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean review) {
+    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean spaced, jboolean review) {
   const char* path = env->GetStringUTFChars(folder, nullptr);
   if (!path) return 0;
   try {
@@ -80,6 +92,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
     path = nullptr;
     auto speech = std::make_unique<Speech>();
     if (!speech->open(dir, polish)) return 0;
+    speech->spaced = spaced;
     if (review) sym_recording_enable_review(speech->recording);
     return reinterpret_cast<jlong>(speech.release());
   } catch (...) {
@@ -91,6 +104,16 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
 extern "C" JNIEXPORT void JNICALL Java_app_songyan_ime_voice_VoiceNative_close(
     JNIEnv*, jobject, jlong handle) {
   delete reinterpret_cast<Speech*>(handle);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_format(
+    JNIEnv* env, jobject, jbyteArray text, jboolean spaced) try {
+  const auto length = env->GetArrayLength(text);
+  std::string utf8(length, '\0');
+  env->GetByteArrayRegion(text, 0, length, reinterpret_cast<jbyte*>(utf8.data()));
+  return env->ExceptionCheck() ? nullptr : display(env, utf8.c_str(), utf8.size(), spaced);
+} catch (...) {
+  return nullptr;
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_review(
@@ -142,11 +165,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_p
   Take take{speech.model, env, stopped, speech.recording};
   if (!take.bind()) return nullptr;
   std::array<char, 8192> text;
-  const int n = sym_recording_preview(speech.recording, text.data(), text.size());
+  const int n = sym_recording_preview(speech.recording, text.data(), text.size() - 1);
   if (n <= 0) return nullptr;
-  auto result = env->NewByteArray(n);
-  if (result) env->SetByteArrayRegion(result, 0, n, reinterpret_cast<const jbyte*>(text.data()));
-  return result;
+  text[n] = 0;
+  return display(env, text.data(), n, speech.spaced);
 } catch (...) {
   return nullptr;
 }
@@ -160,6 +182,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_f
     std::vector<char> text(65536);
     int n = sym_recording_finish(speech.recording, text.data(), text.size() - 1);
     if (n < 0) return nullptr;
+    text[n] = 0;
     if (speech.editor && n > 0) {
       std::vector<char> edited(text.size() * 2);
       const auto length = syasr_postproc_apply(nullptr, speech.editor, text.data(),
@@ -169,10 +192,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_f
         text.swap(edited);
       }
     }
-    // JNI modified UTF-8 cannot represent four-byte Unicode characters directly.
-    auto out = env->NewByteArray(n);
-    if (out && n) env->SetByteArrayRegion(out, 0, n, reinterpret_cast<jbyte*>(text.data()));
-    return out;
+    return display(env, text.data(), n, speech.spaced);
   } catch (...) {
     return nullptr;
   }

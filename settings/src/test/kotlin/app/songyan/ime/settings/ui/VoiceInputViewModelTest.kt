@@ -196,7 +196,7 @@ class VoiceInputViewModelTest {
             advanceUntilIdle()
             assertTrue(model.uiState.value.deviceEnabled)
             assertEquals("device", preferences.voiceInputScriptId.first())
-            model.selectScript("device:polish")
+            model.selectScript("device:polish:spaced")
             model.setReviewBeforeCommit(true)
             model.setEnabled(false)
             advanceUntilIdle()
@@ -204,7 +204,7 @@ class VoiceInputViewModelTest {
 
             model.enableDevice({ installed }) { error("installed") }
             advanceUntilIdle()
-            assertEquals("device:polish", preferences.voiceInputScriptId.first())
+            assertEquals("device:polish:spaced", preferences.voiceInputScriptId.first())
             assertTrue(model.uiState.value.reviewBeforeCommit)
         }
 

@@ -194,7 +194,14 @@ class VoiceInputController(
                                     }
                                 }
                             }?.trim() ?: return@async null
-                    val draft = if (collect && result.isNotEmpty()) VoiceReview(result, choices) else null
+                    val draft =
+                        if (collect &&
+                            result.isNotEmpty()
+                        ) {
+                            VoiceReview(result, choices, host.spacesEnglish(id))
+                        } else {
+                            null
+                        }
                     Transcript(result, draft)
                 } catch (error: CancellationException) {
                     throw error

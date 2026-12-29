@@ -7,7 +7,11 @@ import java.util.Locale
 internal class VoiceReview(
     text: String,
     choices: List<Choice>,
+    /** Whether English inside Chinese text has a space on each side. */
+    private val spaced: Boolean = false,
 ) {
+    private enum class Script { HAN, LETTER, DIGIT }
+
     data class Choice(
         val start: Int,
         val end: Int,
@@ -117,11 +121,47 @@ internal class VoiceReview(
             buildString {
                 for ((index, word) in draft.withIndex()) {
                     // A single inter-word separator follows its word. Keep indentation, newlines and tabs verbatim.
-                    if (word.leading != " " || !(word.deleted || (index > 0 && isEmpty()))) append(word.leading)
+                    if (word.leading != " " ||
+                        !(word.deleted || (index > 0 && isEmpty()))
+                    ) {
+                        append(separator(index, this))
+                    }
                     append(word.text)
                 }
                 append(trailing)
             }
+
+    /** An edit can put English where Chinese was, or join two words that Chinese kept apart. */
+    private fun separator(
+        index: Int,
+        before: CharSequence,
+    ): String {
+        val word = draft[index]
+        if (index == 0 || (word.leading.isNotEmpty() && word.leading != " ")) return word.leading
+        val left = lastScript(before) ?: return word.leading
+        val right = firstScript(word.text) ?: return word.leading
+        if (left == lastScript(draft[index - 1].original) && right == firstScript(word.original)) return word.leading
+        return when {
+            left != Script.HAN && right != Script.HAN -> " "
+            spaced && (left == Script.LETTER || right == Script.LETTER) -> " "
+            else -> ""
+        }
+    }
+
+    private fun firstScript(text: CharSequence): Script? =
+        if (text.isEmpty()) null else scriptOf(Character.codePointAt(text, 0))
+
+    private fun lastScript(text: CharSequence): Script? =
+        if (text.isEmpty()) null else scriptOf(Character.codePointBefore(text, text.length))
+
+    private fun scriptOf(codePoint: Int): Script? =
+        when {
+            Character.isIdeographic(codePoint) -> Script.HAN
+            codePoint >= 0x80 -> null
+            Character.isLetter(codePoint) -> Script.LETTER
+            Character.isDigit(codePoint) -> Script.DIGIT
+            else -> null
+        }
 
     fun select(index: Int?) {
         clearKeyboardChoices()

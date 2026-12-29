@@ -369,7 +369,7 @@
     <string name="layout_error_t9_behavior">这种首键行为需要九键布局。</string>
     <string name="layout_error_t9_symbols">快捷符号需要九键布局，最多 12 个不重复的字符，不能包含空格。</string>
     <!-- Voice input -->
-    <string name="search_keywords_voice">语音 麦克风 听写 说话 语音输入 离线识别 语音模型 直接上屏 先校对 润色</string>
+    <string name="search_keywords_voice">语音 麦克风 听写 说话 语音输入 离线识别 语音模型 直接上屏 先校对 后处理 标点 空格</string>
     <string name="voice_title">语音输入</string>
     <string name="voice_switch_title">使用其他语音来源</string>
     <string name="voice_switch_needs_permission">先授予麦克风权限才可用</string>
@@ -514,8 +514,11 @@
     <string name="voice_offline">离线识别</string>
     <string name="voice_model_name">松烟语音</string>
     <string name="voice_stays_on_device">离线识别只在设备上处理录音。</string>
-    <string name="voice_polish">自动润色</string>
-    <string name="voice_polish_subtitle">上屏前整理重复用词和语气词。</string>
+    <string name="voice_polish">后处理</string>
+    <string name="voice_polish_subtitle">补上标点，整理数字格式，去掉重复的词和语气词。</string>
+    <string name="voice_spacing">中英文之间加空格</string>
+    <string name="voice_spacing_on">例如：我很 like 这样的设计。</string>
+    <string name="voice_spacing_off">例如：我很like这样的设计。</string>
     <string name="voice_download">下载语音模型</string>
     <string name="voice_download_subtitle">约 694 MB，来自 Hugging Face。</string>
     <string name="voice_download_confirm_title">下载语音模型？</string>

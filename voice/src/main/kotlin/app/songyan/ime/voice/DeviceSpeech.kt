@@ -9,6 +9,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import java.io.File
 import java.io.IOException
 import java.util.function.BooleanSupplier
@@ -63,7 +64,7 @@ object DeviceSpeech {
         folder: File,
         model: VoiceModel,
     ): Boolean {
-        val handle = VoiceNative.open(folder.path, model.hasPolish)
+        val handle = VoiceNative.open(folder.path, model.hasPolish, spaced = false)
         if (handle != 0L) VoiceNative.close(handle)
         return handle != 0L
     }
@@ -93,7 +94,7 @@ object DeviceSpeech {
                     val installed = models.describe(folder)
                     if (choice.polish && !installed.hasPolish) return@withContext null
                     folder to
-                        VoiceNative.open(folder.path, choice.polish, onAlternatives != null)
+                        VoiceNative.open(folder.path, choice.polish, choice.spaced, onAlternatives != null)
                 }
             if (handle == 0L) return@withContext null
             try {
@@ -127,13 +128,55 @@ object DeviceSpeech {
                 val text = result.decodeToString(throwOnInvalidSequence = true).trim()
                 if (onAlternatives != null && text.isNotEmpty()) {
                     // Native ranges must refer to the final visible string, including number formatting.
-                    VoiceNative.review(handle, text.encodeToByteArray())?.let { onAlternatives(it.decodeToString()) }
+                    VoiceNative.review(handle, text.encodeToByteArray())?.let {
+                        onAlternatives(present(it.decodeToString(), text, choice.spaced))
+                    }
                 }
                 text
             } finally {
                 VoiceNative.close(handle)
             }
         }
+
+    /** The recognizer offers words as it heard them. Show each one as it would read in this sentence. */
+    private fun present(
+        alternatives: String,
+        text: String,
+        spaced: Boolean,
+    ): String {
+        val entries = JSONArray(alternatives)
+        for (index in 0 until entries.length()) {
+            val entry = entries.getJSONObject(index)
+            val shown =
+                replacementInSentence(
+                    text,
+                    entry.getInt("start"),
+                    entry.getInt("end"),
+                    entry.getString("replacement"),
+                ) {
+                    VoiceNative.format(it.encodeToByteArray(), spaced)?.decodeToString() ?: it
+                }
+            entry.put("replacement", shown)
+        }
+        return entries.toString()
+    }
+}
+
+internal fun replacementInSentence(
+    text: String,
+    start: Int,
+    end: Int,
+    replacement: String,
+    format: (String) -> String,
+): String {
+    if (replacement.none { it.code < 0x80 } || start !in 0 until end || end > text.length) return replacement
+    val before = text.substring(0, start)
+    val after = text.substring(end)
+    val shown = format(before + replacement + after)
+    if (shown.length <= before.length + after.length || !shown.startsWith(before) || !shown.endsWith(after)) {
+        return replacement
+    }
+    return shown.substring(before.length, shown.length - after.length).trim().ifEmpty { replacement }
 }
 
 internal object VoiceNative {
@@ -144,8 +187,15 @@ internal object VoiceNative {
     external fun open(
         folder: String,
         polish: Boolean,
+        spaced: Boolean,
         review: Boolean = false,
     ): Long
+
+    /** The display form used for drafts and final text, for wording that comes from elsewhere. */
+    external fun format(
+        text: ByteArray,
+        spaced: Boolean,
+    ): ByteArray?
 
     external fun review(
         handle: Long,

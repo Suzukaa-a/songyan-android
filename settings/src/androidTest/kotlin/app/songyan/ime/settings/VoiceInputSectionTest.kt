@@ -199,8 +199,9 @@ class VoiceInputSectionTest {
                 ),
             )
         compose.onNodeWithText(string(R.string.voice_polish)).performScrollTo().performClick()
-        compose.onNodeWithText(string(R.string.voice_offline)).performClick()
-        assertEquals(listOf("select:device:polish", "device:false"), calls)
+        compose.onNodeWithText(string(R.string.voice_spacing)).performScrollTo().performClick()
+        compose.onNodeWithText(string(R.string.voice_offline)).performScrollTo().performClick()
+        assertEquals(listOf("select:device:polish", "select:device:spaced", "device:false"), calls)
     }
 
     @Test

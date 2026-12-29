@@ -199,7 +199,8 @@ class VoiceInputViewModel(
         val enabled = preferences.voiceInputEnabled.first()
         val previous = VoiceChoice.fromId(id)
         if (use || id == null || previous != null) {
-            val choice = VoiceChoice(polish = model.hasPolish && previous?.polish == true)
+            val choice =
+                VoiceChoice(polish = model.hasPolish && previous?.polish == true, spaced = previous?.spaced == true)
             if (previous != choice) preferences.setVoiceInputScriptId(choice.id)
             if (use && !enabled) preferences.setVoiceInputEnabled(true)
         }

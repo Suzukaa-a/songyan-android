@@ -49,6 +49,8 @@ class VoiceInputHostImpl(
 
     override fun isOnDevice(id: String): Boolean = VoiceChoice.fromId(id) != null
 
+    override fun spacesEnglish(id: String): Boolean = VoiceChoice.fromId(id)?.spaced == true
+
     override suspend fun transcribeOnDevice(
         id: String,
         audio: Flow<ByteArray>,

@@ -27,6 +27,8 @@ import app.songyan.ime.settings.state.InMemorySettingsAppStateSource
 import app.songyan.ime.settings.state.InMemorySettingsPreferences
 import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.SettingsAppState
+import app.songyan.ime.settings.state.StoredSourceInfo
+import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.UnavailableDictionaryImportGateway
 import app.songyan.ime.settings.state.UnavailableEngineFeaturesGateway
@@ -254,18 +256,29 @@ class SettingsNavHostTest {
     }
 
     @Test
-    fun aDownloadStillShowsItsProgressAfterLeavingTheFeaturesPageAndComingBack() {
+    fun aDownloadStillShowsItsProgressAfterLeavingTheModelsPageAndComingBack() {
         val gateway = SlowDownloadGateway()
         EngineFeaturesHolder.install(gateway)
         try {
             runBlocking { preferences.setOnboardingShown() }
+            val methods = listOf(InstalledScheme("quanpin", "全拼"))
             show(
                 ImeStatus(enabled = true, selected = true),
                 appState =
                     SettingsAppState(
                         engine = EngineStatus.Ready,
-                        schemes = listOf(InstalledScheme("quanpin", "全拼")),
+                        schemes = methods,
                         inUseSchemeId = "quanpin",
+                        sources =
+                            listOf(
+                                StoredSourceInfo(
+                                    "package",
+                                    "Package",
+                                    StoredSourceKind.SCHEME,
+                                    inUse = true,
+                                    schemes = methods,
+                                ),
+                            ),
                     ),
             )
             val feature = str(R.string.features_grammar_title)

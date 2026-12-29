@@ -23,7 +23,6 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import androidx.annotation.RequiresApi
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import app.songyan.ime.addons.AddonEditorAccess
@@ -939,31 +938,18 @@ class SongyanInputMethodService : InputMethodService() {
         backend?.let { pad.bind(it, keepComposition = editor.composing) }
         pad.configure(policy)
         pad.setBarOnly(!softKeys)
-        if (Build.VERSION.SDK_INT >= 30) {
-            window?.window?.setDecorFitsSystemWindows(false)
-        }
+        window?.window?.setDecorFitsSystemWindows(false)
         applyWindowAppearance()
         container.setOnApplyWindowInsetsListener { view, insets ->
-            val bottomPx =
-                if (Build.VERSION.SDK_INT >= 30) {
-                    // The cutout side is padded too, and the container's own background paints under it.
-                    val bars =
-                        insets.getInsets(
-                            WindowInsets.Type.navigationBars() or
-                                WindowInsets.Type.captionBar() or
-                                WindowInsets.Type.displayCutout(),
-                        )
-                    view.setPadding(bars.left, 0, bars.right, bars.bottom)
-                    bars.bottom
-                } else {
-                    view.setPadding(
-                        insets.systemWindowInsetLeft,
-                        0,
-                        insets.systemWindowInsetRight,
-                        insets.systemWindowInsetBottom,
-                    )
-                    insets.systemWindowInsetBottom
-                }
+            // The cutout side is padded too, and the container's own background paints under it.
+            val bars =
+                insets.getInsets(
+                    WindowInsets.Type.navigationBars() or
+                        WindowInsets.Type.captionBar() or
+                        WindowInsets.Type.displayCutout(),
+                )
+            view.setPadding(bars.left, 0, bars.right, bars.bottom)
+            val bottomPx = bars.bottom
             val bottomDp = bottomPx / resources.displayMetrics.density
             val prevBottomDp = KeyboardGeometry.systemBottomInsetDp
             if (kotlin.math.abs(prevBottomDp - bottomDp) >= 0.5f) {
@@ -1081,14 +1067,12 @@ class SongyanInputMethodService : InputMethodService() {
             // A gradient or picture runs on under the navigation bar, which the container paints too.
             navigationBarColor = if (palette.surface == 0) Color.TRANSPARENT else palette.background
             isNavigationBarContrastEnforced = palette.surface != 0
-            if (Build.VERSION.SDK_INT >= 30) {
-                insetsController?.setSystemBarsAppearance(
-                    // The bar sits on the keyboard's own surface (or its picture): its icons follow that,
-                    // not the system theme.
-                    if (light) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                )
-            }
+            insetsController?.setSystemBarsAppearance(
+                // The bar sits on the keyboard's own surface (or its picture): its icons follow that,
+                // not the system theme.
+                if (light) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
         }
     }
 
@@ -1400,7 +1384,6 @@ class SongyanInputMethodService : InputMethodService() {
     }
 
     /** Inline autofill (Android 11+): the system's password and one-time-code suggestions in the bar. */
-    @RequiresApi(Build.VERSION_CODES.R)
     override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
         val palette = KeyboardPalette.from(this)
         val width = resources.displayMetrics.widthPixels
@@ -1410,7 +1393,6 @@ class SongyanInputMethodService : InputMethodService() {
         return InlineAutofill.buildRequest(this, palette, width, heightDp)
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
     override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
         val strip = controller?.inlineSuggestions ?: return false
         return InlineAutofill.show(this, strip, response, ContextCompat.getMainExecutor(this))

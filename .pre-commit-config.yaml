@@ -1,0 +1,70 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: >-
+          (?x)^(
+            native/|
+            core/rime/src/main/assets/rime/opencc/|
+            settings/src/main/assets/legal/licenses/|
+            ime/src/main/assets/emoji/emoji-data\.tsv$|
+            core/content/src/test/kotlin/app/songyan/ime/content/EmojiCatalogTest\.kt$
+          )
+      - id: end-of-file-fixer
+        exclude: >-
+          (?x)^(
+            native/|
+            core/rime/src/main/assets/rime/opencc/|
+            settings/src/main/assets/legal/licenses/|
+            app/src/main/assets/rime/starter/.*\.txt$|
+            app/src/release/generated/baselineProfiles/|
+            app/src/androidTest/assets/learning/|
+            app/src/test/resources/d57-snapshot/|
+            core/.*/src/test/resources/ios-interop/|
+            core/packages/src/test/resources/package-fixtures/|
+            script/src/androidTest/assets/script-execution/cases/|
+            scripts/zh-Hant-overrides\.json$
+          )
+      - id: check-merge-conflict
+      - id: check-yaml
+        exclude: \.dict\.yaml$
+      - id: check-json
+
+  - repo: local
+    hooks:
+      - id: ktlint-check
+        name: ktlintCheck (Gradle)
+        entry: ./gradlew --console=plain ktlintCheck
+        language: system
+        pass_filenames: false
+        files: \.(kt|kts)$
+      - id: check-dependency-boundaries
+        name: checkDependencyBoundaries (Gradle)
+        entry: ./gradlew --console=plain checkDependencyBoundaries --no-configuration-cache
+        language: system
+        pass_filenames: false
+        files: (\.(kt|kts)$|gradle/libs\.versions\.toml$)
+      - id: python-syntax
+        name: Python syntax check (py_compile)
+        entry: |
+          python3 -c '
+          import pathlib, py_compile, sys, tempfile
+          with tempfile.TemporaryDirectory() as tmp:
+              for idx, arg in enumerate(sys.argv[1:]):
+                  py_compile.compile(arg, cfile=str(pathlib.Path(tmp) / f"{idx}.pyc"), doraise=True)
+          '
+        language: system
+        types: [python]
+      - id: script-helper-tests
+        name: Python script helper tests
+        entry: env PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v
+        language: system
+        pass_filenames: false
+        files: ^scripts/
+      - id: shell-syntax
+        name: Shell syntax check (bash -n)
+        entry: bash -n
+        language: system
+        files: \.sh$
+        exclude: ^native/

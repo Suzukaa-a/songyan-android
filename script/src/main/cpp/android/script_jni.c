@@ -842,4 +842,3 @@ Java_app_songyan_ime_script_ScriptNative_runCli(JNIEnv *env, jclass type,
     return result;
 }
 #endif /* SONGYAN_SCRIPT_CLI */
-

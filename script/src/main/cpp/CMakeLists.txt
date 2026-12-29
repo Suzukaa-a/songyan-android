@@ -207,4 +207,3 @@ set_target_properties(songyan-script PROPERTIES
 # same way, so every ABI's libraries load on 16 KB devices.
 target_link_options(songyan-script PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/android/exports.map
   -Wl,-z,max-page-size=16384)
-

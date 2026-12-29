@@ -69,7 +69,7 @@ class VoiceInputHostImpl(
 
     override fun hasMicrophonePermission(): Boolean = MicrophonePermission.isGranted(context)
 
-    override suspend fun requestMicrophonePermission(): VoicePermissionResult {
+    override suspend fun requestMicrophonePermission(): VoicePermissionResult? {
         if (MicrophonePermission.isGranted(context)) return VoicePermissionResult.GRANTED
         // The previous answer must not be taken for this request; the activity publishes the new one.
         MicrophonePermission.forgetPreviousOutcome()
@@ -77,7 +77,8 @@ class VoiceInputHostImpl(
         return when (MicrophonePermission.awaitOutcome(permissionTimeoutMs)) {
             MicrophonePermission.Outcome.GRANTED -> VoicePermissionResult.GRANTED
             MicrophonePermission.Outcome.BLOCKED -> VoicePermissionResult.BLOCKED
-            MicrophonePermission.Outcome.DENIED, null -> VoicePermissionResult.DENIED
+            MicrophonePermission.Outcome.DENIED -> VoicePermissionResult.DENIED
+            null -> null
         }
     }
 

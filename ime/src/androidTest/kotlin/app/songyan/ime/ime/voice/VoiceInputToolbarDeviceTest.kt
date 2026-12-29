@@ -515,8 +515,12 @@ class VoiceInputToolbarDeviceTest {
         val keyboard = offlineToolbar(grantedHost, target)
         val press = Press(keyboard.toolbar)
         kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(3_000) { requested.await() } }
-        // Simulate Android hiding the IME when the system permission dialog takes focus.
-        instrumentation.runOnMainSync { keyboard.onWindowHidden() }
+        // Android hides the window for the request, shows it for a moment, then hides it for the dialog.
+        instrumentation.runOnMainSync {
+            keyboard.onWindowHidden()
+            keyboard.onWindowShown()
+            keyboard.onWindowHidden()
+        }
         press.release()
         gate.complete(Unit)
         Thread.sleep(100)
@@ -556,7 +560,7 @@ class VoiceInputToolbarDeviceTest {
     }
 
     @Test
-    fun unansweredPermissionRequestEndsWhenKeyboardReturnsSoNextHoldWorks() {
+    fun theNextHoldReplacesAnUnansweredPermissionRequest() {
         val target = field("你好")
         val firstRequested = kotlinx.coroutines.CompletableDeferred<Unit>()
         val firstCancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -586,10 +590,10 @@ class VoiceInputToolbarDeviceTest {
         firstPress.release()
         // Keyboard appears again in another app before any timeout fires.
         instrumentation.runOnMainSync { keyboard.onWindowShown() }
-        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(3_000) { firstCancelled.await() } }
         assertTrue("returning without an answer must not show a stale permission error", messages.isEmpty())
 
         val secondPress = Press(keyboard.toolbar)
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(3_000) { firstCancelled.await() } }
         awaitMessage(context.getString(R.string.ime_voice_tap_hint))
         secondPress.release()
         assertEquals(2, host.waits)

@@ -365,13 +365,12 @@ class VoiceInputController(
         onChanged()
     }
 
-    /** The keyboard window returned: end any unanswered permission request, or deliver a queued answer. */
+    /**
+     * The keyboard window returned: deliver a queued answer. An open request stays open, because the
+     * window also returns for a moment while the system dialog is still coming up.
+     */
     fun onWindowShown() {
         windowHidden = false
-        if (permissionRequest?.isActive == true) {
-            permissionRequest?.cancel()
-            permissionRequest = null
-        }
         val result = pendingPermissionResult ?: return
         pendingPermissionResult = null
         // Do not surprise-start a script recording after the keyboard was dismissed and reopened.
@@ -476,17 +475,19 @@ class VoiceInputController(
      * Asks the host for the microphone and delivers the answer even if the permission dialog
      * temporarily hid the keyboard. The host owns the wait (it bounds it, so a system that silently
      * refuses the activity cannot leave this stuck); the outer timeout is only a belt for a host
-     * that never answers.
+     * that never answers. A press while a request is still open means its dialog was left unanswered,
+     * so the new request replaces it.
      */
     private fun requestPermissionThenStart() {
-        if (permissionRequest?.isActive == true) return
+        permissionRequest?.cancel()
         pendingPermissionResult = null
         permissionRequest =
             scope.launch {
                 val result =
                     try {
+                        // Without an answer there is nothing to say, least of all this much later.
                         withTimeoutOrNull(PERMISSION_WAIT_MS) { host.requestMicrophonePermission() }
-                            ?: VoicePermissionResult.DENIED
+                            ?: return@launch
                     } catch (error: Throwable) {
                         if (error is CancellationException) throw error
                         VoicePermissionResult.DENIED

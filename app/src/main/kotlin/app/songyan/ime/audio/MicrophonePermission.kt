@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,9 @@ object MicrophonePermission {
         BLOCKED,
     }
 
+    private const val PREFERENCES = "microphone_permission"
+    private const val KEY_REFUSED = "refused"
+
     private val latest = MutableStateFlow<Outcome?>(null)
 
     /** The answer to the last request in this process; null until the first request finished. */
@@ -58,28 +62,42 @@ object MicrophonePermission {
     /**
      * The intent that starts [MicrophonePermissionActivity]. NEW_TASK because the input method is a
      * service; the translucent activity still shows above the keyboard's task and finishes at once.
+     * CLEAR_TASK because leaving with Home ends the activity but not the system dialog above it: brought
+     * back, that dialog would have nobody to give its answer to.
      */
     fun requestIntent(context: Context): Intent =
         Intent(context, MicrophonePermissionActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
     /**
-     * Classifies a permission callback result. [Outcome.BLOCKED] requires an explicit denial
-     * (`granted == false`), rationale false both before and after, and that the activity never
-     * lost window focus to a system dialog — so backing out of the first dialog or receiving an
-     * empty result stays [Outcome.DENIED].
+     * Android never says that it answered without a dialog, and backing out of the first dialog gives the
+     * same result: refused, with no rationale before or after. Window focus does not tell them apart
+     * either, because the system's activity takes it even when it shows nothing. So the first such
+     * answer counts as a plain refusal and only a repeated one, [refusedBefore], as [Outcome.BLOCKED].
+     * A missing answer ([granted] is null) is an interrupted request.
      */
     internal fun classifyOutcome(
         granted: Boolean?,
         rationaleBefore: Boolean,
         rationaleAfter: Boolean,
-        lostWindowFocus: Boolean,
+        refusedBefore: Boolean,
     ): Outcome =
         when {
             granted == true -> Outcome.GRANTED
-            granted == false && !rationaleBefore && !rationaleAfter && !lostWindowFocus -> Outcome.BLOCKED
+            granted == false && !rationaleBefore && !rationaleAfter && refusedBefore -> Outcome.BLOCKED
             else -> Outcome.DENIED
         }
+
+    /** Remembers whether the last answer was a refusal and returns what was remembered. Reads the disk. */
+    internal fun recordAnswer(
+        context: Context,
+        granted: Boolean?,
+    ): Boolean {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val before = preferences.getBoolean(KEY_REFUSED, false)
+        if (granted != null) preferences.edit { putBoolean(KEY_REFUSED, !granted) }
+        return before
+    }
 
     internal fun publish(outcome: Outcome) {
         latest.value = outcome

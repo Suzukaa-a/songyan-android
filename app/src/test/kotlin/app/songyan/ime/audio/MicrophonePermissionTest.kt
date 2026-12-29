@@ -40,65 +40,19 @@ class MicrophonePermissionTest {
         }
 
     @Test
-    fun classifyOutcomeDistinguishesAllowRefuseBackOutEmptyAndBlocked() {
-        assertEquals(
-            MicrophonePermission.Outcome.GRANTED,
-            MicrophonePermission.classifyOutcome(
-                granted = true,
-                rationaleBefore = false,
-                rationaleAfter = false,
-                lostWindowFocus = false,
-            ),
-        )
-        // Interrupted or empty permission result (e.g., configuration change) must never be BLOCKED.
-        assertEquals(
-            MicrophonePermission.Outcome.DENIED,
-            MicrophonePermission.classifyOutcome(
-                granted = null,
-                rationaleBefore = false,
-                rationaleAfter = false,
-                lostWindowFocus = false,
-            ),
-        )
-        // First refusal sets rationale = true.
-        assertEquals(
-            MicrophonePermission.Outcome.DENIED,
-            MicrophonePermission.classifyOutcome(
-                granted = false,
-                rationaleBefore = false,
-                rationaleAfter = true,
-                lostWindowFocus = true,
-            ),
-        )
-        // Second refusal had rationaleBefore = true, so a dialog was shown.
-        assertEquals(
-            MicrophonePermission.Outcome.DENIED,
-            MicrophonePermission.classifyOutcome(
-                granted = false,
-                rationaleBefore = true,
-                rationaleAfter = false,
-                lostWindowFocus = true,
-            ),
-        )
-        // Backing out of the first dialog keeps rationale false before and after, but the dialog took focus.
-        assertEquals(
-            MicrophonePermission.Outcome.DENIED,
-            MicrophonePermission.classifyOutcome(
-                granted = false,
-                rationaleBefore = false,
-                rationaleAfter = false,
-                lostWindowFocus = true,
-            ),
-        )
-        // Permanently refused returns without showing a dialog, so the activity never lost window focus.
-        assertEquals(
-            MicrophonePermission.Outcome.BLOCKED,
-            MicrophonePermission.classifyOutcome(
-                granted = false,
-                rationaleBefore = false,
-                rationaleAfter = false,
-                lostWindowFocus = false,
-            ),
-        )
+    fun onlyARepeatedRefusalWithoutRationaleIsBlocked() {
+        fun outcome(
+            granted: Boolean?,
+            before: Boolean = false,
+            after: Boolean = false,
+            refusedBefore: Boolean = true,
+        ) = MicrophonePermission.classifyOutcome(granted, before, after, refusedBefore)
+
+        assertEquals(MicrophonePermission.Outcome.GRANTED, outcome(granted = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = null))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, after = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, before = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, refusedBefore = false))
+        assertEquals(MicrophonePermission.Outcome.BLOCKED, outcome(granted = false))
     }
 }

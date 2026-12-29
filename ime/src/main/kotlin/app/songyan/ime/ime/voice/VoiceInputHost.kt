@@ -115,9 +115,10 @@ interface VoiceInputHost {
     /**
      * Shows the system request and waits for its answer. [VoicePermissionResult.BLOCKED] means
      * Android denied the request without showing a dialog (permanently denied), in which case
-     * the permission activity opens voice input settings directly.
+     * the permission activity opens voice input settings directly. Null means no answer came in
+     * reasonable time: the user left the dialog, or the system did not show it.
      */
-    suspend fun requestMicrophonePermission(): VoicePermissionResult = VoicePermissionResult.DENIED
+    suspend fun requestMicrophonePermission(): VoicePermissionResult? = null
 
     /** A supplied sink receives owned PCM16 packets from the recorder thread. */
     suspend fun startRecording(onPcm: ((ByteArray) -> Unit)? = null): VoiceInputProblem?

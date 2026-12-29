@@ -151,7 +151,7 @@ class BuiltinLayoutsTest {
     fun merged18UsesTheDocumentedRowUnits() {
         val weights =
             BuiltinLayouts.merged18.rows.dropLast(1).map { row ->
-                MergedKeypadGeometry.units(row.keys.map { it.widthWeight })
+                row.keys.sumOf { it.widthWeight }
             }
         assertEquals(10.3, weights[0], 0.0001)
         assertEquals(9.0, weights[1], 0.0001)
@@ -159,7 +159,7 @@ class BuiltinLayoutsTest {
         assertEquals(
             listOf(10.0, 9.0, 7.0),
             BuiltinLayouts.qwerty26.rows.take(3).map { row ->
-                MergedKeypadGeometry.units(row.keys.map { it.widthWeight })
+                row.keys.sumOf { it.widthWeight }
             },
         )
         // Each 18-key row is a single letter or a two-letter pair, and singles are narrower.

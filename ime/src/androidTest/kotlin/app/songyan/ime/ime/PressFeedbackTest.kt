@@ -187,26 +187,30 @@ class PressFeedbackTest {
     fun candidateLongPressUsesHoldFeedback() {
         var holds = 0
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val bar = CandidateBarView(context)
-            bar.onHoldFeedback = { holds++ }
-            bar.sized(1080, 150)
-            bar.update(
-                EngineSnapshot(
-                    schemaID = "s",
-                    rawInput = "ni",
-                    isComposing = true,
-                    candidates = List(3) { Candidate(it, "你好$it") },
-                    pageSize = 5,
-                    isLastPage = true,
-                ),
-            )
-            bar.sized(1080, 150)
-            // Touch long-press path.
-            bar.sendTouch(MotionEvent.ACTION_DOWN, 60f, 75f)
-            bar.longPress.run()
-            bar.sendTouch(MotionEvent.ACTION_UP, 60f, 75f)
-            // Accessibility long-click path.
-            assertTrue(bar.accessibilityNodeProvider.performAction(0, AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+            fun bar() =
+                CandidateBarView(context).apply {
+                    onHoldFeedback = { holds++ }
+                    sized(1080, 150)
+                    update(
+                        EngineSnapshot(
+                            schemaID = "s",
+                            rawInput = "ni",
+                            isComposing = true,
+                            candidates = List(3) { Candidate(it, "你好$it") },
+                            pageSize = 5,
+                            isLastPage = true,
+                        ),
+                    )
+                    sized(1080, 150)
+                }
+            bar().apply {
+                sendTouch(MotionEvent.ACTION_DOWN, 60f, 75f)
+                longPress.run()
+                sendTouch(MotionEvent.ACTION_UP, 60f, 75f)
+            }
+            assertEquals(1, holds)
+            // A bar of its own: the popup the touch opened has taken over the first one's items.
+            assertTrue(bar().accessibilityNodeProvider.performAction(0, AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
         }
         assertEquals(2, holds)
     }

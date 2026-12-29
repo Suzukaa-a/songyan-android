@@ -1,6 +1,5 @@
 <resources>
     <string name="rime_config_section">Rime 設定</string>
-    <string name="rime_config_entry_title">高度な Rime 設定</string>
     <string name="rime_config_entry_subtitle">.custom.yaml ファイルと Lua スクリプトを編集</string>
     <string name="rime_config_body">パソコンの Rime と同じように、xxx.custom.yaml などのファイルで入力パックを変更できます。ファイルは「ファイル」アプリの「松煙 Rime 設定」にあり、「変更を適用」をタップすると反映されます。</string>
     <string name="rime_config_open">「ファイル」アプリで開く</string>

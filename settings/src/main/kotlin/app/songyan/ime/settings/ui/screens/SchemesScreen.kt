@@ -232,7 +232,7 @@ fun SchemesScreen(
                 if (rimeConfigAvailable) {
                     item(key = "advanced_rime_config_link") {
                         SettingsRow(
-                            title = stringResource(R.string.rime_config_entry_title),
+                            title = stringResource(R.string.rime_config_section),
                             subtitle = stringResource(R.string.rime_config_entry_subtitle),
                             onClick = onOpenRimeConfig,
                         )

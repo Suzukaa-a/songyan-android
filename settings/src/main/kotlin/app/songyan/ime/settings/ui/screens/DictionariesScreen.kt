@@ -444,7 +444,7 @@ internal fun DictionariesScreenContent(
 
     choosingFor?.let { action ->
         DictionaryTargetDialog(
-            builtinName = builtinName ?: stringResource(R.string.schemes_dictionary_target_builtin),
+            builtinName = builtinName,
             targets = targets,
             onChoose = { target ->
                 choosingFor = null
@@ -460,23 +460,30 @@ internal fun DictionariesScreenContent(
     }
 }
 
-/** Which input scheme an imported dictionary is for: the built-in input methods or one package. */
+/** The package in use is the likely answer; null stands for the built-in scheme. */
+internal fun defaultDictionaryTarget(
+    targets: List<StoredSourceInfo>,
+    hasBuiltin: Boolean,
+): String? = targets.firstOrNull { it.inUse }?.id ?: if (hasBuiltin) null else targets.firstOrNull()?.id
+
+/** Which input scheme an imported dictionary is for: the built-in one, when listed, or one package. */
 @Composable
 private fun DictionaryTargetDialog(
-    builtinName: String,
+    builtinName: String?,
     targets: List<StoredSourceInfo>,
     onChoose: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // The source in use is the likely answer, so it starts selected.
-    var selected by rememberSaveable { mutableStateOf(targets.firstOrNull { it.inUse }?.id) }
+    var selected by rememberSaveable { mutableStateOf(defaultDictionaryTarget(targets, builtinName != null)) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.schemes_dictionary_target_title)) },
         text = {
             LazyColumn {
-                item(key = "builtin") {
-                    RadioRow(title = builtinName, selected = selected == null, onClick = { selected = null })
+                if (builtinName != null) {
+                    item(key = "builtin") {
+                        RadioRow(title = builtinName, selected = selected == null, onClick = { selected = null })
+                    }
                 }
                 items(targets.size, key = { targets[it].id }) { index ->
                     val target = targets[index]

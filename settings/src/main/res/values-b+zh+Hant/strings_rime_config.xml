@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="rime_config_section">Rime 配置</string>
-    <string name="rime_config_entry_title">高階 Rime 配置</string>
     <string name="rime_config_entry_subtitle">編輯 .custom.yaml 檔案與 Lua 指令碼</string>
     <string name="rime_config_body">用 xxx.custom.yaml 等檔案修改輸入方案，和電腦上的 Rime 一樣。檔案在「檔案」應用的「松煙 Rime 配置」裡，改完點「應用更改」才會生效。</string>
     <string name="rime_config_open">在「檔案」應用裡開啟</string>

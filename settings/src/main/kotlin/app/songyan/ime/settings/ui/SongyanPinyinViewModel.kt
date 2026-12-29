@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.songyan.ime.packages.EngineFeatureReport.Availability
+import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelRuntimeReceipt
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -48,8 +50,34 @@ data class SongyanPinyinUiState(
     val typoCorrection: Availability = Availability.UNSUPPORTED,
     val typoCorrectionOn: Boolean = false,
     val cantoneseLexiconSupported: Boolean = false,
+    val runtimeReceipt: ModelRuntimeReceipt? = null,
 ) {
     val activeTier: PerformanceTier get() = saved.performanceTier
+
+    /**
+     * Non-null when the user configured a non-OFF performance tier and the latest IME runtime
+     * receipt for a `songyan-pinyin` schema reports a model or grammar load failure.
+     */
+    val degradedLoadStatus: ModelLoadStatus?
+        get() {
+            if (activeTier == PerformanceTier.OFF) return null
+            val receipt = runtimeReceipt ?: return null
+            val failure = receipt.primaryFailureStatus ?: return null
+            if (receipt.schemaId.isNotEmpty() && receipt.schemaId !in SongyanPinyinScheme.ALL_SCHEMA_IDS) {
+                return null
+            }
+            return failure
+        }
+
+    /** The next lighter performance tier for out-of-memory recovery, or null when already OFF. */
+    val lighterTier: PerformanceTier?
+        get() =
+            when (activeTier) {
+                PerformanceTier.AGGRESSIVE -> PerformanceTier.BALANCE
+                PerformanceTier.BALANCE -> PerformanceTier.LIGHT
+                PerformanceTier.LIGHT -> PerformanceTier.OFF
+                PerformanceTier.OFF -> null
+            }
 
     val hasUnsavedChanges: Boolean
         get() = draft.normalized() != saved.normalized()
@@ -116,6 +144,7 @@ class SongyanPinyinViewModel(
                         typoCorrection = featureSnapshot?.typoCorrection ?: Availability.UNSUPPORTED,
                         typoCorrectionOn = featureSnapshot?.typoCorrectionOn == true,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
+                        runtimeReceipt = snapshot.runtimeReceipt,
                     )
             }
         }
@@ -147,6 +176,7 @@ class SongyanPinyinViewModel(
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         upgradePending = snapshot.upgradePending,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
+                        runtimeReceipt = snapshot.runtimeReceipt,
                     )
                 }
             }
@@ -188,6 +218,7 @@ class SongyanPinyinViewModel(
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
                             upgradePending = refreshed?.upgradePending ?: false,
+                            runtimeReceipt = refreshed?.runtimeReceipt,
                             savedNotice = true,
                         )
                     }
@@ -343,6 +374,106 @@ class SongyanPinyinViewModel(
         gateway.cancelDownload()
     }
 
+    /** Re-downloads all model files for the currently active tier to recover from missing/corrupt files. */
+    fun reDownloadCurrentTier() {
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        val tier = state.activeTier
+        if (tier == PerformanceTier.OFF) return
+        repairPerformanceTier(tier, forceRedownload = true)
+    }
+
+    /** Retries loading the currently active tier without re-downloading (for transient I/O or mmap errors). */
+    fun retryCurrentTier() {
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        val tier = state.activeTier
+        if (tier == PerformanceTier.OFF) return
+        repairPerformanceTier(tier, forceRedownload = false)
+    }
+
+    /** Switches to the next lighter performance tier to recover from out-of-memory load failures. */
+    fun switchToLighterTier() {
+        val lighter = mutable.value.lighterTier ?: return
+        selectPerformanceTier(lighter)
+    }
+
+    private fun repairPerformanceTier(
+        tier: PerformanceTier,
+        forceRedownload: Boolean,
+    ) {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        lastRetryTier = null
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = forceRedownload,
+                transfer = if (forceRedownload) TransferProgress(0L, null) else null,
+                pendingTierDownload = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result =
+                gateway.repairPerformanceTier(sourceId, tier, forceRedownload = forceRedownload) { progress ->
+                    mutable.update { current ->
+                        if (current.saving) current.copy(transfer = progress) else current
+                    }
+                }
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            when (result) {
+                FeatureChangeResult.Success -> {
+                    val persisted =
+                        refreshed?.settings?.normalized()
+                            ?: state.saved.copy(performanceTier = tier).normalized()
+                    mutable.update { current ->
+                        current.copy(
+                            saving = false,
+                            cancellable = false,
+                            transfer = null,
+                            saved = persisted,
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            userOwned = refreshed?.userOwned ?: current.userOwned,
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            runtimeReceipt = refreshed?.runtimeReceipt,
+                            savedNotice = true,
+                        )
+                    }
+                }
+                is FeatureChangeResult.Failure -> {
+                    if (result.retryable) lastRetryTier = tier
+                    mutable.update { current ->
+                        val persisted = refreshed?.settings?.normalized() ?: current.saved
+                        current.copy(
+                            saving = false,
+                            cancellable = false,
+                            transfer = null,
+                            saved = persisted,
+                            draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                            installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                            installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                            downloadedManagedBytes =
+                                refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                            upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            runtimeReceipt = refreshed?.runtimeReceipt ?: current.runtimeReceipt,
+                            failure = result.message,
+                            failureRetryable = result.retryable,
+                            savedNotice = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     /** Toggles language-model next-word prediction immediately when a model tier is active. */
     fun setNeuralPrediction(enabled: Boolean) {
         val sourceId = currentSourceId ?: return
@@ -445,6 +576,7 @@ class SongyanPinyinViewModel(
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            runtimeReceipt = refreshed?.runtimeReceipt,
                             savedNotice = true,
                         )
                     }
@@ -464,6 +596,7 @@ class SongyanPinyinViewModel(
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            runtimeReceipt = refreshed?.runtimeReceipt ?: current.runtimeReceipt,
                             failure = result.message,
                             failureRetryable = result.retryable,
                             savedNotice = false,

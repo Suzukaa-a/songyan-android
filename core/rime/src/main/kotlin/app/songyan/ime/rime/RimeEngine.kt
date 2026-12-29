@@ -940,9 +940,12 @@ class RimeEngine private constructor(
 
     // ---- SongyanLM (.sylm) neural rerank & post-commit prediction ----------
 
-    suspend fun loadNeuralModel(path: File): Boolean =
+    suspend fun loadNeuralModel(path: File): Boolean = loadNeuralModelWithStatus(path) == 0
+
+    suspend fun loadNeuralModelWithStatus(path: File): Int =
         dispatcher.onEngine {
-            RimeNative.nativeLmLoadModel(path.absolutePath)
+            val loaded = RimeNative.nativeLmLoadModel(path.absolutePath)
+            if (loaded) 0 else RimeNative.nativeLmLastModelStatus()
         }
 
     suspend fun unloadNeuralModel() {
@@ -951,9 +954,12 @@ class RimeEngine private constructor(
         }
     }
 
-    suspend fun loadSongyanGrammar(path: File): Boolean =
+    suspend fun loadSongyanGrammar(path: File): Boolean = loadSongyanGrammarWithStatus(path) == 0
+
+    suspend fun loadSongyanGrammarWithStatus(path: File): Int =
         dispatcher.onEngine {
-            RimeNative.nativeLmLoadGrammar(path.absolutePath)
+            val loaded = RimeNative.nativeLmLoadGrammar(path.absolutePath)
+            if (loaded) 0 else RimeNative.nativeLmLastGrammarStatus()
         }
 
     suspend fun unloadSongyanGrammar() {

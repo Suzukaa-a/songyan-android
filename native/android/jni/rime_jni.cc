@@ -936,6 +936,16 @@ ENTRY jboolean JNI_FN(nativeLmIsLoaded)(JNIEnv*, jclass) {
   SONGYAN_JNI_CATCH(JNI_FALSE)
 }
 
+ENTRY jint JNI_FN(nativeLmLastModelStatus)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  return static_cast<jint>(rb_lm_last_model_status());
+#else
+  return static_cast<jint>(RB_LM_LOAD_NOT_CONFIGURED);
+#endif
+  SONGYAN_JNI_CATCH(static_cast<jint>(RB_LM_LOAD_IO_OR_MMAP_FAILED))
+}
+
 ENTRY void JNI_FN(nativeLmSetEnabled)(JNIEnv*, jclass, jboolean enabled) {
   SONGYAN_JNI_TRY
 #ifdef RB_WITH_SONGYAN_LM
@@ -1023,6 +1033,16 @@ ENTRY void JNI_FN(nativeLmUnloadGrammar)(JNIEnv*, jclass) {
   sylm_rime_unload_grammar();
 #endif
   SONGYAN_JNI_CATCH_VOID()
+}
+
+ENTRY jint JNI_FN(nativeLmLastGrammarStatus)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_LM
+  return static_cast<jint>(rb_lm_last_grammar_status());
+#else
+  return static_cast<jint>(RB_LM_LOAD_NOT_CONFIGURED);
+#endif
+  SONGYAN_JNI_CATCH(static_cast<jint>(RB_LM_LOAD_IO_OR_MMAP_FAILED))
 }
 
 // ---- SongyanIME (native C++20 two-stage decoder middleware) ----------------

@@ -470,6 +470,14 @@
     <string name="songyan_pinyin_clear_models_dialog_title">ダウンロード済みモデルを削除しますか？</string>
     <string name="songyan_pinyin_clear_models_dialog_body">自動でダウンロードしたモデルを削除して約 %1$s の容量を空け、パフォーマンス段階をオフにします。手動で読み込んだモデルは残ります。</string>
     <string name="songyan_pinyin_clear_models_confirm">削除</string>
+    <string name="songyan_pinyin_model_degraded_title">言語モデルが有効になっていません</string>
+    <string name="songyan_pinyin_model_degraded_missing">モデルファイルが見つからないため、基本辞書のみで動作しています。現在の段階を再ダウンロードするとスマート候補が復元されます。</string>
+    <string name="songyan_pinyin_model_degraded_corrupt">モデルファイルが破損しているため、基本辞書のみで動作しています。現在の段階を再ダウンロードするとスマート候補が復元されます。</string>
+    <string name="songyan_pinyin_model_degraded_incompatible">モデルがこのアプリのバージョンと互換性がないため、基本辞書のみで動作しています。互換性のあるバージョンを再ダウンロードしてください。</string>
+    <string name="songyan_pinyin_model_degraded_oom">メモリ不足のためこの段階のモデルを読み込めず、基本辞書のみで動作しています。より軽量な段階へ切り替えてください。</string>
+    <string name="songyan_pinyin_model_degraded_io">モデルファイルを読み込めなかったため、基本辞書のみで動作しています。もう一度読み込みをお試しください。</string>
+    <string name="songyan_pinyin_model_action_redownload">再ダウンロード</string>
+    <string name="songyan_pinyin_model_action_switch_tier">%1$sに切り替え</string>
     <string name="songyan_pinyin_manage_models_title">モデルを手動で管理</string>
     <string name="songyan_pinyin_manage_models_body">言語モデルの読み込み、切り替え、削除</string>
     <string name="songyan_pinyin_user_managed">カスタム設定で管理されているため、ここでは変更できません。</string>

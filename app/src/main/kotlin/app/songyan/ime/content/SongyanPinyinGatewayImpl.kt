@@ -97,6 +97,7 @@ internal class SongyanPinyinGatewayImpl(
                     installedGrammarNames = installedGrammar,
                     installedNeuralNames = installedNeural,
                 )
+            val runtimeReceipt = store.readRuntimeReceipt()
             SongyanPinyinSnapshot(
                 settings = loadedSettings,
                 userOwned = userOwned,
@@ -105,6 +106,7 @@ internal class SongyanPinyinGatewayImpl(
                 downloadedManagedBytes = managedBytes,
                 upgradePending = upgradePending,
                 cantoneseLexiconSupported = yueSupported,
+                runtimeReceipt = runtimeReceipt,
             )
         }
 
@@ -132,15 +134,48 @@ internal class SongyanPinyinGatewayImpl(
         tier: PerformanceTier,
         progress: (TransferProgress) -> Unit,
     ): FeatureChangeResult =
+        applyOrRepairPerformanceTier(
+            sourceId = sourceId,
+            tier = tier,
+            forceRedownload = false,
+            forceRedeploy = false,
+            progress = progress,
+        )
+
+    override suspend fun repairPerformanceTier(
+        sourceId: String,
+        tier: PerformanceTier,
+        forceRedownload: Boolean,
+        progress: (TransferProgress) -> Unit,
+    ): FeatureChangeResult =
+        applyOrRepairPerformanceTier(
+            sourceId = sourceId,
+            tier = tier,
+            forceRedownload = forceRedownload,
+            forceRedeploy = true,
+            progress = progress,
+        )
+
+    private suspend fun applyOrRepairPerformanceTier(
+        sourceId: String,
+        tier: PerformanceTier,
+        forceRedownload: Boolean,
+        forceRedeploy: Boolean,
+        progress: (TransferProgress) -> Unit,
+    ): FeatureChangeResult =
         client.detached {
             changes.withLock {
                 val initial = withContext(Dispatchers.IO) { store.lock { store.read() } }
-                val missing =
-                    withContext(Dispatchers.IO) {
-                        tier.requiredFiles().filter { spec -> findInstalled(initial, spec) == null }
+                val toDownload =
+                    if (forceRedownload) {
+                        tier.requiredFiles()
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            tier.requiredFiles().filter { spec -> findInstalled(initial, spec) == null }
+                        }
                     }
-                if (missing.isNotEmpty()) {
-                    val downloadFailure = downloadMissingModels(missing, progress)
+                if (toDownload.isNotEmpty()) {
+                    val downloadFailure = downloadMissingModels(toDownload, progress)
                     if (downloadFailure != null) return@withLock downloadFailure
                 }
                 val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
@@ -168,8 +203,13 @@ internal class SongyanPinyinGatewayImpl(
                         neuralStored = neuralStored,
                         targetFiles = requiredSpecs,
                     )
-                if (next == previous) {
-                    withContext(Dispatchers.IO) { store.lock { store.deleteUnnamed(store.read()) } }
+                if (next == previous && !forceRedeploy) {
+                    withContext(Dispatchers.IO) {
+                        store.lock {
+                            store.deleteUnnamed(store.read())
+                            store.clearRuntimeReceipt()
+                        }
+                    }
                     return@withLock FeatureChangeResult.Success
                 }
                 val activeSourceId = withContext(Dispatchers.IO) { publisher.readActive()?.sourceId }
@@ -179,11 +219,17 @@ internal class SongyanPinyinGatewayImpl(
                             store.lock {
                                 store.write(next)
                                 store.deleteUnnamed(next)
+                                store.clearRuntimeReceipt()
                             }
                         }
                         FeatureChangeResult.Success
                     } else {
-                        withContext(Dispatchers.IO) { store.lock { store.write(next) } }
+                        withContext(Dispatchers.IO) {
+                            store.lock {
+                                store.write(next)
+                                store.clearRuntimeReceipt()
+                            }
+                        }
                         redeployOrRollback(previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {
@@ -199,7 +245,12 @@ internal class SongyanPinyinGatewayImpl(
                 val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
                 val next = clearManagedModelSettings(previous)
                 if (next == previous) {
-                    withContext(Dispatchers.IO) { store.lock { store.deleteUnnamed(store.read()) } }
+                    withContext(Dispatchers.IO) {
+                        store.lock {
+                            store.deleteUnnamed(store.read())
+                            store.clearRuntimeReceipt()
+                        }
+                    }
                     return@withLock FeatureChangeResult.Success
                 }
                 val activeSourceId = withContext(Dispatchers.IO) { publisher.readActive()?.sourceId }
@@ -209,11 +260,17 @@ internal class SongyanPinyinGatewayImpl(
                             store.lock {
                                 store.write(next)
                                 store.deleteUnnamed(next)
+                                store.clearRuntimeReceipt()
                             }
                         }
                         FeatureChangeResult.Success
                     } else {
-                        withContext(Dispatchers.IO) { store.lock { store.write(next) } }
+                        withContext(Dispatchers.IO) {
+                            store.lock {
+                                store.write(next)
+                                store.clearRuntimeReceipt()
+                            }
+                        }
                         redeployOrRollback(previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {

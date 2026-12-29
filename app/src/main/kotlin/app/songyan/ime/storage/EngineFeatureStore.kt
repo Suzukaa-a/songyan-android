@@ -1,6 +1,7 @@
 package app.songyan.ime.storage
 
 import app.songyan.ime.packages.EngineFeatureSettings
+import app.songyan.ime.packages.ModelRuntimeReceipt
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -78,11 +79,56 @@ class EngineFeatureStore(
         return storage.neuralModelFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
     }
 
+    /** The latest cross-process model load receipt written by the IME process, or null if none. */
+    fun readRuntimeReceipt(): ModelRuntimeReceipt? {
+        val file = storage.modelRuntimeStatusFile
+        val text =
+            try {
+                if (file.isFile) file.readText(Charsets.UTF_8) else null
+            } catch (_: IOException) {
+                null
+            }
+        return ModelRuntimeReceipt.decode(text)
+    }
+
+    /** Writes [receipt] atomically so the Settings process never observes partial JSON. */
+    fun writeRuntimeReceipt(receipt: ModelRuntimeReceipt) {
+        storage.featuresDir.mkdirs()
+        val temp = File(storage.featuresDir, ".runtime-status-" + System.nanoTime() + ".tmp")
+        try {
+            FileOutputStream(temp).use { out ->
+                out.write(receipt.encode().toByteArray(Charsets.UTF_8))
+                out.flush()
+                out.fd.sync()
+            }
+            Files.move(
+                temp.toPath(),
+                storage.modelRuntimeStatusFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** Removes any persisted runtime receipt (e.g. after clearing models or re-downloading). */
+    fun clearRuntimeReceipt() {
+        storage.modelRuntimeStatusFile.delete()
+    }
+
     /** Deletes stored feature files [settings] does not name (and abandoned temporary files). Call inside [lock]. */
     fun deleteUnnamed(settings: EngineFeatureSettings) {
         val database = settings.predictionDatabase?.name
         for (file in storage.featuresDir.listFiles().orEmpty()) {
-            if (!file.isFile || file == storage.featureSettingsFile || file.name == LOCK_FILE) continue
+            if (
+                !file.isFile ||
+                file == storage.featureSettingsFile ||
+                file == storage.modelRuntimeStatusFile ||
+                file.name == LOCK_FILE
+            ) {
+                continue
+            }
             if (file.name != database) file.delete()
         }
         val models = settings.grammarModels.map { it.name }.toSet()

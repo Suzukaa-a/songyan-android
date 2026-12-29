@@ -2,8 +2,11 @@ package app.songyan.ime.storage
 
 import app.songyan.ime.content.EngineFeaturesGatewayImpl
 import app.songyan.ime.packages.EngineFeatureSettings
+import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelRuntimeReceipt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,6 +61,37 @@ class EngineFeatureStoreTest {
         assertTrue(previous.exists())
         assertTrue(supported.exists())
         assertFalse(orphan.exists())
+    }
+
+    @Test
+    fun runtimeReceiptPersistsAtomicallyAndSurvivesDeleteUnnamed() {
+        val storage = AppStorage(tempFolder.newFolder())
+        val store = EngineFeatureStore(storage)
+        assertNull(store.readRuntimeReceipt())
+
+        val failed =
+            ModelRuntimeReceipt(
+                schemaId = "songyan_pinyin",
+                neuralModelName = "lm.sylm",
+                neuralStatusCode = ModelLoadStatus.INVALID_HEADER_OR_CORRUPT.code,
+                grammarModelName = "gram.sygr",
+                grammarStatusCode = ModelLoadStatus.OK.code,
+                updatedAtEpochMs = 42L,
+            )
+        store.writeRuntimeReceipt(failed)
+        assertEquals(failed, store.readRuntimeReceipt())
+
+        store.lock {
+            store.deleteUnnamed(EngineFeatureSettings())
+        }
+        assertEquals(failed, store.readRuntimeReceipt())
+
+        val recovered = failed.copy(neuralStatusCode = ModelLoadStatus.OK.code, updatedAtEpochMs = 84L)
+        store.writeRuntimeReceipt(recovered)
+        assertEquals(recovered, store.readRuntimeReceipt())
+
+        store.clearRuntimeReceipt()
+        assertNull(store.readRuntimeReceipt())
     }
 
     private fun makeSylm(): ByteArray {

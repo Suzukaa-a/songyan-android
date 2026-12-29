@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.state
 
+import app.songyan.ime.packages.ModelRuntimeReceipt
 import app.songyan.ime.packages.SongyanPinyinSettings
 
 /**
@@ -19,6 +20,8 @@ data class SongyanPinyinSnapshot(
     val upgradePending: Boolean = false,
     /** Whether the installed `songyan-pinyin` package ships `songyan_pinyin_yue.dict.yaml`. */
     val cantoneseLexiconSupported: Boolean = true,
+    /** Latest cross-process model load receipt recorded by the IME process, if any. */
+    val runtimeReceipt: ModelRuntimeReceipt? = null,
 )
 
 /**
@@ -48,6 +51,18 @@ interface SongyanPinyinGateway {
         tier: SongyanPinyinSettings.PerformanceTier,
         progress: (TransferProgress) -> Unit = {},
     ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /**
+     * Repairs the active [tier] by optionally forcing a fresh download of all required model files
+     * (replacing any corrupt or unreadable files on disk), clearing any degraded runtime receipt,
+     * and redeploying when [sourceId] is active so the IME retries loading immediately.
+     */
+    suspend fun repairPerformanceTier(
+        sourceId: String,
+        tier: SongyanPinyinSettings.PerformanceTier,
+        forceRedownload: Boolean = true,
+        progress: (TransferProgress) -> Unit = {},
+    ): FeatureChangeResult = applyPerformanceTier(sourceId, tier, progress)
 
     /** Toggles language-model next-word prediction exclusively for `songyan-pinyin`. */
     suspend fun setNeuralPrediction(

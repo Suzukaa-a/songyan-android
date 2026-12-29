@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.songyan.ime.packages.ModelLoadStatus
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -240,6 +241,16 @@ private fun SongyanPinyinSettingsBody(
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
     // 0. 4-tier on-device model performance slider + LM prediction toggle + model storage/manual entry
+    state.degradedLoadStatus?.let { status ->
+        ModelDegradedBanner(
+            status = status,
+            lighterTier = state.lighterTier,
+            enabled = editable,
+            onReDownload = viewModel::reDownloadCurrentTier,
+            onSwitchLighterTier = viewModel::switchToLighterTier,
+            onRetry = viewModel::retryCurrentTier,
+        )
+    }
     PerformanceTierSection(
         activeTier = state.activeTier,
         pendingTier = state.pendingTierDownload?.tier,
@@ -429,6 +440,86 @@ private fun SongyanPinyinSettingsBody(
             enabled = editable && state.canReset,
         ) {
             Text(stringResource(R.string.songyan_pinyin_reset))
+        }
+    }
+}
+
+@Composable
+private fun ModelDegradedBanner(
+    status: ModelLoadStatus,
+    lighterTier: PerformanceTier?,
+    enabled: Boolean,
+    onReDownload: () -> Unit,
+    onSwitchLighterTier: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val bodyText =
+        when (status) {
+            ModelLoadStatus.FILE_NOT_FOUND ->
+                stringResource(R.string.songyan_pinyin_model_degraded_missing)
+            ModelLoadStatus.INVALID_HEADER_OR_CORRUPT ->
+                stringResource(R.string.songyan_pinyin_model_degraded_corrupt)
+            ModelLoadStatus.UNSUPPORTED_VERSION ->
+                stringResource(R.string.songyan_pinyin_model_degraded_incompatible)
+            ModelLoadStatus.OUT_OF_MEMORY ->
+                stringResource(R.string.songyan_pinyin_model_degraded_oom)
+            ModelLoadStatus.IO_OR_MMAP_FAILED ->
+                stringResource(R.string.songyan_pinyin_model_degraded_io)
+            ModelLoadStatus.OK,
+            ModelLoadStatus.NOT_CONFIGURED,
+            -> return
+        }
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.songyan_pinyin_model_degraded_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                text = bodyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (status) {
+                    ModelLoadStatus.FILE_NOT_FOUND,
+                    ModelLoadStatus.INVALID_HEADER_OR_CORRUPT,
+                    ModelLoadStatus.UNSUPPORTED_VERSION,
+                    -> {
+                        OutlinedButton(onClick = onReDownload, enabled = enabled) {
+                            Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
+                        }
+                    }
+                    ModelLoadStatus.OUT_OF_MEMORY -> {
+                        if (lighterTier != null) {
+                            OutlinedButton(onClick = onSwitchLighterTier, enabled = enabled) {
+                                Text(
+                                    stringResource(
+                                        R.string.songyan_pinyin_model_action_switch_tier,
+                                        tierLabel(lighterTier),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    ModelLoadStatus.IO_OR_MMAP_FAILED -> {
+                        OutlinedButton(onClick = onRetry, enabled = enabled) {
+                            Text(stringResource(R.string.features_retry))
+                        }
+                    }
+                    ModelLoadStatus.OK,
+                    ModelLoadStatus.NOT_CONFIGURED,
+                    -> Unit
+                }
+            }
         }
     }
 }

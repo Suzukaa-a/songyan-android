@@ -1,5 +1,7 @@
 package app.songyan.ime.settings.ui
 
+import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelRuntimeReceipt
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
@@ -48,6 +50,7 @@ class SongyanPinyinViewModelTest {
         override val available: Boolean = true
         val saved = mutableListOf<Pair<String, SongyanPinyinSettings>>()
         val appliedTiers = mutableListOf<Pair<String, PerformanceTier>>()
+        val repairedTiers = mutableListOf<Triple<String, PerformanceTier, Boolean>>()
         val clearCalls = mutableListOf<String>()
         var clearResult: FeatureChangeResult = FeatureChangeResult.Success
         var cancelCalls = 0
@@ -87,7 +90,23 @@ class SongyanPinyinViewModelTest {
                         installedGrammarFiles = nextGrammar,
                         installedNeuralFiles = nextNeural,
                         upgradePending = false,
+                        runtimeReceipt = null,
                     )
+            }
+            return tierResult
+        }
+
+        override suspend fun repairPerformanceTier(
+            sourceId: String,
+            tier: PerformanceTier,
+            forceRedownload: Boolean,
+            progress: (TransferProgress) -> Unit,
+        ): FeatureChangeResult {
+            repairedTiers += Triple(sourceId, tier, forceRedownload)
+            progress(TransferProgress(100L, 100L))
+            if (tierResult is FeatureChangeResult.Success) {
+                val prev = snapshot ?: SongyanPinyinSnapshot()
+                snapshot = prev.copy(runtimeReceipt = null)
             }
             return tierResult
         }
@@ -381,5 +400,111 @@ class SongyanPinyinViewModelTest {
                 gateway.appliedTiers,
             )
             assertFalse(vm.uiState.value.upgradePending)
+        }
+
+    @Test
+    fun degradedRuntimeReceiptSurfacesStatusAndRecoveryActionsClearIt() =
+        runTest(dispatcher) {
+            val corruptReceipt =
+                ModelRuntimeReceipt(
+                    schemaId = "songyan_pinyin",
+                    neuralStatusCode = ModelLoadStatus.INVALID_HEADER_OR_CORRUPT.code,
+                    grammarStatusCode = ModelLoadStatus.OK.code,
+                )
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.BALANCE),
+                            installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                            installedNeuralFiles = setOf(SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE),
+                            runtimeReceipt = corruptReceipt,
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+
+            assertEquals(ModelLoadStatus.INVALID_HEADER_OR_CORRUPT, vm.uiState.value.degradedLoadStatus)
+            assertEquals(PerformanceTier.LIGHT, vm.uiState.value.lighterTier)
+
+            // Re-download forces a fresh download and clears the degraded state.
+            vm.reDownloadCurrentTier()
+            advanceUntilIdle()
+            assertEquals(
+                listOf(Triple("songyan-pinyin", PerformanceTier.BALANCE, true)),
+                gateway.repairedTiers,
+            )
+            assertNull(vm.uiState.value.degradedLoadStatus)
+
+            // Transient I/O failure uses retry without forcing a re-download.
+            gateway.snapshot =
+                gateway.snapshot!!.copy(
+                    runtimeReceipt = corruptReceipt.copy(neuralStatusCode = ModelLoadStatus.IO_OR_MMAP_FAILED.code),
+                )
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(ModelLoadStatus.IO_OR_MMAP_FAILED, vm.uiState.value.degradedLoadStatus)
+
+            vm.retryCurrentTier()
+            advanceUntilIdle()
+            assertEquals(
+                listOf(
+                    Triple("songyan-pinyin", PerformanceTier.BALANCE, true),
+                    Triple("songyan-pinyin", PerformanceTier.BALANCE, false),
+                ),
+                gateway.repairedTiers,
+            )
+            assertNull(vm.uiState.value.degradedLoadStatus)
+
+            // OOM switches to lighter tier (BALANCE -> LIGHT).
+            gateway.snapshot =
+                gateway.snapshot!!.copy(
+                    installedNeuralFiles =
+                        setOf(
+                            SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
+                            SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE,
+                        ),
+                    runtimeReceipt = corruptReceipt.copy(neuralStatusCode = ModelLoadStatus.OUT_OF_MEMORY.code),
+                )
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(ModelLoadStatus.OUT_OF_MEMORY, vm.uiState.value.degradedLoadStatus)
+
+            vm.switchToLighterTier()
+            advanceUntilIdle()
+            assertEquals(listOf("songyan-pinyin" to PerformanceTier.LIGHT), gateway.appliedTiers)
+            assertNull(vm.uiState.value.degradedLoadStatus)
+        }
+
+    @Test
+    fun degradedStatusHiddenWhenOffOrUnrelatedSchema() =
+        runTest(dispatcher) {
+            val receipt =
+                ModelRuntimeReceipt(
+                    schemaId = "songyan_pinyin",
+                    neuralStatusCode = ModelLoadStatus.FILE_NOT_FOUND.code,
+                )
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.OFF),
+                            runtimeReceipt = receipt,
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.degradedLoadStatus)
+
+            gateway.snapshot =
+                gateway.snapshot!!.copy(
+                    settings = SongyanPinyinSettings(performanceTier = PerformanceTier.LIGHT),
+                    runtimeReceipt = receipt.copy(schemaId = "rime_ice"),
+                )
+            vm.refresh()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.degradedLoadStatus)
         }
 }

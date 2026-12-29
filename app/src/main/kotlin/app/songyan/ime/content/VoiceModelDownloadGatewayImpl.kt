@@ -3,12 +3,14 @@ package app.songyan.ime.content
 import android.content.Context
 import android.text.format.Formatter
 import app.songyan.ime.R
+import app.songyan.ime.audio.MicrophonePermission
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
 import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
+import app.songyan.ime.settings.state.VoiceDownloadIntent
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.userconfig.UserOverrides
@@ -55,21 +57,35 @@ internal class VoiceModelDownloadGatewayImpl(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val progress = MutableStateFlow<TransferProgress?>(null)
     private var task: Deferred<VoiceModel>? = null
+    private var intent: VoiceDownloadIntent? = null
 
     override val running: Boolean get() = synchronized(this) { task?.isActive == true }
+
+    override val pendingIntent: VoiceDownloadIntent? get() = synchronized(this) { intent }
+
+    override val hasMicrophonePermission: Boolean get() = MicrophonePermission.isGranted(appContext)
 
     override suspend fun download(
         onInstalled: suspend (VoiceModel) -> Unit,
         onProgress: (TransferProgress) -> Unit,
+        intent: VoiceDownloadIntent,
     ): VoiceModel =
         coroutineScope {
             val download =
                 synchronized(this@VoiceModelDownloadGatewayImpl) {
                     task?.takeIf { it.isActive } ?: run {
                         progress.value = null
+                        this@VoiceModelDownloadGatewayImpl.intent = intent
                         scope
-                            .async { client.detached { fetchAndInstall().also { onInstalled(it) } } }
-                            .also { task = it }
+                            .async {
+                                try {
+                                    client.detached { fetchAndInstall().also { onInstalled(it) } }
+                                } finally {
+                                    synchronized(this@VoiceModelDownloadGatewayImpl) {
+                                        this@VoiceModelDownloadGatewayImpl.intent = null
+                                    }
+                                }
+                            }.also { task = it }
                     }
                 }
             val listener = launch { progress.filterNotNull().collect { onProgress(it) } }

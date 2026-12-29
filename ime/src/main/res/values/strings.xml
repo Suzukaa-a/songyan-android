@@ -196,6 +196,7 @@
     <string name="ime_height_resize_done">Done</string>
     <string name="ime_height_resize_hint">Drag up or down to resize</string>
     <string name="ime_voice_hold">Release to insert. Slide down to cancel or up to lock.</string>
+    <string name="ime_voice_tap_hint">Hold to speak, or slide up to lock</string>
     <string name="ime_voice_prepare_gestures">Slide down to cancel or up to lock</string>
     <string name="ime_voice_gestures_short">↓ Cancel ↑ Lock</string>
     <string name="ime_voice_locked_short">Tap to stop ↓ Cancel</string>

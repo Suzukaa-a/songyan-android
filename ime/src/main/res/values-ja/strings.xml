@@ -162,6 +162,7 @@
     <string name="ime_height_resize_done">完了</string>
     <string name="ime_height_resize_hint">上下にドラッグして高さを調整</string>
     <string name="ime_voice_hold">離して入力、下でキャンセル、上で録音を固定。</string>
+    <string name="ime_voice_tap_hint">長押しして話す、または上にスライドで固定</string>
     <string name="ime_voice_prepare_gestures">下でキャンセル、上で録音を固定</string>
     <string name="ime_voice_gestures_short">↓ 中止　↑ 固定</string>
     <string name="ime_voice_locked_short">タップで終了　↓ 中止</string>

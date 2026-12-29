@@ -456,6 +456,7 @@ class KeyboardController(
                     candidates.flash(message)
                 }
             },
+            onPermissionBlocked = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
         )
 
     /**

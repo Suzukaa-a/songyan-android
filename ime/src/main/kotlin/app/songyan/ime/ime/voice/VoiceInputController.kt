@@ -41,8 +41,7 @@ private const val ADDON_VOICE_PREFIX = "addon:"
  * scripts and extensions keep their explicit start and stop actions. Only the active
  * take can insert text, and undo verifies the text immediately before the caret.
  */
-class VoiceInputController(
-    private val context: Context,
+class VoiceInputController internal constructor(
     private val scope: CoroutineScope,
     private val host: VoiceInputHost,
     /** False in a password field or without an editor: the toolbar then shows no microphone. */
@@ -57,7 +56,37 @@ class VoiceInputController(
     /** A one-off line for the candidate row. */
     private val onMessage: (String) -> Unit,
     private val onPreviewChanged: () -> Unit = {},
+    private val onPermissionBlocked: () -> Unit = {},
+    private val stringOf: (Int) -> String,
+    private val formatOf: (Int, Array<out Any>) -> String,
 ) {
+    constructor(
+        context: Context,
+        scope: CoroutineScope,
+        host: VoiceInputHost,
+        canWrite: () -> Boolean,
+        isComposing: () -> Boolean,
+        insert: (String) -> Boolean,
+        captureDestination: () -> Destination?,
+        onChanged: () -> Unit,
+        onMessage: (String) -> Unit,
+        onPreviewChanged: () -> Unit = {},
+        onPermissionBlocked: () -> Unit = {},
+    ) : this(
+        scope = scope,
+        host = host,
+        canWrite = canWrite,
+        isComposing = isComposing,
+        insert = insert,
+        captureDestination = captureDestination,
+        onChanged = onChanged,
+        onMessage = onMessage,
+        onPreviewChanged = onPreviewChanged,
+        onPermissionBlocked = onPermissionBlocked,
+        stringOf = context::getString,
+        formatOf = { id, args -> context.getString(id, *args) },
+    )
+
     /** Keep the original selection only while this take can replace it or undo that replacement. */
     class Destination(
         val undo: (inserted: String) -> Boolean,
@@ -215,7 +244,7 @@ class VoiceInputController(
         text.invokeOnCompletion { cause ->
             if (cause == null && previewActive.get()) {
                 scope.launch {
-                    if (local?.audio === samples) failLiveTake(context.getString(R.string.ime_voice_model_failed))
+                    if (local?.audio === samples) failLiveTake(stringOf(R.string.ime_voice_model_failed))
                 }
             }
         }
@@ -283,10 +312,11 @@ class VoiceInputController(
     fun isRecording(): Boolean = state == State.RECORDING
 
     /** The microphone button: start a take, or end the running one and run the script. */
-    fun onPressed(onListening: () -> Unit = {}) = onPressed(onListening) { false }
+    fun onPressed(onListening: () -> Unit = {}) = onPressed(onListening, onPermissionBlocked) { false }
 
     internal fun onPressed(
         onListening: () -> Unit,
+        onPermissionBlocked: () -> Unit = this.onPermissionBlocked,
         cancelAtLimit: () -> Boolean,
     ) {
         when (state) {
@@ -296,11 +326,11 @@ class VoiceInputController(
             State.IDLE, State.UNDOABLE, State.REVIEWING -> {
                 if (state == State.REVIEWING && review?.selectedIndex == null) return
                 if (!available()) {
-                    onMessage(context.getString(R.string.ime_voice_no_script))
+                    onMessage(stringOf(R.string.ime_voice_no_script))
                     return
                 }
                 if (isComposing()) {
-                    onMessage(context.getString(R.string.ime_voice_finish_input))
+                    onMessage(stringOf(R.string.ime_voice_finish_input))
                     return
                 }
                 val addon = selectedAddon()
@@ -311,11 +341,7 @@ class VoiceInputController(
                     return
                 }
                 if (!host.hasMicrophonePermission()) {
-                    if (onDevice()) {
-                        onMessage(context.getString(R.string.ime_voice_permission_needed))
-                    } else {
-                        requestPermissionThenStart()
-                    }
+                    requestPermissionThenStart(onPermissionBlocked)
                     return
                 }
                 startTake(onListening, cancelAtLimit)
@@ -327,7 +353,7 @@ class VoiceInputController(
     fun undo() {
         val edit = lastEdit ?: return
         if (!canWrite() || isComposing()) {
-            onMessage(context.getString(R.string.ime_voice_undo_unavailable))
+            onMessage(stringOf(R.string.ime_voice_undo_unavailable))
             return
         }
         val restored =
@@ -340,7 +366,7 @@ class VoiceInputController(
         // Once the text or caret no longer matches, a later tap could target a different copy.
         lastEdit = null
         state = State.IDLE
-        onMessage(context.getString(if (restored) R.string.ime_voice_undone else R.string.ime_voice_undo_unavailable))
+        onMessage(stringOf(if (restored) R.string.ime_voice_undone else R.string.ime_voice_undo_unavailable))
         onChanged()
     }
 
@@ -406,7 +432,7 @@ class VoiceInputController(
             }
         if (destination == null) {
             releaseLocal()
-            onMessage(context.getString(R.string.ime_voice_selection_unavailable))
+            onMessage(stringOf(R.string.ime_voice_selection_unavailable))
             return false
         }
         lastEdit = null
@@ -430,13 +456,13 @@ class VoiceInputController(
         }
         addonTake = true
         state = State.RECORDING
-        onMessage(context.getString(R.string.ime_voice_recording))
+        onMessage(stringOf(R.string.ime_voice_recording))
         onChanged()
     }
 
     private fun stopAddonTake() {
         state = State.TRANSCRIBING
-        onMessage(context.getString(R.string.ime_voice_transcribing))
+        onMessage(stringOf(R.string.ime_voice_transcribing))
         onChanged()
         runCatching { host.stopAddonVoice() }
     }
@@ -446,21 +472,29 @@ class VoiceInputController(
      * wait (it bounds it, so a system that silently refuses the activity cannot leave this stuck);
      * the outer timeout is only a belt for a host that never answers.
      */
-    private fun requestPermissionThenStart() {
+    private fun requestPermissionThenStart(onPermissionBlocked: () -> Unit) {
         if (work?.isActive == true) return
         work =
             scope.launch {
-                val granted =
+                val result =
                     try {
-                        withTimeoutOrNull(PERMISSION_WAIT_MS) { host.awaitMicrophonePermission() } ?: false
+                        withTimeoutOrNull(PERMISSION_WAIT_MS) { host.requestMicrophonePermission() }
+                            ?: VoicePermissionResult.DENIED
                     } catch (error: Throwable) {
                         if (error is CancellationException) throw error
-                        false
+                        VoicePermissionResult.DENIED
                     }
                 // The editor may have changed while the dialog was up: then nothing starts.
-                if (!canWrite()) return@launch
+                if (!canWrite() || isComposing()) return@launch
                 if (state != State.IDLE && state != State.UNDOABLE) return@launch
-                if (granted) startTake() else onMessage(context.getString(R.string.ime_voice_permission_needed))
+                when (result) {
+                    VoicePermissionResult.GRANTED -> startTake()
+                    VoicePermissionResult.BLOCKED -> {
+                        onMessage(stringOf(R.string.ime_voice_permission_needed))
+                        onPermissionBlocked()
+                    }
+                    VoicePermissionResult.DENIED -> onMessage(stringOf(R.string.ime_voice_permission_needed))
+                }
             }
     }
 
@@ -478,7 +512,7 @@ class VoiceInputController(
                 val stream = local
                 // Opening the model may have failed before the hold was confirmed.
                 if (stream?.text?.isCompleted == true) {
-                    finishWith(context.getString(R.string.ime_voice_model_failed))
+                    finishWith(stringOf(R.string.ime_voice_model_failed))
                     return@launch
                 }
                 val problem =
@@ -526,7 +560,7 @@ class VoiceInputController(
                         reviewBeforeCommit -> R.string.ime_voice_review_hold
                         else -> R.string.ime_voice_hold
                     }
-                onMessage(context.getString(message))
+                onMessage(stringOf(message))
                 scheduleAutoStop(cancelAtLimit)
                 onChanged()
             }
@@ -554,7 +588,7 @@ class VoiceInputController(
         val device = scriptId?.takeIf(host::isOnDevice)
         val script = if (device == null) selectedScript() else null
         if (device == null && script == null) {
-            finishWith(context.getString(R.string.ime_voice_no_script))
+            finishWith(stringOf(R.string.ime_voice_no_script))
             runCatching { host.cancelRecording() }
             return
         }
@@ -562,7 +596,7 @@ class VoiceInputController(
         autoStop = null
         state = State.TRANSCRIBING
         val message = if (device == null) R.string.ime_voice_transcribing else R.string.ime_voice_cancel_recognition
-        onMessage(context.getString(message))
+        onMessage(stringOf(message))
         onChanged()
         work =
             scope.launch {
@@ -580,7 +614,7 @@ class VoiceInputController(
                         ensureActive()
                         local = null
                         if (text == null) {
-                            finishWith(context.getString(R.string.ime_voice_model_failed))
+                            finishWith(stringOf(R.string.ime_voice_model_failed))
                         } else {
                             receive(text)
                         }
@@ -600,7 +634,7 @@ class VoiceInputController(
                     // Its exception must not close the next take's microphone stream.
                     ensureActive()
                     // The registry may be missing or its process may have died; the user still gets copy.
-                    finishWith(context.getString(R.string.ime_voice_failed))
+                    finishWith(stringOf(R.string.ime_voice_failed))
                 }
             }
     }
@@ -608,7 +642,7 @@ class VoiceInputController(
     private fun receive(result: Transcript) {
         val current = review
         when {
-            result.text.isEmpty() -> finishWith(context.getString(R.string.ime_voice_nothing_heard))
+            result.text.isEmpty() -> finishWith(stringOf(R.string.ime_voice_nothing_heard))
             !canWrite() || isComposing() -> onEditorChanged()
             current != null -> {
                 current.replaceSelected(result.text)
@@ -631,11 +665,11 @@ class VoiceInputController(
         addonTake = false
         val value = if (review == null) text.trim() else text
         if (value.isBlank()) {
-            finishWith(context.getString(R.string.ime_voice_nothing_heard))
+            finishWith(stringOf(R.string.ime_voice_nothing_heard))
             return
         }
         if (!canWrite() || isComposing()) {
-            finishWith(context.getString(R.string.ime_voice_finish_input))
+            finishWith(stringOf(R.string.ime_voice_finish_input))
             return
         }
         // Most editors can verify the range synchronously. Only a missing live
@@ -658,7 +692,7 @@ class VoiceInputController(
                 if (destination !== target) return
                 if (!valid || !canWrite() || isComposing()) {
                     review = null
-                    finishWith(context.getString(R.string.ime_voice_selection_changed))
+                    finishWith(stringOf(R.string.ime_voice_selection_changed))
                     return
                 }
                 insert(value)
@@ -667,7 +701,7 @@ class VoiceInputController(
                 false
             }
         if (!inserted) {
-            finishWith(context.getString(R.string.ime_voice_failed))
+            finishWith(stringOf(R.string.ime_voice_failed))
             return
         }
         destination = null
@@ -714,22 +748,22 @@ class VoiceInputController(
                         if (failure.line >
                             0
                         ) {
-                            context.getString(R.string.ime_tool_error_at_line, words, failure.line)
+                            formatOf(R.string.ime_tool_error_at_line, arrayOf<Any>(words, failure.line))
                         } else {
                             words
                         }
                     }
-                "timeout" -> context.getString(R.string.ime_tool_error_timeout)
-                "outOfMemory" -> context.getString(R.string.ime_tool_error_out_of_memory)
-                "addressNotAllowed" -> context.getString(R.string.ime_tool_error_address)
-                "networkFailure" -> context.getString(R.string.ime_tool_error_network)
+                "timeout" -> stringOf(R.string.ime_tool_error_timeout)
+                "outOfMemory" -> stringOf(R.string.ime_tool_error_out_of_memory)
+                "addressNotAllowed" -> stringOf(R.string.ime_tool_error_address)
+                "networkFailure" -> stringOf(R.string.ime_tool_error_network)
                 else -> null
             } ?: return problemMessage(failure.problem)
-        return context.getString(R.string.ime_tool_panel_error_with_tool, name, reason)
+        return formatOf(R.string.ime_tool_panel_error_with_tool, arrayOf(name, reason))
     }
 
     private fun problemMessage(problem: VoiceInputProblem): String =
-        context.getString(
+        stringOf(
             when (problem) {
                 VoiceInputProblem.NO_PERMISSION -> R.string.ime_voice_permission_needed
                 VoiceInputProblem.NO_MICROPHONE -> R.string.ime_voice_no_microphone

@@ -26,6 +26,15 @@ interface AddonVoiceListener {
     fun onFailed(problem: VoiceInputProblem)
 }
 
+/** Result of asking Android for RECORD_AUDIO over the keyboard. */
+enum class VoicePermissionResult {
+    GRANTED,
+    DENIED,
+
+    /** Android denied the request without showing a system dialog (permanently denied). */
+    BLOCKED,
+}
+
 /** Why voice input could not run, in the keyboard's own words (the UI copy comes from resources). */
 enum class VoiceInputProblem {
     /** RECORD_AUDIO is not granted. */
@@ -107,6 +116,13 @@ interface VoiceInputHost {
      * the background). The answer comes from the transparent activity, never from a keyboard call.
      */
     suspend fun awaitMicrophonePermission(): Boolean = false
+
+    /**
+     * Shows the system request and distinguishes a normal refusal from a refusal where Android
+     * did not display a dialog (so the caller can fall back to app settings).
+     */
+    suspend fun requestMicrophonePermission(): VoicePermissionResult =
+        if (awaitMicrophonePermission()) VoicePermissionResult.GRANTED else VoicePermissionResult.DENIED
 
     /** A supplied sink receives owned PCM16 packets from the recorder thread. */
     suspend fun startRecording(onPcm: ((ByteArray) -> Unit)? = null): VoiceInputProblem?

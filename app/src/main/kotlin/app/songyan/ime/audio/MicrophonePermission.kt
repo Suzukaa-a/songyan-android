@@ -26,8 +26,11 @@ object MicrophonePermission {
         /** The user allowed the microphone, or it was already allowed. */
         GRANTED,
 
-        /** The user refused, or the system refused without asking because they refused before. */
+        /** The user refused the system permission dialog. */
         DENIED,
+
+        /** Android denied the request without showing a system dialog (permanently denied). */
+        BLOCKED,
     }
 
     private val latest = MutableStateFlow<Outcome?>(null)

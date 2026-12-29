@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 
 /**
  * Asks for RECORD_AUDIO over the keyboard and disappears.
@@ -15,9 +16,21 @@ import androidx.activity.result.contract.ActivityResultContracts
  * [MicrophonePermission] for the service that launched it.
  */
 class MicrophonePermissionActivity : ComponentActivity() {
+    private var rationaleBeforeRequest = false
+
     private val requestMicrophone =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            finishWith(if (granted) MicrophonePermission.Outcome.GRANTED else MicrophonePermission.Outcome.DENIED)
+            val outcome =
+                when {
+                    granted -> MicrophonePermission.Outcome.GRANTED
+                    !rationaleBeforeRequest &&
+                        !ActivityCompat.shouldShowRequestPermissionRationale(
+                            this,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) -> MicrophonePermission.Outcome.BLOCKED
+                    else -> MicrophonePermission.Outcome.DENIED
+                }
+            finishWith(outcome)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,6 +39,8 @@ class MicrophonePermissionActivity : ComponentActivity() {
             finishWith(MicrophonePermission.Outcome.GRANTED)
             return
         }
+        rationaleBeforeRequest =
+            ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
         requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
 

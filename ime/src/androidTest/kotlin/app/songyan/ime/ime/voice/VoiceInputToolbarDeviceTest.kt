@@ -292,7 +292,7 @@ class VoiceInputToolbarDeviceTest {
         val press = Press(keyboard.toolbar)
         assertVoiceLabel(keyboard.toolbar, R.string.ime_voice_opening)
         assertEquals(View.GONE, keyboard.candidates.visibility)
-        press.release()
+        press.release(dy = 1)
         assertEquals(View.VISIBLE, keyboard.candidates.visibility)
         instrumentation.runOnMainSync { keyboard.retire() }
     }
@@ -369,9 +369,8 @@ class VoiceInputToolbarDeviceTest {
         val target = field("abc")
         val host = FakeHost()
         val keyboard = offlineToolbar(host, target)
-        val before = keyboard.toolbar.actionsForTest()
         Press(keyboard.toolbar).release()
-        assertEquals(before, keyboard.toolbar.actionsForTest())
+        assertEquals(context.getString(R.string.ime_voice_tap_hint), keyboard.toolbar.voiceStatus)
         assertFalse(host.recording)
         val hold = Press(keyboard.toolbar)
         instrumentation.runOnMainSync { keyboard.onWindowHidden() }

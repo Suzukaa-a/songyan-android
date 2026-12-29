@@ -532,6 +532,14 @@
     <string name="voice_remove_confirm">この端末からオフラインモデルを削除しますか？</string>
     <string name="voice_model_error">音声モデルを更新できませんでした</string>
     <string name="voice_model_retry">ZIP ファイルと空き容量を確認してから、もう一度お試しください。</string>
+    <string name="voice_model_error_unreadable">ZIP ファイルを開けないか読み込めませんでした。有効な松煙音声の ZIP ファイルを選んでやり直してください。</string>
+    <string name="voice_model_error_unexpected_file">この ZIP ファイルには想定外のファイルが含まれています。変更されていない松煙音声の ZIP ファイルを選んでください。</string>
+    <string name="voice_model_error_duplicate_file">この ZIP ファイルには重複したファイルが含まれています。松煙音声の ZIP ファイルをもう一度ダウンロードしてください。</string>
+    <string name="voice_model_error_empty_file">この ZIP ファイルには空のファイルが含まれています。松煙音声の ZIP ファイルをもう一度ダウンロードしてください。</string>
+    <string name="voice_model_error_too_large">この ZIP 内のファイルがサイズ上限を超えています。公式の松煙音声 ZIP ファイルを選んでください。</string>
+    <string name="voice_model_error_incomplete">この ZIP ファイルには必要なモデルまたはライセンスファイルが不足しています。</string>
+    <string name="voice_model_error_unsupported_editor">この ZIP に含まれる後処理モデルは現在の松煙のバージョンと互換性がありません。</string>
+    <string name="voice_model_error_unsupported_model">この音声モデルは現在の松煙のバージョンと互換性がありません。</string>
     <string name="voice_gestures">マイクのジェスチャー</string>
     <string name="voice_how_to">長押しして話し、離すと終了します。下にスライドでキャンセル、上にスライドで録音を固定し、タップで終了します。</string>
 </resources>

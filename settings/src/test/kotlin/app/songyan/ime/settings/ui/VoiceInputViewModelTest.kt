@@ -12,8 +12,11 @@ import app.songyan.ime.settings.state.AddonSettingsGateway
 import app.songyan.ime.settings.state.InMemorySettingsPreferences
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
+import app.songyan.ime.settings.state.VoiceDownloadIntent
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.voice.VoiceModel
+import app.songyan.ime.voice.VoicePackageException
+import app.songyan.ime.voice.VoicePackageProblem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,9 +29,12 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.zip.ZipException
 
 /**
  * 设置 → 语音输入: only stored scripts that declare audio input and can run on this host are offered,
@@ -372,12 +378,20 @@ class VoiceInputViewModelTest {
     private class FakeDownload : VoiceModelDownloadGateway {
         var result = CompletableDeferred<VoiceModel>()
         var cancelled = 0
+        var calls = 0
+        var lastIntent: VoiceDownloadIntent? = null
         override var running = false
+        override var pendingIntent: VoiceDownloadIntent? = null
+        override var hasMicrophonePermission = true
 
         override suspend fun download(
             onInstalled: suspend (VoiceModel) -> Unit,
             onProgress: (TransferProgress) -> Unit,
+            intent: VoiceDownloadIntent,
         ): VoiceModel {
+            calls += 1
+            lastIntent = intent
+            if (!running) pendingIntent = intent
             onProgress(TransferProgress(3, 10))
             return result.await().also { onInstalled(it) }
         }
@@ -468,5 +482,120 @@ class VoiceInputViewModelTest {
             val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
             advanceUntilIdle()
             assertEquals(TransferProgress(3, 10), model.uiState.value.transfer)
+        }
+
+    @Test
+    fun reattachingToARunningDownloadPreservesActivationIntent() =
+        runTest(dispatcher) {
+            registry.store(script("keep"))
+            preferences.setVoiceInputScriptId("keep")
+            preferences.setVoiceInputEnabled(true)
+            val gateway =
+                FakeDownload().apply {
+                    running = true
+                    pendingIntent = VoiceDownloadIntent(use = true, replace = true)
+                    hasMicrophonePermission = true
+                }
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+            assertEquals(VoiceDownloadIntent(use = true, replace = true), gateway.lastIntent)
+
+            gateway.result.complete(installed)
+            advanceUntilIdle()
+
+            assertEquals(installed, model.uiState.value.model)
+            assertEquals("device", preferences.voiceInputScriptId.first())
+            assertTrue(preferences.voiceInputEnabled.first())
+            assertTrue(model.uiState.value.deviceEnabled)
+        }
+
+    @Test
+    fun completedDownloadDoesNotActivateWithoutMicrophonePermission() =
+        runTest(dispatcher) {
+            val gateway =
+                FakeDownload().apply {
+                    hasMicrophonePermission = false
+                }
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            model.download(use = true, replace = true)
+            advanceUntilIdle()
+
+            gateway.result.complete(installed)
+            advanceUntilIdle()
+
+            assertEquals(installed, model.uiState.value.model)
+            assertFalse(preferences.voiceInputEnabled.first())
+            assertFalse(model.uiState.value.deviceEnabled)
+        }
+
+    @Test
+    fun failedDownloadCanBeRetriedAndDismissed() =
+        runTest(dispatcher) {
+            val gateway = FakeDownload()
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            model.download(use = true, replace = true)
+            advanceUntilIdle()
+            gateway.result.completeExceptionally(VoiceDownloadException("Not enough free storage"))
+            advanceUntilIdle()
+
+            assertEquals(VoiceModelError.DOWNLOAD, model.uiState.value.modelError)
+            assertEquals("Not enough free storage", model.uiState.value.downloadProblem)
+
+            model.dismissModelError()
+            assertNull(model.uiState.value.modelError)
+            assertNull(model.uiState.value.downloadProblem)
+
+            gateway.result = CompletableDeferred()
+            model.retryDownload()
+            advanceUntilIdle()
+            assertEquals(2, gateway.calls)
+            assertEquals(VoiceDownloadIntent(use = true, replace = true), gateway.lastIntent)
+            gateway.result.complete(installed)
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.deviceEnabled)
+        }
+
+    @Test
+    fun packageValidationExceptionsMapToSpecificModelErrors() =
+        runTest(dispatcher) {
+            val model = VoiceInputViewModel(registry, preferences)
+            assertEquals(
+                VoiceModelError.UNREADABLE_PACKAGE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.UNREADABLE, "cannot open")),
+            )
+            assertEquals(
+                VoiceModelError.UNEXPECTED_FILE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.UNEXPECTED_FILE, "unexpected")),
+            )
+            assertEquals(
+                VoiceModelError.DUPLICATE_FILE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.DUPLICATE_FILE, "dup")),
+            )
+            assertEquals(
+                VoiceModelError.EMPTY_FILE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.EMPTY_FILE, "empty")),
+            )
+            assertEquals(
+                VoiceModelError.MODEL_TOO_LARGE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.TOO_LARGE, "big")),
+            )
+            assertEquals(
+                VoiceModelError.INCOMPLETE_PACKAGE,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.INCOMPLETE, "missing")),
+            )
+            assertEquals(
+                VoiceModelError.UNSUPPORTED_EDITOR,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.UNSUPPORTED_EDITOR, "editor")),
+            )
+            assertEquals(
+                VoiceModelError.UNSUPPORTED_MODEL,
+                model.mapModelError(VoicePackageException(VoicePackageProblem.UNSUPPORTED_MODEL, "model")),
+            )
+            assertEquals(VoiceModelError.UNREADABLE_PACKAGE, model.mapModelError(ZipException("corrupt")))
+            assertEquals(
+                VoiceModelError.INCOMPLETE_PACKAGE,
+                model.mapModelError(IOException("Incomplete voice package")),
+            )
+            assertEquals(VoiceModelError.UNAVAILABLE, model.mapModelError(IllegalStateException("other")))
         }
 }

@@ -16,11 +16,14 @@ import app.songyan.ime.settings.state.SettingsPreferences
 import app.songyan.ime.settings.state.SettingsPreferencesHolder
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
+import app.songyan.ime.settings.state.VoiceDownloadIntent
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.settings.state.VoiceModelDownloadHolder
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
 import app.songyan.ime.voice.VoiceModel
+import app.songyan.ime.voice.VoicePackageException
+import app.songyan.ime.voice.VoicePackageProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +32,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.IOException
+import java.util.zip.ZipException
 
 /** Where a voice source came from, shown under its name; addons are installed APKs, not files. */
 sealed interface VoiceSourceOrigin {
@@ -57,7 +62,18 @@ data class VoiceScriptOption(
     val enabled: Boolean = true,
 )
 
-enum class VoiceModelError { UNAVAILABLE, DOWNLOAD }
+enum class VoiceModelError {
+    UNAVAILABLE,
+    DOWNLOAD,
+    UNREADABLE_PACKAGE,
+    UNEXPECTED_FILE,
+    DUPLICATE_FILE,
+    EMPTY_FILE,
+    MODEL_TOO_LARGE,
+    INCOMPLETE_PACKAGE,
+    UNSUPPORTED_EDITOR,
+    UNSUPPORTED_MODEL,
+}
 
 /** Everything the Voice input page renders. */
 data class VoiceInputUiState(
@@ -104,6 +120,7 @@ class VoiceInputViewModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(VoiceInputUiState())
     val uiState: StateFlow<VoiceInputUiState> = mutable.asStateFlow()
+    private var lastDownloadIntent = VoiceDownloadIntent(use = true)
 
     init {
         viewModelScope.launch {
@@ -116,7 +133,10 @@ class VoiceInputViewModel(
             }
         }
         refresh()
-        if (voiceDownload.running) download(use = false)
+        if (voiceDownload.running) {
+            val pending = voiceDownload.pendingIntent ?: VoiceDownloadIntent()
+            download(use = pending.use, replace = pending.replace)
+        }
     }
 
     /** Reads which model is installed; without one, recognition on the device cannot stay on. */
@@ -228,16 +248,25 @@ class VoiceInputViewModel(
         replace: Boolean = false,
     ) {
         if (uiState.value.modelBusy) return
-        mutable.update { it.copy(downloading = true, transfer = null, modelError = null) }
+        val intent = VoiceDownloadIntent(use = use, replace = replace)
+        lastDownloadIntent = intent
+        mutable.update { it.copy(downloading = true, transfer = null, modelError = null, downloadProblem = null) }
         viewModelScope.launch {
             try {
                 val before = activeSource()
                 val model =
                     voiceDownload.download(
                         onInstalled = {
-                            adopt(it, use = use && (replace || before == null) && activeSource() == before)
+                            val effective = voiceDownload.pendingIntent ?: intent
+                            val shouldUse =
+                                effective.use &&
+                                    voiceDownload.hasMicrophonePermission &&
+                                    (effective.replace || before == null) &&
+                                    activeSource() == before
+                            adopt(it, use = shouldUse)
                         },
                         onProgress = { progress -> mutable.update { it.copy(transfer = progress) } },
+                        intent = intent,
                     )
                 mutable.update { it.copy(model = model) }
             } catch (cancelled: CancellationException) {
@@ -249,6 +278,12 @@ class VoiceInputViewModel(
                 mutable.update { it.copy(downloading = false, transfer = null) }
             }
         }
+    }
+
+    fun retryDownload() = download(use = lastDownloadIntent.use, replace = lastDownloadIntent.replace)
+
+    fun dismissModelError() {
+        mutable.update { it.copy(modelError = null, downloadProblem = null) }
     }
 
     private suspend fun activeSource(): String? =
@@ -270,17 +305,47 @@ class VoiceInputViewModel(
 
     private fun updateModel(change: suspend () -> VoiceModel?) {
         if (uiState.value.modelBusy) return
-        mutable.update { it.copy(busy = true, modelError = null) }
+        mutable.update { it.copy(busy = true, modelError = null, downloadProblem = null) }
         viewModelScope.launch {
             try {
                 val model = change()
                 mutable.update { it.copy(model = model, busy = false) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                mutable.update { it.copy(modelError = VoiceModelError.UNAVAILABLE, busy = false) }
+            } catch (error: Exception) {
+                mutable.update { it.copy(modelError = mapModelError(error), downloadProblem = null, busy = false) }
             }
         }
+    }
+
+    internal fun mapModelError(error: Throwable): VoiceModelError {
+        if (error is VoicePackageException) {
+            return when (error.problem) {
+                VoicePackageProblem.UNREADABLE -> VoiceModelError.UNREADABLE_PACKAGE
+                VoicePackageProblem.UNEXPECTED_FILE -> VoiceModelError.UNEXPECTED_FILE
+                VoicePackageProblem.DUPLICATE_FILE -> VoiceModelError.DUPLICATE_FILE
+                VoicePackageProblem.EMPTY_FILE -> VoiceModelError.EMPTY_FILE
+                VoicePackageProblem.TOO_LARGE -> VoiceModelError.MODEL_TOO_LARGE
+                VoicePackageProblem.INCOMPLETE -> VoiceModelError.INCOMPLETE_PACKAGE
+                VoicePackageProblem.UNSUPPORTED_EDITOR -> VoiceModelError.UNSUPPORTED_EDITOR
+                VoicePackageProblem.UNSUPPORTED_MODEL -> VoiceModelError.UNSUPPORTED_MODEL
+            }
+        }
+        if (error is ZipException) return VoiceModelError.UNREADABLE_PACKAGE
+        if (error is IOException) {
+            return when (error.message) {
+                "Cannot open voice package" -> VoiceModelError.UNREADABLE_PACKAGE
+                "Unexpected file in voice package" -> VoiceModelError.UNEXPECTED_FILE
+                "Duplicate file in voice package" -> VoiceModelError.DUPLICATE_FILE
+                "Empty file in voice package" -> VoiceModelError.EMPTY_FILE
+                "Voice model too large" -> VoiceModelError.MODEL_TOO_LARGE
+                "Incomplete voice package" -> VoiceModelError.INCOMPLETE_PACKAGE
+                "Unsupported editor" -> VoiceModelError.UNSUPPORTED_EDITOR
+                "Unsupported speech model" -> VoiceModelError.UNSUPPORTED_MODEL
+                else -> VoiceModelError.UNAVAILABLE
+            }
+        }
+        return VoiceModelError.UNAVAILABLE
     }
 
     fun setEnabled(value: Boolean) {

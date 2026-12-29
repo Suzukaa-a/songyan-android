@@ -948,6 +948,9 @@ class SongyanInputMethodService : InputMethodService() {
                         WindowInsets.Type.captionBar() or
                         WindowInsets.Type.displayCutout(),
                 )
+            // The first bars can arrive after the window took its height, and that layout pass only squeezes
+            // the keys into it. A pass requested afterwards lets the wrap-content window grow.
+            if (view.paddingBottom != bars.bottom) view.post { view.requestLayout() }
             view.setPadding(bars.left, 0, bars.right, bars.bottom)
             val bottomPx = bars.bottom
             val bottomDp = bottomPx / resources.displayMetrics.density

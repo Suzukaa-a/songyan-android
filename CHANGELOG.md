@@ -67,6 +67,7 @@
 - 部分中文输入方案的语言切换键没有显示「中/英」。
 - 符号、短语和剪贴板面板没有内容时，提示文字和按钮可能重叠。
 - 没有最近使用的符号时，符号面板会停在空的「最近」。
+- 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 
 ### New
 
@@ -133,6 +134,7 @@
 - The language switch key did not show 中/英 for some Chinese input schemes.
 - The message and button in an empty symbol, phrase or clipboard panel could overlap.
 - The symbol panel opened on an empty Recent tab when there were no recent symbols.
+- With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 
 ## 0.2.0 (2026-11-20)
 

@@ -1922,14 +1922,15 @@ class KeyboardController(
 
     /**
      * The process is short of memory: gives back what can be rebuilt (built page definitions, resolved
-     * palettes, icon drawables, accumulated candidate pages, the emoji catalog, hidden panels' data).
-     * The composition, the candidates and the open panel are untouched, and the next draw rebuilds
-     * what it needs, so the keyboard looks and types the same afterwards.
+     * palettes, glide template caches, icon drawables, accumulated candidate pages, the emoji catalog,
+     * hidden panels' data). The composition, the candidates and the open panel are untouched, and the
+     * next draw rebuilds what it needs, so the keyboard looks and types the same afterwards.
      */
     fun trimMemory() {
         if (retired) return
         KeyboardPages.trim()
         KeyboardPalettes.trim()
+        GlideDecoders.trimMemory()
         candidates.trimMemory()
         panels?.trimMemory()
         if (panelSearch == null) {

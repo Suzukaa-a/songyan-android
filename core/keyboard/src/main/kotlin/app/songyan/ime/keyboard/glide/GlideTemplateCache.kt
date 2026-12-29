@@ -228,6 +228,18 @@ internal class GlideTemplateCache(
     }
 
     /**
+     * Drops the active [GeometrySnapshot] so cached template buffers can be reclaimed by GC.
+     * In-flight decodes holding a snapshot reference finish cleanly and subsequent decodes
+     * rebuild accessed buckets lazily.
+     */
+    fun clear() {
+        if (active == null) return
+        synchronized(this) {
+            active = null
+        }
+    }
+
+    /**
      * Returns the [GeometrySnapshot] matching [keyMap], replacing the active snapshot whenever
      * normalized key geometry changes so stale layouts are immediately discarded.
      */

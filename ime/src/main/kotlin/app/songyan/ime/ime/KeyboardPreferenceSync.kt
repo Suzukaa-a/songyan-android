@@ -133,6 +133,7 @@ internal fun KeyboardController.observePreferences() {
     scope.launch {
         source.glideTyping.collect {
             glideTypingPref = it
+            if (!it) GlideDecoders.trimMemory()
             syncGlideAvailability()
         }
     }
@@ -295,6 +296,7 @@ internal suspend fun KeyboardController.readPreferences() {
     runCatching { source.cursorSwipeAnywhere.first() }.getOrNull()?.let { keyboard.cursorSwipeAnywhere = it }
     runCatching { source.glideTyping.first() }.getOrNull()?.let {
         glideTypingPref = it
+        if (!it) GlideDecoders.trimMemory()
         syncGlideAvailability()
     }
     runCatching { source.keyGapScaling.first() }.getOrNull()?.let { keyboard.keyGapScaling = it }

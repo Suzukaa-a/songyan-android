@@ -40,6 +40,15 @@ class PinyinGlideDecoder(
 
     internal val templateCache = GlideTemplateCache(buckets.size)
 
+    /** Releases cached geometric templates so memory can be reclaimed; rebuilt lazily on next decode. */
+    fun clearTemplateCache() {
+        templateCache.clear()
+    }
+
+    /** Whether any geometric templates are currently retained in memory. */
+    val hasCachedTemplates: Boolean
+        get() = templateCache.materializedBucketCount > 0
+
     private val syllablesByFirst: Array<List<String>> = buildSyllablesByFirst(profile)
 
     init {

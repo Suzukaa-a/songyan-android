@@ -23,6 +23,15 @@ class EnglishGlideDecoder(
 
     internal val templateCache = GlideTemplateCache(buckets.size)
 
+    /** Releases cached geometric templates so memory can be reclaimed; rebuilt lazily on next decode. */
+    fun clearTemplateCache() {
+        templateCache.clear()
+    }
+
+    /** Whether any geometric templates are currently retained in memory. */
+    val hasCachedTemplates: Boolean
+        get() = templateCache.materializedBucketCount > 0
+
     init {
         for (entry in entries) {
             val idx = bucketIndex(entry.normalized)

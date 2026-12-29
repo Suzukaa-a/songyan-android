@@ -48,18 +48,29 @@ internal fun KeyboardController.syncGlideAvailability() {
             isSongyanPinyinSession(active) &&
             SongyanGlideProfile.supportsLayout(layoutKind, isEnglishMode = englishInput) &&
             (englishInput || profile != null)
-    if (allowed) GlideDecoders.prewarm(scope, profile)
+    if (allowed) {
+        GlideDecoders.retainOnlyTemplatesFor(profile)
+        GlideDecoders.prewarm(scope, profile)
+    } else if (!glideTypingPref && keyboard.glideTypingEnabled) {
+        GlideDecoders.trimMemory()
+    }
     keyboard.glideTypingEnabled = allowed
 }
 
 /**
  * Decoders shared by every keyboard in the process. Their lexicons come from bundled resources and
  * take a moment to parse, so they are built once, off the main thread and off the engine queue.
+ *
+ * Cached geometric templates are released on [trimMemory] and when swipe typing is disabled, and
+ * only the currently active Pinyin [SongyanGlideProfile] retains cached templates at any time.
  */
 internal object GlideDecoders {
     private val english = lazy { EnglishGlideDecoder() }
     private val pinyinByProfile = ConcurrentHashMap<SongyanGlideProfile, PinyinGlideDecoder>()
     private val requested = ConcurrentHashMap.newKeySet<Any>()
+
+    @Volatile
+    private var activePinyinProfile: SongyanGlideProfile? = null
 
     /** Starts building the English decoder and [profile]'s, unless that was already asked for. */
     fun prewarm(
@@ -75,11 +86,45 @@ internal object GlideDecoders {
         }
     }
 
+    /**
+     * Keeps cached templates only for [profile], clearing template caches on any other already
+     * instantiated Pinyin profile so inactive profiles do not retain multi-megabyte buffers.
+     */
+    fun retainOnlyTemplatesFor(profile: SongyanGlideProfile?) {
+        if (activePinyinProfile == profile) return
+        synchronized(this) {
+            if (activePinyinProfile == profile) return
+            activePinyinProfile = profile
+            for ((otherProfile, decoder) in pinyinByProfile) {
+                if (otherProfile != profile) {
+                    decoder.clearTemplateCache()
+                }
+            }
+        }
+    }
+
+    /**
+     * Releases cached geometric templates across all initialized decoders without triggering lazy
+     * initialization or discarding the parsed lexicons.
+     */
+    fun trimMemory() {
+        if (!english.isInitialized() && pinyinByProfile.isEmpty()) return
+        synchronized(this) {
+            activePinyinProfile = null
+            if (english.isInitialized()) english.value.clearTemplateCache()
+            for (decoder in pinyinByProfile.values) {
+                decoder.clearTemplateCache()
+            }
+        }
+    }
+
     suspend fun english(): EnglishGlideDecoder =
         if (english.isInitialized()) english.value else withContext(Dispatchers.Default) { english.value }
 
-    suspend fun pinyin(profile: SongyanGlideProfile): PinyinGlideDecoder =
-        pinyinByProfile[profile] ?: withContext(Dispatchers.Default) { pinyinFor(profile) }
+    suspend fun pinyin(profile: SongyanGlideProfile): PinyinGlideDecoder {
+        retainOnlyTemplatesFor(profile)
+        return pinyinByProfile[profile] ?: withContext(Dispatchers.Default) { pinyinFor(profile) }
+    }
 
     private fun pinyinFor(profile: SongyanGlideProfile): PinyinGlideDecoder =
         pinyinByProfile.computeIfAbsent(profile) { PinyinGlideDecoder(it) }

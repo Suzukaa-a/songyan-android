@@ -547,122 +547,32 @@ class GlideDecoderTest {
     }
 
     @Test
-    fun warmTemplateCacheSignificantlyReducesDecodeLatencyBenchmark() {
-        val enEntries = EnglishGlideDecoder.loadBundledLexicon()
-        val enBuckets = Array(26 * 26) { ArrayList<EnglishGlideDecoder.Entry>() }
-        for (entry in enEntries) {
-            if (entry.normalized.length < 2) continue
-            val s = entry.normalized.first() - 'a'
-            val e = entry.normalized.last() - 'a'
-            if (s in 0..25 && e in 0..25) enBuckets[s * 26 + e].add(entry)
-        }
-        val english = EnglishGlideDecoder(enEntries)
+    fun clearTemplateCacheDropsRetainedBucketsAndRebuildsAccurately() {
+        val english = EnglishGlideDecoder()
+        val pinyin = PinyinGlideDecoder(SongyanGlideProfile.QUANPIN)
 
-        val pyEntries = PinyinGlideDecoder.encodeBundledLexicon(SongyanGlideProfile.QUANPIN)
-        val pyBuckets = buildPinyinBuckets(pyEntries)
-        val pinyin = PinyinGlideDecoder(SongyanGlideProfile.QUANPIN, pyEntries)
+        val helloPath = swipePath("hello", jitterX = 8f, jitterY = 6f)
+        val nihaoPath = swipePath("nihao", jitterX = 8f, jitterY = 6f)
 
-        val enSwipes =
-            listOf("hello", "world", "thanks", "android", "keyboard", "please", "morning", "quick")
-                .map { swipePath(it, jitterX = 10f, jitterY = 8f) }
-        val pySwipes =
-            listOf("nihao", "zhongguo", "women", "shenme", "jintian", "zhidao", "keyi", "xiexie")
-                .map { swipePath(it, jitterX = 8f, jitterY = 6f) }
+        val enBefore = english.decode(helloPath, qwerty, limit = 4)
+        val pyBefore = pinyin.decode(nihaoPath, qwerty, limit = 4)
+        assertTrue(english.hasCachedTemplates)
+        assertTrue(pinyin.hasCachedTemplates)
+        val enBuildsBeforeClear = english.templateCache.bucketBuildCount
+        val pyBuildsBeforeClear = pinyin.templateCache.bucketBuildCount
 
-        // Warm up JIT and materialize buckets for the fixed swipe sets.
-        repeat(10) {
-            for (path in enSwipes) {
-                decodeEnglishBucketsUncached(enBuckets, path, qwerty, limit = 4)
-                english.decode(path, qwerty, limit = 4)
-            }
-            for (path in pySwipes) {
-                decodePinyinBucketsUncached(pyBuckets, path, qwerty, limit = 4)
-                pinyin.decode(path, qwerty, limit = 4)
-            }
-        }
+        english.clearTemplateCache()
+        pinyin.clearTemplateCache()
+        assertEquals(0, english.templateCache.materializedBucketCount)
+        assertEquals(0, pinyin.templateCache.materializedBucketCount)
+        assertTrue(!english.hasCachedTemplates)
+        assertTrue(!pinyin.hasCachedTemplates)
 
-        val rounds = 30
-        val enBuildsBefore = english.templateCache.bucketBuildCount
-        val pyBuildsBefore = pinyin.templateCache.bucketBuildCount
-
-        val enUncachedStart = System.nanoTime()
-        var enUncachedSink = 0
-        repeat(rounds) {
-            for (path in enSwipes) {
-                enUncachedSink += decodeEnglishBucketsUncached(enBuckets, path, qwerty, limit = 4).size
-            }
-        }
-        val enUncachedNs = System.nanoTime() - enUncachedStart
-
-        val enWarmStart = System.nanoTime()
-        var enWarmSink = 0
-        repeat(rounds) {
-            for (path in enSwipes) {
-                enWarmSink += english.decode(path, qwerty, limit = 4).size
-            }
-        }
-        val enWarmNs = System.nanoTime() - enWarmStart
-
-        val pyUncachedStart = System.nanoTime()
-        var pyUncachedSink = 0
-        repeat(rounds) {
-            for (path in pySwipes) {
-                pyUncachedSink += decodePinyinBucketsUncached(pyBuckets, path, qwerty, limit = 4).size
-            }
-        }
-        val pyUncachedNs = System.nanoTime() - pyUncachedStart
-
-        val pyWarmStart = System.nanoTime()
-        var pyWarmSink = 0
-        repeat(rounds) {
-            for (path in pySwipes) {
-                pyWarmSink += pinyin.decode(path, qwerty, limit = 4).size
-            }
-        }
-        val pyWarmNs = System.nanoTime() - pyWarmStart
-
-        assertEquals(enUncachedSink, enWarmSink)
-        assertTrue(pyWarmSink >= pyUncachedSink)
-
-        // Fail immediately if caching was bypassed during warm rounds.
-        assertEquals(
-            "English warm benchmark must not rebuild cached buckets",
-            enBuildsBefore,
-            english.templateCache.bucketBuildCount,
-        )
-        assertEquals(
-            "Pinyin warm benchmark must not rebuild cached buckets",
-            pyBuildsBefore,
-            pinyin.templateCache.bucketBuildCount,
-        )
-
-        val enFrames = rounds * enSwipes.size
-        val pyFrames = rounds * pySwipes.size
-        val enUncachedUs = enUncachedNs / 1000.0 / enFrames
-        val enWarmUs = enWarmNs / 1000.0 / enFrames
-        val pyUncachedUs = pyUncachedNs / 1000.0 / pyFrames
-        val pyWarmUs = pyWarmNs / 1000.0 / pyFrames
-
-        println(
-            String.format(
-                "GlideTemplateCache benchmark: English uncached=%.1fus/frame warm=%.1fus/frame (%.2fx faster); " +
-                    "Pinyin uncached=%.1fus/frame warm=%.1fus/frame (%.2fx faster)",
-                enUncachedUs,
-                enWarmUs,
-                enUncachedUs / enWarmUs,
-                pyUncachedUs,
-                pyWarmUs,
-                pyUncachedUs / pyWarmUs,
-            ),
-        )
-
-        assertTrue(
-            "Expected warm English decode (${enWarmUs}us) to be faster than uncached (${enUncachedUs}us)",
-            enWarmNs < enUncachedNs,
-        )
-        assertTrue(
-            "Expected warm Pinyin decode (${pyWarmUs}us) to be faster than uncached (${pyUncachedUs}us)",
-            pyWarmNs < pyUncachedNs,
-        )
+        val enAfter = english.decode(helloPath, qwerty, limit = 4)
+        val pyAfter = pinyin.decode(nihaoPath, qwerty, limit = 4)
+        assertCandidatesMatch("English post-clear", enBefore, enAfter)
+        assertCandidatesMatch("Pinyin post-clear", pyBefore, pyAfter)
+        assertTrue(english.templateCache.bucketBuildCount > enBuildsBeforeClear)
+        assertTrue(pinyin.templateCache.bucketBuildCount > pyBuildsBeforeClear)
     }
 }

@@ -3,6 +3,8 @@ package app.songyan.ime.settings.ui
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutKey
+import app.songyan.ime.layout.LayoutKeyTitleMode
+import app.songyan.ime.layout.LayoutOption
 import app.songyan.ime.layout.LayoutPageJump
 import app.songyan.ime.layout.LayoutPageTarget
 import app.songyan.ime.layout.LayoutRow
@@ -125,6 +127,7 @@ enum class KeyActionChoice(
     JUMP(LayoutActionKind.LAYOUT_PAGE_SWITCH),
     SYMBOL_LOCK(LayoutActionKind.SYMBOL_LOCK),
     CLEAR_INPUT(LayoutActionKind.CLEAR_INPUT),
+    VOICE(LayoutActionKind.VOICE),
     MODE_SWITCH(LayoutActionKind.MODE_SWITCH),
     GLOBE(LayoutActionKind.GLOBE),
     ;
@@ -161,6 +164,29 @@ enum class KeyActionChoice(
 
         fun of(action: LayoutAction): KeyActionChoice? = entries.firstOrNull { it.kind == action.type }
     }
+}
+
+/** Editing dictation keys and long-press options. */
+object VoiceKeyEditing {
+    /** The name stored in a layout is Simplified Chinese, as for its other keys. */
+    const val LABEL = "语音"
+
+    val option = LayoutOption(LABEL, LayoutAction(LayoutActionKind.VOICE))
+
+    /** A key that starts to dictate takes the name of its new action. */
+    fun keyFor(key: LayoutKey): LayoutKey =
+        key.copy(label = LABEL, titleMode = LayoutKeyTitleMode.AUTOMATIC, action = LayoutAction(LayoutActionKind.VOICE))
+
+    /** Typing over an option renames it; only a text option also changes what it types. */
+    fun relabel(
+        option: LayoutOption,
+        text: String,
+    ): LayoutOption =
+        if (option.action.type == LayoutActionKind.VOICE) {
+            option.copy(label = text)
+        } else {
+            LayoutOption(text, LayoutAction.literal(text))
+        }
 }
 
 /** Editing a key that jumps to another layout's page. */

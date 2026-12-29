@@ -224,7 +224,8 @@ object SettingsRoutes {
             T9_SYMBOLS,
             NINE_KEY_EDITOR,
             -> KEYBOARDS
-            SCHEME_DETAIL, SONGYAN_PINYIN, ADD_SCHEME, RIME_CONFIG -> SCHEMES
+            SCHEME_DETAIL, ADD_SCHEME, RIME_CONFIG -> SCHEMES
+            SONGYAN_PINYIN -> SONGYAN_PINYIN
             METHOD_MODELS -> MODELS
             LICENSES, LICENSE_DETAIL -> ABOUT
             else -> route

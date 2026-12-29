@@ -450,7 +450,7 @@ class KeyboardController(
             onMessage = { message ->
                 onVoiceMessage?.invoke(message)
                 val button = toolbar.voiceButton
-                if (button != null && button.offline) {
+                if (button != null && button.offline && session?.snapshot?.isComposing != true) {
                     button.showHint(message)
                 } else if (onVoiceMessage == null) {
                     candidates.flash(message)
@@ -1056,6 +1056,18 @@ class KeyboardController(
             override fun startSearch(kind: PanelSearchKind) = beginPanelSearch(kind)
 
             override fun emojiMetadataVersion(): Int = policy.emojiMetaVersion
+
+            override fun feedback(
+                view: View,
+                kind: FeedbackKind,
+            ) {
+                when (kind) {
+                    FeedbackKind.PRESS -> feedback.press(view)
+                    FeedbackKind.REPEAT -> feedback.repeat(view)
+                    FeedbackKind.HOLD -> feedback.hold(view)
+                    FeedbackKind.TICK -> feedback.tick(view)
+                }
+            }
         }
 
     /** Every panel covers the bar and the keys through this one host. */
@@ -1128,6 +1140,11 @@ class KeyboardController(
             if (action.type == LayoutActionKind.BACKSPACE) {
                 BackspaceTrace.record(BackspaceTrace.Event.DROPPED_KEYBOARD_RETIRED)
             }
+            return
+        }
+        // The microphone is not typing: queued as a key it would end the recording it should finish.
+        if (action.type == LayoutActionKind.VOICE) {
+            toolbar.voiceButton?.toggle()
             return
         }
         val shown =

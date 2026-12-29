@@ -72,6 +72,12 @@ internal fun KeyboardView.face(
             } else {
                 key.face(faces.symbolMarksAscii)
             }
+        LayoutActionKind.VOICE ->
+            when {
+                spoken -> context.getString(R.string.ime_toolbar_voice_input)
+                key.titleMode == LayoutKeyTitleMode.AUTOMATIC -> keyNames.voiceDrawn(faces.language)
+                else -> key.label
+            }
         LayoutActionKind.LAYOUT_PAGE_SWITCH -> if (spoken) jumpName(key) else key.label
         else -> {
             val base =

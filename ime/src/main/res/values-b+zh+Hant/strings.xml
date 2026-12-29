@@ -162,6 +162,7 @@
     <string name="ime_height_resize_done">完成</string>
     <string name="ime_height_resize_hint">上下拖動調整鍵盤高度</string>
     <string name="ime_voice_hold">鬆開上屏，下滑取消，上滑保持。</string>
+    <string name="ime_voice_tap_hint">長按說話，或上滑保持聽寫</string>
     <string name="ime_voice_prepare_gestures">下滑取消，上滑保持</string>
     <string name="ime_voice_gestures_short">↓ 取消　↑ 保持</string>
     <string name="ime_voice_locked_short">輕觸結束　↓ 取消</string>

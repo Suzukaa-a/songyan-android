@@ -765,11 +765,7 @@ class SongyanInputMethodService : InputMethodService() {
      * second one, and the target makes it land on that page rather than wherever it was left.
      */
     private fun openSongyanSettings(target: SettingsTarget = SettingsTarget.HOME) {
-        startActivity(
-            Intent(this, SongyanSettingsActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(SettingsTarget.EXTRA, target.id),
-        )
+        startActivity(SongyanSettingsActivity.intent(this, target))
     }
 
     private fun updatePanelBack(visible: Boolean) {

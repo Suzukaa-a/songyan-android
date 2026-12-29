@@ -1690,6 +1690,7 @@ class KeyboardController(
      */
     fun onWindowShown() {
         windowShown = true
+        voiceInput.onWindowShown()
         copiedChipSource?.onInputStarted(
             privateInput = policy.privateInput,
             acceptedMediaMimeTypes = policy.contentMimeTypes,

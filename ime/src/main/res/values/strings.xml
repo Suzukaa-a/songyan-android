@@ -208,6 +208,16 @@
     <string name="ime_voice_release_lock">Release to lock recording</string>
     <string name="ime_voice_locked">Tap to finish or slide down to cancel.</string>
     <string name="ime_voice_model_failed">Could not read the voice model. Import it again in Songyan.</string>
+    <string name="ime_voice_error_invalid">Voice recognition could not start. Please try again.</string>
+    <string name="ime_voice_error_io">Could not read the voice model files. Re-import the model.</string>
+    <string name="ime_voice_error_format">Voice model format is unsupported or damaged. Re-import the model.</string>
+    <string name="ime_voice_error_limit">60-second recording limit reached.</string>
+    <string name="ime_voice_error_no_audio">No speech was detected. Please try again.</string>
+    <string name="ime_voice_error_memory">Not enough memory for recognition.</string>
+    <string name="ime_voice_error_cancelled">Recognition was interrupted.</string>
+    <string name="ime_voice_keep_draft">Keep Draft</string>
+    <string name="ime_voice_retry">Retry</string>
+    <string name="ime_voice_dismiss_recovery">Dismiss</string>
     <string name="ime_voice_review_title">Review</string>
     <string name="ime_voice_review_insert">Insert</string>
     <string name="ime_voice_review_restore">Restore “%1$s”</string>

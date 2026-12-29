@@ -69,6 +69,12 @@ class VoiceInputController(
         val target: Destination,
     )
 
+    /** A persistent inline recovery offer shown after an actionable dictation error. */
+    data class Recovery(
+        val message: String,
+        val draft: String?,
+    )
+
     /** What the microphone button stands for right now. */
     enum class State {
         IDLE,
@@ -76,6 +82,9 @@ class VoiceInputController(
         RECORDING,
         TRANSCRIBING,
         REVIEWING,
+
+        /** An actionable error occurred; [recovery] holds the cause and any preserved draft. */
+        RECOVERING,
 
         /** The script's text is committed; [undoAvailable] offers to take it back. */
         UNDOABLE,
@@ -85,6 +94,8 @@ class VoiceInputController(
         private set
     internal var reviewBeforeCommit = false
     internal var review: VoiceReview? = null
+        private set
+    internal var recovery: Recovery? = null
         private set
 
     private var enabled = false
@@ -101,9 +112,19 @@ class VoiceInputController(
         val review: VoiceReview?,
     )
 
+    private sealed interface LocalOutcome {
+        data class Ready(
+            val transcript: Transcript,
+        ) : LocalOutcome
+
+        data class Failed(
+            val error: OnDeviceSpeechError?,
+        ) : LocalOutcome
+    }
+
     private class LocalTake(
         val audio: Channel<ByteArray>,
-        val text: Deferred<Transcript?>,
+        val text: Deferred<LocalOutcome>,
         val previewActive: AtomicBoolean,
         private val receivedBytes: AtomicInteger,
     ) {
@@ -136,6 +157,8 @@ class VoiceInputController(
     private var work: Job? = null
     private var pendingInsert: Job? = null
     private var autoStop: Job? = null
+    private var lastOnListening: () -> Unit = {}
+    private var lastCancelAtLimit: () -> Boolean = { false }
 
     /** Applies the stored settings; both values arrive from the same preference source. */
     fun configure(
@@ -145,6 +168,7 @@ class VoiceInputController(
         if (this.enabled == enabled && this.scriptId == scriptId) return
         dropTake()
         review = null
+        recovery = null
         this.enabled = enabled
         this.scriptId = scriptId
         destination = null
@@ -163,7 +187,9 @@ class VoiceInputController(
 
     /** Open the selected model during the hold gesture. Recording starts only in startTake. */
     internal fun prepareHold() {
-        if (state != State.IDLE && state != State.UNDOABLE && state != State.REVIEWING) return
+        if (state != State.IDLE && state != State.UNDOABLE && state != State.REVIEWING && state != State.RECOVERING) {
+            return
+        }
         if (local != null || !onDevice() || !available() || isComposing() || !hasPermission()) return
         val id = scriptId ?: return
         // One minute of mono PCM16 is bounded at capture (1.92 MB). Never
@@ -193,7 +219,7 @@ class VoiceInputController(
                                         onPreviewChanged()
                                     }
                                 }
-                            }?.trim() ?: return@async null
+                            }?.trim() ?: return@async LocalOutcome.Failed(null)
                     val draft =
                         if (collect &&
                             result.isNotEmpty()
@@ -202,11 +228,13 @@ class VoiceInputController(
                         } else {
                             null
                         }
-                    Transcript(result, draft)
+                    LocalOutcome.Ready(Transcript(result, draft))
                 } catch (error: CancellationException) {
                     throw error
+                } catch (error: OnDeviceSpeechException) {
+                    LocalOutcome.Failed(error.error)
                 } catch (_: Exception) {
-                    null
+                    LocalOutcome.Failed(null)
                 }
             }
         local = LocalTake(samples, text, previewActive, receivedBytes)
@@ -215,7 +243,12 @@ class VoiceInputController(
         text.invokeOnCompletion { cause ->
             if (cause == null && previewActive.get()) {
                 scope.launch {
-                    if (local?.audio === samples) failLiveTake(context.getString(R.string.ime_voice_model_failed))
+                    val current = local
+                    if (current?.audio === samples) {
+                        val failed = runCatching { text.getCompleted() as? LocalOutcome.Failed }.getOrNull()
+                        val preserved = current.draft?.trim()?.takeIf { it.isNotEmpty() }
+                        failLiveTake(speechErrorMessage(failed?.error), preserved)
+                    }
                 }
             }
         }
@@ -223,14 +256,20 @@ class VoiceInputController(
 
     // After release stopRecording owns the outcome. A late failure from a
     // discarded take must never stop a microphone that has since reopened.
-    private fun failLiveTake(message: String) {
+    private fun failLiveTake(
+        message: String,
+        preservedDraft: String? = null,
+    ) {
         if (!isOpening() && !isRecording()) return
+        val kept = preservedDraft ?: local?.draft?.trim()?.takeIf { it.isNotEmpty() }
         dropTake()
-        finishWith(message)
+        enterRecovery(message, kept)
     }
 
     internal fun abandonHold() {
-        if (state == State.IDLE || state == State.UNDOABLE || state == State.REVIEWING) releaseLocal()
+        if (state == State.IDLE || state == State.UNDOABLE || state == State.REVIEWING || state == State.RECOVERING) {
+            releaseLocal()
+        }
     }
 
     private fun parseChoices(json: String): List<VoiceReview.Choice> =
@@ -275,6 +314,46 @@ class VoiceInputController(
         if (review != null) onEditorChanged()
     }
 
+    /** Inserts the preserved live draft into the validated destination, or hands it to review. */
+    internal fun keepRecoveredDraft() {
+        val pending = recovery ?: return
+        val kept = pending.draft?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        recovery = null
+        val current = review
+        when {
+            !canWrite() || isComposing() -> onEditorChanged()
+            current != null -> {
+                current.replaceSelected(kept)
+                state = State.REVIEWING
+                onChanged()
+            }
+            reviewBeforeCommit -> {
+                val spaced = scriptId?.let(host::spacesEnglish) == true
+                review = VoiceReview(kept, emptyList(), spaced)
+                state = State.REVIEWING
+                onChanged()
+            }
+            else -> commit(kept)
+        }
+    }
+
+    /** Dismisses the recovery bar and starts a fresh dictation take. */
+    internal fun retryRecovery() {
+        if (state != State.RECOVERING && recovery == null) return
+        recovery = null
+        state = if (review == null) State.IDLE else State.REVIEWING
+        onPressed(lastOnListening, lastCancelAtLimit)
+    }
+
+    /** Dismisses the recovery bar and discards any preserved draft. */
+    internal fun dismissRecovery() {
+        if (state != State.RECOVERING && recovery == null) return
+        recovery = null
+        if (review == null) destination = null
+        state = if (review == null) State.IDLE else State.REVIEWING
+        onChanged()
+    }
+
     /** The toolbar offers undo instead of the microphone after a committed result. */
     fun undoAvailable(): Boolean = state == State.UNDOABLE && lastEdit != null && canWrite()
 
@@ -293,6 +372,7 @@ class VoiceInputController(
             State.OPENING -> discard()
             State.RECORDING -> if (addonTake) stopAddonTake() else stopAndRun()
             State.TRANSCRIBING -> if (onDevice()) discard()
+            State.RECOVERING -> retryRecovery()
             State.IDLE, State.UNDOABLE, State.REVIEWING -> {
                 if (state == State.REVIEWING && review?.selectedIndex == null) return
                 if (!available()) {
@@ -350,6 +430,7 @@ class VoiceInputController(
         destination = null
         lastEdit = null
         review = null
+        recovery = null
         if (state != State.IDLE) state = State.IDLE
         onChanged()
     }
@@ -363,6 +444,7 @@ class VoiceInputController(
         destination = null
         lastEdit = null
         review = null
+        recovery = null
         work?.cancel()
         work = null
     }
@@ -468,6 +550,9 @@ class VoiceInputController(
         onListening: () -> Unit = {},
         cancelAtLimit: () -> Boolean = { false },
     ) {
+        lastOnListening = onListening
+        lastCancelAtLimit = cancelAtLimit
+        recovery = null
         if (!bindDestination()) return
         // Accessibility actions can start a recording without a touch-down.
         if (onDevice()) prepareHold()
@@ -478,7 +563,8 @@ class VoiceInputController(
                 val stream = local
                 // Opening the model may have failed before the hold was confirmed.
                 if (stream?.text?.isCompleted == true) {
-                    finishWith(context.getString(R.string.ime_voice_model_failed))
+                    val failed = runCatching { stream.text.getCompleted() as? LocalOutcome.Failed }.getOrNull()
+                    enterRecovery(speechErrorMessage(failed?.error), null)
                     return@launch
                 }
                 val problem =
@@ -570,19 +656,24 @@ class VoiceInputController(
                     val recording = host.stopRecording()
                     ensureActive()
                     if (recording is VoiceRecordingResult.Failed) {
-                        finishWith(problemMessage(recording.problem))
+                        val preserved = local?.draft?.trim()?.takeIf { it.isNotEmpty() }
+                        if (preserved != null || device != null) {
+                            enterRecovery(problemMessage(recording.problem), preserved)
+                        } else {
+                            finishWith(problemMessage(recording.problem))
+                        }
                         return@launch
                     }
                     if (recording == VoiceRecordingResult.Streamed) {
                         val pending = requireNotNull(local)
+                        val preserved = pending.draft?.trim()?.takeIf { it.isNotEmpty() }
                         pending.audio.close()
-                        val text = pending.text.await()
+                        val outcome = pending.text.await()
                         ensureActive()
                         local = null
-                        if (text == null) {
-                            finishWith(context.getString(R.string.ime_voice_model_failed))
-                        } else {
-                            receive(text)
+                        when (outcome) {
+                            is LocalOutcome.Ready -> receive(outcome.transcript)
+                            is LocalOutcome.Failed -> enterRecovery(speechErrorMessage(outcome.error), preserved)
                         }
                         return@launch
                     }
@@ -677,8 +768,21 @@ class VoiceInputController(
         onChanged()
     }
 
+    private fun enterRecovery(
+        message: String,
+        preservedDraft: String?,
+    ) {
+        releaseLocal()
+        addonTake = false
+        recovery = Recovery(message, preservedDraft)
+        state = State.RECOVERING
+        onMessage(message)
+        onChanged()
+    }
+
     private fun finishWith(message: String) {
         releaseLocal()
+        recovery = null
         if (review == null) destination = null
         addonTake = false
         state = if (review == null) State.IDLE else State.REVIEWING
@@ -727,6 +831,20 @@ class VoiceInputController(
             } ?: return problemMessage(failure.problem)
         return context.getString(R.string.ime_tool_panel_error_with_tool, name, reason)
     }
+
+    internal fun speechErrorMessage(error: OnDeviceSpeechError?): String =
+        context.getString(
+            when (error) {
+                OnDeviceSpeechError.INVALID -> R.string.ime_voice_error_invalid
+                OnDeviceSpeechError.IO -> R.string.ime_voice_error_io
+                OnDeviceSpeechError.FORMAT -> R.string.ime_voice_error_format
+                OnDeviceSpeechError.LIMIT -> R.string.ime_voice_error_limit
+                OnDeviceSpeechError.NO_AUDIO -> R.string.ime_voice_error_no_audio
+                OnDeviceSpeechError.MEMORY -> R.string.ime_voice_error_memory
+                OnDeviceSpeechError.CANCELLED -> R.string.ime_voice_error_cancelled
+                null -> R.string.ime_voice_model_failed
+            },
+        )
 
     private fun problemMessage(problem: VoiceInputProblem): String =
         context.getString(

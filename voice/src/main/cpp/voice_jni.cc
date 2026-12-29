@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -25,18 +27,28 @@ struct Speech {
     sym_aed_close(model);
   }
 
-  bool open(const std::string& dir, bool polish) {
-    if (sym_aed_open((dir + "/mandarin.syad").c_str(), &model) != SYM_OK ||
-        sym_aed_attach_activity(model, (dir + "/voice.syav").c_str()) != SYM_OK)
-      return false;
+  int open(const std::string& dir, bool polish) {
+    int rc = sym_aed_open((dir + "/mandarin.syad").c_str(), &model);
+    if (rc != SYM_OK) return rc;
+    rc = sym_aed_attach_activity(model, (dir + "/voice.syav").c_str());
+    if (rc != SYM_OK) return rc;
     if (polish) {
       char error[128]{};
       editor = syasr_postproc_open((dir + "/voice.sypost").c_str(), error, sizeof(error));
-      if (!editor) return false;
+      if (!editor) {
+        // Optional post-processor failed to open: continue with unpolished dictation.
+        std::fprintf(stderr, "songyan_voice: voice.sypost unavailable (%s), continuing unpolished\n", error);
+      }
     }
-    return sym_recording_open(model, nullptr, &recording) == SYM_OK;
+    return sym_recording_open(model, nullptr, &recording);
   }
 };
+
+void writeStatus(JNIEnv* env, jintArray status, int code) {
+  if (!status || env->GetArrayLength(status) < 1) return;
+  const jint value = static_cast<jint>(code);
+  env->SetIntArrayRegion(status, 0, 1, &value);
+}
 
 // Drafts and final text share one form, so nothing changes shape on release.
 jbyteArray display(JNIEnv* env, const char* text, size_t length, bool spaced) {
@@ -83,7 +95,8 @@ struct Take {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
-    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean spaced, jboolean review) {
+    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean spaced, jboolean review, jintArray status) {
+  writeStatus(env, status, SYM_INVALID);
   const char* path = env->GetStringUTFChars(folder, nullptr);
   if (!path) return 0;
   try {
@@ -91,12 +104,19 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
     env->ReleaseStringUTFChars(folder, path);
     path = nullptr;
     auto speech = std::make_unique<Speech>();
-    if (!speech->open(dir, polish)) return 0;
+    const int rc = speech->open(dir, polish);
+    writeStatus(env, status, rc);
+    if (rc != SYM_OK) return 0;
     speech->spaced = spaced;
     if (review) sym_recording_enable_review(speech->recording);
     return reinterpret_cast<jlong>(speech.release());
+  } catch (const std::bad_alloc&) {
+    if (path) env->ReleaseStringUTFChars(folder, path);
+    writeStatus(env, status, SYM_MEMORY);
+    return 0;
   } catch (...) {
     if (path) env->ReleaseStringUTFChars(folder, path);
+    writeStatus(env, status, SYM_INVALID);
     return 0;
   }
 }
@@ -135,11 +155,11 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_r
   }
 }
 
-extern "C" JNIEXPORT jboolean JNICALL Java_app_songyan_ime_voice_VoiceNative_append(
+extern "C" JNIEXPORT jint JNICALL Java_app_songyan_ime_voice_VoiceNative_append(
     JNIEnv* env, jobject, jlong handle, jbyteArray packet, jobject cancelled) try {
   auto& speech = *reinterpret_cast<Speech*>(handle);
   Take take{speech.model, env, cancelled};
-  if (!take.bind()) return JNI_FALSE;
+  if (!take.bind()) return SYM_INVALID;
   // A completed phrase may take longer than one microphone buffer. Keep
   // Java arrays movable while the decoder runs on this worker thread.
   const jsize bytes = env->GetArrayLength(packet);
@@ -147,14 +167,17 @@ extern "C" JNIEXPORT jboolean JNICALL Java_app_songyan_ime_voice_VoiceNative_app
   for (jsize offset = 0; offset < bytes;) {
     const auto n = std::min<jsize>(bytes - offset, scratch.size());
     env->GetByteArrayRegion(packet, offset, n, scratch.data());
-    if (env->ExceptionCheck()) return JNI_FALSE;
+    if (env->ExceptionCheck()) return SYM_INVALID;
     const auto* pcm = reinterpret_cast<const uint8_t*>(scratch.data());
-    if (sym_recording_append(speech.recording, pcm, n) != SYM_OK) return JNI_FALSE;
+    const int rc = sym_recording_append(speech.recording, pcm, n);
+    if (rc != SYM_OK) return rc;
     offset += n;
   }
-  return JNI_TRUE;
+  return SYM_OK;
+} catch (const std::bad_alloc&) {
+  return SYM_MEMORY;
 } catch (...) {
-  return JNI_FALSE;
+  return SYM_INVALID;
 }
 
 // The live caption has a shorter lifetime than the take. Releasing the
@@ -174,14 +197,18 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_p
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_finish(
-    JNIEnv* env, jobject, jlong handle, jobject cancelled) {
+    JNIEnv* env, jobject, jlong handle, jobject cancelled, jintArray status) {
+  writeStatus(env, status, SYM_INVALID);
   try {
     auto& speech = *reinterpret_cast<Speech*>(handle);
     Take take{speech.model, env, cancelled};
     if (!take.bind()) return nullptr;
     std::vector<char> text(65536);
     int n = sym_recording_finish(speech.recording, text.data(), text.size() - 1);
-    if (n < 0) return nullptr;
+    if (n < 0) {
+      writeStatus(env, status, n);
+      return nullptr;
+    }
     text[n] = 0;
     if (speech.editor && n > 0) {
       std::vector<char> edited(text.size() * 2);
@@ -192,8 +219,13 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_f
         text.swap(edited);
       }
     }
+    writeStatus(env, status, SYM_OK);
     return display(env, text.data(), n, speech.spaced);
+  } catch (const std::bad_alloc&) {
+    writeStatus(env, status, SYM_MEMORY);
+    return nullptr;
   } catch (...) {
+    writeStatus(env, status, SYM_INVALID);
     return nullptr;
   }
 }

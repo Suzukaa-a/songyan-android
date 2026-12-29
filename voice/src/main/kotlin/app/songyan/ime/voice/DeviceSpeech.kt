@@ -15,6 +15,30 @@ import java.io.IOException
 import java.util.function.BooleanSupplier
 import java.util.function.IntPredicate
 
+/** Typed ASR runtime error codes matching native SYM_* status values. */
+enum class AsrErrorCode(
+    val code: Int,
+) {
+    SYM_INVALID(-1),
+    SYM_IO(-2),
+    SYM_FORMAT(-3),
+    SYM_LIMIT(-4),
+    SYM_NO_AUDIO(-5),
+    SYM_MEMORY(-6),
+    SYM_CANCELLED(-7),
+    ;
+
+    companion object {
+        fun fromCode(code: Int): AsrErrorCode = entries.firstOrNull { it.code == code } ?: SYM_INVALID
+    }
+}
+
+/** Raised when on-device speech recognition fails with a native SYM_* status code. */
+class VoiceRecognitionException(
+    val error: AsrErrorCode,
+    message: String? = null,
+) : IOException(message ?: error.name)
+
 object DeviceSpeech {
     private val access = Mutex()
 
@@ -64,7 +88,8 @@ object DeviceSpeech {
         folder: File,
         model: VoiceModel,
     ): Boolean {
-        val handle = VoiceNative.open(folder.path, model.hasPolish, spaced = false)
+        val status = IntArray(1)
+        val handle = VoiceNative.open(folder.path, model.hasPolish, spaced = false, status = status)
         if (handle != 0L) VoiceNative.close(handle)
         return handle != 0L
     }
@@ -88,15 +113,22 @@ object DeviceSpeech {
             // while the user is speaking or transfer ownership across
             // a cancellable suspension point.
             val models = models(context)
+            val openStatus = IntArray(1)
             val (folder, handle) =
                 access.withLock {
-                    val folder = models.current() ?: return@withContext null
+                    val folder = models.current() ?: throw VoiceRecognitionException(AsrErrorCode.SYM_IO)
                     val installed = models.describe(folder)
-                    if (choice.polish && !installed.hasPolish) return@withContext null
+                    val usePolish = choice.polish && installed.hasPolish
                     folder to
-                        VoiceNative.open(folder.path, choice.polish, choice.spaced, onAlternatives != null)
+                        VoiceNative.open(
+                            folder.path,
+                            usePolish,
+                            choice.spaced,
+                            onAlternatives != null,
+                            openStatus,
+                        )
                 }
-            if (handle == 0L) return@withContext null
+            if (handle == 0L) throw VoiceRecognitionException(AsrErrorCode.fromCode(openStatus[0]))
             try {
                 ensureActive()
                 val take = coroutineContext.job
@@ -109,9 +141,10 @@ object DeviceSpeech {
                 var consumedBytes = 0
                 audio.collect { packet ->
                     ensureActive()
-                    if (!VoiceNative.append(handle, packet, cancelled)) {
+                    val appendStatus = VoiceNative.append(handle, packet, cancelled)
+                    if (appendStatus != 0) {
                         ensureActive()
-                        throw IOException("Could not process recorded audio")
+                        throw VoiceRecognitionException(AsrErrorCode.fromCode(appendStatus))
                     }
                     consumedBytes += packet.size
                     // Catch up after a slow phrase before starting another preview.
@@ -122,9 +155,15 @@ object DeviceSpeech {
                     }
                 }
                 ensureActive()
-                val result = VoiceNative.finish(handle, cancelled)
+                val finishStatus = IntArray(1)
+                val result = VoiceNative.finish(handle, cancelled, finishStatus)
                 ensureActive()
-                if (result == null || access.withLock { models.current() != folder }) return@withContext null
+                if (result == null) {
+                    throw VoiceRecognitionException(AsrErrorCode.fromCode(finishStatus[0]))
+                }
+                if (access.withLock { models.current() != folder }) {
+                    throw VoiceRecognitionException(AsrErrorCode.SYM_IO)
+                }
                 val text = result.decodeToString(throwOnInvalidSequence = true).trim()
                 if (onAlternatives != null && text.isNotEmpty()) {
                     // Native ranges must refer to the final visible string, including number formatting.
@@ -189,6 +228,7 @@ internal object VoiceNative {
         polish: Boolean,
         spaced: Boolean,
         review: Boolean = false,
+        status: IntArray? = null,
     ): Long
 
     /** The display form used for drafts and final text, for wording that comes from elsewhere. */
@@ -208,7 +248,7 @@ internal object VoiceNative {
         handle: Long,
         packet: ByteArray,
         cancelled: BooleanSupplier,
-    ): Boolean
+    ): Int
 
     external fun preview(
         handle: Long,
@@ -218,5 +258,6 @@ internal object VoiceNative {
     external fun finish(
         handle: Long,
         cancelled: BooleanSupplier,
+        status: IntArray? = null,
     ): ByteArray?
 }

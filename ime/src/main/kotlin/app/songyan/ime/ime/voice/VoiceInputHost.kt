@@ -26,6 +26,23 @@ interface AddonVoiceListener {
     fun onFailed(problem: VoiceInputProblem)
 }
 
+/** Typed on-device ASR failure causes corresponding to native SYM_* status codes. */
+enum class OnDeviceSpeechError {
+    INVALID,
+    IO,
+    FORMAT,
+    LIMIT,
+    NO_AUDIO,
+    MEMORY,
+    CANCELLED,
+}
+
+/** Raised by [VoiceInputHost.transcribeOnDevice] when on-device recognition fails with a typed cause. */
+class OnDeviceSpeechException(
+    val error: OnDeviceSpeechError,
+    message: String? = null,
+) : Exception(message ?: error.name)
+
 /** Why voice input could not run, in the keyboard's own words (the UI copy comes from resources). */
 enum class VoiceInputProblem {
     /** RECORD_AUDIO is not granted. */

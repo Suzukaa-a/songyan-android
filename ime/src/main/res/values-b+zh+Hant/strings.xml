@@ -174,6 +174,16 @@
     <string name="ime_voice_release_lock">鬆開後保持聽寫</string>
     <string name="ime_voice_locked">輕觸結束，下滑取消。</string>
     <string name="ime_voice_model_failed">無法讀取語音模型，請在松煙裡重新匯入。</string>
+    <string name="ime_voice_error_invalid">語音辨識參數無效，請重試。</string>
+    <string name="ime_voice_error_io">語音模型檔案讀取失敗，請重新匯入。</string>
+    <string name="ime_voice_error_format">語音模型格式不受支援或已損壞，請重新匯入。</string>
+    <string name="ime_voice_error_limit">已達到60秒錄音上限。</string>
+    <string name="ime_voice_error_no_audio">未偵測到有效語音，請重試。</string>
+    <string name="ime_voice_error_memory">記憶體不足，語音辨識已停止。</string>
+    <string name="ime_voice_error_cancelled">語音辨識已中斷。</string>
+    <string name="ime_voice_keep_draft">保留草稿</string>
+    <string name="ime_voice_retry">重試</string>
+    <string name="ime_voice_dismiss_recovery">關閉</string>
     <string name="ime_voice_review_title">校對</string>
     <string name="ime_voice_review_insert">上屏</string>
     <string name="ime_voice_review_restore">恢復「%1$s」</string>

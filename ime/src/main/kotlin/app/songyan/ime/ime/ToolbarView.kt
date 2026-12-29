@@ -24,6 +24,7 @@ import app.songyan.ime.candidate.ToolbarCapacity
 import app.songyan.ime.candidate.ToolbarItem
 import app.songyan.ime.candidate.ToolbarLayout
 import app.songyan.ime.ime.voice.VoiceButton
+import app.songyan.ime.ime.voice.VoiceInputController
 
 /**
  * The idle row of the keyboard's top band: while nothing is being composed the candidate row shows
@@ -128,6 +129,23 @@ class ToolbarView(
             field = value
             voiceCaption = null
             invalidate()
+        }
+
+    internal var voiceRecovery: VoiceInputController.Recovery? = null
+        set(value) {
+            if (field == value) return
+            val needsLayout = (field == null) != (value == null)
+            field = value
+            down = -1
+            voiceRecoveryLayout = null
+            resetSlots()
+            announceItemsChanged()
+            invalidate()
+            contentDescription =
+                value?.let {
+                    if (it.draft.isNullOrBlank()) it.message else "${it.message} ${it.draft}"
+                }
+            if (needsLayout) onVoiceStatusChanged()
         }
 
     internal var voiceStatus: String? = null
@@ -254,6 +272,7 @@ class ToolbarView(
     private var fadeAnimator: ValueAnimator? = null
     private var chipLayout: ChipLayout? = null
     private var noticeLayout: NoticeLayout? = null
+    private var voiceRecoveryLayout: VoiceRecoveryLayout? = null
     private val textPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).also {
             it.typeface =
@@ -265,7 +284,15 @@ class ToolbarView(
     internal fun actionsForTest(): List<Action> = entries()
 
     override val itemCount: Int
-        get() = notice?.items?.size ?: if (chip != null) CHIP_ITEMS else entries().size
+        get() =
+            notice?.items?.size
+                ?: if (chip != null) {
+                    CHIP_ITEMS
+                } else if (voiceRecovery != null) {
+                    voiceRecoveryLayout(requireNotNull(voiceRecovery)).actions.size
+                } else {
+                    entries().size
+                }
 
     /** The reading row's height while one sits above; the toolbar then shrinks to it ([ReadingRowBudget.bandDp]). */
     var readingRowDp: Float? = null
@@ -286,6 +313,7 @@ class ToolbarView(
         drawables.clear()
         chipLayout = null
         noticeLayout = null
+        voiceRecoveryLayout = null
         resetSlots()
         requestLayout()
         invalidate()
@@ -299,6 +327,7 @@ class ToolbarView(
     ) {
         chipLayout = null
         noticeLayout = null
+        voiceRecoveryLayout = null
         resetSlots()
         super.onSizeChanged(w, h, oldw, oldh)
     }
@@ -329,6 +358,10 @@ class ToolbarView(
         // Icons, chip and notice share the candidates' content line (BarContentLine).
         val drop = dropPx
         val entries = entries()
+        voiceRecovery?.let {
+            drawVoiceRecovery(canvas, it)
+            return
+        }
         if (showingVoice) {
             drawVoiceButton(canvas, voiceDraft ?: requireNotNull(voiceStatus))
             return
@@ -475,18 +508,19 @@ class ToolbarView(
         val resource = if (preparing) R.drawable.ic_toolbar_voice_preparing else iconOf(Action.VOICE_INPUT)
         val locked = resource == R.drawable.ic_toolbar_voice_stop
         val live = voiceButton?.active == true && resource == R.drawable.ic_toolbar_mic
-        val timed = live && voiceDraft != null
+        val timed = (live || locked) && voiceButton?.listening == true
         val x = margin + 40 * density
         val inset =
             when {
+                locked && timed -> 96
                 locked -> 42
-                timed -> 56
+                timed -> 58
                 else -> 14
             }
         val right = width - margin - inset * density
         drawVoiceCaption(canvas, message, x, cy, (right - x).coerceAtLeast(0f))
         val leading = margin + 21 * density
-        if (live || locked) drawMeter(canvas, leading, cy, timed)
+        if (live || locked) drawMeter(canvas, leading, cy, timed, locked)
         if (live) return
         val cx = if (locked) width - leading else leading
         val icon = drawable(resource) ?: return
@@ -517,6 +551,7 @@ class ToolbarView(
         cx: Float,
         cy: Float,
         timed: Boolean,
+        locked: Boolean,
     ) {
         val button = voiceButton ?: return
         val level = if (ImeMotion.enabled) button.inputLevel else 0.65f
@@ -532,14 +567,175 @@ class ToolbarView(
                 elapsed = DateUtils.formatElapsedTime(second.toLong()).removePrefix("0")
                 shownSecond = second
             }
-            clockPaint.color = palette.muted
-            val baseline = BarContentLine.hanCentredBaseline(clockPaint, cy)
-            canvas.drawText(elapsed, width - 22 * density, baseline, clockPaint)
+            val approaching = second >= VoiceButton.APPROACHING_LIMIT_SECONDS
+            val margin = CHIP_MARGIN_DP * density
+            val rightEdge = if (locked) width - margin - 42 * density else width - margin - 14 * density
+            clockPaint.isFakeBoldText = approaching
+            if (approaching) {
+                val warnColor = if (palette.isLight) WARNING_INK_LIGHT else WARNING_INK_DARK
+                val textWidth = clockPaint.measureText(elapsed)
+                val padX = 6 * density
+                val pillHalfH = 10 * density
+                paint.color = ColorUtils.setAlphaComponent(warnColor, 42)
+                bounds.set(
+                    rightEdge - textWidth - 2 * padX,
+                    cy - pillHalfH,
+                    rightEdge,
+                    cy + pillHalfH,
+                )
+                canvas.drawRoundRect(bounds, pillHalfH, pillHalfH, paint)
+                clockPaint.color = warnColor
+                val baseline = BarContentLine.hanCentredBaseline(clockPaint, cy)
+                canvas.drawText(elapsed, rightEdge - padX, baseline, clockPaint)
+            } else {
+                clockPaint.color = palette.muted
+                val baseline = BarContentLine.hanCentredBaseline(clockPaint, cy)
+                canvas.drawText(elapsed, rightEdge, baseline, clockPaint)
+            }
         }
         if (ImeMotion.enabled) {
             postInvalidateDelayed(60L)
         } else if (timed) {
             postInvalidateDelayed(1_000L)
+        }
+    }
+
+    private enum class VoiceRecoveryAction {
+        RETRY,
+        KEEP_DRAFT,
+        DISMISS,
+    }
+
+    private class VoiceRecoveryLayout(
+        val text: String,
+        val textLeft: Float,
+        val actions: List<VoiceRecoveryAction>,
+        val slots: List<Rect>,
+    )
+
+    private fun voiceRecoveryLayout(recovery: VoiceInputController.Recovery): VoiceRecoveryLayout {
+        voiceRecoveryLayout?.let { return it }
+        val margin = (CHIP_MARGIN_DP * density).toInt()
+        val pad = (8 * density).toInt()
+        val gap = (4 * density).toInt()
+        val dismissWidth = (30 * density).toInt()
+        textPaint.textSize = minOf(13f * resources.configuration.fontScale * density, height * 0.44f)
+        val hasDraft = !recovery.draft.isNullOrBlank()
+        val ordered =
+            buildList {
+                add(VoiceRecoveryAction.RETRY)
+                if (hasDraft) add(VoiceRecoveryAction.KEEP_DRAFT)
+                add(VoiceRecoveryAction.DISMISS)
+            }
+        var right = width - margin - (4 * density).toInt()
+        val slots = ArrayList<Rect>(ordered.size)
+        for (action in ordered.asReversed()) {
+            val wide =
+                when (action) {
+                    VoiceRecoveryAction.DISMISS -> dismissWidth
+                    VoiceRecoveryAction.KEEP_DRAFT ->
+                        (textPaint.measureText(context.getString(R.string.ime_voice_keep_draft)).toInt() + 2 * pad)
+                            .coerceAtLeast((44 * density).toInt())
+                    VoiceRecoveryAction.RETRY ->
+                        (textPaint.measureText(context.getString(R.string.ime_voice_retry)).toInt() + 2 * pad)
+                            .coerceAtLeast((40 * density).toInt())
+                }
+            slots.add(0, Rect(right - wide, 0, right, height))
+            right -= wide + gap
+        }
+        val textLeft = margin + 28 * density
+        val room = (right - textLeft - 4 * density).coerceAtLeast(0f)
+        val combined =
+            if (hasDraft) {
+                "${recovery.message} · ${recovery.draft}"
+            } else {
+                recovery.message
+            }
+        val shown = TextUtils.ellipsize(combined, TextPaint(textPaint), room, TextUtils.TruncateAt.END).toString()
+        return VoiceRecoveryLayout(shown, textLeft, ordered, slots).also { voiceRecoveryLayout = it }
+    }
+
+    private fun drawVoiceRecovery(
+        canvas: Canvas,
+        recovery: VoiceInputController.Recovery,
+    ) {
+        val cy = contentCentreY()
+        val margin = CHIP_MARGIN_DP * density
+        val radius = minOf(18f * density, cy - 3 * density, height - cy - 3 * density).coerceAtLeast(0f)
+        val neutral = ColorUtils.blendARGB(palette.background, palette.key, 0.88f)
+        paint.style = Paint.Style.FILL
+        paint.color = neutral
+        canvas.drawRoundRect(margin, cy - radius, width - margin, cy + radius, radius, radius, paint)
+
+        val warnColor = if (palette.isLight) WARNING_INK_LIGHT else WARNING_INK_DARK
+        // Warning triangle badge on the left edge of the recovery bar.
+        val iconCx = margin + 15 * density
+        val triHalf = 6 * density
+        voiceClip.rewind()
+        voiceClip.moveTo(iconCx, cy - triHalf)
+        voiceClip.lineTo(iconCx + triHalf, cy + triHalf * 0.85f)
+        voiceClip.lineTo(iconCx - triHalf, cy + triHalf * 0.85f)
+        voiceClip.close()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.5f * density
+        paint.strokeJoin = Paint.Join.ROUND
+        paint.color = warnColor
+        canvas.drawPath(voiceClip, paint)
+        paint.style = Paint.Style.FILL
+        canvas.drawCircle(iconCx, cy + triHalf * 0.35f, 1.1f * density, paint)
+        paint.strokeWidth = 1.5f * density
+        canvas.drawLine(iconCx, cy - triHalf * 0.35f, iconCx, cy + triHalf * 0.05f, paint)
+
+        val layout = voiceRecoveryLayout(recovery)
+        textPaint.textSize = minOf(13f * resources.configuration.fontScale * density, height * 0.44f)
+        textPaint.color = palette.text
+        val baseline = BarContentLine.hanCentredBaseline(textPaint, cy)
+        canvas.drawText(layout.text, layout.textLeft, baseline, textPaint)
+
+        val pillHalfH = (radius - 4 * density).coerceAtLeast(10 * density)
+        for ((index, action) in layout.actions.withIndex()) {
+            val slot = layout.slots[index]
+            when (action) {
+                VoiceRecoveryAction.DISMISS -> {
+                    if (index == down) {
+                        paint.style = Paint.Style.FILL
+                        paint.color = palette.pressed
+                        canvas.drawCircle(slot.exactCenterX(), cy, pillHalfH, paint)
+                    }
+                    val cx = slot.exactCenterX()
+                    val arm = 4.5f * density
+                    paint.style = Paint.Style.STROKE
+                    paint.color = if (index == down) palette.text else palette.muted
+                    paint.strokeWidth = 1.5f * density
+                    paint.strokeCap = Paint.Cap.ROUND
+                    canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, paint)
+                    canvas.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, paint)
+                    paint.style = Paint.Style.FILL
+                }
+                VoiceRecoveryAction.KEEP_DRAFT -> {
+                    bounds.set(slot.left.toFloat(), cy - pillHalfH, slot.right.toFloat(), cy + pillHalfH)
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (index == down) palette.pressed else palette.accent
+                    canvas.drawRoundRect(bounds, pillHalfH, pillHalfH, paint)
+                    textPaint.color = if (index == down) palette.text else palette.accentText
+                    val label = context.getString(R.string.ime_voice_keep_draft)
+                    canvas.drawText(label, slot.centerX() - textPaint.measureText(label) / 2f, baseline, textPaint)
+                }
+                VoiceRecoveryAction.RETRY -> {
+                    bounds.set(slot.left.toFloat(), cy - pillHalfH, slot.right.toFloat(), cy + pillHalfH)
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (index == down) palette.pressed else palette.key
+                    canvas.drawRoundRect(bounds, pillHalfH, pillHalfH, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 1f * density
+                    paint.color = palette.divider
+                    canvas.drawRoundRect(bounds, pillHalfH, pillHalfH, paint)
+                    paint.style = Paint.Style.FILL
+                    textPaint.color = palette.text
+                    val label = context.getString(R.string.ime_voice_retry)
+                    canvas.drawText(label, slot.centerX() - textPaint.measureText(label) / 2f, baseline, textPaint)
+                }
+            }
         }
     }
 
@@ -814,6 +1010,7 @@ class ToolbarView(
                 Rect(g.dismissLeft, 0, g.dismissRight, height)
             }
         }
+        voiceRecovery?.let { return voiceRecoveryLayout(it).slots.getOrNull(index) ?: Rect() }
         return slots().getOrNull(index) ?: Rect()
     }
 
@@ -824,6 +1021,14 @@ class ToolbarView(
         notice?.let { return context.getString(it.items[index].labelRes) }
         chip?.let { shown ->
             return if (index == 0) chipLabel(shown) else context.getString(R.string.ime_chip_dismiss)
+        }
+        voiceRecovery?.let { pending ->
+            val action = voiceRecoveryLayout(pending).actions.getOrNull(index) ?: return ""
+            return when (action) {
+                VoiceRecoveryAction.KEEP_DRAFT -> context.getString(R.string.ime_voice_keep_draft)
+                VoiceRecoveryAction.RETRY -> context.getString(R.string.ime_voice_retry)
+                VoiceRecoveryAction.DISMISS -> context.getString(R.string.ime_voice_dismiss_recovery)
+            }
         }
         return entries().getOrNull(index)?.let(::actionLabel) ?: ""
     }
@@ -860,6 +1065,15 @@ class ToolbarView(
             }
             return
         }
+        voiceRecovery?.let { pending ->
+            val action = voiceRecoveryLayout(pending).actions.getOrNull(index) ?: return
+            when (action) {
+                VoiceRecoveryAction.KEEP_DRAFT -> voiceButton?.keepDraft()
+                VoiceRecoveryAction.RETRY -> voiceButton?.retry()
+                VoiceRecoveryAction.DISMISS -> voiceButton?.dismissRecovery()
+            }
+            return
+        }
         entries().getOrNull(index)?.let(onAction)
     }
 
@@ -872,6 +1086,10 @@ class ToolbarView(
             return noticeLayout(shown).slots.indexOfFirst { x >= it.left && x < it.right }
         }
         chip?.let { return chipLayout(it).geometry.hit(x, y) }
+        voiceRecovery?.let { pending ->
+            if (y < 0f || y >= height) return -1
+            return voiceRecoveryLayout(pending).slots.indexOfFirst { x >= it.left && x < it.right }
+        }
         if (x < 0f || x >= width || y < 0f || y >= height) return -1
         return slots().indexOfFirst { x >= it.left && x < it.right }
     }
@@ -881,7 +1099,11 @@ class ToolbarView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = itemAt(event.x, event.y)
-                if (notice == null && chip == null && voiceButton?.begin(event, entries().getOrNull(down)) == true) {
+                if (notice == null &&
+                    chip == null &&
+                    voiceRecovery == null &&
+                    voiceButton?.begin(event, entries().getOrNull(down)) == true
+                ) {
                     down = -1
                     return true
                 }
@@ -969,5 +1191,7 @@ class ToolbarView(
         private const val CROSS_DP = 12f
         private const val CHIP_ITEMS = 2
         private const val FADE_MS = 150L
+        private const val WARNING_INK_LIGHT = 0xFF825100.toInt()
+        private const val WARNING_INK_DARK = 0xFFFFB95F.toInt()
     }
 }

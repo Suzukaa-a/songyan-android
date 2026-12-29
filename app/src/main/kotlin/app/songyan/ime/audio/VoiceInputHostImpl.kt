@@ -5,6 +5,8 @@ import app.songyan.ime.addons.AddonRegistryHolder
 import app.songyan.ime.addons.AddonVoiceSession
 import app.songyan.ime.ime.voice.AddonVoiceListener
 import app.songyan.ime.ime.voice.AddonVoiceProvider
+import app.songyan.ime.ime.voice.OnDeviceSpeechError
+import app.songyan.ime.ime.voice.OnDeviceSpeechException
 import app.songyan.ime.ime.voice.VoiceInputHost
 import app.songyan.ime.ime.voice.VoiceInputProblem
 import app.songyan.ime.ime.voice.VoiceRecordingResult
@@ -14,8 +16,10 @@ import app.songyan.ime.script.ScriptCatalogCache
 import app.songyan.ime.script.ScriptRegistry
 import app.songyan.ime.script.ScriptRegistryHolder
 import app.songyan.ime.script.ScriptRunOutcome
+import app.songyan.ime.voice.AsrErrorCode
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
+import app.songyan.ime.voice.VoiceRecognitionException
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -60,8 +64,23 @@ class VoiceInputHostImpl(
         onPreview: suspend (String) -> Unit,
     ): String? {
         val choice = VoiceChoice.fromId(id) ?: return null
-        return DeviceSpeech.transcribe(context, choice, audio, previewActive, receivedBytes, onAlternatives, onPreview)
+        return try {
+            DeviceSpeech.transcribe(context, choice, audio, previewActive, receivedBytes, onAlternatives, onPreview)
+        } catch (error: VoiceRecognitionException) {
+            throw OnDeviceSpeechException(error.error.toSpeechError(), error.message)
+        }
     }
+
+    private fun AsrErrorCode.toSpeechError(): OnDeviceSpeechError =
+        when (this) {
+            AsrErrorCode.SYM_INVALID -> OnDeviceSpeechError.INVALID
+            AsrErrorCode.SYM_IO -> OnDeviceSpeechError.IO
+            AsrErrorCode.SYM_FORMAT -> OnDeviceSpeechError.FORMAT
+            AsrErrorCode.SYM_LIMIT -> OnDeviceSpeechError.LIMIT
+            AsrErrorCode.SYM_NO_AUDIO -> OnDeviceSpeechError.NO_AUDIO
+            AsrErrorCode.SYM_MEMORY -> OnDeviceSpeechError.MEMORY
+            AsrErrorCode.SYM_CANCELLED -> OnDeviceSpeechError.CANCELLED
+        }
 
     override fun hasMicrophonePermission(): Boolean = MicrophonePermission.isGranted(context)
 

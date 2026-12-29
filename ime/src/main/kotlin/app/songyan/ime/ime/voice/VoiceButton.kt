@@ -41,6 +41,8 @@ internal class VoiceButton(
     val recordedSeconds: Int get() = voice.recordedSeconds
     val inputLevel: Float get() = voice.inputLevel
     val pressed: Boolean get() = pointer != MotionEvent.INVALID_POINTER_ID
+    val recovery: VoiceInputController.Recovery? get() = voice.recovery
+    val approachingLimit: Boolean get() = listening && recordedSeconds >= APPROACHING_LIMIT_SECONDS
 
     val opening: Boolean get() = offline && voice.isOpening()
     val listening: Boolean get() = offline && voice.isRecording()
@@ -70,6 +72,14 @@ internal class VoiceButton(
 
     // Only the button expands; the keyboard and the editor keep their height.
     fun refresh() {
+        val pendingRecovery = voice.recovery
+        view.voiceRecovery = pendingRecovery
+        if (pendingRecovery != null) {
+            clearHint()
+            view.voiceDraft = pendingRecovery.draft
+            view.voiceStatus = pendingRecovery.message
+            return
+        }
         view.voiceDraft = if (active && intent == Intent.FINISH) voice.draft else null
         if (!active && !preparing) {
             if (hint == null) view.voiceStatus = null
@@ -77,6 +87,21 @@ internal class VoiceButton(
         }
         clearHint()
         view.voiceStatus = view.context.getString(gestureLabel)
+    }
+
+    fun keepDraft() {
+        clearHint()
+        voice.keepRecoveredDraft()
+    }
+
+    fun retry() {
+        clearHint()
+        voice.retryRecovery()
+    }
+
+    fun dismissRecovery() {
+        clearHint()
+        voice.dismissRecovery()
     }
 
     private val gestureLabel: Int
@@ -113,7 +138,7 @@ internal class VoiceButton(
     }
 
     fun showHint(message: String) {
-        if (active) return
+        if (active || voice.recovery != null) return
         hint?.cancel()
         view.voiceStatus = message
         hint =
@@ -265,5 +290,9 @@ internal class VoiceButton(
         intent = Intent.FINISH
         refresh()
         view.invalidate()
+    }
+
+    companion object {
+        const val APPROACHING_LIMIT_SECONDS = 50
     }
 }

@@ -971,6 +971,18 @@ int rb_ime_process_key(uintptr_t session_id, char ch, float dx, float dy) {
 #endif
 }
 
+int rb_ime_set_raw_input(uintptr_t session_id, const char* keys) {
+#ifdef RB_WITH_SONGYAN_IME
+  rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);
+  if (!slot || !slot->active) return RB_FALSE;
+  return syime_set_raw_input(slot->ime, keys) != 0 ? RB_TRUE : RB_FALSE;
+#else
+  (void)session_id;
+  (void)keys;
+  return RB_FALSE;
+#endif
+}
+
 int rb_ime_backspace(uintptr_t session_id) {
 #ifdef RB_WITH_SONGYAN_IME
   rb_ime_slot* slot = rb_ime_find_slot_locked(session_id);

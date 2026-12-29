@@ -1208,6 +1208,21 @@ ENTRY jboolean JNI_FN(nativeImeProcessKey)(JNIEnv*, jclass, jlong session, jbyte
   SONGYAN_JNI_CATCH(JNI_FALSE)
 }
 
+ENTRY jboolean JNI_FN(nativeImeSetRawInput)(JNIEnv* env, jclass, jlong session, jstring input) {
+  SONGYAN_JNI_TRY
+#ifdef RB_WITH_SONGYAN_IME
+  ScopedString keys(env, input);
+  if (keys.c_str() == nullptr) return JNI_FALSE;
+  return rb_ime_set_raw_input(SESSION_ID(session), keys.c_str()) != 0 ? JNI_TRUE : JNI_FALSE;
+#else
+  (void)env;
+  (void)session;
+  (void)input;
+  return JNI_FALSE;
+#endif
+  SONGYAN_JNI_CATCH(JNI_FALSE)
+}
+
 ENTRY jboolean JNI_FN(nativeImeBackspace)(JNIEnv*, jclass, jlong session) {
   SONGYAN_JNI_TRY
 #ifdef RB_WITH_SONGYAN_IME

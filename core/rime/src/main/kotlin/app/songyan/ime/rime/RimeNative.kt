@@ -418,6 +418,11 @@ internal object RimeNative {
         dy: Float,
     ): Boolean
 
+    external fun nativeImeSetRawInput(
+        session: Long,
+        input: String,
+    ): Boolean
+
     external fun nativeImeBackspace(session: Long): Boolean
 
     external fun nativeImeClear(session: Long)

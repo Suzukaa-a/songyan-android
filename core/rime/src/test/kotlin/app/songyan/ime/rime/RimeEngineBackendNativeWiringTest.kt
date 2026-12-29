@@ -75,6 +75,9 @@ class RimeEngineBackendNativeWiringTest {
         var nativeRefreshOptionsCalls = 0
         var nativeRefreshOptionsResult = true
         var nativeClearCalls = 0
+        var nativeProcessKeyCalls = 0
+        var nativeSetRawInputCalls = 0
+        var nativeSnapshotFastCalls = 0
         var nativeMoveCursorPositions = mutableListOf<Int>()
         var nativeDeletedIndices = mutableListOf<Int>()
         var nativeBoundIsT9: Boolean? = null
@@ -374,12 +377,38 @@ class RimeEngineBackendNativeWiringTest {
             dx: Float,
             dy: Float,
         ): Boolean {
+            nativeProcessKeyCalls++
             nativeRawInput += asciiByte.toInt().toChar()
             nativeCursorPos = nativeRawInput.length
             nativeLastCommitText = ""
             nativeGeneration++
             rebuildDefaultCandidates()
             return true
+        }
+
+        override suspend fun nativeImeSetRawInput(input: String): Boolean {
+            nativeSetRawInputCalls++
+            nativeRawInput = ""
+            nativeCursorPos = 0
+            nativeCommittedPrefix = ""
+            nativeLocked.clear()
+            nativeAllCandidates = mutableListOf()
+            nativeLastCommitText = ""
+            nativeGeneration++
+            for (ch in input) {
+                val isValidKey =
+                    ch in 'a'..'z' ||
+                        ch in 'A'..'Z' ||
+                        ch in '0'..'9' ||
+                        ch == '\''
+                if (isValidKey) {
+                    nativeRawInput += ch
+                    nativeCursorPos = nativeRawInput.length
+                    nativeGeneration++
+                }
+            }
+            rebuildDefaultCandidates()
+            return nativeRawInput.isNotEmpty()
         }
 
         override suspend fun nativeImeBackspace(): Boolean {
@@ -470,6 +499,7 @@ class RimeEngineBackendNativeWiringTest {
             offset: Int,
             limit: Int,
         ): NativeImeSnapshot {
+            nativeSnapshotFastCalls++
             val slice =
                 if (offset < nativeAllCandidates.size) {
                     nativeAllCandidates.subList(offset, minOf(offset + limit, nativeAllCandidates.size))
@@ -1288,6 +1318,101 @@ class RimeEngineBackendNativeWiringTest {
             // Mid-preedit caret maps accurately across inserted apostrophes.
             val midCaret = base.copy(cursorPos = 2)
             assertEquals(2, backend.toEngineSnapshot(midCaret, "songyan_double_pinyin").preeditCaretByte)
+        }
+
+    @Test
+    fun setRawInputBatchesMultiCharacterInputInSingleBulkCall() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+
+            val shortSnap = backend.setRawInput("nihao")
+            assertNotNull(shortSnap)
+            assertTrue(shortSnap!!.isComposing)
+            assertEquals("nihao", shortSnap.rawInput)
+            assertTrue(shortSnap.candidates.isNotEmpty())
+            assertEquals(1, port.nativeSetRawInputCalls)
+            assertEquals(0, port.nativeProcessKeyCalls)
+            assertEquals(0, port.nativeClearCalls)
+            assertEquals(1, port.nativeSnapshotFastCalls)
+            val shortHops =
+                port.nativeClearCalls + port.nativeProcessKeyCalls + port.nativeSetRawInputCalls +
+                    port.nativeSnapshotFastCalls
+            assertEquals(2, shortHops)
+
+            port.nativeSetRawInputCalls = 0
+            port.nativeProcessKeyCalls = 0
+            port.nativeClearCalls = 0
+            port.nativeSnapshotFastCalls = 0
+
+            val longInput = "woshizhongguorenaaaa"
+            val longSnap = backend.setRawInput(longInput)
+            assertNotNull(longSnap)
+            assertTrue(longSnap!!.isComposing)
+            assertEquals(longInput, longSnap.rawInput)
+            assertEquals(1, port.nativeSetRawInputCalls)
+            assertEquals(0, port.nativeProcessKeyCalls)
+            assertEquals(0, port.nativeClearCalls)
+            assertEquals(1, port.nativeSnapshotFastCalls)
+            val longHops =
+                port.nativeClearCalls + port.nativeProcessKeyCalls + port.nativeSetRawInputCalls +
+                    port.nativeSnapshotFastCalls
+            assertEquals(2, longHops)
+        }
+
+    @Test
+    fun setRawInputEmptyAndAllInvalidClearStateWithoutSnapshotFetch() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+
+            assertNotNull(backend.setRawInput("nihao"))
+            assertTrue(backend.currentSnapshot().isComposing)
+
+            port.nativeSetRawInputCalls = 0
+            port.nativeProcessKeyCalls = 0
+            port.nativeClearCalls = 0
+            port.nativeSnapshotFastCalls = 0
+
+            val emptySnap = backend.setRawInput("")
+            assertNotNull(emptySnap)
+            assertFalse(emptySnap!!.isComposing)
+            assertEquals("", emptySnap.rawInput)
+            assertEquals(1, port.nativeSetRawInputCalls)
+            assertEquals(0, port.nativeProcessKeyCalls)
+            assertEquals(0, port.nativeClearCalls)
+            assertEquals(0, port.nativeSnapshotFastCalls)
+
+            assertNotNull(backend.setRawInput("nihao"))
+            assertTrue(backend.currentSnapshot().isComposing)
+
+            port.nativeSetRawInputCalls = 0
+            port.nativeProcessKeyCalls = 0
+            port.nativeClearCalls = 0
+            port.nativeSnapshotFastCalls = 0
+
+            val invalidSnap = backend.setRawInput("!@#中文")
+            assertNotNull(invalidSnap)
+            assertFalse(invalidSnap!!.isComposing)
+            assertEquals("", invalidSnap.rawInput)
+            assertEquals(1, port.nativeSetRawInputCalls)
+            assertEquals(0, port.nativeProcessKeyCalls)
+            assertEquals(0, port.nativeClearCalls)
+            assertEquals(0, port.nativeSnapshotFastCalls)
+        }
+
+    @Test
+    fun setRawInputMixedValidAndInvalidPreservesFedAnyContract() =
+        runTest {
+            val (backend, port) = createBoundBackend()
+
+            val snap = backend.setRawInput("ni!中hao")
+            assertNotNull(snap)
+            assertTrue(snap!!.isComposing)
+            assertEquals("nihao", snap.rawInput)
+            assertTrue(snap.candidates.isNotEmpty())
+            assertEquals(1, port.nativeSetRawInputCalls)
+            assertEquals(0, port.nativeProcessKeyCalls)
+            assertEquals(0, port.nativeClearCalls)
+            assertEquals(1, port.nativeSnapshotFastCalls)
         }
 }
 

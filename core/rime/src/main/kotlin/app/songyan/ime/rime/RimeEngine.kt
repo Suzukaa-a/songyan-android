@@ -1063,6 +1063,12 @@ class RimeEngine private constructor(
             RimeNative.nativeImeProcessKey(session, asciiByte, dx, dy)
         }
 
+    suspend fun nativeImeSetRawInput(input: String): Boolean =
+        dispatcher.onEngine {
+            if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false
+            RimeNative.nativeImeSetRawInput(session, input)
+        }
+
     suspend fun nativeImeBackspace(): Boolean =
         dispatcher.onEngine {
             if (engine == 0L || session == 0L || snapshotRecoveryRequired) return@onEngine false

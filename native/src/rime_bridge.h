@@ -566,6 +566,7 @@ uint64_t rb_ime_bump_generation_hint(uintptr_t session_id);
 
 /* Engine-queue input & state transitions. */
 int rb_ime_process_key(uintptr_t session_id, char ch, float dx, float dy);
+int rb_ime_set_raw_input(uintptr_t session_id, const char* keys);
 int rb_ime_backspace(uintptr_t session_id);
 void rb_ime_clear(uintptr_t session_id);
 int rb_ime_move_cursor(uintptr_t session_id, size_t pos);

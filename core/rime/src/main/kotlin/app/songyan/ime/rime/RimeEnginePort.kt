@@ -143,6 +143,8 @@ internal interface RimeEnginePort {
         dy: Float = 0f,
     ): Boolean
 
+    suspend fun nativeImeSetRawInput(input: String): Boolean
+
     suspend fun nativeImeBackspace(): Boolean
 
     suspend fun nativeImeClear()
@@ -330,6 +332,8 @@ internal class RimeEnginePortAdapter(
         dx: Float,
         dy: Float,
     ): Boolean = engine.nativeImeProcessKey(asciiByte, dx, dy)
+
+    override suspend fun nativeImeSetRawInput(input: String): Boolean = engine.nativeImeSetRawInput(input)
 
     override suspend fun nativeImeBackspace(): Boolean = engine.nativeImeBackspace()
 

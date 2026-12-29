@@ -499,16 +499,14 @@ class RimeEngineBackend internal constructor(
 
     override suspend fun setRawInput(input: String): EngineSnapshot? {
         if (isNativeImeHandlingComposition && !mutableSnapshot.value.isAsciiMode) {
-            nativeImeClear()
-            if (input.isEmpty()) return publishNativeSnapshot(NativeImeSnapshot.EMPTY)
-            var fedAny = false
-            for (ch in input) {
-                val ok =
-                    catchingNonCancellation {
-                        engine.nativeImeProcessKey(ch.code.toByte(), 0f, 0f)
-                    }.getOrDefault(false)
-                if (ok) fedAny = true
-            }
+            cancelPendingPrediction()
+            lastStage1KeystrokeMs.set(0L)
+            nativeImePageIndex = 0
+            val fedAny =
+                catchingNonCancellation {
+                    engine.nativeImeSetRawInput(input)
+                }.getOrDefault(false)
+            nativeImeScheduler.resetForNewSession(engine.nativeImeCurrentGeneration())
             if (!fedAny) return publishNativeSnapshot(NativeImeSnapshot.EMPTY)
             val rawSnap = fetchNativeSnapshot(0, NATIVE_IME_PAGE_SIZE) ?: return null
             val published = publishNativeStage1(rawSnap) ?: rawSnap

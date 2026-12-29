@@ -295,6 +295,15 @@ int32_t syime_input_key(SyImeEngine* engine, char ch, float dx, float dy) {
   return engine->engine->InputKey(ch, dx, dy) ? 1 : 0;
 }
 
+int32_t syime_set_raw_input(SyImeEngine* engine, const char* keys) {
+  if (!engine || !engine->engine) return 0;
+  engine->engine->Clear();
+  if (keys && *keys != '\0') {
+    engine->engine->InputString(keys);
+  }
+  return engine->engine->IsComposing() ? 1 : 0;
+}
+
 int32_t syime_backspace(SyImeEngine* engine) {
   if (!engine || !engine->engine) return 0;
   return engine->engine->Backspace() ? 1 : 0;

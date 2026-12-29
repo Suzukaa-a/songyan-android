@@ -152,6 +152,7 @@ int32_t syime_add_memory_english(SyImeEngine* engine,
 
 // Pure state-transition input actions.
 int32_t syime_input_key(SyImeEngine* engine, char ch, float dx, float dy);
+int32_t syime_set_raw_input(SyImeEngine* engine, const char* keys);
 int32_t syime_backspace(SyImeEngine* engine);
 void syime_clear(SyImeEngine* engine);
 int32_t syime_move_cursor(SyImeEngine* engine, size_t pos);

@@ -56,6 +56,9 @@ class SymbolPanelView(
     /** The panel was just opened: skip the Recent tab only if it is the remembered tab and empty. */
     private var opening = true
 
+    /** The panel left an empty Recent tab by itself, so Recent is still the tab to reopen. */
+    private var skippedRecents = false
+
     // Panel chrome (title, rail, empty states) is app UI, so it follows the app language; only
     // the key faces of the bottom bar follow the input language.
     override val titleText: String get() = context.getString(R.string.ime_panel_symbols_title)
@@ -118,6 +121,7 @@ class SymbolPanelView(
             ),
         )
         loadCells(wanted, keepScroll = !skippedEmptyRecents)
+        if (skippedEmptyRecents) skippedRecents = true
     }
 
     /**
@@ -137,6 +141,8 @@ class SymbolPanelView(
     /** Marks the next [update] as a panel opening so an empty Recent tab is skipped while a chosen category is kept. */
     fun prepareOpen() {
         opening = true
+        if (skippedRecents) recentsSelected = true
+        skippedRecents = false
     }
 
     /**
@@ -175,6 +181,7 @@ class SymbolPanelView(
 
     override fun onRailSelected(index: Int) {
         opening = false
+        skippedRecents = false
         reloadCells(index)
     }
 

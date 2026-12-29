@@ -361,65 +361,21 @@ class PanelGeometryTest {
     }
 
     @Test
-    fun emptyStateTruncationDoesNotInsertSpacesIntoChineseOrJapaneseText() {
-        val captured = mutableListOf<String>()
-        PanelGeometry.emptyStateLayout(
-            contentLeftPx = 0f,
-            contentTopPx = 0f,
-            contentRightPx = 300f,
-            contentBottomPx = 90f,
-            lines = listOf("剪贴板历史已关闭，", "请在设置中", "开启。"),
-            lineHeightPx = 22f,
-            hasAction = true,
-            actionWantedWidthPx = 140f,
-            actionHeightPx = 44f,
-            actionHorizontalInsetPx = 16f,
-            actionGapPx = 16f,
-            ellipsizeLine = { line ->
-                captured += line
-                line
-            },
-        )
-        assertEquals(listOf("请在设置中开启。"), captured)
-
-        captured.clear()
-        PanelGeometry.emptyStateLayout(
-            contentLeftPx = 0f,
-            contentTopPx = 0f,
-            contentRightPx = 300f,
-            contentBottomPx = 90f,
-            lines = listOf("クリップボード履歴は", "現在オフに", "なっています。"),
-            lineHeightPx = 22f,
-            hasAction = true,
-            actionWantedWidthPx = 140f,
-            actionHeightPx = 44f,
-            actionHorizontalInsetPx = 16f,
-            actionGapPx = 16f,
-            ellipsizeLine = { line ->
-                captured += line
-                line
-            },
-        )
-        assertEquals(listOf("現在オフになっています。"), captured)
-
-        captured.clear()
-        PanelGeometry.emptyStateLayout(
-            contentLeftPx = 0f,
-            contentTopPx = 0f,
-            contentRightPx = 300f,
-            contentBottomPx = 90f,
-            lines = listOf("Clipboard history", "is turned off", "right now."),
-            lineHeightPx = 22f,
-            hasAction = true,
-            actionWantedWidthPx = 140f,
-            actionHeightPx = 44f,
-            actionHorizontalInsetPx = 16f,
-            actionGapPx = 16f,
-            ellipsizeLine = { line ->
-                captured += line
-                line
-            },
-        )
-        assertEquals(listOf("is turned off right now."), captured)
+    fun emptyStateTruncationEndsTheLastVisibleLineWithAnEllipsis() {
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 0f,
+                contentTopPx = 0f,
+                contentRightPx = 300f,
+                contentBottomPx = 90f,
+                lines = listOf("剪贴板历史已关闭，", "请在设置中", "开启。"),
+                lineHeightPx = 22f,
+                hasAction = true,
+                actionWantedWidthPx = 140f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+            )
+        assertEquals(listOf("剪贴板历史已关闭，", "请在设置中…"), layout.lines)
     }
 }

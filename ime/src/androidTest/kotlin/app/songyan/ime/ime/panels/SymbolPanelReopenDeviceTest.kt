@@ -104,6 +104,32 @@ class SymbolPanelReopenDeviceTest {
         }
     }
 
+    @Test
+    fun skippedRecentIsShownAgainOnceItHasSymbols() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val host = FakeHost()
+        val panels =
+            QuickContentPanels(instrumentation.targetContext, host, scope, FakeDataSource(catalog), FakeCallbacks())
+        try {
+            instrumentation.runOnMainSync {
+                panels.openSymbols()
+                val panel = host.current as SymbolPanelView
+                layoutPanel(panel)
+                clickLabel(panel, "正负号")
+                assertTrue(panels.close())
+
+                panels.openSymbols()
+                layoutPanel(panel)
+                val labels = labelsOf(panel)
+                assertTrue("recent symbol shown: $labels", "±" in labels || "正负号" in labels)
+                assertFalse("still on the first category: $labels", "乘号" in labels)
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun layoutPanel(panel: View) {
         val widthSpec = View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)
         val heightSpec = View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY)

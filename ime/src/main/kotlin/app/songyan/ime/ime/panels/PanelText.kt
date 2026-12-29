@@ -141,7 +141,7 @@ internal object PanelText {
             line.append(next)
             if (startLen > 0 && measure(line.toString()) > maxWidthPx) {
                 line.setLength(startLen)
-                // Avoid opening the next line with a禁則 (kinsoku) mark when pulling one char fits.
+                // Avoid opening the next line with a kinsoku mark when pulling one char fits.
                 if (charCount == 1 && next[0] in NO_LINE_START) {
                     val prevStart = line.offsetByCodePoints(line.length, -1)
                     if (prevStart > 0) {

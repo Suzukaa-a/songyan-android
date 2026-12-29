@@ -275,7 +275,7 @@ object PanelGeometry {
                 } else {
                     if (maxLines < visibleLines.size) {
                         val kept = visibleLines.take(maxLines - 1)
-                        val tail = ellipsizeLine(joinTruncatedLines(visibleLines.drop(maxLines - 1)))
+                        val tail = ellipsizeLine(visibleLines[maxLines - 1] + "…")
                         visibleLines = kept + tail
                     }
                     // Recompute gap with the fitted line count, capped at preferred actionGapPx.
@@ -320,31 +320,6 @@ object PanelGeometry {
             actionBox = actionBox,
         )
     }
-
-    private fun joinTruncatedLines(lines: List<String>): String =
-        buildString {
-            for (line in lines) {
-                if (line.isEmpty()) continue
-                if (isNotEmpty()) {
-                    val prev = Character.codePointBefore(this, length)
-                    val next = line.codePointAt(0)
-                    if (!isCjkOrFullwidth(prev) && !isCjkOrFullwidth(next)) {
-                        append(' ')
-                    }
-                }
-                append(line)
-            }
-        }
-
-    private fun isCjkOrFullwidth(codePoint: Int): Boolean =
-        codePoint in 0x3000..0x30FF ||
-            codePoint in 0x3100..0x312F ||
-            codePoint in 0x31F0..0x31FF ||
-            codePoint in 0x3400..0x4DBF ||
-            codePoint in 0x4E00..0x9FFF ||
-            codePoint in 0xF900..0xFAFF ||
-            codePoint in 0xFF00..0xFFEF ||
-            codePoint in 0x20000..0x2FA1F
 }
 
 /** Pixel bounds of the optional empty-state action button. */

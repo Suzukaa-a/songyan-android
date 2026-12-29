@@ -30,7 +30,7 @@ English · [简体中文](README.zh-CN.md)
 ## Songyan Pinyin, Dictionaries & On-Device Models
 
 <p align="center">
-  <img src=".github/screenshots/lm-demo.png" width="820" alt="Songyan Pinyin and on-device LM demo — hotword long sentences, niche tech terms, and literary whole-sentence reranking">
+  <img src=".github/screenshots/lm-demo.gif" width="820" alt="Songyan Pinyin and on-device LM demo — hotword long sentences, niche tech terms, and literary whole-sentence reranking">
 </p>
 
 **Songyan Pinyin** sits at the top of onboarding and the recommended scheme list for one-tap installation, with in-app update cards when a newer version is available.
@@ -66,6 +66,11 @@ English · [简体中文](README.zh-CN.md)
 - **Gestures & undo:** Spacebar cursor drag, progressive-speed **Swipe left on Delete to select**, optional **Swipe up on Delete to clear input**, and optional **Post-commit undo** to revert a committed Chinese phrase back to its spelling.
 - **Clipboard, phrases & hardware keyboards:** Opt-in clipboard history (10–200 items, including quick-paste chips for images, GIFs, and videos), phrases, symbol library, emoji panel, and Bluetooth / hardware keyboard typing through the active RIME scheme (with candidate bar and F4 menu).
 - **Offline dictation**. In **Voice input**, turn on **Offline recognition**, then download the model (about 694 MB) or import its ZIP file, and allow microphone access. Hold the toolbar microphone and speak. Slide down to cancel or up to lock recording. On release, the keyboard inserts the text or lets you review it first, depending on your settings.
+
+<p align="center">
+  <img src=".github/screenshots/voice-demo.gif" width="820" alt="Offline dictation — insert on release, or review and fix a word first">
+</p>
+
 - **Scripts and extensions** — Preview JavaScript results before replacing or inserting text. Install extensions built with [`:addon-api`](addon-api/README.md) (Apache-2.0) and enable text tools, voice input or custom panels under **Settings → Extensions**.
 
 ## Install

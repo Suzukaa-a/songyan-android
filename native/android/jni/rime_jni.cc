@@ -674,6 +674,12 @@ ENTRY jlong JNI_FN(nativeSpellingDecodeCount)(JNIEnv*, jclass) {
   SONGYAN_JNI_CATCH(static_cast<jlong>(0))
 }
 
+ENTRY jlong JNI_FN(nativeSpellingCapabilityCheckCount)(JNIEnv*, jclass) {
+  SONGYAN_JNI_TRY
+  return static_cast<jlong>(rb_spelling_capability_check_count());
+  SONGYAN_JNI_CATCH(static_cast<jlong>(0))
+}
+
 
 // Bridge *_json helpers return malloc'd text owned by the caller; each is copied
 // once into a Java string and released before returning, on the success path and
@@ -699,6 +705,16 @@ ENTRY jstring JNI_FN(nativeCandidateSyllablesJson)(JNIEnv* env, jclass, jlong se
   SONGYAN_JNI_TRY
   return NewStringOwning(env, rb_copy_candidate_syllables_json(SESSION_ID(session), index),
                          [](char* text) { free(text); });
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
+ENTRY jstring JNI_FN(nativeCandidateSyllablesRangeJson)(JNIEnv* env, jclass, jlong session,
+                                                        jint from_index, jint count) {
+  SONGYAN_JNI_TRY
+  if (SESSION_ID(session) == 0 || from_index < 0 || count <= 0 || count > 1024) return nullptr;
+  return NewStringOwning(
+      env, rb_copy_candidate_syllables_range_json(SESSION_ID(session), from_index, count),
+      [](char* text) { free(text); });
   SONGYAN_JNI_CATCH(nullptr)
 }
 

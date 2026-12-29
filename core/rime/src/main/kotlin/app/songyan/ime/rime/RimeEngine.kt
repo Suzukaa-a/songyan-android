@@ -100,6 +100,10 @@ class RimeEngine private constructor(
     /** Candidates actually decoded since the last reset; 0 for layouts that never ask. */
     suspend fun spellingDecodeCount(): Long = dispatcher.onEngine { RimeNative.nativeSpellingDecodeCount() }
 
+    /** Evaluations of `verified_rewrite_capability` since the last reset; for regression tests. */
+    internal suspend fun spellingCapabilityCheckCount(): Long =
+        dispatcher.onEngine { RimeNative.nativeSpellingCapabilityCheckCount() }
+
     /** Enabled schema list as the engine reports it (id and display name). */
     suspend fun schemas(): List<RimeSchema> =
         dispatcher.onEngine {

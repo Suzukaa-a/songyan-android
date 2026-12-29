@@ -3,6 +3,7 @@ package app.songyan.ime.rime
 import app.songyan.ime.keyboard.engine.VoiceReplacement
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -292,6 +293,26 @@ data class RimeCandidateSyllables(
     companion object {
         fun fromJson(json: String): RimeCandidateSyllables? {
             val root = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
+            return fromJsonObject(root)
+        }
+
+        /**
+         * Decodes a batched JSON array (`rb_copy_candidate_syllables_range_json`).
+         * Returns null when [json] is not a JSON array; valid items decode via the same
+         * contract as [fromJson], while `null` or malformed entries map to `null` at their index.
+         */
+        fun fromJsonArray(json: String): List<RimeCandidateSyllables?>? {
+            val array = runCatching { Json.parseToJsonElement(json).jsonArray }.getOrNull() ?: return null
+            return array.map { element ->
+                if (element is JsonNull) {
+                    null
+                } else {
+                    runCatching { element.jsonObject }.getOrNull()?.let { fromJsonObject(it) }
+                }
+            }
+        }
+
+        private fun fromJsonObject(root: JsonObject): RimeCandidateSyllables? {
             val paths =
                 runCatching {
                     root["paths"]?.jsonArray?.map { path ->

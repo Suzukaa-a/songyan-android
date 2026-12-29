@@ -237,6 +237,125 @@ class RimeAmbiguityTest {
             engine.clearComposition()
         }
 
+    @Test
+    fun batchedReadCandidatesAndReadingRailMatchPerItemCandidateSyllables() =
+        withBuiltin { engine, adapters ->
+            val t9 = requireNotNull(adapters["songyan_quanpin" to 9]) { "no 9-key adapter in $adapters" }
+            assertTrue(engine.selectSchema(t9))
+            for (traditional in listOf(false, true)) {
+                engine.setOption("traditionalization", traditional)
+                for (input in listOf("6", "64", "64426", "986")) {
+                    engine.clearComposition()
+                    type(engine, input)
+                    val before = engine.readSnapshot()
+
+                    val decodesBeforeBatch = engine.spellingDecodeCount()
+                    val batched = requireNotNull(engine.readCandidates(0, 32, includeReadings = true))
+                    val batchDecodes = engine.spellingDecodeCount() - decodesBeforeBatch
+                    assertTrue("$input (trad=$traditional): expected candidates", batched.isNotEmpty())
+                    assertEquals("$input (trad=$traditional): read-only", before, engine.readSnapshot())
+
+                    val decodesBeforePerItem = engine.spellingDecodeCount()
+                    val perItem = batched.map { engine.candidateSyllables(it.absoluteIndex) }
+                    val perItemDecodes = engine.spellingDecodeCount() - decodesBeforePerItem
+
+                    assertEquals("$input (trad=$traditional): decode count parity", perItemDecodes, batchDecodes)
+                    batched.zip(perItem).forEach { (candidate, expected) ->
+                        assertEquals(
+                            "$input (trad=$traditional) idx=${candidate.absoluteIndex}: readingPaths",
+                            expected?.paths,
+                            candidate.readingPaths,
+                        )
+                        assertEquals(
+                            "$input (trad=$traditional) idx=${candidate.absoluteIndex}: readingsComplete",
+                            expected?.isComplete ?: false,
+                            candidate.readingsComplete,
+                        )
+                    }
+
+                    val rail =
+                        engine.readingRail(
+                            spellings = true,
+                            readFrom = 0,
+                            readCount = 16,
+                            pageFrom = 16,
+                            pageCount = 16,
+                        )
+                    val railAll = rail.readings?.getOrThrow().orEmpty() + rail.page?.getOrThrow().orEmpty()
+                    assertEquals("$input (trad=$traditional): readingRail parity", batched, railAll)
+                }
+            }
+            engine.setOption("traditionalization", false)
+            engine.clearComposition()
+        }
+
+    @Test
+    fun batchedCandidateReadingsEvaluateCapabilityOncePerBatch() =
+        runBlocking {
+            val shared = File(root, "shared-token-labels")
+            AssetTrees.copy(
+                instrumentation.targetContext.assets,
+                EngineTestSupport.BUILTIN_ASSET_ROOT,
+                shared,
+            )
+            // Find the 9-key adapter schema file and attach a token_labels map so reading_labels()
+            // invokes verified_rewrite_capability(session) on every reading_labels() call.
+            val t9SchemaFile =
+                shared
+                    .listFiles()
+                    .orEmpty()
+                    .firstOrNull { file ->
+                        file.name.matches(Regex("keyboard_[0-9a-f]+_9\\.schema\\.yaml")) &&
+                            file.readText().contains("source_schema: songyan_quanpin")
+                    }
+            assertNotNull("9-key quanpin adapter schema missing in builtin assets", t9SchemaFile)
+            val originalYaml = t9SchemaFile!!.readText()
+            assertTrue(
+                "expected keyboard_rewrite block in ${t9SchemaFile.name}",
+                originalYaml.contains("keyboard_rewrite:"),
+            )
+            t9SchemaFile.writeText(
+                originalYaml.replaceFirst(
+                    "keyboard_rewrite:\n",
+                    "keyboard_rewrite:\n  token_labels:\n    ni: ni\n",
+                ),
+            )
+
+            val engine = deployAndOpen(shared, File(root, "user-token-labels"))
+            try {
+                val schemaId = t9SchemaFile.name.removeSuffix(".schema.yaml")
+                assertTrue(engine.selectSchema(schemaId))
+                engine.clearComposition()
+                type(engine, "64426")
+
+                val capBeforeBatch = engine.spellingCapabilityCheckCount()
+                val batched = requireNotNull(engine.readCandidates(0, 16, includeReadings = true))
+                val batchCapChecks = engine.spellingCapabilityCheckCount() - capBeforeBatch
+                assertTrue("expected multiple candidates for 64426, got ${batched.size}", batched.size >= 8)
+                assertEquals(
+                    "batched readCandidates must evaluate verified_rewrite_capability once per batch",
+                    1L,
+                    batchCapChecks,
+                )
+
+                val capBeforePerItem = engine.spellingCapabilityCheckCount()
+                val perItem = batched.map { engine.candidateSyllables(it.absoluteIndex) }
+                val perItemCapChecks = engine.spellingCapabilityCheckCount() - capBeforePerItem
+                assertEquals(
+                    "per-item candidateSyllables evaluates verified_rewrite_capability once per item",
+                    batched.size.toLong(),
+                    perItemCapChecks,
+                )
+
+                batched.zip(perItem).forEach { (candidate, expected) ->
+                    assertEquals(expected?.paths, candidate.readingPaths)
+                    assertEquals(expected?.isComplete ?: false, candidate.readingsComplete)
+                }
+            } finally {
+                engine.close()
+            }
+        }
+
     /** Applies [canonical] to [merged], checks the guards, and restores the typed code. */
     private suspend fun lockAndRestore(
         engine: RimeEngine,

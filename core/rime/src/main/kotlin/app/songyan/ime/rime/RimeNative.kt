@@ -222,6 +222,8 @@ internal object RimeNative {
 
     external fun nativeSpellingDecodeCount(): Long
 
+    external fun nativeSpellingCapabilityCheckCount(): Long
+
     external fun nativeHighlightedSpelling(session: Long): String?
 
     external fun nativeHighlightedSyllablesJson(session: Long): String?
@@ -237,6 +239,12 @@ internal object RimeNative {
     external fun nativeCandidateSyllablesJson(
         session: Long,
         index: Int,
+    ): String?
+
+    external fun nativeCandidateSyllablesRangeJson(
+        session: Long,
+        fromIndex: Int,
+        count: Int,
     ): String?
 
     external fun nativeAmbiguitySpellingsJson(

@@ -312,6 +312,147 @@ class RimeSyllablesJsonTest {
         val incomplete = RimeCandidateSyllables.fromJson("""{"paths":[["ni","hao"]],"complete":false}""")
         assertFalse(incomplete?.isComplete == true)
     }
+
+    @Test
+    fun candidateSyllablesFromJsonArrayDecodesValidNullAndEmptyEntries() {
+        val decoded =
+            RimeCandidateSyllables.fromJsonArray(
+                """[{"complete":true,"paths":[["ni","hao"]]},null,{"complete":false,"paths":[["ni"],["yi"]]},{"complete":true,"paths":[]}]""",
+            )
+        assertEquals(
+            listOf(
+                RimeCandidateSyllables(listOf(listOf("ni", "hao")), isComplete = true),
+                null,
+                RimeCandidateSyllables(listOf(listOf("ni"), listOf("yi")), isComplete = false),
+                RimeCandidateSyllables(emptyList(), isComplete = false),
+            ),
+            decoded,
+        )
+        assertEquals(emptyList<RimeCandidateSyllables?>(), RimeCandidateSyllables.fromJsonArray("[]"))
+    }
+
+    @Test
+    fun candidateSyllablesFromJsonArrayRejectsMalformedJson() {
+        assertNull(RimeCandidateSyllables.fromJsonArray("not json"))
+        assertNull(RimeCandidateSyllables.fromJsonArray(""))
+        assertNull(RimeCandidateSyllables.fromJsonArray("{}"))
+        assertNull(RimeCandidateSyllables.fromJsonArray("null"))
+        assertNull(RimeCandidateSyllables.fromJsonArray("""{"complete":true,"paths":[["ni"]]}"""))
+
+        val withBadElement =
+            RimeCandidateSyllables.fromJsonArray(
+                """[{"complete":true,"paths":[["ni"]]},123,{"complete":true}]""",
+            )
+        assertEquals(
+            listOf(
+                RimeCandidateSyllables(listOf(listOf("ni")), isComplete = true),
+                null,
+                null,
+            ),
+            withBadElement,
+        )
+    }
+}
+
+class ReadCandidatesOnEngineBatchTest {
+    @Test
+    fun includeReadingsTrueMakesOneBatchedRangeCall() {
+        var rangeCalls = 0
+        var requestedFrom = -1
+        var requestedCount = -1
+        val result =
+            readCandidatesOnEngine(
+                session = 7L,
+                fromIndex = 10,
+                count = 16,
+                includeReadings = true,
+                readCandidates = { _, _, _ -> arrayOf("你", "", "好", "c", "未知", null) },
+                readContextMetadata = {
+                    """{"page_size":5,"select_keys":["a","s","d","f","g"],"select_labels":null}"""
+                },
+                readCandidateSyllablesRange = { _, from, count ->
+                    rangeCalls++
+                    requestedFrom = from
+                    requestedCount = count
+                    """[{"complete":true,"paths":[["ni"]]},null,{"complete":false,"paths":[["wei","zhi"]]}]"""
+                },
+            )
+        assertEquals(1, rangeCalls)
+        assertEquals(10, requestedFrom)
+        assertEquals(3, requestedCount)
+        assertEquals(3, result?.size)
+        assertEquals(listOf(listOf("ni")), result?.get(0)?.readingPaths)
+        assertTrue(result?.get(0)?.readingsComplete == true)
+        assertEquals("a", result?.get(0)?.selectKey)
+        assertNull(result?.get(1)?.readingPaths)
+        assertFalse(result?.get(1)?.readingsComplete == true)
+        assertEquals(listOf(listOf("wei", "zhi")), result?.get(2)?.readingPaths)
+        assertFalse(result?.get(2)?.readingsComplete == true)
+    }
+
+    @Test
+    fun includeReadingsFalseMakesZeroRangeCalls() {
+        var rangeCalls = 0
+        val result =
+            readCandidatesOnEngine(
+                session = 7L,
+                fromIndex = 0,
+                count = 16,
+                includeReadings = false,
+                readCandidates = { _, _, _ -> arrayOf("你", "", "好", "") },
+                readContextMetadata = { null },
+                readCandidateSyllablesRange = { _, _, _ ->
+                    rangeCalls++
+                    "[]"
+                },
+            )
+        assertEquals(0, rangeCalls)
+        assertEquals(2, result?.size)
+        assertTrue(result!!.all { it.readingPaths == null && !it.readingsComplete })
+    }
+
+    @Test
+    fun emptyCandidateSliceMakesZeroRangeCalls() {
+        var rangeCalls = 0
+        val result =
+            readCandidatesOnEngine(
+                session = 7L,
+                fromIndex = 0,
+                count = 16,
+                includeReadings = true,
+                readCandidates = { _, _, _ -> emptyArray() },
+                readContextMetadata = { null },
+                readCandidateSyllablesRange = { _, _, _ ->
+                    rangeCalls++
+                    "[]"
+                },
+            )
+        assertEquals(0, rangeCalls)
+        assertEquals(emptyList<RimeReadCandidate>(), result)
+    }
+
+    @Test
+    fun nullBatchResponsePreservesCandidatesWithoutReadings() {
+        var rangeCalls = 0
+        val result =
+            readCandidatesOnEngine(
+                session = 7L,
+                fromIndex = 0,
+                count = 16,
+                includeReadings = true,
+                readCandidates = { _, _, _ -> arrayOf("你", "") },
+                readContextMetadata = { null },
+                readCandidateSyllablesRange = { _, _, _ ->
+                    rangeCalls++
+                    null
+                },
+            )
+        assertEquals(1, rangeCalls)
+        assertEquals(1, result?.size)
+        assertEquals("你", result?.single()?.text)
+        assertNull(result?.single()?.readingPaths)
+        assertFalse(result?.single()?.readingsComplete == true)
+    }
 }
 
 class RimeRewriteVerificationTest {

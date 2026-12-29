@@ -15,20 +15,25 @@ internal fun readCandidatesOnEngine(
     fromIndex: Int,
     count: Int,
     includeReadings: Boolean,
+    readCandidates: (Long, Int, Int) -> Array<String?>? = RimeNative::nativeReadCandidates,
+    readContextMetadata: (Long) -> String? = RimeNative::nativeContextMetadataJson,
+    readCandidateSyllablesRange: (Long, Int, Int) -> String? = RimeNative::nativeCandidateSyllablesRangeJson,
 ): List<RimeReadCandidate>? {
-    val flat = RimeNative.nativeReadCandidates(session, fromIndex, count) ?: return null
+    val flat = readCandidates(session, fromIndex, count) ?: return null
     val metadata =
-        RimeNative.nativeContextMetadataJson(session)?.let { RimePageSelectMetadata.fromJson(it) }
-    return flat.toList().chunked(2).mapIndexed { offset, pair ->
-        val absolute = fromIndex + offset
-        val reading =
-            if (includeReadings) {
-                RimeNative.nativeCandidateSyllablesJson(session, absolute)?.let {
-                    RimeCandidateSyllables.fromJson(it)
-                }
-            } else {
-                null
+        readContextMetadata(session)?.let { RimePageSelectMetadata.fromJson(it) }
+    val pairs = flat.toList().chunked(2)
+    val readings =
+        if (includeReadings && pairs.isNotEmpty()) {
+            readCandidateSyllablesRange(session, fromIndex, pairs.size)?.let {
+                RimeCandidateSyllables.fromJsonArray(it)
             }
+        } else {
+            null
+        }
+    return pairs.mapIndexed { offset, pair ->
+        val absolute = fromIndex + offset
+        val reading = readings?.getOrNull(offset)
         val slot = if (metadata != null && metadata.pageSize > 0) absolute % metadata.pageSize else -1
         RimeReadCandidate(
             absoluteIndex = absolute,

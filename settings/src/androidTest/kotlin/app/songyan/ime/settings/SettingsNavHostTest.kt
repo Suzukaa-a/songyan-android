@@ -218,20 +218,8 @@ class SettingsNavHostTest {
         override suspend fun load(schemaId: String) =
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                prediction = Availability.AVAILABLE,
                 grammar = Availability.AVAILABLE,
             )
-
-        override suspend fun setTypoCorrection(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = FeatureChangeResult.Success
-
-        override suspend fun setPrediction(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabase(uri: Uri) = FeatureChangeResult.Success
 
         override suspend fun setLuaComponent(
             schemaId: String,
@@ -241,18 +229,13 @@ class SettingsNavHostTest {
 
         override suspend fun importGrammarModel(uri: Uri) = FeatureChangeResult.Success
 
-        override suspend fun importPredictionDatabaseFromUrl(
+        override suspend fun importGrammarModelFromUrl(
             url: String,
             progress: (TransferProgress) -> Unit,
         ): FeatureChangeResult {
             progress(TransferProgress(QUARTER, 4 * QUARTER))
             return finish.await()
         }
-
-        override suspend fun importGrammarModelFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ) = importPredictionDatabaseFromUrl(url, progress)
 
         override suspend fun setGrammar(
             schemaId: String,

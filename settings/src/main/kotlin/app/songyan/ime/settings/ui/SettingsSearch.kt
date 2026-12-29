@@ -202,6 +202,7 @@ object SettingsSearch {
                 R.string.candidate_bar_title,
             ),
             SearchEntry(SettingsRoutes.TOOLBAR, R.string.toolbar_title, R.string.row_options_title),
+            SearchEntry(SettingsRoutes.FEATURES, R.string.features_title, R.string.row_options_title),
             SearchEntry(
                 SettingsRoutes.MODELS,
                 R.string.row_models_title,

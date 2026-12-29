@@ -205,6 +205,7 @@ class HomeScreenTest {
                 Triple(R.string.composition_title, R.string.row_keyboards_title, SettingsRoutes.COMPOSITION),
                 Triple(R.string.options_bottom_gap_title, R.string.row_options_title, SettingsRoutes.OPTIONS),
                 Triple(R.string.options_engine_section, R.string.row_options_title, SettingsRoutes.OPTIONS),
+                Triple(R.string.features_title, R.string.row_options_title, SettingsRoutes.FEATURES),
                 Triple(R.string.rime_config_section, R.string.row_schemes_title, SettingsRoutes.SCHEMES),
             )
         destinations.forEach { (title, section, route) ->

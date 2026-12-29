@@ -50,17 +50,6 @@ class MethodModelsScreenTest {
                 neuralModel = neural,
             )
 
-        override suspend fun setTypoCorrection(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = FeatureChangeResult.Success
-
-        override suspend fun setPrediction(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabase(uri: Uri) = FeatureChangeResult.Success
-
         override suspend fun setLuaComponent(
             schemaId: String,
             prescription: String,
@@ -68,11 +57,6 @@ class MethodModelsScreenTest {
         ) = FeatureChangeResult.Success
 
         override suspend fun importGrammarModel(uri: Uri) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabaseFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ) = FeatureChangeResult.Success
 
         override suspend fun importGrammarModelFromUrl(
             url: String,
@@ -208,9 +192,6 @@ class MethodModelsScreenTest {
             }
         }
         compose.waitUntil(5_000) { has(str(R.string.features_lua_empty)) }
-        assertTrue(!has(str(R.string.features_correction_section)))
-        assertTrue(!has(str(R.string.features_fuzzy_title)))
-        assertTrue(!has(str(R.string.features_prediction_section)))
         assertTrue(!has(str(R.string.features_grammar_title)))
         assertTrue(!has(str(R.string.features_neural_title)))
     }

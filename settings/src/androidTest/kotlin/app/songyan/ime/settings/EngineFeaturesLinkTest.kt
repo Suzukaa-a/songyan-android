@@ -42,20 +42,8 @@ class EngineFeaturesLinkTest {
         override suspend fun load(schemaId: String) =
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                prediction = Availability.AVAILABLE,
                 grammar = Availability.AVAILABLE,
             )
-
-        override suspend fun setTypoCorrection(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = FeatureChangeResult.Success
-
-        override suspend fun setPrediction(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabase(uri: Uri) = FeatureChangeResult.Success
 
         override suspend fun setLuaComponent(
             schemaId: String,
@@ -64,14 +52,6 @@ class EngineFeaturesLinkTest {
         ) = FeatureChangeResult.Success
 
         override suspend fun importGrammarModel(uri: Uri) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabaseFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ): FeatureChangeResult {
-            downloads += url
-            return result
-        }
 
         override suspend fun importGrammarModelFromUrl(
             url: String,

@@ -46,7 +46,12 @@ class EngineFeaturesViewModelTest {
             val state = viewModel.uiState.value
             assertFalse(state.loading)
             assertEquals("quanpin", state.snapshot?.schemaId)
-            assertTrue(state.snapshot!!.typoCorrectionOn)
+            assertTrue(
+                state.snapshot!!
+                    .luaComponents
+                    .first()
+                    .enabled,
+            )
         }
 
     @Test
@@ -295,8 +300,6 @@ class EngineFeaturesViewModelTest {
         private val gate: CompletableDeferred<Unit>? = null,
     ) : EngineFeaturesGateway {
         val calls = mutableListOf<String>()
-        private var typo = true
-        private var pairs = emptySet<String>()
         private var luaEnabled = true
         var grammar = Availability.AVAILABLE
 
@@ -305,10 +308,6 @@ class EngineFeaturesViewModelTest {
         override suspend fun load(schemaId: String) =
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                typoCorrection = Availability.AVAILABLE,
-                typoCorrectionOn = typo,
-                fuzzyPinyin = Availability.AVAILABLE,
-                fuzzyPairs = pairs,
                 grammar = grammar,
                 lua = Availability.AVAILABLE,
                 luaComponents =
@@ -332,17 +331,6 @@ class EngineFeaturesViewModelTest {
             return result
         }
 
-        override suspend fun setTypoCorrection(enabled: Boolean) = record("typo $enabled") { typo = enabled }
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = record("fuzzy $schemaId ${pairs.sorted()}") { this.pairs = pairs }
-
-        override suspend fun setPrediction(enabled: Boolean) = record("prediction $enabled") {}
-
-        override suspend fun importPredictionDatabase(uri: Uri) = record("import prediction") {}
-
         override suspend fun setLuaComponent(
             schemaId: String,
             prescription: String,
@@ -350,11 +338,6 @@ class EngineFeaturesViewModelTest {
         ) = record("lua $prescription $enabled") { luaEnabled = enabled }
 
         override suspend fun importGrammarModel(uri: Uri) = record("import grammar") {}
-
-        override suspend fun importPredictionDatabaseFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ) = record("download prediction $url") {}
 
         override suspend fun importGrammarModelFromUrl(
             url: String,

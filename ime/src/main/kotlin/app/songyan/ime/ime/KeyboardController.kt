@@ -1056,6 +1056,18 @@ class KeyboardController(
             override fun startSearch(kind: PanelSearchKind) = beginPanelSearch(kind)
 
             override fun emojiMetadataVersion(): Int = policy.emojiMetaVersion
+
+            override fun feedback(
+                view: View,
+                kind: FeedbackKind,
+            ) {
+                when (kind) {
+                    FeedbackKind.PRESS -> feedback.press(view)
+                    FeedbackKind.REPEAT -> feedback.repeat(view)
+                    FeedbackKind.HOLD -> feedback.hold(view)
+                    FeedbackKind.TICK -> feedback.tick(view)
+                }
+            }
         }
 
     /** Every panel covers the bar and the keys through this one host. */

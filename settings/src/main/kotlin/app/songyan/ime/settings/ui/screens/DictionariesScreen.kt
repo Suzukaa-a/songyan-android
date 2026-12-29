@@ -3,7 +3,6 @@ package app.songyan.ime.settings.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +48,7 @@ import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.ImportKind
 import app.songyan.ime.settings.ui.components.ImportStatusCard
+import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
@@ -443,51 +443,56 @@ internal fun DictionariesScreenContent(
     }
 
     choosingFor?.let { action ->
-        AlertDialog(
-            onDismissRequest = { choosingFor = null },
-            title = { Text(stringResource(R.string.schemes_dictionary_target_title)) },
-            text = {
-                Column {
-                    if (builtinName != null) {
-                        ListItem(
-                            headlineContent = { Text(builtinName) },
-                            modifier =
-                                Modifier.clickable {
-                                    importTarget = null
-                                    choosingFor = null
-                                    if (action == DICT_IMPORT_FILE) {
-                                        picker.launch(arrayOf("*/*"))
-                                    } else {
-                                        showUrlDialog = true
-                                    }
-                                },
-                        )
-                    }
-                    for (pkg in targets) {
-                        ListItem(
-                            headlineContent = { Text(pkg.name) },
-                            modifier =
-                                Modifier.clickable {
-                                    importTarget = pkg.id
-                                    choosingFor = null
-                                    if (action == DICT_IMPORT_FILE) {
-                                        picker.launch(arrayOf("*/*"))
-                                    } else {
-                                        showUrlDialog = true
-                                    }
-                                },
-                        )
-                    }
+        DictionaryTargetDialog(
+            builtinName = builtinName ?: stringResource(R.string.schemes_dictionary_target_builtin),
+            targets = targets,
+            onChoose = { target ->
+                choosingFor = null
+                importTarget = target
+                if (action == DICT_IMPORT_FILE) {
+                    picker.launch(arrayOf("*/*"))
+                } else {
+                    showUrlDialog = true
                 }
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { choosingFor = null }) {
-                    Text(stringResource(R.string.schemes_dictionary_cancel))
-                }
-            },
+            onDismiss = { choosingFor = null },
         )
     }
+}
+
+/** Which input scheme an imported dictionary is for: the built-in input methods or one package. */
+@Composable
+private fun DictionaryTargetDialog(
+    builtinName: String,
+    targets: List<StoredSourceInfo>,
+    onChoose: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // The source in use is the likely answer, so it starts selected.
+    var selected by rememberSaveable { mutableStateOf(targets.firstOrNull { it.inUse }?.id) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.schemes_dictionary_target_title)) },
+        text = {
+            LazyColumn {
+                item(key = "builtin") {
+                    RadioRow(title = builtinName, selected = selected == null, onClick = { selected = null })
+                }
+                items(targets.size, key = { targets[it].id }) { index ->
+                    val target = targets[index]
+                    RadioRow(title = target.name, selected = selected == target.id, onClick = { selected = target.id })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onChoose(selected) }) {
+                Text(stringResource(R.string.schemes_dictionary_target_continue))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.schemes_dictionary_cancel)) }
+        },
+    )
 }
 
 @Composable

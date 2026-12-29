@@ -245,7 +245,7 @@ object SettingsSearch {
                 R.string.row_learning_subtitle,
             ),
             SearchEntry(
-                SettingsRoutes.SCHEMES,
+                SettingsRoutes.RIME_CONFIG,
                 R.string.rime_config_section,
                 R.string.row_schemes_title,
                 R.string.rime_config_body,

@@ -10,19 +10,16 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.RimeConfigInfo
-import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.RimeConfigUiState
-import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.screens.RIME_CONFIG_STATUS_TAG
-import app.songyan.ime.settings.ui.screens.SchemesScreen
+import app.songyan.ime.settings.ui.screens.RimeConfigScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** The Rime configuration rows on the 输入方案 page: where the files are, and applying them. */
+/** The dedicated Rime configuration page: where the files are, and applying them. */
 class RimeConfigRowsTest {
     @get:Rule
     val compose = createComposeRule()
@@ -36,26 +33,12 @@ class RimeConfigRowsTest {
     ) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
-                SchemesScreen(
-                    schemes = listOf(InstalledScheme("songyan_quanpin", "全拼")),
-                    inUseSchemeId = "songyan_quanpin",
-                    importedDictionary = null,
-                    dictionaryImport = DictionaryImportUiState.Idle,
-                    dictionaryImportAvailable = true,
-                    onImportDictionaryFile = { _, _ -> },
-                    onImportDictionaryFromUrl = { _, _ -> },
-                    onRemoveImportedDictionary = {},
-                    onDismissDictionaryImport = {},
-                    schemeImport = SchemeImportUiState.Idle,
-                    onDismissSchemeImport = {},
-                    onCancelImport = {},
-                    onRetryImport = {},
-                    onUseScheme = {},
-                    onBack = null,
+                RimeConfigScreen(
                     rimeConfig = state,
                     rimeConfigIntents = { intents },
                     onRimeConfigNoFilesApp = { noFilesApp++ },
                     onApplyRimeConfig = { applied++ },
+                    onBack = null,
                 )
             }
         }

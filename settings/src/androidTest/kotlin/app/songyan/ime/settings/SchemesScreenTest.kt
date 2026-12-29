@@ -14,7 +14,6 @@ import app.songyan.ime.settings.state.ImportedSchemeInfo
 import app.songyan.ime.settings.state.StoredSourceInfo
 import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.state.StoredSourceStatus
-import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.EngineFeaturesUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.StoredSourceUiState
@@ -62,6 +61,8 @@ class SchemesScreenTest {
     private var grammarRetries = 0
     private var featuresOpened = 0
     private var grammarDismissed = 0
+    private var dictionariesOpened = 0
+    private var rimeConfigOpened = 0
 
     private fun show(
         sources: List<StoredSourceInfo> = emptyList(),
@@ -69,19 +70,13 @@ class SchemesScreenTest {
         incoming: Uri? = null,
         schemeImport: SchemeImportUiState = SchemeImportUiState.Idle,
         grammarState: EngineFeaturesUiState = EngineFeaturesUiState(),
+        rimeConfigAvailable: Boolean = false,
     ) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
                 SchemesScreen(
                     schemes = emptyList(),
                     inUseSchemeId = null,
-                    importedDictionary = null,
-                    dictionaryImport = DictionaryImportUiState.Idle,
-                    dictionaryImportAvailable = true,
-                    onImportDictionaryFile = { _, _ -> },
-                    onImportDictionaryFromUrl = { _, _ -> },
-                    onRemoveImportedDictionary = {},
-                    onDismissDictionaryImport = {},
                     schemeImport = schemeImport,
                     onDismissSchemeImport = {},
                     onCancelImport = {},
@@ -97,6 +92,9 @@ class SchemesScreenTest {
                     incomingPackage = incoming,
                     onConfirmIncomingPackage = { incomingConfirmed = true },
                     onDismissIncomingPackage = { incomingDismissed = true },
+                    onOpenDictionaries = { dictionariesOpened++ },
+                    rimeConfigAvailable = rimeConfigAvailable,
+                    onOpenRimeConfig = { rimeConfigOpened++ },
                     onAnswerSchemeLearning = { learningAnswers += it },
                     grammarModel =
                         GrammarModelCardInput(
@@ -308,5 +306,18 @@ class SchemesScreenTest {
         compose.onNodeWithText(str(R.string.schemes_grammar_later)).performClick()
         compose.onAllNodes(hasText(str(R.string.schemes_grammar_needed))).assertCountEquals(0)
         assertEquals(1, grammarDismissed)
+    }
+
+    @Test
+    fun dictionariesAndRimeConfigOpenDedicatedSubpagesWithoutInlineControls() {
+        show(listOf(builtin), rimeConfigAvailable = true)
+        scrollTo(str(R.string.row_dictionaries_title))
+        compose.onNodeWithText(str(R.string.row_dictionaries_title)).performClick()
+        assertEquals(1, dictionariesOpened)
+        scrollTo(str(R.string.rime_config_entry_title))
+        compose.onNodeWithText(str(R.string.rime_config_entry_title)).performClick()
+        assertEquals(1, rimeConfigOpened)
+        assertEquals(0, count(str(R.string.schemes_dictionary_import_file)))
+        assertEquals(0, count(str(R.string.rime_config_apply)))
     }
 }

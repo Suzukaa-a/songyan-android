@@ -101,6 +101,15 @@ internal class KeyNames(
             },
         )
 
+    fun voiceDrawn(language: InputLanguage): String =
+        chinese.getString(
+            when (language) {
+                InputLanguage.ZH_HANS, InputLanguage.KO, InputLanguage.UNSPECIFIED -> R.string.input_voice
+                InputLanguage.ZH_HANT -> R.string.input_voice_hant
+                InputLanguage.JA -> R.string.input_voice_ja
+            },
+        )
+
     private fun hantAction(action: Int): Int =
         when (action) {
             R.string.ime_enter -> R.string.input_enter_hant

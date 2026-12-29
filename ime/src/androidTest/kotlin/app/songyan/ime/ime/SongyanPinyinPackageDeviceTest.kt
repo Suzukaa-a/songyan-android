@@ -743,6 +743,7 @@ class SongyanPinyinPackageDeviceTest {
 
         override suspend fun transcribeOnDevice(
             id: String,
+            singleWord: Boolean,
             audio: Flow<ByteArray>,
             previewActive: () -> Boolean,
             receivedBytes: () -> Int,

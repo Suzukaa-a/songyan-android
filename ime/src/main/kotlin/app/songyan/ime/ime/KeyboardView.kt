@@ -20,6 +20,7 @@ import android.widget.OverScroller
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import app.songyan.ime.candidate.KeyboardContentDock
+import app.songyan.ime.ime.voice.VoicePress
 import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.glide.GlideKeyCenter
 import app.songyan.ime.keyboard.glide.GlidePoint
@@ -524,6 +525,9 @@ class KeyboardView(
     var onSymbolPanel: () -> Unit = {}
     var onReleaseFeedback: () -> Unit = {}
 
+    /** Hands a finger on a dictation key to the microphone; null when it takes taps only. */
+    internal var voicePress: VoicePress? = null
+
     /** A nine-key rail choice: its place in the whole reading list and its label, as drawn. */
     var onRailChoice: (position: Int, label: String) -> Unit = { _, _ -> }
 
@@ -641,6 +645,8 @@ class KeyboardView(
         var preGlideOtherLetter: Char? = null,
         /** This press transitioned into a continuous glide typing gesture. */
         var gliding: Boolean = false,
+        /** The microphone follows this finger; the key itself types nothing. */
+        var voice: Boolean = false,
     ) {
         /** Re-points the pressed visual after a rebuild that only relabelled the same keys. */
         fun rebase(index: Int) {
@@ -1299,6 +1305,7 @@ class KeyboardView(
 
     /** The long-press behaviour a virtual key node can advertise, if any. */
     private enum class LongAction {
+        VOICE,
         LANGUAGE_MENU,
         PICK_INPUT_METHOD,
         SYMBOL_PANEL,
@@ -1310,6 +1317,7 @@ class KeyboardView(
     private fun longAction(index: Int): LongAction? {
         val key = keys.getOrNull(index) ?: return null
         return when {
+            keySnapshot(index).holdsVoice -> LongAction.VOICE
             key.action.type == LayoutActionKind.LANGUAGE_SWITCH -> LongAction.LANGUAGE_MENU
             key.action.type == LayoutActionKind.GLOBE -> LongAction.PICK_INPUT_METHOD
             !key.longPress.isNullOrEmpty() -> LongAction.ALTERNATES
@@ -1332,6 +1340,7 @@ class KeyboardView(
             if (sameKey) return true
         }
         when (action) {
+            LongAction.VOICE -> onAction(LayoutAction(LayoutActionKind.VOICE))
             LongAction.LANGUAGE_MENU -> onLanguageMenu()
             LongAction.PICK_INPUT_METHOD -> onPickInputMethod()
             LongAction.SYMBOL_PANEL -> onSymbolPanel()

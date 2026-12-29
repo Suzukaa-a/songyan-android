@@ -27,6 +27,7 @@ import app.songyan.ime.ime.EditorConnection
 import app.songyan.ime.ime.EditorPolicy
 import app.songyan.ime.ime.FeatureHost
 import app.songyan.ime.ime.KeyboardController
+import app.songyan.ime.ime.KeyboardLayoutCatalog
 import app.songyan.ime.ime.KeyboardPreferencesSource
 import app.songyan.ime.ime.R
 import app.songyan.ime.ime.ToolbarView
@@ -34,7 +35,19 @@ import app.songyan.ime.ime.keyboardCallbacks
 import app.songyan.ime.ime.syncBand
 import app.songyan.ime.keyboard.engine.Candidate
 import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.keyboard.layout.BuiltinTemplateSchemas
 import app.songyan.ime.keyboard.support.SettingsTarget
+import app.songyan.ime.layout.BuiltinLayouts
+import app.songyan.ime.layout.KeyboardComposition
+import app.songyan.ime.layout.KeyboardCompositionKey
+import app.songyan.ime.layout.LayoutAction
+import app.songyan.ime.layout.LayoutActionKind
+import app.songyan.ime.layout.LayoutInput
+import app.songyan.ime.layout.LayoutKey
+import app.songyan.ime.layout.LayoutKeyTitleMode
+import app.songyan.ime.layout.LayoutOption
+import app.songyan.ime.layout.LayoutRegistry
+import app.songyan.ime.layout.LayoutRow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -325,6 +338,115 @@ class VoiceInputToolbarDeviceTest {
             deployment.delete()
         }
     }
+
+    /** A board whose comma key dictates, whose G dictates when held and whose H lists it after a digit. */
+    private fun withVoiceKeys(block: (FeatureHost, FakeHost) -> Unit) {
+        val voice = LayoutAction(LayoutActionKind.VOICE)
+        val rows =
+            BuiltinLayouts.qwerty26.rows.map { row ->
+                LayoutRow(
+                    row.keys.map { key ->
+                        when (key.action.value) {
+                            "g" -> key.copy(longPress = listOf(LayoutOption("语音", voice)))
+                            "h" ->
+                                key.copy(
+                                    longPress =
+                                        listOf(LayoutOption("语音", voice), LayoutOption("6", LayoutAction.literal("6"))),
+                                )
+                            "p" -> LayoutKey("语音", action = voice, titleMode = LayoutKeyTitleMode.AUTOMATIC)
+                            else -> key
+                        }
+                    },
+                )
+            }
+        val board = BuiltinLayouts.qwerty26.copyWithId("voice-keys", "语音按键").copy(rows = rows)
+        instrumentation.runOnMainSync {
+            KeyboardLayoutCatalog.install(
+                LayoutRegistry
+                    .create()
+                    .install(board.encoded())
+                    .withComposition(
+                        KeyboardComposition(mainLayoutID = board.id),
+                        KeyboardCompositionKey(BuiltinTemplateSchemas.QUANPIN, LayoutInput.Builtin.QWERTY26).rawValue,
+                    ),
+            )
+        }
+        val deployment = DeployedEngine("voice-keys", english = false)
+        val mic = FakeHost()
+        val host = FeatureHost(deployment.backend(), voice = mic)
+        try {
+            // Nothing on the toolbar: the key has to bring its own recording row.
+            host.hideToolbarFlow.value = true
+            host.start()
+            assertTrue(host.await { host.main2 { host.controller.voiceInput.available() } })
+            host.main {
+                host.controller.keyboard.longPressOverrideMs = 150
+                host.relayout()
+            }
+            block(host, mic)
+        } finally {
+            host.close()
+            kotlinx.coroutines.runBlocking { host.backend.shutdown() }
+            deployment.delete()
+            instrumentation.runOnMainSync { KeyboardLayoutCatalog.install(LayoutRegistry.create()) }
+        }
+    }
+
+    private val voiceKey: (LayoutAction) -> Boolean = { it.type == LayoutActionKind.VOICE }
+
+    @Test
+    fun aDictationKeyRecordsWhileHeldAndShowsItWithoutAToolbarMicrophone() =
+        withVoiceKeys { host, mic ->
+            assertEquals(emptyList<ToolbarView.Action>(), host.controller.toolbar.actions)
+            host.holdAction(voiceKey, 40) {}
+            assertEquals("a tap opens nothing", 0, mic.starts)
+            val shown =
+                host.holdAction(voiceKey, 600) {
+                    host.relayout()
+                    mic.recording to host.controller.toolbar.actionsForTest()
+                }
+            assertEquals(true to listOf(ToolbarView.Action.VOICE_INPUT), shown)
+            assertTrue(host.await { host.text() == "语音上屏" })
+            assertEquals(1, mic.starts)
+        }
+
+    @Test
+    fun holdingALetterDictatesOnlyWhenNothingIsBeingTyped() =
+        withVoiceKeys { host, mic ->
+            assertTrue(host.hold("g", 600) { mic.recording })
+            assertTrue(host.await { host.text() == "语音上屏" })
+            host.type("n")
+            assertFalse(host.hold("g", 600) { mic.recording })
+            assertTrue(
+                host.barLabels().toString(),
+                host.await { host.main2 { host.controller.candidates.snapshot.isComposing } },
+            )
+            assertEquals(1, mic.starts)
+            assertEquals("语音上屏", host.text().take(4))
+        }
+
+    @Test
+    fun aHeldLetterFollowsTheMicrophoneGestures() =
+        withVoiceKeys { host, mic ->
+            val step = 64 * context.resources.displayMetrics.density
+            host.holdAndSlide("g", listOf(0f to step)) { }
+            assertFalse(mic.recording)
+            assertEquals("", host.text())
+            host.holdAndSlide("g", listOf(0f to -step)) { }
+            assertTrue("sliding up keeps listening", mic.recording)
+            host.tapAction(voiceKey)
+            assertFalse(mic.recording)
+            assertTrue(host.await { host.text() == "语音上屏" })
+        }
+
+    @Test
+    fun choosingDictationFromAListOfOptionsStartsAHandsFreeTake() =
+        withVoiceKeys { host, mic ->
+            host.hold("h", 600) { assertFalse(mic.recording) }
+            assertTrue(host.await { host.main2 { mic.recording } })
+            host.tapAction(voiceKey)
+            assertTrue(host.await { host.text() == "语音上屏" })
+        }
 
     @Test
     fun liveWordsStayOnTheMicrophoneAndOnlyTheFinalTextReachesTheField() {
@@ -1524,6 +1646,7 @@ class VoiceInputToolbarDeviceTest {
 
         override suspend fun transcribeOnDevice(
             id: String,
+            singleWord: Boolean,
             audio: Flow<ByteArray>,
             previewActive: () -> Boolean,
             receivedBytes: () -> Int,

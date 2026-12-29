@@ -63,6 +63,9 @@
     <string name="input_back_ja" translatable="false">戻る</string>
     <string name="input_more_chinese" translatable="false">更多</string>
     <string name="input_more_ja" translatable="false">その他</string>
+    <string name="input_voice" translatable="false">语音</string>
+    <string name="input_voice_hant" translatable="false">語音</string>
+    <string name="input_voice_ja" translatable="false">音声</string>
     <string name="ime_menu_input_method">Input method</string>
     <string name="ime_menu_layout">Keyboard layout</string>
     <string name="ime_menu_switches">Input method options</string>
@@ -188,7 +191,7 @@
     <string name="ime_voice_selection_unavailable">Cannot replace the selection. Place the cursor where you want to dictate.</string>
     <string name="ime_voice_selection_changed">The cursor or selection changed. Dictate again.</string>
     <string name="ime_voice_undone">Undone.</string>
-    <string name="ime_voice_no_script">Choose a voice script in Settings first.</string>
+    <string name="ime_voice_no_script">Turn on voice input in Settings first.</string>
     <string name="ime_toolbar_voice_undo">Undo voice input</string>
     <string name="ime_menu_extensions">Extensions</string>
     <string name="ime_menu_extensions_loading">Loading extensions…</string>

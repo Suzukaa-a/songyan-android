@@ -63,6 +63,7 @@ import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
+import app.songyan.ime.voice.VoiceEnding
 
 /** What the section needs from Android: the microphone permission and the two ways to fix it. */
 internal class VoicePermission(
@@ -257,6 +258,23 @@ internal fun LazyListScope.voiceInputSection(
             )
         }
     }
+    if (state.deviceEnabled && model?.hasPolish == true && choice.polish) {
+        item(key = "device-ending") {
+            Column {
+                SectionHeader(stringResource(R.string.voice_ending))
+                VoiceEnding.entries.forEach { ending ->
+                    RadioRow(
+                        title = stringResource(endingLabel(ending)),
+                        subtitle =
+                            stringResource(R.string.voice_ending_long_hint).takeIf { ending == VoiceEnding.LONG },
+                        selected = choice.ending == ending,
+                        enabled = !state.modelBusy,
+                        onClick = { onSelect(choice.copy(ending = ending).id) },
+                    )
+                }
+            }
+        }
+    }
     if (state.downloading) {
         item(key = "device-download") { VoiceDownloadProgress(state.transfer, onCancelDownload) }
     } else if (model == null) {
@@ -371,6 +389,13 @@ internal fun LazyListScope.voiceInputSection(
         }
     }
 }
+
+private fun endingLabel(ending: VoiceEnding): Int =
+    when (ending) {
+        VoiceEnding.OFF -> R.string.voice_ending_off
+        VoiceEnding.LONG -> R.string.voice_ending_long
+        VoiceEnding.ON -> R.string.voice_ending_on
+    }
 
 private fun LazyListScope.microphoneItem(permission: VoicePermission) {
     item(key = "voice-permission", contentType = "voice-permission") {

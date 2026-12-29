@@ -259,6 +259,7 @@
     <string name="layout_action_jump">Go to…</string>
     <string name="layout_action_symbol_lock">Lock symbols</string>
     <string name="layout_action_clear">Clear the input</string>
+    <string name="layout_action_voice">Voice input</string>
     <string name="layout_action_next_layout">Next layout</string>
     <string name="layout_action_globe">Switch input method</string>
     <string name="layout_action_globe_hint">Shows only while \"%1$s\" is on.</string>

@@ -58,10 +58,15 @@ class VoiceModelsTest {
         assertNull(VoiceChoice.fromId("devices"))
         for (polish in listOf(true, false)) {
             for (spaced in listOf(true, false)) {
-                val choice = VoiceChoice(polish, spaced)
-                assertEquals(choice, VoiceChoice.fromId(choice.id))
+                for (ending in VoiceEnding.entries) {
+                    val choice = VoiceChoice(polish, spaced, ending)
+                    assertEquals(choice, VoiceChoice.fromId(choice.id))
+                }
             }
         }
+        // Choices stored before the closing punctuation could be chosen.
+        assertEquals(VoiceChoice(polish = true, spaced = true), VoiceChoice.fromId("device:polish:spaced"))
+        assertEquals("device:polish", VoiceChoice(polish = true).id)
     }
 
     @Test

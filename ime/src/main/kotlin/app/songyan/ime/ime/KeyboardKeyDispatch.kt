@@ -165,6 +165,8 @@ internal suspend fun KeyboardController.dispatch(
                 }
                 render()
             }
+            // Never queued as a key, see enqueueKey.
+            LayoutActionKind.VOICE -> Unit
             LayoutActionKind.CLEAR_INPUT -> {
                 lastGlideStrokeLengths.clear()
                 settleGlideEnglishCommit()

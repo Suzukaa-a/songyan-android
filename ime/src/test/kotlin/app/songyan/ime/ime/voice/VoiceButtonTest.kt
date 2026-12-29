@@ -48,6 +48,11 @@ class VoiceButtonTest {
             feedbackCount += 1
         }
 
+        override fun locationOnScreen(out: IntArray) {
+            out[0] = 0
+            out[1] = 0
+        }
+
         override fun invalidate() {
             invalidations += 1
         }
@@ -68,6 +73,7 @@ class VoiceButtonTest {
 
         override suspend fun transcribeOnDevice(
             id: String,
+            singleWord: Boolean,
             audio: Flow<ByteArray>,
             previewActive: () -> Boolean,
             receivedBytes: () -> Int,

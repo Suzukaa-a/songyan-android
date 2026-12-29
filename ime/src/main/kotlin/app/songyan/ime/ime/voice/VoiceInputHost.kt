@@ -99,8 +99,10 @@ interface VoiceInputHost {
     /** Whether the recognizer with [id] puts a space on each side of English inside Chinese text. */
     fun spacesEnglish(id: String): Boolean = false
 
+    /** A [singleWord] replaces one inside a sentence, so it never brings closing punctuation. */
     suspend fun transcribeOnDevice(
         id: String,
+        singleWord: Boolean,
         audio: Flow<ByteArray>,
         previewActive: () -> Boolean,
         receivedBytes: () -> Int,

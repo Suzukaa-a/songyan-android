@@ -440,8 +440,14 @@ internal fun KeyboardController.syncBand() {
             !candidates.snapshot.isComposing &&
             toolbar.notice == null &&
             toolbar.offlineMicrophone
+    // A dictation key shows its recording even without a microphone on the toolbar.
+    val fromKey =
+        !barOnly &&
+            !candidates.snapshot.isComposing &&
+            toolbar.notice == null &&
+            toolbar.voiceButton?.fromKey == true
     val listening =
-        (bandIdle || withMic) && (toolbar.voiceButton?.active == true || toolbar.voiceStatus != null)
+        (bandIdle || withMic || fromKey) && (toolbar.voiceButton?.active == true || toolbar.voiceStatus != null)
     val wanted =
         when {
             listening -> BandContent.TOOLBAR

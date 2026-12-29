@@ -70,6 +70,10 @@ internal data class KeyPressSnapshot(
 
     val isSpace: Boolean get() = action.type == LayoutActionKind.SPACE
 
+    /** Holding the key dictates: it has no other long-press option. A held Delete always repeats. */
+    val holdsVoice: Boolean
+        get() = !isBackspace && longPress.singleOrNull()?.action?.type == LayoutActionKind.VOICE
+
     /**
      * A long press opens the symbol panel, unless the key has long-press options: the nine-key 符
      * types 0 on a long press, as on iOS.

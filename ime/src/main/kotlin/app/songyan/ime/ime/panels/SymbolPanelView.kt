@@ -53,6 +53,9 @@ class SymbolPanelView(
     private var selectedCategoryId: String? = null
     private var recentsSelected = true
 
+    /** The panel was just opened: the first catalog push picks Recent or the first populated category. */
+    private var opening = true
+
     // Panel chrome (title, rail, empty states) is app UI, so it follows the app language; only
     // the key faces of the bottom bar follow the input language.
     override val titleText: String get() = context.getString(R.string.ime_panel_symbols_title)
@@ -94,16 +97,25 @@ class SymbolPanelView(
             categories += category
         }
         railCategories = categories
-        val wanted = SymbolRailSelection.reopenIndex(railCategories, recentsSelected, selectedCategoryId)
+        val wasOpening = opening
+        val wanted =
+            SymbolRailSelection.reopenIndex(
+                categories = railCategories,
+                recentsSelected = recentsSelected,
+                selectedCategoryId = selectedCategoryId,
+                opening = wasOpening,
+                hasRecents = recents.isNotEmpty(),
+            )
+        opening = false
         updateRail(
             labels,
             PanelBrowsingState(
                 rail = wanted,
-                railScrollDp = browsing.railScrollDp,
-                contentScrollDp = browsing.contentScrollDp,
+                railScrollDp = if (wasOpening) 0.0 else browsing.railScrollDp,
+                contentScrollDp = if (wasOpening) 0.0 else browsing.contentScrollDp,
             ),
         )
-        loadCells(wanted, keepScroll = true)
+        loadCells(wanted, keepScroll = !wasOpening)
     }
 
     /**
@@ -120,6 +132,11 @@ class SymbolPanelView(
         invalidate()
     }
 
+    /** Marks the next [update] as a fresh opening so it picks Recent or the first populated category. */
+    fun reset() {
+        opening = true
+    }
+
     /**
      * A hidden panel holds no catalog: an [update] fills the rails and cells again and reopens the
      * category remembered by [selectedCategoryId] (or the recent slot, which has no id).
@@ -131,6 +148,7 @@ class SymbolPanelView(
         railCategories = emptyList()
         cells = emptyList()
         updateRail(emptyList())
+        opening = true
         invalidate()
     }
 
@@ -154,6 +172,7 @@ class SymbolPanelView(
     }
 
     override fun onRailSelected(index: Int) {
+        opening = false
         reloadCells(index)
     }
 
@@ -244,7 +263,16 @@ internal object SymbolRailSelection {
         categories: List<SymbolCategory?>,
         recentsSelected: Boolean,
         selectedCategoryId: String?,
+        opening: Boolean = false,
+        hasRecents: Boolean = true,
     ): Int {
+        if (opening) {
+            return if (!hasRecents) {
+                categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
+            } else {
+                0
+            }
+        }
         if (recentsSelected) return 0
         val index = categories.indexOfFirst { it?.id == selectedCategoryId }
         return if (index >= 0) index else 0

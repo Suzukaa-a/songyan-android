@@ -80,6 +80,93 @@ internal object PanelText {
         return listOf(text.substring(0, split).trim(), ellipsize(text.substring(split).trim(), availablePx, measure))
     }
 
+    /**
+     * Wraps [text] into lines that fit [maxWidthPx].
+     *
+     * Spaced scripts (English and other Latin-script copy) break on word boundaries so words are
+     * never split mid-word when they fit on a line; unspaced runs (CJK sentences or a single token
+     * wider than [maxWidthPx]) break by code point within [maxWidthPx].
+     */
+    fun wrapLines(
+        text: String,
+        maxWidthPx: Float,
+        measure: (String) -> Float,
+    ): List<String> {
+        if (text.isBlank()) return emptyList()
+        if (maxWidthPx <= 0f) return listOf(text.trim())
+        val lines = mutableListOf<String>()
+        for (rawParagraph in text.split('\n')) {
+            val paragraph = rawParagraph.trim()
+            if (paragraph.isEmpty()) continue
+            val words = paragraph.split(WHITESPACE).filter { it.isNotEmpty() }
+            var current = ""
+            for (word in words) {
+                val candidate = if (current.isEmpty()) word else "$current $word"
+                if (measure(candidate) <= maxWidthPx) {
+                    current = candidate
+                    continue
+                }
+                if (current.isNotEmpty()) {
+                    lines += current
+                    current = ""
+                }
+                if (measure(word) <= maxWidthPx) {
+                    current = word
+                } else {
+                    val chunks = wrapTokenByCodePoint(word, maxWidthPx, measure)
+                    for (index in 0 until chunks.lastIndex) {
+                        lines += chunks[index]
+                    }
+                    current = chunks.last()
+                }
+            }
+            if (current.isNotEmpty()) lines += current
+        }
+        return lines
+    }
+
+    private fun wrapTokenByCodePoint(
+        token: String,
+        maxWidthPx: Float,
+        measure: (String) -> Float,
+    ): List<String> {
+        val lines = mutableListOf<String>()
+        val line = StringBuilder()
+        var offset = 0
+        while (offset < token.length) {
+            val codePoint = token.codePointAt(offset)
+            val charCount = Character.charCount(codePoint)
+            val next = token.substring(offset, offset + charCount)
+            val startLen = line.length
+            line.append(next)
+            if (startLen > 0 && measure(line.toString()) > maxWidthPx) {
+                line.setLength(startLen)
+                // Avoid opening the next line with a禁則 (kinsoku) mark when pulling one char fits.
+                if (charCount == 1 && next[0] in NO_LINE_START) {
+                    val prevStart = line.offsetByCodePoints(line.length, -1)
+                    if (prevStart > 0) {
+                        val carried = line.substring(prevStart) + next
+                        if (measure(carried) <= maxWidthPx) {
+                            lines += line.substring(0, prevStart)
+                            line.setLength(0)
+                            line.append(carried)
+                            offset += charCount
+                            continue
+                        }
+                    }
+                }
+                lines += line.toString()
+                line.setLength(0)
+                line.append(next)
+            }
+            offset += charCount
+        }
+        if (line.isNotEmpty()) lines += line.toString()
+        return lines
+    }
+
+    private val WHITESPACE = Regex("\\s+")
+
     private const val ELLIPSIS = "\u2026"
 
     private fun isKatakana(c: Char): Boolean = c in '\u30A0'..'\u30FF'

@@ -645,98 +645,115 @@ abstract class QuickContentPanelView(
     }
 
     /**
-     * The empty state: one line of copy and, when the owner offers one, a compact action button.
-     *
-     * An empty list that only points at the settings app is a dead end inside the keyboard; the
-     * button routes through the owner's existing settings entry point instead.
+     * Computes wrapped empty-state copy and optional action button bounds in one shared pass inside
+     * the safe content region `[contentLeftDp(), width - horizontalMarginDp]` x
+     * `[contentTopDp(), contentBottomPx()]`.
+     */
+    private fun computeEmptyStateLayout(): EmptyStateLayout {
+        val contentLeft = px(contentLeftDp())
+        val contentRight = width - px(horizontalMarginDp)
+        val contentTop = px(contentTopDp())
+        val contentBottom = contentBottomPx()
+        if (contentRight <= contentLeft || contentBottom <= contentTop) {
+            return EmptyStateLayout(emptyList(), emptyList(), null)
+        }
+        val maxTextWidth = (contentRight - contentLeft - EMPTY_TEXT_INSET_DP * 2 * density).coerceAtLeast(1f)
+        paint.textSize = EMPTY_TEXT_SP * textScale
+        val lineHeight = maxOf(EMPTY_TEXT_SP * textScale * 1.45f, paint.descent() - paint.ascent())
+        val lines =
+            emptyMessage()
+                ?.let { message ->
+                    PanelText.wrapLines(message, maxTextWidth) { measured -> paint.measureText(measured) }
+                }.orEmpty()
+        val actionLabel = if (emptyActionVisible()) emptyActionLabel() else null
+        val wantedActionWidth =
+            if (!actionLabel.isNullOrBlank()) {
+                paint.textSize = EMPTY_ACTION_TEXT_SP * textScale
+                paint.measureText(actionLabel) + EMPTY_ACTION_PADDING_DP * 2 * density
+            } else {
+                0f
+            }
+        paint.textSize = EMPTY_TEXT_SP * textScale
+        return PanelGeometry.emptyStateLayout(
+            contentLeftPx = contentLeft,
+            contentTopPx = contentTop,
+            contentRightPx = contentRight,
+            contentBottomPx = contentBottom,
+            lines = lines,
+            lineHeightPx = lineHeight,
+            hasAction = !actionLabel.isNullOrBlank(),
+            actionWantedWidthPx = wantedActionWidth,
+            actionHeightPx = EMPTY_ACTION_HEIGHT_DP * density,
+            actionHorizontalInsetPx = EMPTY_ACTION_INSET_DP * density,
+            actionGapPx = EMPTY_ACTION_GAP_DP * density,
+            ellipsizeLine = { line ->
+                paint.textSize = EMPTY_TEXT_SP * textScale
+                PanelText.ellipsize(line, maxTextWidth) { measured -> paint.measureText(measured) }
+            },
+        )
+    }
+
+    /**
+     * The empty state: wrapped copy and, when the owner offers one, a compact action button placed
+     * below the last line of text, all centered within the safe content area above the bottom bar.
      */
     private fun drawEmptyState(canvas: Canvas) {
-        val contentLeft = px(railWidthDp())
-        val contentRight = width.toFloat()
-        if (contentRight <= contentLeft) return
+        val contentLeft = px(contentLeftDp())
+        val contentRight = width - px(horizontalMarginDp)
+        val contentTop = px(contentTopDp())
+        val contentBottom = contentBottomPx()
+        if (contentRight <= contentLeft || contentBottom <= contentTop) return
+        val layout = computeEmptyStateLayout()
         val centreX = (contentLeft + contentRight) / 2f
-        val centreY = px(contentTopDp()) + (height - px(contentTopDp())) / 2f
         val actionLabel = if (emptyActionVisible()) emptyActionLabel() else null
-        val button = emptyActionRect()
-        val lines = emptyMessage()?.let { wrapCentre(it, contentRight - contentLeft - 48f * density) }.orEmpty()
-        val lineHeight = EMPTY_TEXT_SP * textScale * 1.45f
-        val actionBlock =
-            if (actionLabel != null) EMPTY_ACTION_GAP_DP * density + button.height() else 0f
-        val block = lines.size * lineHeight + actionBlock
-        var y = centreY - block / 2f + lineHeight * 0.8f
+        val button = layout.actionBox.toRect()
+
+        canvas.save()
+        canvas.clipRect(contentLeft, contentTop, contentRight, contentBottom)
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = EMPTY_TEXT_SP * textScale
         paint.color = palette.muted
-        for (line in lines) {
-            canvas.drawText(line, centreX, y, paint)
-            y += lineHeight
+        val lineHeight = maxOf(EMPTY_TEXT_SP * textScale * 1.45f, paint.descent() - paint.ascent())
+        val textBaselineOffset = lineHeight / 2f - (paint.ascent() + paint.descent()) / 2f
+        for (index in layout.lines.indices) {
+            canvas.drawText(layout.lines[index], centreX, layout.lineTopsPx[index] + textBaselineOffset, paint)
         }
-        if (actionLabel == null || button.isEmpty) return
-        y += EMPTY_ACTION_GAP_DP * density
-        paint.color = palette.accent
-        canvas.drawRoundRect(rectOf(button), metrics.keyRadiusDp * density, metrics.keyRadiusDp * density, paint)
-        paint.color = palette.accentText
-        paint.textSize = EMPTY_ACTION_TEXT_SP * textScale
-        canvas.drawText(
-            actionLabel,
-            button.exactCenterX(),
-            button.exactCenterY() - (paint.ascent() + paint.descent()) / 2,
-            paint,
-        )
+        if (!actionLabel.isNullOrBlank() && !button.isEmpty) {
+            paint.style = Paint.Style.FILL
+            paint.color = palette.accent
+            canvas.drawRoundRect(rectOf(button), metrics.keyRadiusDp * density, metrics.keyRadiusDp * density, paint)
+            paint.color = palette.accentText
+            paint.textSize = EMPTY_ACTION_TEXT_SP * textScale
+            val labelRoom = (button.width() - EMPTY_ACTION_LABEL_INSET_DP * 2 * density).coerceAtLeast(1f)
+            val fittedLabel = PanelText.ellipsize(actionLabel, labelRoom) { measured -> paint.measureText(measured) }
+            canvas.drawText(
+                fittedLabel,
+                button.exactCenterX(),
+                button.exactCenterY() - (paint.ascent() + paint.descent()) / 2f,
+                paint,
+            )
+        }
         paint.textAlign = Paint.Align.LEFT
+        canvas.restore()
     }
+
+    private fun EmptyActionBox?.toRect(): Rect =
+        if (this == null) {
+            Rect()
+        } else {
+            Rect(leftPx.toInt(), topPx.toInt(), rightPx.toInt(), bottomPx.toInt())
+        }
 
     private fun rectOf(box: Rect): RectF {
         rect.set(box.left.toFloat(), box.top.toFloat(), box.right.toFloat(), box.bottom.toFloat())
         return rect
     }
 
-    /** Splits [text] into lines that fit [maxWidthPx], breaking on characters (CJK) and is as-is. */
-    private fun wrapCentre(
-        text: String,
-        maxWidthPx: Float,
-    ): List<String> {
-        if (maxWidthPx <= 0f) return listOf(text)
-        paint.textSize = EMPTY_TEXT_SP * textScale
-        val lines = mutableListOf<String>()
-        val line = StringBuilder()
-        for (ch in text) {
-            line.append(ch)
-            if (paint.measureText(line.toString()) > maxWidthPx && line.length > 1) {
-                line.deleteCharAt(line.length - 1)
-                lines += line.toString()
-                line.setLength(0)
-                line.append(ch)
-            }
-        }
-        if (line.isNotEmpty()) lines += line.toString()
-        return lines
-    }
-
     /** Whether the empty state offers an action (only when there is nothing else to do in the panel). */
     private fun emptyActionVisible(): Boolean = cellCount() == 0 && !emptyActionLabel().isNullOrBlank()
 
-    /** One compact button centred in the content area, just under the copy. */
-    private fun emptyActionRect(): Rect {
-        val label = emptyActionLabel()
-        if (label.isNullOrBlank() || !emptyActionVisible()) return Rect()
-        val contentLeft = px(railWidthDp())
-        val contentRight = width.toFloat()
-        val contentHeight = height - px(contentTopDp())
-        if (contentHeight <= 0f || contentRight <= contentLeft) return Rect()
-        paint.textSize = EMPTY_ACTION_TEXT_SP * textScale
-        val wanted = paint.measureText(label) + EMPTY_ACTION_PADDING_DP * 2 * density
-        val buttonWidth = min(wanted, contentRight - contentLeft - 32f * density)
-        val height = EMPTY_ACTION_HEIGHT_DP * density
-        val centreX = (contentLeft + contentRight) / 2f
-        val centreY = px(contentTopDp()) + contentHeight / 2f + EMPTY_ACTION_OFFSET_DP * density
-        return Rect(
-            (centreX - buttonWidth / 2f).toInt(),
-            (centreY - height / 2f).toInt(),
-            (centreX + buttonWidth / 2f).toInt(),
-            (centreY + height / 2f).toInt(),
-        )
-    }
+    /** One compact button centred in the safe content area, directly below the wrapped empty copy. */
+    private fun emptyActionRect(): Rect = computeEmptyStateLayout().actionBox.toRect()
 
     /** The item under the finger gets a state layer, so every panel answers a touch immediately. */
     private fun drawPressed(canvas: Canvas) {
@@ -1110,11 +1127,13 @@ abstract class QuickContentPanelView(
 
         /** Empty-state copy size and the compact action button under it. */
         private const val EMPTY_TEXT_SP = 13f
+        private const val EMPTY_TEXT_INSET_DP = 24f
         private const val EMPTY_ACTION_TEXT_SP = 14f
         private const val EMPTY_ACTION_HEIGHT_DP = 44f
         private const val EMPTY_ACTION_PADDING_DP = 20f
+        private const val EMPTY_ACTION_INSET_DP = 16f
+        private const val EMPTY_ACTION_LABEL_INSET_DP = 8f
         private const val EMPTY_ACTION_GAP_DP = 16f
-        private const val EMPTY_ACTION_OFFSET_DP = 46f
         private const val BACKSPACE_FIRST_DELAY_MS = 350L
         private const val BACKSPACE_REPEAT_INTERVAL_MS = 65L
     }

@@ -289,6 +289,7 @@ class QuickContentPanels(
 
     fun openSymbols() {
         val panel = symbols.value
+        panel.reset()
         show(panel)
         content?.let { applyContent(it) }
         scope.launch { refreshContent() }
@@ -447,6 +448,7 @@ class QuickContentPanels(
         toolPanelView = null
         edit.initializedValue?.reset()
         emoji.initializedValue?.reset()
+        symbols.initializedValue?.reset()
         return true
     }
 

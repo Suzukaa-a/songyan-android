@@ -158,6 +158,9 @@ class VoiceInputController(
     fun available(): Boolean =
         enabled && canWrite() && (onDevice() || selectedScript() != null || selectedAddon() != null)
 
+    /** Whether a hold can record now; a live composition is never written into. */
+    internal fun canHold(): Boolean = onDevice() && available() && !isComposing()
+
     /** A finger may already have left when a permission dialog closes. Never start a held take later. */
     fun hasPermission(): Boolean = host.hasMicrophonePermission()
 
@@ -171,7 +174,8 @@ class VoiceInputController(
         val samples = Channel<ByteArray>(Channel.UNLIMITED)
         val previewActive = AtomicBoolean(true)
         val receivedBytes = AtomicInteger()
-        val collect = reviewBeforeCommit && review == null
+        val singleWord = review != null
+        val collect = reviewBeforeCommit && !singleWord
         val text =
             scope.async(Dispatchers.IO) {
                 try {
@@ -181,6 +185,7 @@ class VoiceInputController(
                         host
                             .transcribeOnDevice(
                                 id,
+                                singleWord,
                                 samples.receiveAsFlow(),
                                 previewActive::get,
                                 receivedBytes::get,
@@ -295,6 +300,7 @@ class VoiceInputController(
             State.TRANSCRIBING -> if (onDevice()) discard()
             State.IDLE, State.UNDOABLE, State.REVIEWING -> {
                 if (state == State.REVIEWING && review?.selectedIndex == null) return
+                if (!canWrite()) return
                 if (!available()) {
                     onMessage(context.getString(R.string.ime_voice_no_script))
                     return

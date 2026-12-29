@@ -222,7 +222,8 @@ object SettingsRoutes {
             T9_SYMBOLS,
             NINE_KEY_EDITOR,
             -> KEYBOARDS
-            SCHEME_DETAIL, SONGYAN_PINYIN, ADD_SCHEME -> SCHEMES
+            SCHEME_DETAIL, ADD_SCHEME -> SCHEMES
+            SONGYAN_PINYIN -> SONGYAN_PINYIN
             METHOD_MODELS -> MODELS
             LICENSES, LICENSE_DETAIL -> ABOUT
             else -> route

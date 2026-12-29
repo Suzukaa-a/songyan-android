@@ -86,7 +86,7 @@
     <string name="schemes_grammar_download">文法モデルをダウンロード（約 %1$d MB）</string>
     <string name="schemes_grammar_from_file">ファイルから文法モデルをインポート</string>
     <string name="schemes_grammar_later">あとで</string>
-    <string name="schemes_grammar_imported">文法モデルをインポートしました。「入力オプション → 補正と予測変換」で選ぶと使えます。</string>
+    <string name="schemes_grammar_imported">文法モデルをインポートしました。「文法・言語モデル」で選ぶと使えます。</string>
     <string name="schemes_grammar_choose">選ぶ</string>
     <!-- 入力パックの詳細 -->
     <string name="schemes_detail_status_section">状態</string>

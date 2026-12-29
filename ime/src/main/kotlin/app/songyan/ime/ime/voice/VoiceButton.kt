@@ -11,49 +11,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Minimal view surface [VoiceButton] drives, allowing pure JVM unit tests alongside [ToolbarView]. */
-internal interface VoiceButtonSurface {
-    var voiceDraft: String?
-    var voiceStatus: String?
-    val density: Float
-    val touchSlop: Int
-    val left: Int
-
-    fun string(resId: Int): String
-
-    fun onPressFeedback()
-
-    fun locationOnScreen(out: IntArray)
-
-    fun invalidate()
-}
-
-private class ToolbarVoiceSurface(
-    private val view: ToolbarView,
-) : VoiceButtonSurface {
-    override var voiceDraft: String?
-        get() = view.voiceDraft
-        set(value) {
-            view.voiceDraft = value
-        }
-    override var voiceStatus: String?
-        get() = view.voiceStatus
-        set(value) {
-            view.voiceStatus = value
-        }
-    override val density: Float get() = view.resources.displayMetrics.density
-    override val touchSlop: Int get() = ViewConfiguration.get(view.context).scaledTouchSlop
-    override val left: Int get() = view.left
-
-    override fun string(resId: Int): String = view.context.getString(resId)
-
-    override fun onPressFeedback() = view.onPressFeedback()
-
-    override fun locationOnScreen(out: IntArray) = view.getLocationOnScreen(out)
-
-    override fun invalidate() = view.invalidate()
-}
-
 /** A finger on a keyboard key that dictates; positions are on the screen. */
 internal interface VoicePress {
     /** [held] skips the hold delay: a long press already waited. False when only a tap works here. */
@@ -72,34 +29,17 @@ internal interface VoicePress {
 
 /** Only the microphone owns the pointer. The rest of the toolbar still uses ordinary taps. */
 internal class VoiceButton(
-    private val surface: VoiceButtonSurface,
+    private val view: ToolbarView,
     private val scope: CoroutineScope,
     private val voice: VoiceInputController,
     private val holdDelay: () -> Long,
     private val settings: () -> Unit,
     private val feedback: () -> Unit,
-    private val clock: () -> Long = SystemClock::uptimeMillis,
 ) : VoicePress {
-    constructor(
-        view: ToolbarView,
-        scope: CoroutineScope,
-        voice: VoiceInputController,
-        holdDelay: () -> Long,
-        settings: () -> Unit,
-        feedback: () -> Unit,
-    ) : this(
-        surface = ToolbarVoiceSurface(view),
-        scope = scope,
-        voice = voice,
-        holdDelay = holdDelay,
-        settings = settings,
-        feedback = feedback,
-    )
-
     private enum class Intent { FINISH, CANCEL, LOCK }
 
-    private val threshold = 36 * surface.density
-    private val slop = surface.touchSlop
+    private val threshold = 36 * view.resources.displayMetrics.density
+    private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     private var pointer = MotionEvent.INVALID_POINTER_ID
     private val location = IntArray(2)
     private var x = 0f
@@ -151,13 +91,13 @@ internal class VoiceButton(
 
     // Only the button expands; the keyboard and the editor keep their height.
     fun refresh() {
-        surface.voiceDraft = if (active && intent == Intent.FINISH) voice.draft else null
+        view.voiceDraft = if (active && intent == Intent.FINISH) voice.draft else null
         if (!active && !preparing) {
-            if (hint == null) surface.voiceStatus = null
+            if (hint == null) view.voiceStatus = null
             return
         }
         clearHint()
-        surface.voiceStatus = surface.string(gestureLabel)
+        view.voiceStatus = view.context.getString(gestureLabel)
     }
 
     private val gestureLabel: Int
@@ -190,13 +130,13 @@ internal class VoiceButton(
                 R.string.ime_voice_cancel_recognition -> R.string.ime_voice_busy_short
                 else -> return null
             }
-        return surface.string(brief)
+        return view.context.getString(brief)
     }
 
     fun showHint(message: String) {
         if (active) return
         hint?.cancel()
-        surface.voiceStatus = message
+        view.voiceStatus = message
         hint =
             scope.launch {
                 delay(2_000)
@@ -209,19 +149,11 @@ internal class VoiceButton(
         if (hint == null) return
         hint?.cancel()
         hint = null
-        surface.voiceStatus = null
+        view.voiceStatus = null
     }
 
     fun begin(
         event: MotionEvent,
-        action: ToolbarView.Action?,
-    ): Boolean = beginTouch(event.getPointerId(0), event.x, event.rawX, event.rawY, action)
-
-    internal fun beginTouch(
-        pointerId: Int,
-        eventX: Float,
-        rawX: Float,
-        rawY: Float,
         action: ToolbarView.Action?,
     ): Boolean {
         if (!voice.onDevice() ||
@@ -231,13 +163,13 @@ internal class VoiceButton(
         }
         if (voice.review != null && voice.review?.selectedIndex == null) return true
         fromKey = false
-        surface.onPressFeedback()
+        view.onPressFeedback()
         if (claim()) return true
-        pointer = pointerId
+        pointer = event.getPointerId(0)
         // The view changes place in its row as it expands, so the drag is measured on the screen.
-        x = rawX
-        y = rawY
-        origin = surface.left + eventX
+        x = event.rawX
+        y = event.rawY
+        origin = view.left + event.x
         wasUndo = action == ToolbarView.Action.VOICE_UNDO
         arm(holdDelay())
         return true
@@ -253,7 +185,7 @@ internal class VoiceButton(
         if (claim()) return true
         pointer = KEY_POINTER
         this.y = y
-        surface.locationOnScreen(location)
+        view.getLocationOnScreen(location)
         origin = x - location[0]
         wasUndo = false
         arm(if (held) 0L else holdDelay())
@@ -279,17 +211,17 @@ internal class VoiceButton(
     private fun arm(delayMs: Long) {
         wasListening = voice.isRecording()
         undoMoved = false
-        surface.invalidate()
+        view.invalidate()
         if (wasListening) return
         if (delayMs <= 0L) {
             startListening()
         } else {
-            holdStart = clock()
+            holdStart = SystemClock.uptimeMillis()
             holdDuration = delayMs
             voice.prepareHold()
             pending =
                 scope.launch {
-                    delay(holdStart + holdDuration - clock())
+                    delay(holdStart + holdDuration - SystemClock.uptimeMillis())
                     if (!undoMoved || intent == Intent.LOCK) startListening()
                 }
             refresh()
@@ -319,7 +251,7 @@ internal class VoiceButton(
         }
         held = true
         voice.onPressed(onListening = feedback, cancelAtLimit = { intent == Intent.CANCEL })
-        surface.invalidate()
+        view.invalidate()
     }
 
     fun follow(event: MotionEvent): Boolean {
@@ -332,34 +264,15 @@ internal class VoiceButton(
             cancel()
             return true
         }
-        return followTouch(
-            actionMasked = event.actionMasked,
-            rawX = event.rawX + event.getX(index) - event.x,
-            rawY = event.rawY + event.getY(index) - event.y,
-        )
-    }
-
-    internal fun followTouch(
-        actionMasked: Int,
-        rawX: Float,
-        rawY: Float,
-    ): Boolean {
-        if (pointer == MotionEvent.INVALID_POINTER_ID) return false
-        if (actionMasked == MotionEvent.ACTION_CANCEL ||
-            actionMasked == MotionEvent.ACTION_POINTER_DOWN
-        ) {
-            cancel()
-            return true
-        }
-        val dx = rawX - x
-        val dy = rawY - y
+        val dx = event.rawX + event.getX(index) - event.x - x
+        val dy = event.rawY + event.getY(index) - event.y - y
         // A drag is never an undo tap. Keep tracking it past touch slop so
         // an upward swipe can still reach the hands-free threshold.
         if (wasUndo && !held && (abs(dx) > slop || abs(dy) > slop)) {
             undoMoved = true
         }
         track(dy)
-        if (actionMasked == MotionEvent.ACTION_UP) lift()
+        if (event.actionMasked == MotionEvent.ACTION_UP) lift()
         return true
     }
 
@@ -405,7 +318,7 @@ internal class VoiceButton(
                     Intent.FINISH -> voice.onPressed()
                 }
             tap && wasUndo && !undoMoved && choice == Intent.FINISH -> voice.undo()
-            tap && !wasUndo && choice == Intent.FINISH -> showHint(surface.string(R.string.ime_voice_tap_hint))
+            tap && !wasUndo && choice == Intent.FINISH -> showHint(view.context.getString(R.string.ime_voice_tap_hint))
             tap -> Unit
             choice == Intent.CANCEL && active -> voice.discard()
         }
@@ -434,7 +347,7 @@ internal class VoiceButton(
         held = false
         intent = Intent.FINISH
         refresh()
-        surface.invalidate()
+        view.invalidate()
     }
 
     private companion object {

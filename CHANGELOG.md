@@ -27,6 +27,7 @@
 ### 改进
 
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
+- 离线语音输入轻点麦克风会提示按住说话；未授麦克风权限时，在键盘上直接请求权限。
 - 单手模式可以拖动侧边空白调整宽度。
 - 「底部留白」默认自动调整，上限提高到 96 dp。
 - 「左滑删除键选择文字」滑得越快，选得越多。
@@ -88,6 +89,7 @@
 ### Improved
 
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
+- Offline dictation shows a hold-to-speak hint on a short tap and requests microphone permission directly over the keyboard.
 - Drag the empty side area to resize the one-handed keyboard.
 - Bottom gap adjusts automatically by default and can go up to 96 dp.
 - Swipe left on Delete to select picks up more text the faster you swipe.

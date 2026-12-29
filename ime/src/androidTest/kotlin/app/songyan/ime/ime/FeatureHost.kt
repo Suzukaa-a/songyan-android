@@ -322,6 +322,7 @@ internal class FeatureHost(
 
     /** How many times the keyboard asked to open the settings app. */
     var settingsOpened = 0
+    val openedSettingsPages = mutableListOf<app.songyan.ime.keyboard.support.SettingsTarget>()
 
     /** The layouts the user turned off before keyboards were listed, as the store's `menuHiddenLayouts` holds them. */
     val hiddenLayoutsFlow = MutableStateFlow<Set<String>>(emptySet())
@@ -429,6 +430,7 @@ internal class FeatureHost(
                         onCommitted = { controller.onTextInserted() },
                         panelsChanged = { backOwned = it },
                         openSettings = { settingsOpened++ },
+                        openSettingsPage = { openedSettingsPages += it },
                         clipboard = context.getSystemService(android.content.ClipboardManager::class.java),
                         inputMethods = inputMethods,
                     ),

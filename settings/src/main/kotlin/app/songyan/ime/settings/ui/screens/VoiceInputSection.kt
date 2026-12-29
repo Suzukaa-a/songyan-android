@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -58,7 +56,6 @@ import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.StateMessage
-import app.songyan.ime.settings.ui.components.StatusCard
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import app.songyan.ime.voice.DeviceSpeech
@@ -146,13 +143,6 @@ fun VoiceInputScreen(
                 onReviewChange = viewModel::setReviewBeforeCommit,
                 onRetry = viewModel::refresh,
                 onDownload = { offering = false },
-                onRetryDownload = {
-                    viewModel.retryDownload()
-                    if (!permission.granted) {
-                        if (permission.dialogBlocked) permission.openSystemSettings() else permission.request()
-                    }
-                },
-                onDismissModelError = viewModel::dismissModelError,
                 onCancelDownload = viewModel::cancelDownload,
                 onImport = {
                     picker.launch(
@@ -172,10 +162,7 @@ fun VoiceInputScreen(
                 TextButton(
                     onClick = {
                         offering = null
-                        viewModel.download(use = true, replace = replace)
-                        if (!permission.granted) {
-                            if (permission.dialogBlocked) permission.openSystemSettings() else permission.request()
-                        }
+                        viewModel.download(use = permission.granted, replace = replace)
                     },
                 ) { Text(stringResource(R.string.voice_download_confirm)) }
             },
@@ -215,8 +202,6 @@ internal fun LazyListScope.voiceInputSection(
     onRemove: () -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
-    onRetryDownload: () -> Unit = onDownload,
-    onDismissModelError: () -> Unit = {},
 ) {
     // Turning recognition on asks for the microphone itself. This is for a choice already made that
     // cannot work without it, and it goes first when that choice is in use.
@@ -295,29 +280,19 @@ internal fun LazyListScope.voiceInputSection(
             onClick = onImport,
         )
     }
-    val modelError = state.modelError
-    if (modelError != null) {
+    if (state.modelError != null) {
         item(key = "device-error") {
-            val isDownload = modelError == VoiceModelError.DOWNLOAD
-            StatusCard(
-                headline =
-                    stringResource(
-                        if (isDownload) R.string.voice_download_error else R.string.voice_model_error,
-                    ),
-                body =
-                    if (isDownload) {
-                        state.downloadProblem ?: stringResource(R.string.voice_download_retry)
-                    } else {
-                        stringResource(modelError.bodyRes())
-                    },
-                icon = Icons.Outlined.WarningAmber,
-                actionLabel = stringResource(R.string.voice_retry),
-                onAction = if (isDownload) onRetryDownload else onImport,
-                secondaryActionLabel = stringResource(R.string.action_dismiss),
-                onSecondaryAction = onDismissModelError,
-                isError = true,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            if (state.modelError == VoiceModelError.DOWNLOAD) {
+                DetailRow(
+                    title = stringResource(R.string.voice_download_error),
+                    body = state.downloadProblem ?: stringResource(R.string.voice_download_retry),
+                )
+            } else {
+                DetailRow(
+                    title = stringResource(R.string.voice_model_error),
+                    body = stringResource(R.string.voice_model_retry),
+                )
+            }
         }
     }
     if (model != null) {
@@ -484,19 +459,6 @@ private fun VoiceSourceRow(
         modifier = Modifier.semantics { stateDescription = selectionState },
     )
 }
-
-private fun VoiceModelError.bodyRes(): Int =
-    when (this) {
-        VoiceModelError.UNREADABLE_PACKAGE -> R.string.voice_model_error_unreadable
-        VoiceModelError.UNEXPECTED_FILE -> R.string.voice_model_error_unexpected_file
-        VoiceModelError.DUPLICATE_FILE -> R.string.voice_model_error_duplicate_file
-        VoiceModelError.EMPTY_FILE -> R.string.voice_model_error_empty_file
-        VoiceModelError.MODEL_TOO_LARGE -> R.string.voice_model_error_too_large
-        VoiceModelError.INCOMPLETE_PACKAGE -> R.string.voice_model_error_incomplete
-        VoiceModelError.UNSUPPORTED_EDITOR -> R.string.voice_model_error_unsupported_editor
-        VoiceModelError.UNSUPPORTED_MODEL -> R.string.voice_model_error_unsupported_model
-        VoiceModelError.UNAVAILABLE, VoiceModelError.DOWNLOAD -> R.string.voice_model_retry
-    }
 
 /** RECORD_AUDIO as the page shows it; the keyboard itself asks through its transparent activity. */
 private fun microphoneGranted(context: Context): Boolean =

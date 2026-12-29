@@ -340,7 +340,10 @@ class VoiceInputToolbarDeviceTest {
     }
 
     /** A board whose comma key dictates, whose G dictates when held and whose H lists it after a digit. */
-    private fun withVoiceKeys(block: (FeatureHost, FakeHost) -> Unit) {
+    private fun withVoiceKeys(
+        mic: FakeHost = FakeHost(),
+        block: (FeatureHost, FakeHost) -> Unit,
+    ) {
         val voice = LayoutAction(LayoutActionKind.VOICE)
         val rows =
             BuiltinLayouts.qwerty26.rows.map { row ->
@@ -372,7 +375,6 @@ class VoiceInputToolbarDeviceTest {
             )
         }
         val deployment = DeployedEngine("voice-keys", english = false)
-        val mic = FakeHost()
         val host = FeatureHost(deployment.backend(), voice = mic)
         try {
             // Nothing on the toolbar: the key has to bring its own recording row.
@@ -447,6 +449,94 @@ class VoiceInputToolbarDeviceTest {
             host.tapAction(voiceKey)
             assertTrue(host.await { host.text() == "语音上屏" })
         }
+
+    @Test
+    fun holdingTheOfflineMicrophoneWithoutPermissionAsksInPlaceAndWaitsForNextHold() {
+        val target = field("你好")
+        val host = FakeHost(permission = false, permissionResult = VoicePermissionResult.GRANTED)
+        val keyboard = offlineToolbar(host, target)
+        val first = Press(keyboard.toolbar)
+        awaitMessage(context.getString(R.string.ime_voice_tap_hint))
+        first.release()
+        assertEquals(1, host.waits)
+        assertEquals("granting permission must not start recording after the finger left", 0, host.starts)
+        assertFalse(host.recording)
+        assertTrue(opened.isEmpty())
+        assertEquals(context.getString(R.string.ime_voice_tap_hint), keyboard.toolbar.voiceStatus)
+
+        messages.clear()
+        val second = Press(keyboard.toolbar)
+        awaitMessage(context.getString(R.string.ime_voice_hold))
+        second.release()
+        awaitText(target, host.transcript)
+        assertEquals(1, host.starts)
+        instrumentation.runOnMainSync { keyboard.retire() }
+    }
+
+    @Test
+    fun refusingOrBlockingOfflineMicrophonePermissionShowsHintOrOpensSettings() {
+        val target = field("你好")
+        val deniedHost = FakeHost(permission = false, permissionResult = VoicePermissionResult.DENIED)
+        val deniedKeyboard = offlineToolbar(deniedHost, target)
+        val deniedPress = Press(deniedKeyboard.toolbar)
+        awaitMessage(context.getString(R.string.ime_voice_permission_needed))
+        deniedPress.release()
+        assertEquals(1, deniedHost.waits)
+        assertEquals(0, deniedHost.starts)
+        assertTrue("normal denial must not leave the keyboard for settings", opened.isEmpty())
+        instrumentation.runOnMainSync { deniedKeyboard.retire() }
+
+        messages.clear()
+        val blockedHost = FakeHost(permission = false, permissionResult = VoicePermissionResult.BLOCKED)
+        val blockedKeyboard = offlineToolbar(blockedHost, target)
+        val blockedPress = Press(blockedKeyboard.toolbar)
+        awaitMessage(context.getString(R.string.ime_voice_permission_needed))
+        blockedPress.release()
+        assertEquals(1, blockedHost.waits)
+        assertEquals(0, blockedHost.starts)
+        assertEquals(listOf(SettingsTarget.VOICE_INPUT), opened)
+        instrumentation.runOnMainSync { blockedKeyboard.retire() }
+    }
+
+    @Test
+    fun dictationKeysAndLongPressAskForPermissionInPlaceWithoutStartingRecording() {
+        val grantedMic = FakeHost(permission = false, permissionResult = VoicePermissionResult.GRANTED)
+        withVoiceKeys(mic = grantedMic) { host, mic ->
+            host.holdAction(voiceKey, 600) {}
+            assertTrue(
+                host.await {
+                    host.main2 {
+                        host.controller.toolbar.voiceStatus == context.getString(R.string.ime_voice_tap_hint)
+                    }
+                },
+            )
+            assertEquals(1, mic.waits)
+            assertEquals(0, mic.starts)
+            assertFalse(mic.recording)
+            assertTrue(host.openedSettingsPages.isEmpty())
+
+            // Reset permission to verify held letter and long-press option list also ask in place.
+            mic.permission = false
+            host.hold("g", 600) {}
+            assertTrue(host.await { mic.waits == 2 })
+            assertEquals(0, mic.starts)
+            assertFalse(mic.recording)
+
+            mic.permission = false
+            host.hold("h", 600) {}
+            assertTrue(host.await { mic.waits == 3 })
+            assertEquals(0, mic.starts)
+            assertFalse(mic.recording)
+        }
+
+        val blockedMic = FakeHost(permission = false, permissionResult = VoicePermissionResult.BLOCKED)
+        withVoiceKeys(mic = blockedMic) { host, mic ->
+            host.holdAction(voiceKey, 600) {}
+            assertTrue(host.await { host.openedSettingsPages == listOf(SettingsTarget.VOICE_INPUT) })
+            assertEquals(1, mic.waits)
+            assertEquals(0, mic.starts)
+        }
+    }
 
     @Test
     fun liveWordsStayOnTheMicrophoneAndOnlyTheFinalTextReachesTheField() {
@@ -1620,8 +1710,9 @@ class VoiceInputToolbarDeviceTest {
 
     /** Stands in for the app: recording, the permission answer and the transcript are controlled. */
     private class FakeHost(
-        private val permission: Boolean = true,
+        var permission: Boolean = true,
         private val grantsPermission: Boolean = true,
+        private val permissionResult: VoicePermissionResult? = null,
         override val maxTakeMillis: Long = 60_000,
         private val open: suspend () -> Unit = {},
         private val stopping: suspend () -> Unit = {},
@@ -1666,7 +1757,16 @@ class VoiceInputToolbarDeviceTest {
         override suspend fun awaitMicrophonePermission(): Boolean {
             waits += 1
             delay(20)
+            if (grantsPermission) permission = true
             return grantsPermission
+        }
+
+        override suspend fun requestMicrophonePermission(): VoicePermissionResult {
+            val configured = permissionResult ?: return super.requestMicrophonePermission()
+            waits += 1
+            delay(20)
+            if (configured == VoicePermissionResult.GRANTED) permission = true
+            return configured
         }
 
         override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? {

@@ -538,14 +538,6 @@
     <string name="voice_remove_confirm">要從裝置上移除離線模型嗎？</string>
     <string name="voice_model_error">語音模型更新失敗</string>
     <string name="voice_model_retry">請檢查 ZIP 檔案和剩餘儲存空間，再試一次。</string>
-    <string name="voice_model_error_unreadable">無法讀取此 ZIP 檔案，請選擇有效的松煙語音 ZIP 檔案後重試。</string>
-    <string name="voice_model_error_unexpected_file">此 ZIP 檔案包含多餘的檔案，請選擇未經修改的松煙語音 ZIP 檔案。</string>
-    <string name="voice_model_error_duplicate_file">此 ZIP 檔案包含重複的檔案，請重新下載松煙語音 ZIP 檔案。</string>
-    <string name="voice_model_error_empty_file">此 ZIP 檔案包含空檔案，請重新下載松煙語音 ZIP 檔案。</string>
-    <string name="voice_model_error_too_large">此 ZIP 檔案中有檔案超過大小限制，請選擇官方松煙語音 ZIP 檔案。</string>
-    <string name="voice_model_error_incomplete">此 ZIP 檔案缺少必需的模型或協議檔案。</string>
-    <string name="voice_model_error_unsupported_editor">此 ZIP 檔案中的後處理模型與當前松煙版本不相容。</string>
-    <string name="voice_model_error_unsupported_model">此語音模型與當前松煙版本不相容。</string>
     <string name="voice_gestures">麥克風手勢</string>
     <string name="voice_how_to">長按說話，鬆開結束。下滑取消，上滑保持聽寫，輕觸結束。</string>
 </resources>

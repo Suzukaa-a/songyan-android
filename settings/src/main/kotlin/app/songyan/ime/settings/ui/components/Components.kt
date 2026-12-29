@@ -28,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -300,89 +298,35 @@ fun StatusCard(
     icon: ImageVector? = null,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
-    isError: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
     Card(
         modifier = modifier.fillMaxWidth(),
         colors =
             CardDefaults.cardColors(
-                containerColor = if (isError) colors.errorContainer else colors.secondaryContainer,
-                contentColor = if (isError) colors.onErrorContainer else colors.onSecondaryContainer,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             ),
     ) {
-        if (isError) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = colors.error,
-                            modifier = Modifier.padding(top = 2.dp).size(24.dp),
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = headline, style = MaterialTheme.typography.titleMedium)
-                        Text(text = body, style = MaterialTheme.typography.bodyMedium)
-                    }
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (icon != null) {
+                    Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
                 }
-                val hasPrimary = actionLabel != null && onAction != null
-                val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
-                if (hasPrimary || hasSecondary) {
-                    Row(
-                        modifier = Modifier.padding(start = if (icon != null) 36.dp else 0.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (actionLabel != null && onAction != null) {
-                            Button(
-                                onClick = onAction,
-                                colors =
-                                    ButtonDefaults.buttonColors(
-                                        containerColor = colors.error,
-                                        contentColor = colors.onError,
-                                    ),
-                            ) {
-                                Text(actionLabel)
-                            }
-                        }
-                        if (secondaryActionLabel != null && onSecondaryAction != null) {
-                            TextButton(
-                                onClick = onSecondaryAction,
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
-                            ) {
-                                Text(secondaryActionLabel)
-                            }
-                        }
-                    }
-                }
+                Text(text = headline, style = MaterialTheme.typography.titleMedium)
             }
-        } else {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (icon != null) {
-                        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text = body, style = MaterialTheme.typography.bodyMedium)
+            val hasPrimary = actionLabel != null && onAction != null
+            val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+            if (hasPrimary || hasSecondary) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (actionLabel != null && onAction != null) {
+                        TextButton(onClick = onAction) { Text(actionLabel) }
                     }
-                    Text(text = headline, style = MaterialTheme.typography.titleMedium)
-                }
-                Text(text = body, style = MaterialTheme.typography.bodyMedium)
-                val hasPrimary = actionLabel != null && onAction != null
-                val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
-                if (hasPrimary || hasSecondary) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (actionLabel != null && onAction != null) {
-                            TextButton(onClick = onAction) { Text(actionLabel) }
-                        }
-                        if (secondaryActionLabel != null && onSecondaryAction != null) {
-                            TextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
-                        }
+                    if (secondaryActionLabel != null && onSecondaryAction != null) {
+                        TextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
                     }
                 }
             }

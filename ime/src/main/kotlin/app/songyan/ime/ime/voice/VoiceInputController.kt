@@ -41,7 +41,8 @@ private const val ADDON_VOICE_PREFIX = "addon:"
  * scripts and extensions keep their explicit start and stop actions. Only the active
  * take can insert text, and undo verifies the text immediately before the caret.
  */
-class VoiceInputController internal constructor(
+class VoiceInputController(
+    private val context: Context,
     private val scope: CoroutineScope,
     private val host: VoiceInputHost,
     /** False in a password field or without an editor: the toolbar then shows no microphone. */
@@ -57,36 +58,7 @@ class VoiceInputController internal constructor(
     private val onMessage: (String) -> Unit,
     private val onPreviewChanged: () -> Unit = {},
     private val onPermissionBlocked: () -> Unit = {},
-    private val stringOf: (Int) -> String,
-    private val formatOf: (Int, Array<out Any>) -> String,
 ) {
-    constructor(
-        context: Context,
-        scope: CoroutineScope,
-        host: VoiceInputHost,
-        canWrite: () -> Boolean,
-        isComposing: () -> Boolean,
-        insert: (String) -> Boolean,
-        captureDestination: () -> Destination?,
-        onChanged: () -> Unit,
-        onMessage: (String) -> Unit,
-        onPreviewChanged: () -> Unit = {},
-        onPermissionBlocked: () -> Unit = {},
-    ) : this(
-        scope = scope,
-        host = host,
-        canWrite = canWrite,
-        isComposing = isComposing,
-        insert = insert,
-        captureDestination = captureDestination,
-        onChanged = onChanged,
-        onMessage = onMessage,
-        onPreviewChanged = onPreviewChanged,
-        onPermissionBlocked = onPermissionBlocked,
-        stringOf = context::getString,
-        formatOf = { id, args -> context.getString(id, *args) },
-    )
-
     /** Keep the original selection only while this take can replace it or undo that replacement. */
     class Destination(
         val undo: (inserted: String) -> Boolean,
@@ -249,7 +221,7 @@ class VoiceInputController internal constructor(
         text.invokeOnCompletion { cause ->
             if (cause == null && previewActive.get()) {
                 scope.launch {
-                    if (local?.audio === samples) failLiveTake(stringOf(R.string.ime_voice_model_failed))
+                    if (local?.audio === samples) failLiveTake(context.getString(R.string.ime_voice_model_failed))
                 }
             }
         }
@@ -332,11 +304,11 @@ class VoiceInputController internal constructor(
                 if (state == State.REVIEWING && review?.selectedIndex == null) return
                 if (!canWrite()) return
                 if (!available()) {
-                    onMessage(stringOf(R.string.ime_voice_no_script))
+                    onMessage(context.getString(R.string.ime_voice_no_script))
                     return
                 }
                 if (isComposing()) {
-                    onMessage(stringOf(R.string.ime_voice_finish_input))
+                    onMessage(context.getString(R.string.ime_voice_finish_input))
                     return
                 }
                 val addon = selectedAddon()
@@ -359,7 +331,7 @@ class VoiceInputController internal constructor(
     fun undo() {
         val edit = lastEdit ?: return
         if (!canWrite() || isComposing()) {
-            onMessage(stringOf(R.string.ime_voice_undo_unavailable))
+            onMessage(context.getString(R.string.ime_voice_undo_unavailable))
             return
         }
         val restored =
@@ -372,7 +344,7 @@ class VoiceInputController internal constructor(
         // Once the text or caret no longer matches, a later tap could target a different copy.
         lastEdit = null
         state = State.IDLE
-        onMessage(stringOf(if (restored) R.string.ime_voice_undone else R.string.ime_voice_undo_unavailable))
+        onMessage(context.getString(if (restored) R.string.ime_voice_undone else R.string.ime_voice_undo_unavailable))
         onChanged()
     }
 
@@ -438,7 +410,7 @@ class VoiceInputController internal constructor(
             }
         if (destination == null) {
             releaseLocal()
-            onMessage(stringOf(R.string.ime_voice_selection_unavailable))
+            onMessage(context.getString(R.string.ime_voice_selection_unavailable))
             return false
         }
         lastEdit = null
@@ -462,13 +434,13 @@ class VoiceInputController internal constructor(
         }
         addonTake = true
         state = State.RECORDING
-        onMessage(stringOf(R.string.ime_voice_recording))
+        onMessage(context.getString(R.string.ime_voice_recording))
         onChanged()
     }
 
     private fun stopAddonTake() {
         state = State.TRANSCRIBING
-        onMessage(stringOf(R.string.ime_voice_transcribing))
+        onMessage(context.getString(R.string.ime_voice_transcribing))
         onChanged()
         runCatching { host.stopAddonVoice() }
     }
@@ -492,14 +464,20 @@ class VoiceInputController internal constructor(
                     }
                 // The editor may have changed while the dialog was up: then nothing starts.
                 if (!canWrite() || isComposing()) return@launch
-                if (state != State.IDLE && state != State.UNDOABLE) return@launch
+                if (state != State.IDLE && state != State.UNDOABLE && state != State.REVIEWING) return@launch
                 when (result) {
-                    VoicePermissionResult.GRANTED -> startTake()
+                    VoicePermissionResult.GRANTED ->
+                        if (onDevice()) {
+                            // The finger left the button while answering the dialog; wait for the next hold.
+                            onMessage(context.getString(R.string.ime_voice_tap_hint))
+                        } else {
+                            startTake()
+                        }
                     VoicePermissionResult.BLOCKED -> {
-                        onMessage(stringOf(R.string.ime_voice_permission_needed))
+                        onMessage(context.getString(R.string.ime_voice_permission_needed))
                         onPermissionBlocked()
                     }
-                    VoicePermissionResult.DENIED -> onMessage(stringOf(R.string.ime_voice_permission_needed))
+                    VoicePermissionResult.DENIED -> onMessage(context.getString(R.string.ime_voice_permission_needed))
                 }
             }
     }
@@ -518,7 +496,7 @@ class VoiceInputController internal constructor(
                 val stream = local
                 // Opening the model may have failed before the hold was confirmed.
                 if (stream?.text?.isCompleted == true) {
-                    finishWith(stringOf(R.string.ime_voice_model_failed))
+                    finishWith(context.getString(R.string.ime_voice_model_failed))
                     return@launch
                 }
                 val problem =
@@ -566,7 +544,7 @@ class VoiceInputController internal constructor(
                         reviewBeforeCommit -> R.string.ime_voice_review_hold
                         else -> R.string.ime_voice_hold
                     }
-                onMessage(stringOf(message))
+                onMessage(context.getString(message))
                 scheduleAutoStop(cancelAtLimit)
                 onChanged()
             }
@@ -594,7 +572,7 @@ class VoiceInputController internal constructor(
         val device = scriptId?.takeIf(host::isOnDevice)
         val script = if (device == null) selectedScript() else null
         if (device == null && script == null) {
-            finishWith(stringOf(R.string.ime_voice_no_script))
+            finishWith(context.getString(R.string.ime_voice_no_script))
             runCatching { host.cancelRecording() }
             return
         }
@@ -602,7 +580,7 @@ class VoiceInputController internal constructor(
         autoStop = null
         state = State.TRANSCRIBING
         val message = if (device == null) R.string.ime_voice_transcribing else R.string.ime_voice_cancel_recognition
-        onMessage(stringOf(message))
+        onMessage(context.getString(message))
         onChanged()
         work =
             scope.launch {
@@ -620,7 +598,7 @@ class VoiceInputController internal constructor(
                         ensureActive()
                         local = null
                         if (text == null) {
-                            finishWith(stringOf(R.string.ime_voice_model_failed))
+                            finishWith(context.getString(R.string.ime_voice_model_failed))
                         } else {
                             receive(text)
                         }
@@ -640,7 +618,7 @@ class VoiceInputController internal constructor(
                     // Its exception must not close the next take's microphone stream.
                     ensureActive()
                     // The registry may be missing or its process may have died; the user still gets copy.
-                    finishWith(stringOf(R.string.ime_voice_failed))
+                    finishWith(context.getString(R.string.ime_voice_failed))
                 }
             }
     }
@@ -648,7 +626,7 @@ class VoiceInputController internal constructor(
     private fun receive(result: Transcript) {
         val current = review
         when {
-            result.text.isEmpty() -> finishWith(stringOf(R.string.ime_voice_nothing_heard))
+            result.text.isEmpty() -> finishWith(context.getString(R.string.ime_voice_nothing_heard))
             !canWrite() || isComposing() -> onEditorChanged()
             current != null -> {
                 current.replaceSelected(result.text)
@@ -671,11 +649,11 @@ class VoiceInputController internal constructor(
         addonTake = false
         val value = if (review == null) text.trim() else text
         if (value.isBlank()) {
-            finishWith(stringOf(R.string.ime_voice_nothing_heard))
+            finishWith(context.getString(R.string.ime_voice_nothing_heard))
             return
         }
         if (!canWrite() || isComposing()) {
-            finishWith(stringOf(R.string.ime_voice_finish_input))
+            finishWith(context.getString(R.string.ime_voice_finish_input))
             return
         }
         // Most editors can verify the range synchronously. Only a missing live
@@ -698,7 +676,7 @@ class VoiceInputController internal constructor(
                 if (destination !== target) return
                 if (!valid || !canWrite() || isComposing()) {
                     review = null
-                    finishWith(stringOf(R.string.ime_voice_selection_changed))
+                    finishWith(context.getString(R.string.ime_voice_selection_changed))
                     return
                 }
                 insert(value)
@@ -707,7 +685,7 @@ class VoiceInputController internal constructor(
                 false
             }
         if (!inserted) {
-            finishWith(stringOf(R.string.ime_voice_failed))
+            finishWith(context.getString(R.string.ime_voice_failed))
             return
         }
         destination = null
@@ -754,22 +732,22 @@ class VoiceInputController internal constructor(
                         if (failure.line >
                             0
                         ) {
-                            formatOf(R.string.ime_tool_error_at_line, arrayOf<Any>(words, failure.line))
+                            context.getString(R.string.ime_tool_error_at_line, words, failure.line)
                         } else {
                             words
                         }
                     }
-                "timeout" -> stringOf(R.string.ime_tool_error_timeout)
-                "outOfMemory" -> stringOf(R.string.ime_tool_error_out_of_memory)
-                "addressNotAllowed" -> stringOf(R.string.ime_tool_error_address)
-                "networkFailure" -> stringOf(R.string.ime_tool_error_network)
+                "timeout" -> context.getString(R.string.ime_tool_error_timeout)
+                "outOfMemory" -> context.getString(R.string.ime_tool_error_out_of_memory)
+                "addressNotAllowed" -> context.getString(R.string.ime_tool_error_address)
+                "networkFailure" -> context.getString(R.string.ime_tool_error_network)
                 else -> null
             } ?: return problemMessage(failure.problem)
-        return formatOf(R.string.ime_tool_panel_error_with_tool, arrayOf(name, reason))
+        return context.getString(R.string.ime_tool_panel_error_with_tool, name, reason)
     }
 
     private fun problemMessage(problem: VoiceInputProblem): String =
-        stringOf(
+        context.getString(
             when (problem) {
                 VoiceInputProblem.NO_PERMISSION -> R.string.ime_voice_permission_needed
                 VoiceInputProblem.NO_MICROPHONE -> R.string.ime_voice_no_microphone

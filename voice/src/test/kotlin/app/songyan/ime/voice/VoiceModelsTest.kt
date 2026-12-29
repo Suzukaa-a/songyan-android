@@ -133,40 +133,4 @@ class VoiceModelsTest {
         models.remove()
         assertEquals("x", kept.readText())
     }
-
-    @Test
-    fun validationFailuresCarrySpecificPackageProblems() {
-        val models = VoiceModels(root.newFolder())
-        val unexpected =
-            assertThrows(VoicePackageException::class.java) {
-                models.install(archive(base + "extra.bin")) { _, _ -> true }
-            }
-        assertEquals(VoicePackageProblem.UNEXPECTED_FILE, unexpected.problem)
-
-        val incomplete =
-            assertThrows(VoicePackageException::class.java) {
-                models.install(archive(base.drop(1))) { _, _ -> true }
-            }
-        assertEquals(VoicePackageProblem.INCOMPLETE, incomplete.problem)
-
-        val unsupportedModel =
-            assertThrows(VoicePackageException::class.java) {
-                models.install(archive(base)) { _, _ -> false }
-            }
-        assertEquals(VoicePackageProblem.UNSUPPORTED_MODEL, unsupportedModel.problem)
-
-        val unsupportedEditor =
-            assertThrows(VoicePackageException::class.java) {
-                models.installDirectory(
-                    populate = { dir ->
-                        dir.resolve("mandarin.syad").writeBytes(byteArrayOf(1))
-                        dir.resolve("voice.syav").writeBytes(byteArrayOf(2))
-                        dir.resolve("voice.sypost").writeBytes(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 0))
-                        dir.resolve("LICENSE").writeText("AGPL-3.0-only")
-                    },
-                    validate = { _, _ -> true },
-                )
-            }
-        assertEquals(VoicePackageProblem.UNSUPPORTED_EDITOR, unsupportedEditor.problem)
-    }
 }

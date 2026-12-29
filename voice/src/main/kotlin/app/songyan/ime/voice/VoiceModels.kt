@@ -59,25 +59,6 @@ data class VoiceModel(
     val hasPolish: Boolean,
 )
 
-/** Specific validation or read failure while installing a local voice package. */
-enum class VoicePackageProblem {
-    UNREADABLE,
-    UNEXPECTED_FILE,
-    DUPLICATE_FILE,
-    EMPTY_FILE,
-    TOO_LARGE,
-    INCOMPLETE,
-    UNSUPPORTED_EDITOR,
-    UNSUPPORTED_MODEL,
-}
-
-/** Typed [IOException] carrying the specific [problem] that prevented voice model installation. */
-class VoicePackageException(
-    val problem: VoicePackageProblem,
-    message: String,
-    cause: Throwable? = null,
-) : IOException(message, cause)
-
 /** The files that make up the voice model, shared by the download and the package import. */
 object VoicePackage {
     const val MAX_FILE_BYTES = 768L * 1024 * 1024
@@ -138,9 +119,7 @@ internal class VoiceModels(
             populate(next)
             verifyDirectory(next)
             val model = describe(next)
-            if (!validate(next, model)) {
-                throw VoicePackageException(VoicePackageProblem.UNSUPPORTED_MODEL, "Unsupported speech model")
-            }
+            if (!validate(next, model)) throw IOException("Unsupported speech model")
             val temporary = root.resolve("selected.new")
             temporary.writeText(next.name)
             Files.move(temporary.toPath(), pointer.toPath(), ATOMIC_MOVE)
@@ -167,31 +146,22 @@ internal class VoiceModels(
                 ?.toSet()
                 .orEmpty()
         for (name in seen) {
-            val limit =
-                limits[name]
-                    ?: throw VoicePackageException(
-                        VoicePackageProblem.UNEXPECTED_FILE,
-                        "Unexpected file in voice package",
-                    )
+            val limit = limits[name] ?: throw IOException("Unexpected file in voice package")
             val length = dir.resolve(name).length()
-            if (length <= 0L) {
-                throw VoicePackageException(VoicePackageProblem.EMPTY_FILE, "Empty file in voice package")
-            }
-            if (length > limit) {
-                throw VoicePackageException(VoicePackageProblem.TOO_LARGE, "Voice model too large")
-            }
+            if (length <= 0L) throw IOException("Empty file in voice package")
+            if (length > limit) throw IOException("Voice model too large")
         }
         val hasBase = seen.containsAll(VoicePackage.requiredModelFiles)
         val hasLicense = seen.containsAll(requiredLicenseFiles) || "LICENSE" in seen
         if (!hasBase || !hasLicense) {
-            throw VoicePackageException(VoicePackageProblem.INCOMPLETE, "Incomplete voice package")
+            throw IOException("Incomplete voice package")
         }
         if ("voice.sypost" in seen) {
             // The standalone editor has its own alphabet. Version one needs a separate text model.
             val header = ByteArray(8)
             DataInputStream(dir.resolve("voice.sypost").inputStream()).use { it.readFully(header) }
             if (!header.contentEquals(byteArrayOf(83, 89, 80, 84, 2, 0, 0, 0))) {
-                throw VoicePackageException(VoicePackageProblem.UNSUPPORTED_EDITOR, "Unsupported editor")
+                throw IOException("Unsupported editor")
             }
         }
     }
@@ -206,32 +176,18 @@ internal class VoiceModels(
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
-                val limit =
-                    limits[name]
-                        ?: throw VoicePackageException(
-                            VoicePackageProblem.UNEXPECTED_FILE,
-                            "Unexpected file in voice package",
-                        )
-                if (!seen.add(name)) {
-                    throw VoicePackageException(
-                        VoicePackageProblem.DUPLICATE_FILE,
-                        "Duplicate file in voice package",
-                    )
-                }
+                val limit = limits[name] ?: throw IOException("Unexpected file in voice package")
+                if (!seen.add(name)) throw IOException("Duplicate file in voice package")
                 dir.resolve(name).outputStream().use { stream ->
                     var bytes = 0L
                     while (true) {
                         val count = zip.read(buffer)
                         if (count < 0) break
                         bytes += count
-                        if (bytes > limit) {
-                            throw VoicePackageException(VoicePackageProblem.TOO_LARGE, "Voice model too large")
-                        }
+                        if (bytes > limit) throw IOException("Voice model too large")
                         stream.write(buffer, 0, count)
                     }
-                    if (bytes == 0L) {
-                        throw VoicePackageException(VoicePackageProblem.EMPTY_FILE, "Empty file in voice package")
-                    }
+                    if (bytes == 0L) throw IOException("Empty file in voice package")
                 }
                 zip.closeEntry()
             }

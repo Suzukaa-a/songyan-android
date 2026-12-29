@@ -67,7 +67,6 @@
 namespace {
 
 std::atomic<unsigned long long> g_decode_count{0};
-std::atomic<unsigned long long> g_capability_check_count{0};
 
 // Token -> the reading it is offered as (`keyboard_rewrite/token_labels`); a token
 // without an entry is its own reading.
@@ -981,7 +980,6 @@ RewriteCapability capability_memo_value;
 // shared algorithm; the result is reused only while every input it reads is
 // provably unchanged (`CapabilityKey`).
 RewriteCapability verified_rewrite_capability(rime::Session* session) {
-  g_capability_check_count.fetch_add(1, std::memory_order_relaxed);
   RewriteCapability result;
   if (!session) return result;
   rime::Schema* schema = session->schema();
@@ -1187,10 +1185,6 @@ extern "C" char* rb_copy_highlighted_syllables_json(uintptr_t session_id) {
 
 extern "C" unsigned long long rb_spelling_decode_count(void) {
   return g_decode_count.load(std::memory_order_relaxed);
-}
-
-extern "C" unsigned long long rb_spelling_capability_check_count(void) {
-  return g_capability_check_count.load(std::memory_order_relaxed);
 }
 
 // ---- read-only page select metadata -----------------------------------------
@@ -1987,7 +1981,6 @@ extern "C" char* rb_copy_rewrite_verification_json(uintptr_t session_id) {
 extern "C" void rb_spelling_reset(void) {
   drop_cached_dictionary();
   g_decode_count.store(0, std::memory_order_relaxed);
-  g_capability_check_count.store(0, std::memory_order_relaxed);
 }
 
 // Test-only (compiled only with -DRB_AMBIGUITY_SELFTEST, never in the shipped

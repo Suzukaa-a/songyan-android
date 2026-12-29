@@ -343,9 +343,6 @@ int rb_ambiguity_json_selftest(void);
  * never request spelling (e.g. ordinary 26-key layouts) must report 0. */
 unsigned long long rb_spelling_decode_count(void);
 
-/* Number of verified_rewrite_capability evaluations since the last reset (diagnostic/tests). */
-unsigned long long rb_spelling_capability_check_count(void);
-
 /* Read-only per-page-slot select metadata for the CROSS-PAGE candidate browsing
  * path, as JSON:
  *   {"page_size":N,"select_keys":["a","s",...]|null,"select_labels":["甲",...]|null}

@@ -222,8 +222,6 @@ internal object RimeNative {
 
     external fun nativeSpellingDecodeCount(): Long
 
-    external fun nativeSpellingCapabilityCheckCount(): Long
-
     external fun nativeHighlightedSpelling(session: Long): String?
 
     external fun nativeHighlightedSyllablesJson(session: Long): String?

@@ -674,12 +674,6 @@ ENTRY jlong JNI_FN(nativeSpellingDecodeCount)(JNIEnv*, jclass) {
   SONGYAN_JNI_CATCH(static_cast<jlong>(0))
 }
 
-ENTRY jlong JNI_FN(nativeSpellingCapabilityCheckCount)(JNIEnv*, jclass) {
-  SONGYAN_JNI_TRY
-  return static_cast<jlong>(rb_spelling_capability_check_count());
-  SONGYAN_JNI_CATCH(static_cast<jlong>(0))
-}
-
 
 // Bridge *_json helpers return malloc'd text owned by the caller; each is copied
 // once into a Java string and released before returning, on the success path and

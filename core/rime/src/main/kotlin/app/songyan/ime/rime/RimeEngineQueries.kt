@@ -15,17 +15,14 @@ internal fun readCandidatesOnEngine(
     fromIndex: Int,
     count: Int,
     includeReadings: Boolean,
-    readCandidates: (Long, Int, Int) -> Array<String?>? = RimeNative::nativeReadCandidates,
-    readContextMetadata: (Long) -> String? = RimeNative::nativeContextMetadataJson,
-    readCandidateSyllablesRange: (Long, Int, Int) -> String? = RimeNative::nativeCandidateSyllablesRangeJson,
 ): List<RimeReadCandidate>? {
-    val flat = readCandidates(session, fromIndex, count) ?: return null
+    val flat = RimeNative.nativeReadCandidates(session, fromIndex, count) ?: return null
     val metadata =
-        readContextMetadata(session)?.let { RimePageSelectMetadata.fromJson(it) }
+        RimeNative.nativeContextMetadataJson(session)?.let { RimePageSelectMetadata.fromJson(it) }
     val pairs = flat.toList().chunked(2)
     val readings =
         if (includeReadings && pairs.isNotEmpty()) {
-            readCandidateSyllablesRange(session, fromIndex, pairs.size)?.let {
+            RimeNative.nativeCandidateSyllablesRangeJson(session, fromIndex, pairs.size)?.let {
                 RimeCandidateSyllables.fromJsonArray(it)
             }
         } else {

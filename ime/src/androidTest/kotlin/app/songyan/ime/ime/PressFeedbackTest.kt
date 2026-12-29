@@ -3,7 +3,6 @@ package app.songyan.ime.ime
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.os.Build
 import android.os.SystemClock
 import android.os.Vibrator
 import android.view.HapticFeedbackConstants
@@ -325,7 +324,7 @@ class PressFeedbackTest {
                 val flag = HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
                 assertEquals(
                     listOf(
-                        KeyHaptics.press(Build.VERSION.SDK_INT) to flag,
+                        KeyHaptics.PRESS to flag,
                         KeyHaptics.REPEAT to flag,
                         KeyHaptics.HOLD to flag,
                         KeyHaptics.REPEAT to flag,
@@ -343,7 +342,7 @@ class PressFeedbackTest {
                         panel.haptics.isEmpty(),
                     )
                 } else {
-                    assertEquals(listOf(KeyHaptics.press(Build.VERSION.SDK_INT) to flag), panel.haptics)
+                    assertEquals(listOf(KeyHaptics.PRESS to flag), panel.haptics)
                 }
             } finally {
                 feedback.close()

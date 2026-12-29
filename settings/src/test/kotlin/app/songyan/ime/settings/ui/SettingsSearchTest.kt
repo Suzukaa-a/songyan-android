@@ -62,6 +62,7 @@ class SettingsSearchTest {
                 SettingsRoutes.NINE_KEY_EDITOR,
                 SettingsRoutes.TRY_OUT,
                 SettingsRoutes.SCHEMES,
+                SettingsRoutes.RIME_CONFIG,
                 SettingsRoutes.DICTIONARIES,
                 SettingsRoutes.MODELS,
                 SettingsRoutes.ADD_SCHEME,
@@ -117,6 +118,13 @@ class SettingsSearchTest {
         val neural = SettingsSearch.entries.single { it.title == R.string.features_neural_title }
         assertEquals(SettingsRoutes.MODELS, grammar.route)
         assertEquals(SettingsRoutes.MODELS, neural.route)
+    }
+
+    @Test
+    fun rimeConfigurationSearchOpensTheDedicatedRimeConfigPage() {
+        val entry = SettingsSearch.entries.single { it.title == R.string.rime_config_section }
+        assertEquals(SettingsRoutes.RIME_CONFIG, entry.route)
+        assertEquals(SettingsRoutes.SCHEMES, SettingsRoutes.topLevelOf(entry.route))
     }
 
     @Test

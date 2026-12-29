@@ -3,8 +3,6 @@ package app.songyan.ime.settings.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,7 +23,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,7 +63,6 @@ import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.components.importCardOf
-import app.songyan.ime.settings.ui.normalizeDictionaryUrl
 import app.songyan.ime.settings.ui.normalizeSchemeUrl
 
 /** The state and actions behind the grammar-model card. */
@@ -135,28 +130,12 @@ fun SchemesScreen(
     val running = dictionaryImport is DictionaryImportUiState.Running
     val schemeRunning = schemeImport is SchemeImportUiState.Running
     val sourceRunning = sourceAction is StoredSourceUiState.Running
-    // With imported scheme packages the user first says which one the dictionary is for.
-    val targets = sources.filter { it.kind == StoredSourceKind.SCHEME }
-    val builtinName = sources.firstOrNull { it.kind == StoredSourceKind.BUILTIN }?.name
-    var importTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    var choosingFor by rememberSaveable { mutableStateOf<String?>(null) }
-    // Several files: a dictionary may import others (import_tables), picked together with it.
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (uris.isNotEmpty()) onImportDictionaryFile(uris, importTarget)
-        }
-    var showUrlDialog by rememberSaveable { mutableStateOf(false) }
-    var urlText by rememberSaveable { mutableStateOf("") }
-    var confirmRemove by rememberSaveable { mutableStateOf(false) }
-    var removeTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    val startImport: (String) -> Unit = { action ->
-        if (targets.isEmpty()) {
-            importTarget = null
-            if (action == IMPORT_FROM_FILE) picker.launch(arrayOf("*/*")) else showUrlDialog = true
-        } else {
-            choosingFor = action
-        }
-    }
+    val dictionaryImportState =
+        rememberDictionaryImportSectionState(
+            sources = sources,
+            onImportDictionaryFile = onImportDictionaryFile,
+        )
+    val dictionarySectionHeader = stringResource(R.string.schemes_dictionary_section)
     val snackbarHostState = remember { SnackbarHostState() }
     val importCard = importCardOf(dictionaryImport, schemeImport)
 
@@ -311,64 +290,14 @@ fun SchemesScreen(
                 )
             }
             if (!noSchemesInstalled) {
-                item { SectionHeader(stringResource(R.string.schemes_dictionary_section)) }
-                if (importedDictionary != null) {
-                    item(key = "imported_dictionary") {
-                        ImportedDictionaryRow(
-                            info = importedDictionary,
-                            enabled = !running && !schemeRunning,
-                            onRemove = {
-                                removeTarget = null
-                                confirmRemove = true
-                            },
-                        )
-                    }
-                }
-                for (stacked in stackedDictionaries) {
-                    item(key = "stacked_dictionary_" + stacked.targetSourceId) {
-                        ImportedDictionaryRow(
-                            info = stacked,
-                            enabled = !running && !schemeRunning,
-                            onRemove = {
-                                removeTarget = stacked.targetSourceId
-                                confirmRemove = true
-                            },
-                        )
-                    }
-                }
-                if (!dictionaryImportAvailable) {
-                    item { BodyText(stringResource(R.string.schemes_dictionary_unavailable)) }
-                } else {
-                    item {
-                        // Stacked instead of side by side so long labels and font scale 1.3 never squeeze
-                        // a button below its text.
-                        Column(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            // Document providers disagree on the MIME type of a .dict.yaml file, so the
-                            // picker cannot filter more than "anything".
-                            Button(
-                                onClick = { startImport(IMPORT_FROM_FILE) },
-                                enabled = !running && !schemeRunning,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(R.string.schemes_dictionary_import_file))
-                            }
-                            OutlinedButton(
-                                onClick = { startImport(IMPORT_FROM_URL) },
-                                enabled = !running && !schemeRunning,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(R.string.schemes_dictionary_import_url))
-                            }
-                        }
-                    }
-                    item { BodyText(stringResource(R.string.schemes_dictionary_note)) }
-                }
+                dictionaryImportSection(
+                    headerTitle = dictionarySectionHeader,
+                    importedDictionary = importedDictionary,
+                    stackedDictionaries = stackedDictionaries,
+                    dictionaryImportAvailable = dictionaryImportAvailable,
+                    busy = running || schemeRunning,
+                    state = dictionaryImportState,
+                )
 
                 if (rimeConfig.available) {
                     rimeConfigRows(
@@ -437,92 +366,10 @@ fun SchemesScreen(
         )
     }
 
-    if (showUrlDialog) {
-        DictionaryUrlDialog(
-            url = urlText,
-            onUrlChange = { urlText = it },
-            onConfirm = {
-                onImportDictionaryFromUrl(urlText, importTarget)
-                urlText = ""
-                showUrlDialog = false
-            },
-            onDismiss = { showUrlDialog = false },
-        )
-    }
-
-    val action = choosingFor
-    if (action != null) {
-        DictionaryTargetDialog(
-            builtinName = builtinName ?: stringResource(R.string.schemes_dictionary_target_builtin),
-            targets = targets,
-            onChoose = { target ->
-                choosingFor = null
-                importTarget = target
-                if (action == IMPORT_FROM_FILE) picker.launch(arrayOf("*/*")) else showUrlDialog = true
-            },
-            onDismiss = { choosingFor = null },
-        )
-    }
-
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text(stringResource(R.string.schemes_dictionary_remove_title)) },
-            text = { Text(stringResource(R.string.schemes_dictionary_remove_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmRemove = false
-                        onRemoveImportedDictionary(removeTarget)
-                    },
-                ) {
-                    Text(stringResource(R.string.schemes_dictionary_remove))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemove = false }) {
-                    Text(stringResource(R.string.schemes_dictionary_cancel))
-                }
-            },
-        )
-    }
-}
-
-private const val IMPORT_FROM_FILE = "file"
-private const val IMPORT_FROM_URL = "url"
-
-/** Which input scheme an imported dictionary is for: the built-in input methods or one package. */
-@Composable
-private fun DictionaryTargetDialog(
-    builtinName: String,
-    targets: List<StoredSourceInfo>,
-    onChoose: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    // The source in use is the likely answer, so it starts selected.
-    var selected by rememberSaveable { mutableStateOf(targets.firstOrNull { it.inUse }?.id) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.schemes_dictionary_target_title)) },
-        text = {
-            LazyColumn {
-                item(key = "builtin") {
-                    RadioRow(title = builtinName, selected = selected == null, onClick = { selected = null })
-                }
-                items(targets.size, key = { targets[it].id }) { index ->
-                    val target = targets[index]
-                    RadioRow(title = target.name, selected = selected == target.id, onClick = { selected = target.id })
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onChoose(selected) }) {
-                Text(stringResource(R.string.schemes_dictionary_target_continue))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.schemes_dictionary_cancel)) }
-        },
+    DictionaryImportDialogs(
+        state = dictionaryImportState,
+        onImportDictionaryFromUrl = onImportDictionaryFromUrl,
+        onRemoveImportedDictionary = onRemoveImportedDictionary,
     )
 }
 
@@ -533,36 +380,6 @@ internal fun BodyText(text: String) {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
-private fun ImportedDictionaryRow(
-    info: ImportedDictionaryInfo,
-    enabled: Boolean,
-    onRemove: () -> Unit,
-) {
-    ListItem(
-        headlineContent = { Text(info.name) },
-        supportingContent = {
-            Column {
-                Text(
-                    stringResource(R.string.schemes_dictionary_entry_count, info.entryCount) +
-                        " · " +
-                        stringResource(
-                            if (info.inUse) R.string.schemes_status_in_use else R.string.schemes_status_not_in_use,
-                        ),
-                )
-                info.targetName?.let { target ->
-                    Text(stringResource(R.string.schemes_dictionary_stacked_on, target))
-                }
-            }
-        },
-        trailingContent = {
-            TextButton(onClick = onRemove, enabled = enabled) {
-                Text(stringResource(R.string.schemes_dictionary_remove))
-            }
-        },
     )
 }
 
@@ -645,53 +462,6 @@ internal fun SchemeLinkDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.schemes_dictionary_cancel)) }
-        },
-    )
-}
-
-@Composable
-private fun DictionaryUrlDialog(
-    url: String,
-    onUrlChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val valid = normalizeDictionaryUrl(url) != null
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.schemes_dictionary_import_url)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = onUrlChange,
-                    label = { Text(stringResource(R.string.schemes_dictionary_url_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    isError = url.isNotBlank() && !valid,
-                    supportingText = {
-                        if (url.isNotBlank() && !valid) {
-                            Text(stringResource(R.string.schemes_dictionary_url_invalid))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.schemes_dictionary_url_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = valid) {
-                Text(stringResource(R.string.schemes_dictionary_url_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.schemes_dictionary_cancel))
-            }
         },
     )
 }

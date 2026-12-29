@@ -1,9 +1,6 @@
 package app.songyan.ime.settings.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,14 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -32,7 +25,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,7 +32,6 @@ import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.ImportedDictionaryInfo
 import app.songyan.ime.settings.state.StoredSourceInfo
-import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.HotwordsNotice
 import app.songyan.ime.settings.ui.HotwordsUiState
@@ -53,7 +44,6 @@ import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.importCardOf
-import app.songyan.ime.settings.ui.normalizeDictionaryUrl
 
 /**
  * Standalone Material 3 Dictionaries page: Songyan Pinyin community hotwords sync at the top
@@ -128,27 +118,12 @@ internal fun DictionariesScreenContent(
 ) {
     val running = dictionaryImport is DictionaryImportUiState.Running
     val schemeRunning = schemeImport is SchemeImportUiState.Running
-    val targets = sources.filter { it.kind == StoredSourceKind.SCHEME }
-    val builtinName = sources.firstOrNull { it.kind == StoredSourceKind.BUILTIN }?.name
-    var importTarget by rememberSaveable { mutableStateOf<String?>(null) }
-    var choosingFor by rememberSaveable { mutableStateOf<String?>(null) }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            if (uris.isNotEmpty()) onImportDictionaryFile(uris, importTarget)
-        }
-    var showUrlDialog by rememberSaveable { mutableStateOf(false) }
-    var urlText by rememberSaveable { mutableStateOf("") }
-    var confirmRemove by rememberSaveable { mutableStateOf(false) }
-    var removeTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val dictionaryImportState =
+        rememberDictionaryImportSectionState(
+            sources = sources,
+            onImportDictionaryFile = onImportDictionaryFile,
+        )
     var confirmAutoSync by rememberSaveable { mutableStateOf(false) }
-    val startImport: (String) -> Unit = { action ->
-        if (targets.isEmpty()) {
-            importTarget = null
-            if (action == DICT_IMPORT_FILE) picker.launch(arrayOf("*/*")) else showUrlDialog = true
-        } else {
-            choosingFor = action
-        }
-    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val noticeText =
@@ -165,6 +140,7 @@ internal fun DictionariesScreenContent(
         }
     }
     val importCard = importCardOf(dictionaryImport, SchemeImportUiState.Idle)
+    val customDictHeader = stringResource(R.string.dictionaries_custom_section)
 
     SettingsScaffold(
         title = stringResource(R.string.dictionaries_title),
@@ -275,73 +251,14 @@ internal fun DictionariesScreenContent(
                 }
             }
 
-            item(key = "custom_dict_header") {
-                SectionHeader(stringResource(R.string.dictionaries_custom_section))
-            }
-            if (importedDictionary != null) {
-                item(key = "imported_dictionary") {
-                    DictionaryEntryRow(
-                        info = importedDictionary,
-                        enabled = !running && !schemeRunning,
-                        onRemove = {
-                            removeTarget = null
-                            confirmRemove = true
-                        },
-                    )
-                }
-            }
-            for (stacked in stackedDictionaries) {
-                item(key = "stacked_dictionary_" + stacked.targetSourceId) {
-                    DictionaryEntryRow(
-                        info = stacked,
-                        enabled = !running && !schemeRunning,
-                        onRemove = {
-                            removeTarget = stacked.targetSourceId
-                            confirmRemove = true
-                        },
-                    )
-                }
-            }
-            if (!dictionaryImportAvailable) {
-                item(key = "dict_unavailable") {
-                    Text(
-                        text = stringResource(R.string.schemes_dictionary_unavailable),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            } else {
-                item(key = "dict_actions") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = { startImport(DICT_IMPORT_FILE) },
-                            enabled = !running && !schemeRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.schemes_dictionary_import_file))
-                        }
-                        OutlinedButton(
-                            onClick = { startImport(DICT_IMPORT_URL) },
-                            enabled = !running && !schemeRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.schemes_dictionary_import_url))
-                        }
-                    }
-                }
-                item(key = "dict_note") {
-                    Text(
-                        text = stringResource(R.string.schemes_dictionary_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            dictionaryImportSection(
+                headerTitle = customDictHeader,
+                importedDictionary = importedDictionary,
+                stackedDictionaries = stackedDictionaries,
+                dictionaryImportAvailable = dictionaryImportAvailable,
+                busy = running || schemeRunning,
+                state = dictionaryImportState,
+            )
         }
     }
 
@@ -368,157 +285,9 @@ internal fun DictionariesScreenContent(
         )
     }
 
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text(stringResource(R.string.schemes_dictionary_remove_title)) },
-            text = { Text(stringResource(R.string.schemes_dictionary_remove_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmRemove = false
-                        onRemoveImportedDictionary(removeTarget)
-                    },
-                ) {
-                    Text(stringResource(R.string.schemes_dictionary_remove))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemove = false }) {
-                    Text(stringResource(R.string.schemes_dictionary_cancel))
-                }
-            },
-        )
-    }
-
-    if (showUrlDialog) {
-        val normalized = normalizeDictionaryUrl(urlText)
-        val showError = urlText.isNotBlank() && normalized == null
-        AlertDialog(
-            onDismissRequest = { showUrlDialog = false },
-            title = { Text(stringResource(R.string.schemes_dictionary_import_url)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = urlText,
-                        onValueChange = { urlText = it },
-                        label = { Text(stringResource(R.string.schemes_dictionary_url_label)) },
-                        singleLine = true,
-                        isError = showError,
-                        supportingText =
-                            if (showError) {
-                                { Text(stringResource(R.string.schemes_dictionary_url_invalid)) }
-                            } else {
-                                null
-                            },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = stringResource(R.string.schemes_dictionary_url_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = normalized != null,
-                    onClick = {
-                        val url = normalized ?: return@TextButton
-                        showUrlDialog = false
-                        urlText = ""
-                        onImportDictionaryFromUrl(url, importTarget)
-                    },
-                ) {
-                    Text(stringResource(R.string.schemes_dictionary_url_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUrlDialog = false }) {
-                    Text(stringResource(R.string.schemes_dictionary_cancel))
-                }
-            },
-        )
-    }
-
-    choosingFor?.let { action ->
-        AlertDialog(
-            onDismissRequest = { choosingFor = null },
-            title = { Text(stringResource(R.string.schemes_dictionary_target_title)) },
-            text = {
-                Column {
-                    if (builtinName != null) {
-                        ListItem(
-                            headlineContent = { Text(builtinName) },
-                            modifier =
-                                Modifier.clickable {
-                                    importTarget = null
-                                    choosingFor = null
-                                    if (action == DICT_IMPORT_FILE) {
-                                        picker.launch(arrayOf("*/*"))
-                                    } else {
-                                        showUrlDialog = true
-                                    }
-                                },
-                        )
-                    }
-                    for (pkg in targets) {
-                        ListItem(
-                            headlineContent = { Text(pkg.name) },
-                            modifier =
-                                Modifier.clickable {
-                                    importTarget = pkg.id
-                                    choosingFor = null
-                                    if (action == DICT_IMPORT_FILE) {
-                                        picker.launch(arrayOf("*/*"))
-                                    } else {
-                                        showUrlDialog = true
-                                    }
-                                },
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { choosingFor = null }) {
-                    Text(stringResource(R.string.schemes_dictionary_cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun DictionaryEntryRow(
-    info: ImportedDictionaryInfo,
-    enabled: Boolean,
-    onRemove: () -> Unit,
-) {
-    ListItem(
-        headlineContent = { Text(info.name) },
-        supportingContent = {
-            Column {
-                Text(
-                    stringResource(R.string.schemes_dictionary_entry_count, info.entryCount) +
-                        " · " +
-                        stringResource(
-                            if (info.inUse) R.string.schemes_status_in_use else R.string.schemes_status_not_in_use,
-                        ),
-                )
-                info.targetName?.let { target ->
-                    Text(stringResource(R.string.schemes_dictionary_stacked_on, target))
-                }
-            }
-        },
-        trailingContent = {
-            TextButton(onClick = onRemove, enabled = enabled) {
-                Text(stringResource(R.string.schemes_dictionary_remove))
-            }
-        },
+    DictionaryImportDialogs(
+        state = dictionaryImportState,
+        onImportDictionaryFromUrl = onImportDictionaryFromUrl,
+        onRemoveImportedDictionary = onRemoveImportedDictionary,
     )
 }
-
-private const val DICT_IMPORT_FILE = "file"
-private const val DICT_IMPORT_URL = "url"

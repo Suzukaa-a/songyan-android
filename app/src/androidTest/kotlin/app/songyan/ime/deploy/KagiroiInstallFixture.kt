@@ -2,7 +2,6 @@ package app.songyan.ime.deploy
 
 import android.app.ActivityManager
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.system.Os
@@ -240,7 +239,6 @@ internal class KagiroiInstallFixture(
     fun deployExitedSince(startedAtElapsedMs: Long): String? {
         // Exit timestamps use wall time; request timings use the monotonic clock.
         val startedAtMs = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAtElapsedMs)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val manager = context.getSystemService(ActivityManager::class.java) ?: return null
         val exit =
             runCatching { manager.getHistoricalProcessExitReasons(context.packageName, 0, EXIT_RECORDS) }

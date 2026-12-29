@@ -3,7 +3,6 @@ package app.songyan.ime.ime
 import android.view.HapticFeedbackConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,16 +54,9 @@ class CursorDragTest {
 
 class KeyHapticsTest {
     @Test
-    fun pressUsesTheKeyboardPressTickWhereThePlatformHasIt() {
-        assertEquals(HapticFeedbackConstants.KEYBOARD_PRESS, KeyHaptics.press(29))
-        assertEquals(HapticFeedbackConstants.KEYBOARD_PRESS, KeyHaptics.press(36))
-        assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, KeyHaptics.press(26))
-    }
-
-    @Test
-    fun releaseUsesTheKeyboardReleaseTickOnlyWhereItExists() {
-        assertEquals(HapticFeedbackConstants.KEYBOARD_RELEASE, KeyHaptics.release(29))
-        assertNull(KeyHaptics.release(26))
+    fun pressAndReleaseUseDedicatedKeyboardConstants() {
+        assertEquals(HapticFeedbackConstants.KEYBOARD_PRESS, KeyHaptics.PRESS)
+        assertEquals(HapticFeedbackConstants.KEYBOARD_RELEASE, KeyHaptics.RELEASE)
     }
 
     @Test

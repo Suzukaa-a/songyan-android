@@ -42,7 +42,6 @@ import app.songyan.ime.settings.state.StoredSourceInfo
 import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.state.StoredSourceStatus
 import app.songyan.ime.settings.state.onboardingProgress
-import app.songyan.ime.settings.ui.DictionaryImportUiState
 import app.songyan.ime.settings.ui.SchemeImportUiState
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.SettingsUiState
@@ -309,19 +308,13 @@ class LargeFontTest {
             SchemesScreen(
                 schemes = listOf(InstalledScheme("songyan-builtin", "松煙内蔵")),
                 inUseSchemeId = "songyan-builtin",
-                importedDictionary = null,
-                dictionaryImport = DictionaryImportUiState.Idle,
-                dictionaryImportAvailable = true,
-                onImportDictionaryFile = { _, _ -> },
-                onImportDictionaryFromUrl = { _, _ -> },
-                onRemoveImportedDictionary = {},
-                onDismissDictionaryImport = {},
                 schemeImport = SchemeImportUiState.Idle,
                 onDismissSchemeImport = {},
                 onCancelImport = {},
                 onRetryImport = {},
                 onUseScheme = {},
                 onBack = null,
+                rimeConfigAvailable = true,
                 sources =
                     listOf(
                         StoredSourceInfo("songyan-builtin", "松煙内蔵", StoredSourceKind.BUILTIN, inUse = true),

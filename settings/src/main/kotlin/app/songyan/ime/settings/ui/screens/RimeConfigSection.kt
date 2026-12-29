@@ -48,13 +48,12 @@ internal fun LazyListScope.rimeConfigRows(
     onNewScript: () -> Unit,
     onRestore: (String) -> Unit,
 ) {
-    item(key = "rime_config_header") { SectionHeader(stringResource(R.string.rime_config_section)) }
     item(key = "rime_config_body") {
         Text(
             text = stringResource(R.string.rime_config_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
         )
     }
     item(key = "rime_config_status") {

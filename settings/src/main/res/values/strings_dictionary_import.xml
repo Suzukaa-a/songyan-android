@@ -24,7 +24,6 @@
     <string name="schemes_dictionary_url_note">The link must point directly to a .dict.yaml file.</string>
     <string name="schemes_dictionary_url_confirm">Import</string>
     <string name="schemes_dictionary_target_title">Add to which input scheme?</string>
-    <string name="schemes_dictionary_target_builtin">Songyan built-in</string>
     <string name="schemes_dictionary_target_continue">Continue</string>
     <string name="schemes_dictionary_stacked_on">Added to %1$s</string>
 </resources>

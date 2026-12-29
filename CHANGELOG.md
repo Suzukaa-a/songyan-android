@@ -38,10 +38,13 @@
 - 大文件下载中断后会接着下载。
 - 输入方案和语法模型占用的存储空间更少。
 - 搜索设置后会直接跳到对应的选项。
+- 自定义词库统一放在「词库」页，「Rime 配置」改为单独的页面，都可以从「输入方案」页进入。
+- 搜索设置时可以找到「松烟拼音设置」里的选项。
 - 移除「在网页上编辑外观」。
 
 ### 修复
 
+- 关闭振动后，面板、键盘菜单和长按候选词仍会振动。
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
@@ -99,10 +102,13 @@
 - Interrupted downloads of large files pick up where they stopped.
 - Input schemes and grammar models take up less storage.
 - Settings search jumps straight to the option you choose.
+- Settings search finds the options in Songyan Pinyin settings.
 - Removed the web appearance editor.
+- Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 
 ### Fixed
 
+- Panels, the keyboard menu and held candidates still vibrated with Vibration turned off.
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.

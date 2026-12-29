@@ -62,6 +62,7 @@ class SettingsSearchTest {
                 SettingsRoutes.NINE_KEY_EDITOR,
                 SettingsRoutes.TRY_OUT,
                 SettingsRoutes.SCHEMES,
+                SettingsRoutes.RIME_CONFIG,
                 SettingsRoutes.DICTIONARIES,
                 SettingsRoutes.MODELS,
                 SettingsRoutes.ADD_SCHEME,
@@ -132,6 +133,13 @@ class SettingsSearchTest {
             )
         val hits = SettingsSearch.filter(resolved, "Lua functions")
         assertEquals(listOf(SettingsRoutes.FEATURES), hits.map { it.route })
+    }
+
+    @Test
+    fun rimeConfigurationSearchOpensTheDedicatedRimeConfigPage() {
+        val entry = SettingsSearch.entries.single { it.title == R.string.rime_config_section }
+        assertEquals(SettingsRoutes.RIME_CONFIG, entry.route)
+        assertEquals(SettingsRoutes.SCHEMES, SettingsRoutes.topLevelOf(entry.route))
     }
 
     @Test

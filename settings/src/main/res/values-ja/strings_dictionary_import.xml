@@ -23,7 +23,6 @@
     <string name="schemes_dictionary_url_note">リンクは .dict.yaml ファイルを直接指している必要があります。</string>
     <string name="schemes_dictionary_url_confirm">インポート</string>
     <string name="schemes_dictionary_target_title">どの入力パックに追加しますか？</string>
-    <string name="schemes_dictionary_target_builtin">松煙内蔵</string>
     <string name="schemes_dictionary_target_continue">続行</string>
     <string name="schemes_dictionary_stacked_on">「%1$s」に追加しました</string>
 </resources>

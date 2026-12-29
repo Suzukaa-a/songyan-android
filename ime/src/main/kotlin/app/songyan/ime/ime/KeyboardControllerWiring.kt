@@ -256,6 +256,7 @@ internal fun KeyboardController.wireViews() {
             settings = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
             feedback = { feedback.hold(toolbar) },
         )
+    keyboard.voicePress = toolbar.voiceButton
     toolbar.onAction = { action ->
         when (action) {
             ToolbarView.Action.CLIPBOARD -> openClipboardPanel()

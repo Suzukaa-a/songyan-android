@@ -173,6 +173,13 @@ enum class LayoutActionKind {
      */
     @SerialName("cursorLeft")
     CURSOR_LEFT,
+
+    /**
+     * Dictation: held as the key itself or as its only long-press option, it works like the toolbar's
+     * microphone. Chosen from a list of options, it starts a hands-free recording.
+     */
+    @SerialName("voice")
+    VOICE,
 }
 
 /** The only pages a [LayoutActionKind.PAGE_SWITCH] key may open. */
@@ -363,6 +370,7 @@ data class LayoutAction(
             LayoutActionKind.GLOBE,
             LayoutActionKind.KANA_MODIFIER,
             LayoutActionKind.CURSOR_LEFT,
+            LayoutActionKind.VOICE,
             ->
                 if (value != null) {
                     throw LayoutException.Invalid(LayoutInvalidCode.KEY_OF_KIND_TAKES_NO_VALUE, type.name)

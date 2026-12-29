@@ -8,24 +8,49 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.zip.ZipInputStream
 
+/** Whether dictated text keeps its closing punctuation. [code] is the runtime's own value. */
+enum class VoiceEnding(
+    internal val code: Int,
+) {
+    OFF(0),
+
+    /** Only on text longer than a short chat message. */
+    LONG(1),
+    ON(2),
+}
+
 /** Recognition by the installed model, as the voice source preference stores it. */
 data class VoiceChoice(
     val polish: Boolean = false,
     /** Puts a space on each side of English inside Chinese text. */
     val spaced: Boolean = false,
+    val ending: VoiceEnding = VoiceEnding.LONG,
 ) {
     val id: String
-        get() = listOfNotNull(DEVICE, POLISH.takeIf { polish }, SPACED.takeIf { spaced }).joinToString(":")
+        get() =
+            listOfNotNull(
+                DEVICE,
+                POLISH.takeIf { polish },
+                SPACED.takeIf { spaced },
+                ENDINGS[ending],
+            ).joinToString(":")
 
     companion object {
         private const val DEVICE = "device"
         private const val POLISH = "polish"
         private const val SPACED = "spaced"
 
+        // The default has no name of its own, so choices stored before it existed read the same.
+        private val ENDINGS = mapOf(VoiceEnding.OFF to "ending-off", VoiceEnding.ON to "ending-on")
+
         fun fromId(id: String?): VoiceChoice? {
             val parts = id?.split(':') ?: return null
             if (parts.first() != DEVICE) return null
-            return VoiceChoice(polish = POLISH in parts, spaced = SPACED in parts)
+            return VoiceChoice(
+                polish = POLISH in parts,
+                spaced = SPACED in parts,
+                ending = ENDINGS.entries.firstOrNull { it.value in parts }?.key ?: VoiceEnding.LONG,
+            )
         }
     }
 }

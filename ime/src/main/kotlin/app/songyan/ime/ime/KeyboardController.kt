@@ -450,7 +450,7 @@ class KeyboardController(
             onMessage = { message ->
                 onVoiceMessage?.invoke(message)
                 val button = toolbar.voiceButton
-                if (button != null && button.offline) {
+                if (button != null && button.offline && session?.snapshot?.isComposing != true) {
                     button.showHint(message)
                 } else if (onVoiceMessage == null) {
                     candidates.flash(message)
@@ -1128,6 +1128,11 @@ class KeyboardController(
             if (action.type == LayoutActionKind.BACKSPACE) {
                 BackspaceTrace.record(BackspaceTrace.Event.DROPPED_KEYBOARD_RETIRED)
             }
+            return
+        }
+        // The microphone is not typing: queued as a key it would end the recording it should finish.
+        if (action.type == LayoutActionKind.VOICE) {
+            toolbar.voiceButton?.toggle()
             return
         }
         val shown =

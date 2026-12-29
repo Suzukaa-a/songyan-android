@@ -74,6 +74,7 @@ import app.songyan.ime.settings.ui.KeyActionChoice
 import app.songyan.ime.settings.ui.KeyGridEditing
 import app.songyan.ime.settings.ui.KeySelection
 import app.songyan.ime.settings.ui.RailSelection
+import app.songyan.ime.settings.ui.VoiceKeyEditing
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import kotlin.math.roundToInt
@@ -428,6 +429,7 @@ private val CONTROL_KINDS =
         LayoutActionKind.LAYOUT_PAGE_SWITCH,
         LayoutActionKind.SYMBOL_LOCK,
         LayoutActionKind.CLEAR_INPUT,
+        LayoutActionKind.VOICE,
     )
 
 /** A title typed by hand wins over the automatic one, or the field would not change what the key shows. */
@@ -581,7 +583,15 @@ fun KeyFields(
         )
         WidthField(key.width, span) { onChange(key.copy(width = it)) }
         if (editPrimaryAction) ActionFields(key, allowCode, literalOnly, allowJump, onChange, codes)
-        LongPressFields(key, onChange)
+        // A held Delete repeats and a held dictation key records, so neither opens an option.
+        LongPressFields(
+            key,
+            allowVoice =
+                !literalOnly &&
+                    key.action.type != LayoutActionKind.BACKSPACE &&
+                    key.action.type != LayoutActionKind.VOICE,
+            onChange = onChange,
+        )
     }
 }
 
@@ -657,6 +667,8 @@ private fun ActionFields(
                     // A new jump key is named after the page it opens, like the page's own switch.
                     val target = choice.actionFor(key).layoutPageJump ?: LayoutPageJump.all.first()
                     JumpKeyEditing.withTarget(key.copy(label = ""), target, pageLabels)
+                } else if (choice == KeyActionChoice.VOICE) {
+                    VoiceKeyEditing.keyFor(key)
                 } else {
                     key.copy(action = choice.actionFor(key))
                 },
@@ -788,6 +800,7 @@ private fun actionLabel(choice: KeyActionChoice): Int =
         KeyActionChoice.JUMP -> R.string.layout_action_jump
         KeyActionChoice.SYMBOL_LOCK -> R.string.layout_action_symbol_lock
         KeyActionChoice.CLEAR_INPUT -> R.string.layout_action_clear
+        KeyActionChoice.VOICE -> R.string.layout_action_voice
         KeyActionChoice.MODE_SWITCH -> R.string.layout_action_next_layout
         KeyActionChoice.GLOBE -> R.string.layout_action_globe
     }
@@ -842,6 +855,7 @@ private fun languageBehaviorLabel(behavior: LayoutLanguageSwitchBehavior?): Int 
 @Composable
 private fun LongPressFields(
     key: LayoutKey,
+    allowVoice: Boolean,
     onChange: (LayoutKey) -> Unit,
 ) {
     val options = key.longPress.orEmpty()
@@ -860,12 +874,17 @@ private fun LongPressFields(
                             key.copy(
                                 longPress =
                                     options.toMutableList().also {
-                                        it[index] =
-                                            LayoutOption(text, LayoutAction.literal(text))
+                                        it[index] = VoiceKeyEditing.relabel(option, text)
                                     },
                             ),
                         )
                     },
+                    label =
+                        if (option.action.type == LayoutActionKind.VOICE) {
+                            { Text(stringResource(R.string.layout_action_voice)) }
+                        } else {
+                            null
+                        },
                     singleLine = true,
                     modifier = Modifier.weight(1f).padding(vertical = 2.dp),
                 )
@@ -888,6 +907,15 @@ private fun LongPressFields(
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(stringResource(R.string.layout_editor_long_press_add), modifier = Modifier.padding(start = 4.dp))
+        }
+        if (allowVoice && options.none { it.action.type == LayoutActionKind.VOICE }) {
+            TextButton(
+                onClick = { onChange(key.copy(longPress = options + VoiceKeyEditing.option)) },
+                enabled = options.size < MAX_LONG_PRESS,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.layout_action_voice), modifier = Modifier.padding(start = 4.dp))
+            }
         }
     }
 }

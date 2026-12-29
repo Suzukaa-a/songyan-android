@@ -205,6 +205,20 @@ class VoiceInputSectionTest {
     }
 
     @Test
+    fun closingPunctuationIsOfferedOnlyWithPostProcessing() {
+        val state =
+            VoiceInputUiState(
+                enabled = true,
+                selectedScriptId = "device:polish",
+                model = VoiceModel(hasPolish = true),
+            )
+        val calls = show(state)
+        compose.onNodeWithText(string(R.string.voice_ending_long)).performScrollTo().assertIsSelected()
+        compose.onNodeWithText(string(R.string.voice_ending_off)).performScrollTo().performClick()
+        assertEquals(listOf("select:device:polish:ending-off"), calls)
+    }
+
+    @Test
     fun packagesWithoutAPolisherKeepRecognitionAvailable() {
         show(
             VoiceInputUiState(
@@ -215,6 +229,7 @@ class VoiceInputSectionTest {
         )
         compose.onNodeWithText(string(R.string.voice_offline)).assertIsEnabled()
         compose.onNodeWithText(string(R.string.voice_polish)).assertDoesNotExist()
+        compose.onNodeWithText(string(R.string.voice_ending)).assertDoesNotExist()
     }
 
     @Test

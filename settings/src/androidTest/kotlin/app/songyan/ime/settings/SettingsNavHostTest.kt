@@ -27,6 +27,8 @@ import app.songyan.ime.settings.state.InMemorySettingsAppStateSource
 import app.songyan.ime.settings.state.InMemorySettingsPreferences
 import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.SettingsAppState
+import app.songyan.ime.settings.state.StoredSourceInfo
+import app.songyan.ime.settings.state.StoredSourceKind
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.UnavailableDictionaryImportGateway
 import app.songyan.ime.settings.state.UnavailableEngineFeaturesGateway
@@ -218,20 +220,8 @@ class SettingsNavHostTest {
         override suspend fun load(schemaId: String) =
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                prediction = Availability.AVAILABLE,
                 grammar = Availability.AVAILABLE,
             )
-
-        override suspend fun setTypoCorrection(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = FeatureChangeResult.Success
-
-        override suspend fun setPrediction(enabled: Boolean) = FeatureChangeResult.Success
-
-        override suspend fun importPredictionDatabase(uri: Uri) = FeatureChangeResult.Success
 
         override suspend fun setLuaComponent(
             schemaId: String,
@@ -241,18 +231,13 @@ class SettingsNavHostTest {
 
         override suspend fun importGrammarModel(uri: Uri) = FeatureChangeResult.Success
 
-        override suspend fun importPredictionDatabaseFromUrl(
+        override suspend fun importGrammarModelFromUrl(
             url: String,
             progress: (TransferProgress) -> Unit,
         ): FeatureChangeResult {
             progress(TransferProgress(QUARTER, 4 * QUARTER))
             return finish.await()
         }
-
-        override suspend fun importGrammarModelFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ) = importPredictionDatabaseFromUrl(url, progress)
 
         override suspend fun setGrammar(
             schemaId: String,
@@ -271,26 +256,37 @@ class SettingsNavHostTest {
     }
 
     @Test
-    fun aDownloadStillShowsItsProgressAfterLeavingTheFeaturesPageAndComingBack() {
+    fun aDownloadStillShowsItsProgressAfterLeavingTheModelsPageAndComingBack() {
         val gateway = SlowDownloadGateway()
         EngineFeaturesHolder.install(gateway)
         try {
             runBlocking { preferences.setOnboardingShown() }
+            val methods = listOf(InstalledScheme("quanpin", "全拼"))
             show(
                 ImeStatus(enabled = true, selected = true),
                 appState =
                     SettingsAppState(
                         engine = EngineStatus.Ready,
-                        schemes = listOf(InstalledScheme("quanpin", "全拼")),
+                        schemes = methods,
                         inUseSchemeId = "quanpin",
+                        sources =
+                            listOf(
+                                StoredSourceInfo(
+                                    "package",
+                                    "Package",
+                                    StoredSourceKind.SCHEME,
+                                    inUse = true,
+                                    schemes = methods,
+                                ),
+                            ),
                     ),
             )
-            val feature = str(R.string.features_fuzzy_title)
+            val feature = str(R.string.features_grammar_title)
             compose.onNodeWithText(str(R.string.search_placeholder)).performTextInput(feature)
-            val result = hasText(feature) and hasText(str(R.string.features_title))
+            val result = hasText(feature) and hasText(str(R.string.row_models_title))
             compose.onNode(result).performClick()
             tap(str(R.string.features_link_import))
-            compose.onNode(hasSetTextAction()).performTextInput("https://example.com/p.db")
+            compose.onNode(hasSetTextAction()).performTextInput("https://example.com/m.gram")
             tap(str(R.string.features_link_confirm))
             val downloading = str(R.string.features_downloading)
             compose.waitUntil(5_000) { compose.onAllNodes(hasText(downloading)).fetchSemanticsNodes().isNotEmpty() }

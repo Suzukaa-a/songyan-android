@@ -11,8 +11,6 @@ import app.songyan.ime.deploy.DeployRequest
 import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.packages.EngineFeatureReport
 import app.songyan.ime.packages.EngineFeatureSettings
-import app.songyan.ime.packages.FuzzyPinyin
-import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
@@ -74,13 +72,6 @@ internal class EngineFeaturesGatewayImpl(
             val settings = store.read()
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                typoCorrection = schema.typoCorrection,
-                typoCorrectionOn = schema.typoCorrectionOn,
-                fuzzyPinyin = schema.fuzzyPinyin,
-                fuzzyPairs = schema.fuzzyPairs.toSet(),
-                prediction = schema.prediction,
-                predictionOn = schema.predictionOn,
-                predictionDatabase = settings.predictionDatabase?.let(::info),
                 lua = schema.lua,
                 luaComponents =
                     schema.luaComponents.map {
@@ -98,22 +89,6 @@ internal class EngineFeaturesGatewayImpl(
                 neuralPrediction = settings.neural[schemaId]?.prediction ?: true,
             )
         }
-
-    override suspend fun setTypoCorrection(enabled: Boolean) = change { it.copy(typoCorrection = enabled) }
-
-    override suspend fun setFuzzyPinyin(
-        schemaId: String,
-        pairs: Set<String>,
-    ): FeatureChangeResult {
-        val known = FuzzyPinyin.allPairs.map { it.id }.filter { it in pairs }
-        return change { settings ->
-            val map = settings.fuzzyPinyin.toMutableMap()
-            if (known.isEmpty()) map.remove(schemaId) else map[schemaId] = known
-            settings.copy(fuzzyPinyin = map)
-        }
-    }
-
-    override suspend fun setPrediction(enabled: Boolean) = change { it.copy(prediction = enabled) }
 
     override suspend fun setLuaComponent(
         schemaId: String,
@@ -140,9 +115,6 @@ internal class EngineFeaturesGatewayImpl(
         settings.copy(grammar = map)
     }
 
-    override suspend fun importPredictionDatabase(uri: Uri): FeatureChangeResult =
-        storePrediction(importFile(uriSource(uri), displayName(uri), storage.featuresDir, ::predictionName, PREDICTION))
-
     override suspend fun importGrammarModel(uri: Uri): FeatureChangeResult =
         storeGrammar(importFile(uriSource(uri), displayName(uri), storage.grammarModelsDir, ::grammarName, GRAMMAR))
 
@@ -154,12 +126,6 @@ internal class EngineFeaturesGatewayImpl(
             importFile(uriSource(uri), displayName(uri), storage.grammarModelsDir, ::grammarName, GRAMMAR),
             bindSchemaId = schemaId,
         )
-
-    override suspend fun importPredictionDatabaseFromUrl(
-        url: String,
-        progress: (TransferProgress) -> Unit,
-    ): FeatureChangeResult =
-        storePrediction(downloaded(url, storage.featuresDir, ::predictionName, PREDICTION, progress))
 
     override suspend fun importGrammarModelFromUrl(
         url: String,
@@ -314,19 +280,6 @@ internal class EngineFeaturesGatewayImpl(
         )
 
     override fun cancelRunning() = client.cancelCurrent()
-
-    private suspend fun storePrediction(imported: Imported): FeatureChangeResult =
-        when (imported) {
-            is Imported.Refused -> imported.result
-            is Imported.Stored -> {
-                val enabled = withContext(Dispatchers.IO) { store.lock { store.read().prediction } }
-                if (enabled) {
-                    change { it.copy(predictionDatabase = imported.file) }
-                } else {
-                    storeOnly { it.copy(predictionDatabase = imported.file) }
-                }
-            }
-        }
 
     private suspend fun storeGrammar(
         imported: Imported,
@@ -566,11 +519,6 @@ internal class EngineFeaturesGatewayImpl(
     private fun info(stored: EngineFeatureSettings.StoredFile) =
         StoredFeatureFile(stored.name, stored.displayName ?: stored.name, stored.size)
 
-    private fun predictionName(
-        sha: String,
-        @Suppress("UNUSED_PARAMETER") file: File,
-    ) = "predict-" + sha.take(NAME_DIGEST) + ".db"
-
     private fun grammarName(
         sha: String,
         file: File,
@@ -604,9 +552,6 @@ internal class EngineFeaturesGatewayImpl(
         internal fun validateGrammarFile(file: File) = GRAMMAR.validate(file)
 
         internal fun validateNeuralFile(file: File) = NEURAL.validate(file)
-
-        private val PREDICTION =
-            FileKind(R.string.features_error_prediction_file) { Prediction.validateDatabase(it.toPath()) }
 
         private const val SYGR_HEADER_BYTES = 104
         private const val MAX_GRAMMAR_FILE_BYTES = 512L * 1024L * 1024L

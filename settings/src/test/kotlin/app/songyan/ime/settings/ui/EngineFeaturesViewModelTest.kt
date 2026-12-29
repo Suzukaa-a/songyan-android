@@ -6,6 +6,7 @@ import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.GrammarSelection
+import app.songyan.ime.settings.state.LuaComponentInfo
 import app.songyan.ime.settings.state.TransferProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +46,12 @@ class EngineFeaturesViewModelTest {
             val state = viewModel.uiState.value
             assertFalse(state.loading)
             assertEquals("quanpin", state.snapshot?.schemaId)
-            assertTrue(state.snapshot!!.typoCorrectionOn)
+            assertTrue(
+                state.snapshot!!
+                    .luaComponents
+                    .first()
+                    .enabled,
+            )
         }
 
     @Test
@@ -110,13 +116,14 @@ class EngineFeaturesViewModelTest {
             val viewModel = EngineFeaturesViewModel(gateway)
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.setFuzzyPinyin(setOf("z-zh"))
+            viewModel.setLuaComponent("lua_translator@date", false)
             advanceUntilIdle()
-            assertEquals(listOf("fuzzy quanpin [z-zh]"), gateway.calls)
+            assertEquals(listOf("lua lua_translator@date false"), gateway.calls)
             val state = viewModel.uiState.value
             assertFalse(state.saving)
             assertFalse(state.failed)
-            assertEquals(setOf("z-zh"), state.snapshot?.fuzzyPairs)
+            val lua = state.snapshot!!.luaComponents.single()
+            assertFalse(lua.enabled)
         }
 
     @Test
@@ -126,12 +133,13 @@ class EngineFeaturesViewModelTest {
             val viewModel = EngineFeaturesViewModel(gateway)
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.setTypoCorrection(false)
+            viewModel.setLuaComponent("lua_translator@date", false)
             advanceUntilIdle()
             val state = viewModel.uiState.value
             assertTrue(state.failed)
             assertEquals("no", state.failure)
-            assertTrue("the build did not change", state.snapshot!!.typoCorrectionOn)
+            val lua = state.snapshot!!.luaComponents.single()
+            assertTrue("the build did not change", lua.enabled)
             viewModel.consumeFailure()
             assertFalse(viewModel.uiState.value.failed)
             assertNull(viewModel.uiState.value.failure)
@@ -145,13 +153,13 @@ class EngineFeaturesViewModelTest {
             val viewModel = EngineFeaturesViewModel(gateway)
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.setTypoCorrection(false)
+            viewModel.setLuaComponent("lua_translator@date", false)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.saving)
             viewModel.setGrammar(GrammarSelection.Off)
             gate.complete(Unit)
             advanceUntilIdle()
-            assertEquals(listOf("typo false"), gateway.calls)
+            assertEquals(listOf("lua lua_translator@date false"), gateway.calls)
             assertFalse(viewModel.uiState.value.saving)
         }
 
@@ -185,7 +193,7 @@ class EngineFeaturesViewModelTest {
             val viewModel = EngineFeaturesViewModel(FakeGateway(gate = gate))
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.setTypoCorrection(false)
+            viewModel.setLuaComponent("lua_translator@date", false)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.saving)
             assertFalse(viewModel.uiState.value.cancellable)
@@ -200,7 +208,7 @@ class EngineFeaturesViewModelTest {
             val viewModel = EngineFeaturesViewModel(gateway)
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.importPredictionDatabaseFromUrl("https://example.com/p.db")
+            viewModel.importNeuralModelFromUrl("https://example.com/m.sylm")
             advanceUntilIdle()
             var state = viewModel.uiState.value
             assertTrue(state.failed && state.retryable)
@@ -213,7 +221,7 @@ class EngineFeaturesViewModelTest {
             viewModel.retry()
             advanceUntilIdle()
             assertEquals(
-                listOf("download prediction https://example.com/p.db", "download prediction https://example.com/p.db"),
+                listOf("download neural https://example.com/m.sylm", "download neural https://example.com/m.sylm"),
                 gateway.calls,
             )
             state = viewModel.uiState.value
@@ -223,11 +231,11 @@ class EngineFeaturesViewModelTest {
     @Test
     fun aFailureThatRetryCannotFixOffersNoRetry() =
         runTest(dispatcher) {
-            val gateway = FakeGateway(result = FeatureChangeResult.Failure("Not a database.", retryable = false))
+            val gateway = FakeGateway(result = FeatureChangeResult.Failure("Not a model.", retryable = false))
             val viewModel = EngineFeaturesViewModel(gateway)
             viewModel.show("quanpin")
             advanceUntilIdle()
-            viewModel.importPredictionDatabaseFromUrl("https://example.com/p.db")
+            viewModel.importNeuralModelFromUrl("https://example.com/m.sylm")
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.failed)
             assertFalse(viewModel.uiState.value.retryable)
@@ -237,11 +245,13 @@ class EngineFeaturesViewModelTest {
     fun aStoredGrammarModelIsReportedUntilTheNextChangeOrTheCardIsClosed() =
         runTest(dispatcher) {
             val viewModel = EngineFeaturesViewModel(FakeGateway())
+            viewModel.show("quanpin")
+            advanceUntilIdle()
             viewModel.importGrammarModelFromUrl("https://example.com/m.gram")
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.grammarModelImported)
 
-            viewModel.setTypoCorrection(false)
+            viewModel.setLuaComponent("lua_translator@date", false)
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.grammarModelImported)
 
@@ -266,7 +276,9 @@ class EngineFeaturesViewModelTest {
     fun otherFeatureFilesAreNeverReportedAsAGrammarModel() =
         runTest(dispatcher) {
             val viewModel = EngineFeaturesViewModel(FakeGateway())
-            viewModel.importPredictionDatabaseFromUrl("https://example.com/p.db")
+            viewModel.show("quanpin")
+            advanceUntilIdle()
+            viewModel.importNeuralModelFromUrl("https://example.com/m.sylm")
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.grammarModelImported)
         }
@@ -288,8 +300,7 @@ class EngineFeaturesViewModelTest {
         private val gate: CompletableDeferred<Unit>? = null,
     ) : EngineFeaturesGateway {
         val calls = mutableListOf<String>()
-        private var typo = true
-        private var pairs = emptySet<String>()
+        private var luaEnabled = true
         var grammar = Availability.AVAILABLE
 
         override val available = true
@@ -297,11 +308,17 @@ class EngineFeaturesViewModelTest {
         override suspend fun load(schemaId: String) =
             EngineFeaturesSnapshot(
                 schemaId = schemaId,
-                typoCorrection = Availability.AVAILABLE,
-                typoCorrectionOn = typo,
-                fuzzyPinyin = Availability.AVAILABLE,
-                fuzzyPairs = pairs,
                 grammar = grammar,
+                lua = Availability.AVAILABLE,
+                luaComponents =
+                    listOf(
+                        LuaComponentInfo(
+                            prescription = "lua_translator@date",
+                            list = "translators",
+                            displayName = "date",
+                            enabled = luaEnabled,
+                        ),
+                    ),
             )
 
         private suspend fun record(
@@ -314,34 +331,24 @@ class EngineFeaturesViewModelTest {
             return result
         }
 
-        override suspend fun setTypoCorrection(enabled: Boolean) = record("typo $enabled") { typo = enabled }
-
-        override suspend fun setFuzzyPinyin(
-            schemaId: String,
-            pairs: Set<String>,
-        ) = record("fuzzy $schemaId ${pairs.sorted()}") { this.pairs = pairs }
-
-        override suspend fun setPrediction(enabled: Boolean) = record("prediction $enabled") {}
-
-        override suspend fun importPredictionDatabase(uri: Uri) = record("import prediction") {}
-
         override suspend fun setLuaComponent(
             schemaId: String,
             prescription: String,
             enabled: Boolean,
-        ) = record("lua $prescription $enabled") {}
+        ) = record("lua $prescription $enabled") { luaEnabled = enabled }
 
         override suspend fun importGrammarModel(uri: Uri) = record("import grammar") {}
-
-        override suspend fun importPredictionDatabaseFromUrl(
-            url: String,
-            progress: (TransferProgress) -> Unit,
-        ) = record("download prediction $url") {}
 
         override suspend fun importGrammarModelFromUrl(
             url: String,
             progress: (TransferProgress) -> Unit,
         ) = record("download grammar $url") {}
+
+        override suspend fun importNeuralModelFromUrl(
+            schemaId: String,
+            url: String,
+            progress: (TransferProgress) -> Unit,
+        ) = record("download neural $url") {}
 
         var cancels = 0
 

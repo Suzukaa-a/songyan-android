@@ -88,14 +88,6 @@ class EngineFeaturesViewModel(
             }
     }
 
-    fun setTypoCorrection(enabled: Boolean) = launchChange { gateway.setTypoCorrection(enabled) }
-
-    fun setFuzzyPinyin(pairs: Set<String>) = withSchema { gateway.setFuzzyPinyin(it, pairs) }
-
-    fun setPrediction(enabled: Boolean) = launchChange { gateway.setPrediction(enabled) }
-
-    fun importPredictionDatabase(uri: Uri) = launchChange { gateway.importPredictionDatabase(uri) }
-
     fun setLuaComponent(
         prescription: String,
         enabled: Boolean,
@@ -111,9 +103,6 @@ class EngineFeaturesViewModel(
             launchChange(grammarModel = true) { gateway.importGrammarModel(id, uri) }
         }
     }
-
-    fun importPredictionDatabaseFromUrl(url: String) =
-        launchDownload(url) { link, progress -> gateway.importPredictionDatabaseFromUrl(link, progress) }
 
     fun importGrammarModelFromUrl(url: String) =
         launchDownload(url, grammarModel = true) { link, progress ->

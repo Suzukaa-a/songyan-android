@@ -198,7 +198,6 @@ class HomeScreenTest {
         showSearchable()
         val destinations =
             listOf(
-                Triple(R.string.features_fuzzy_title, R.string.features_title, SettingsRoutes.FEATURES),
                 Triple(R.string.voice_title, R.string.section_keyboard, SettingsRoutes.VOICE_INPUT),
                 Triple(R.string.row_learning_title, R.string.section_content, SettingsRoutes.LEARNING),
                 Triple(R.string.layouts_title, R.string.row_keyboards_title, SettingsRoutes.LAYOUTS),

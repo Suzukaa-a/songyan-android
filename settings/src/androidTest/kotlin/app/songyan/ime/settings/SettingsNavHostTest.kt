@@ -285,12 +285,12 @@ class SettingsNavHostTest {
                         inUseSchemeId = "quanpin",
                     ),
             )
-            val feature = str(R.string.features_fuzzy_title)
+            val feature = str(R.string.features_grammar_title)
             compose.onNodeWithText(str(R.string.search_placeholder)).performTextInput(feature)
-            val result = hasText(feature) and hasText(str(R.string.features_title))
+            val result = hasText(feature) and hasText(str(R.string.row_models_title))
             compose.onNode(result).performClick()
             tap(str(R.string.features_link_import))
-            compose.onNode(hasSetTextAction()).performTextInput("https://example.com/p.db")
+            compose.onNode(hasSetTextAction()).performTextInput("https://example.com/m.gram")
             tap(str(R.string.features_link_confirm))
             val downloading = str(R.string.features_downloading)
             compose.waitUntil(5_000) { compose.onAllNodes(hasText(downloading)).fetchSemanticsNodes().isNotEmpty() }

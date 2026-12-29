@@ -118,4 +118,10 @@ class SettingsSearchTest {
         assertEquals(SettingsRoutes.MODELS, grammar.route)
         assertEquals(SettingsRoutes.MODELS, neural.route)
     }
+
+    @Test
+    fun retiredFuzzyPinyinIsNotIndexed() {
+        assertTrue(SettingsSearch.entries.none { it.title == R.string.features_fuzzy_title })
+        assertTrue(SettingsSearch.entries.none { it.route == SettingsRoutes.FEATURES })
+    }
 }

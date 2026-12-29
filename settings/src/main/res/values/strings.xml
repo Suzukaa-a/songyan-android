@@ -215,8 +215,8 @@
     <string name="licenses_full_text">License text</string>
     <string name="quick_content_deleted">Deleted.</string>
     <string name="quick_content_undo">Undo</string>
-    <string name="features_title">Corrections and suggestions</string>
-    <string name="features_entry_body">Typo correction, fuzzy pinyin, next-word suggestions, Lua features</string>
+    <string name="features_title">Lua features</string>
+    <string name="features_entry_body">Lua components for the current input method</string>
     <string name="features_current">Current input method: %1$s</string>
     <string name="features_loading">Loading…</string>
     <string name="features_unavailable">The settings of the current input method cannot be read right now.</string>
@@ -264,6 +264,7 @@
     <string name="features_lua_filters">Candidate sorting</string>
     <string name="features_lua_affects_input">%1$s · may affect basic typing</string>
     <string name="features_lua_scheme_managed">The Lua features of this input method are set by the input scheme.</string>
+    <string name="features_lua_empty">This input method has no Lua features.</string>
     <string name="detail_empty_title">Pick a setting on the left</string>
     <string name="home_engine_preparing_unknown">Preparing input schemes…</string>
     <string name="features_link_import">Import from a link</string>

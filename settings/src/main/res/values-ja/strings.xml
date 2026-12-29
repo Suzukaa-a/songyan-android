@@ -214,8 +214,8 @@
     <string name="licenses_full_text">ライセンス全文</string>
     <string name="quick_content_deleted">削除しました。</string>
     <string name="quick_content_undo">元に戻す</string>
-    <string name="features_title">補正と予測変換</string>
-    <string name="features_entry_body">入力ミス補正、あいまい音、次語予測、Lua 機能</string>
+    <string name="features_title">Lua 機能</string>
+    <string name="features_entry_body">現在の入力方式の Lua 機能</string>
     <string name="features_current">現在の入力方式：%1$s</string>
     <string name="features_loading">読み込み中…</string>
     <string name="features_unavailable">現在の入力方式の設定を今は読み取れません。</string>
@@ -263,6 +263,7 @@
     <string name="features_lua_filters">候補の並べ替え</string>
     <string name="features_lua_affects_input">%1$s · 基本の入力に影響する場合があります</string>
     <string name="features_lua_scheme_managed">この入力方式の Lua 機能は入力パックで決まります。</string>
+    <string name="features_lua_empty">この入力方式には利用可能な Lua 機能がありません。</string>
     <string name="detail_empty_title">左側から設定を選んでください</string>
     <string name="home_engine_preparing_unknown">入力パックを準備しています…</string>
     <string name="features_link_import">リンクからインポート</string>

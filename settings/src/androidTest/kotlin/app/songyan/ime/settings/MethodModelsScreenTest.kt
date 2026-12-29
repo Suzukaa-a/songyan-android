@@ -207,7 +207,10 @@ class MethodModelsScreenTest {
                 )
             }
         }
-        compose.waitUntil(5_000) { has(str(R.string.features_correction_section)) }
+        compose.waitUntil(5_000) { has(str(R.string.features_lua_empty)) }
+        assertTrue(!has(str(R.string.features_correction_section)))
+        assertTrue(!has(str(R.string.features_fuzzy_title)))
+        assertTrue(!has(str(R.string.features_prediction_section)))
         assertTrue(!has(str(R.string.features_grammar_title)))
         assertTrue(!has(str(R.string.features_neural_title)))
     }

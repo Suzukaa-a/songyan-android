@@ -22,7 +22,7 @@ import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.GrammarSelection
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.ui.EngineFeaturesViewModel
-import app.songyan.ime.settings.ui.screens.EngineFeaturesScreen
+import app.songyan.ime.settings.ui.screens.MethodModelsScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -90,9 +90,9 @@ class EngineFeaturesLinkTest {
     private fun show(gateway: Gateway) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
-                EngineFeaturesScreen(
+                MethodModelsScreen(
                     schemaId = "quanpin",
-                    schemaName = "Quanpin",
+                    methodName = "Quanpin",
                     onBack = {},
                     viewModel =
                         viewModel(
@@ -115,7 +115,7 @@ class EngineFeaturesLinkTest {
     private fun has(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun openLinkDialog() {
-        compose.waitUntil(5_000) { linkRows().fetchSemanticsNodes().size == 1 }
+        compose.waitUntil(5_000) { linkRows().fetchSemanticsNodes().isNotEmpty() }
         linkRows()[0].performScrollTo().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
     }

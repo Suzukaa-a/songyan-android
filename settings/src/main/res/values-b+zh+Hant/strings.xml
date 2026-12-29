@@ -215,8 +215,8 @@
     <string name="licenses_full_text">許可全文</string>
     <string name="quick_content_deleted">已刪除。</string>
     <string name="quick_content_undo">撤銷</string>
-    <string name="features_title">糾錯與聯想</string>
-    <string name="features_entry_body">錯字修正、模糊音、上屏聯想、Lua 功能</string>
+    <string name="features_title">Lua 功能</string>
+    <string name="features_entry_body">當前輸入方式的 Lua 功能開關</string>
     <string name="features_current">當前輸入方式：%1$s</string>
     <string name="features_loading">正在讀取…</string>
     <string name="features_unavailable">暫時無法讀取當前輸入方式的設定。</string>
@@ -264,6 +264,7 @@
     <string name="features_lua_filters">候選整理</string>
     <string name="features_lua_affects_input">%1$s · 可能影響基本輸入</string>
     <string name="features_lua_scheme_managed">這個輸入方式的 Lua 功能由輸入方案決定。</string>
+    <string name="features_lua_empty">這個輸入方式沒有可用的 Lua 功能。</string>
     <string name="detail_empty_title">在左側選擇一項設定</string>
     <string name="home_engine_preparing_unknown">正在準備輸入方案…</string>
     <string name="features_link_import">從連結匯入</string>

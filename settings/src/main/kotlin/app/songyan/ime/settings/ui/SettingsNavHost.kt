@@ -103,6 +103,7 @@ import app.songyan.ime.settings.ui.screens.OnboardingScreen
 import app.songyan.ime.settings.ui.screens.PageEditorScreen
 import app.songyan.ime.settings.ui.screens.PagesScreen
 import app.songyan.ime.settings.ui.screens.QuickContentScreen
+import app.songyan.ime.settings.ui.screens.RimeConfigScreen
 import app.songyan.ime.settings.ui.screens.RimeFileEditorScreen
 import app.songyan.ime.settings.ui.screens.SchemeDetailScreen
 import app.songyan.ime.settings.ui.screens.SchemesScreen
@@ -165,6 +166,7 @@ object SettingsRoutes {
     const val ONBOARDING = "onboarding"
     const val SCHEMES = "schemes"
     const val DICTIONARIES = "dictionaries"
+    const val RIME_CONFIG = "rimeConfig"
     const val SCHEME_DETAIL = "schemes/{id}"
     const val SONGYAN_PINYIN = "schemes/{id}/songyanPinyin"
     const val MODELS = "models"
@@ -222,7 +224,7 @@ object SettingsRoutes {
             T9_SYMBOLS,
             NINE_KEY_EDITOR,
             -> KEYBOARDS
-            SCHEME_DETAIL, ADD_SCHEME -> SCHEMES
+            SCHEME_DETAIL, ADD_SCHEME, RIME_CONFIG -> SCHEMES
             SONGYAN_PINYIN -> SONGYAN_PINYIN
             METHOD_MODELS -> MODELS
             LICENSES, LICENSE_DETAIL -> ABOUT
@@ -394,13 +396,6 @@ private fun NavGraphBuilder.settingsGraph(
         SchemesScreen(
             schemes = state.value.schemes,
             inUseSchemeId = state.value.inUseSchemeId,
-            importedDictionary = state.value.importedDictionary,
-            dictionaryImport = state.value.dictionaryImport,
-            dictionaryImportAvailable = state.value.dictionaryImportAvailable,
-            onImportDictionaryFile = viewModel::importDictionary,
-            onImportDictionaryFromUrl = viewModel::importDictionaryFromUrl,
-            onRemoveImportedDictionary = viewModel::removeImportedDictionary,
-            onDismissDictionaryImport = viewModel::dismissDictionaryImport,
             schemeImport = state.value.schemeImport,
             onDismissSchemeImport = viewModel::dismissSchemeImport,
             onAnswerSchemeLearning = { accept ->
@@ -414,24 +409,14 @@ private fun NavGraphBuilder.settingsGraph(
             sourceAction = state.value.sourceAction,
             onOpenSource = { id -> navController.navigate(SettingsRoutes.schemeDetail(id)) },
             onDismissSourceAction = viewModel::dismissSourceAction,
-            stackedDictionaries = state.value.stackedDictionaries,
             onAddScheme = { navController.navigate(SettingsRoutes.ADD_SCHEME) },
             onRestoreSource = viewModel::restoreSource,
             incomingPackage = state.value.incomingPackage,
             onConfirmIncomingPackage = viewModel::importIncomingPackage,
             onDismissIncomingPackage = viewModel::dismissIncomingPackage,
-            rimeConfig = rimeConfig.value,
-            rimeConfigIntents = rimeConfigModel::openFolderIntents,
-            onRimeConfigNoFilesApp = rimeConfigModel::noFilesApp,
-            onApplyRimeConfig = rimeConfigModel::apply,
-            onDismissRimeConfigMessage = rimeConfigModel::dismissMessage,
-            onOpenRimeEditor = { key -> navController.navigate(SettingsRoutes.rimeFile(key)) },
-            onRestoreRimeFile = rimeConfigModel::restore,
-            onDismissRimeOverrideNotice = rimeConfigModel::dismissOverrideNotice,
-            onCreateRimeScript = rimeConfigModel::createScript,
-            onRimeEditorOpened = rimeConfigModel::editorOpened,
-            onUseRimeScripts = rimeConfigModel::confirmScripts,
-            onCancelRimeScripts = rimeConfigModel::cancelScripts,
+            onOpenDictionaries = { navController.navigate(SettingsRoutes.DICTIONARIES) },
+            rimeConfigAvailable = rimeConfig.value.available,
+            onOpenRimeConfig = { navController.navigate(SettingsRoutes.RIME_CONFIG) },
             grammarModel =
                 GrammarModelCardInput(
                     state = features.value,
@@ -447,6 +432,38 @@ private fun NavGraphBuilder.settingsGraph(
                         ),
                     onImportFile = featuresModel::importGrammarModel,
                 ),
+        )
+    }
+
+    composable(SettingsRoutes.RIME_CONFIG) {
+        val owner = LocalActivity.current as? ComponentActivity
+        val rimeConfigModel: RimeConfigViewModel =
+            if (owner != null) {
+                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory())
+            } else {
+                viewModel(factory = RimeConfigViewModel.Factory())
+            }
+        val rimeConfig = rimeConfigModel.uiState.collectAsStateWithLifecycle()
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rimeConfigModel.refresh() }
+        val busy =
+            state.value.dictionaryImport is DictionaryImportUiState.Running ||
+                state.value.schemeImport is SchemeImportUiState.Running ||
+                state.value.sourceAction is StoredSourceUiState.Running
+        RimeConfigScreen(
+            rimeConfig = rimeConfig.value,
+            busy = busy,
+            rimeConfigIntents = rimeConfigModel::openFolderIntents,
+            onRimeConfigNoFilesApp = rimeConfigModel::noFilesApp,
+            onApplyRimeConfig = rimeConfigModel::apply,
+            onDismissRimeConfigMessage = rimeConfigModel::dismissMessage,
+            onOpenRimeEditor = { key -> navController.navigate(SettingsRoutes.rimeFile(key)) },
+            onRestoreRimeFile = rimeConfigModel::restore,
+            onDismissRimeOverrideNotice = rimeConfigModel::dismissOverrideNotice,
+            onCreateRimeScript = rimeConfigModel::createScript,
+            onRimeEditorOpened = rimeConfigModel::editorOpened,
+            onUseRimeScripts = rimeConfigModel::confirmScripts,
+            onCancelRimeScripts = rimeConfigModel::cancelScripts,
+            onBack = { navController.popBackStack() },
         )
     }
 

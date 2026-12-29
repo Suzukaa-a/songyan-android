@@ -38,6 +38,7 @@
 - 大文件下载中断后会接着下载。
 - 输入方案和语法模型占用的存储空间更少。
 - 搜索设置后会直接跳到对应的选项。
+- 自定义词库统一放在「词库」页，「Rime 配置」改为单独的页面，都可以从「输入方案」页进入。
 - 搜索设置时可以找到「松烟拼音设置」里的选项。
 - 移除「在网页上编辑外观」。
 
@@ -103,6 +104,7 @@
 - Settings search jumps straight to the option you choose.
 - Settings search finds the options in Songyan Pinyin settings.
 - Removed the web appearance editor.
+- Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 
 ### Fixed
 

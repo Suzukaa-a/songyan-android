@@ -289,9 +289,9 @@ class QuickContentPanels(
 
     fun openSymbols() {
         val panel = symbols.value
-        panel.reset()
+        panel.prepareOpen()
         show(panel)
-        content?.let { applyContent(it) }
+        content?.let { applyContent(it, fromCache = true) }
         scope.launch { refreshContent() }
     }
 
@@ -448,7 +448,6 @@ class QuickContentPanels(
         toolPanelView = null
         edit.initializedValue?.reset()
         emoji.initializedValue?.reset()
-        symbols.initializedValue?.reset()
         return true
     }
 
@@ -486,13 +485,16 @@ class QuickContentPanels(
      * Pushes freshly loaded content to the panel on screen only. A hidden panel was released on trim
      * and must not be filled back by a load that finishes after it closed.
      */
-    private fun applyContent(loaded: QuickContentPanelContent) {
+    private fun applyContent(
+        loaded: QuickContentPanelContent,
+        fromCache: Boolean = false,
+    ) {
         val panel = visiblePanel ?: return
         val symbolView = symbols.initializedValue
         val phraseView = phrases.initializedValue
         when {
             symbolView != null && panel === symbolView ->
-                symbolView.update(loaded.catalog, loaded.recentSymbols, loaded.builtinCatalog)
+                symbolView.update(loaded.catalog, loaded.recentSymbols, loaded.builtinCatalog, fromCache = fromCache)
             phraseView != null && panel === phraseView ->
                 phraseView.update(
                     loaded.phrases.map { it.text },

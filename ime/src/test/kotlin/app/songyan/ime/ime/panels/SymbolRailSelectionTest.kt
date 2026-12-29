@@ -57,13 +57,34 @@ class SymbolRailSelectionTest {
     }
 
     @Test
-    fun reopeningAfterInsertingASymbolLandsOnRecent() {
+    fun chosenCategorySurvivesReopenEvenWhenRecentsExist() {
         assertEquals(
-            0,
+            2,
             SymbolRailSelection.reopenIndex(
                 categories = listOf(null, math, arrows),
                 recentsSelected = false,
                 selectedCategoryId = "arrow",
+                opening = true,
+                hasRecents = true,
+            ),
+        )
+        assertEquals(
+            2,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = false,
+                selectedCategoryId = "arrow",
+                opening = true,
+                hasRecents = false,
+            ),
+        )
+        // Only a remembered Recent tab with items lands on Recent.
+        assertEquals(
+            0,
+            SymbolRailSelection.reopenIndex(
+                categories = listOf(null, math, arrows),
+                recentsSelected = true,
+                selectedCategoryId = null,
                 opening = true,
                 hasRecents = true,
             ),

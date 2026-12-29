@@ -53,7 +53,7 @@ class SymbolPanelView(
     private var selectedCategoryId: String? = null
     private var recentsSelected = true
 
-    /** The panel was just opened: the first catalog push picks Recent or the first populated category. */
+    /** The panel was just opened: skip the Recent tab only if it is the remembered tab and empty. */
     private var opening = true
 
     // Panel chrome (title, rail, empty states) is app UI, so it follows the app language; only
@@ -73,6 +73,7 @@ class SymbolPanelView(
         catalog: SymbolCatalog,
         recents: List<String>,
         builtinCatalog: Boolean = false,
+        fromCache: Boolean = false,
     ) {
         val browsing = captureBrowsingState()
         this.catalog = catalog
@@ -106,16 +107,17 @@ class SymbolPanelView(
                 opening = wasOpening,
                 hasRecents = recents.isNotEmpty(),
             )
-        opening = false
+        val skippedEmptyRecents = wasOpening && recents.isEmpty() && recentsSelected && wanted != 0
+        if (!fromCache || skippedEmptyRecents) opening = false
         updateRail(
             labels,
             PanelBrowsingState(
                 rail = wanted,
-                railScrollDp = if (wasOpening) 0.0 else browsing.railScrollDp,
-                contentScrollDp = if (wasOpening) 0.0 else browsing.contentScrollDp,
+                railScrollDp = if (skippedEmptyRecents) 0.0 else browsing.railScrollDp,
+                contentScrollDp = if (skippedEmptyRecents) 0.0 else browsing.contentScrollDp,
             ),
         )
-        loadCells(wanted, keepScroll = !wasOpening)
+        loadCells(wanted, keepScroll = !skippedEmptyRecents)
     }
 
     /**
@@ -132,8 +134,8 @@ class SymbolPanelView(
         invalidate()
     }
 
-    /** Marks the next [update] as a fresh opening so it picks Recent or the first populated category. */
-    fun reset() {
+    /** Marks the next [update] as a panel opening so an empty Recent tab is skipped while a chosen category is kept. */
+    fun prepareOpen() {
         opening = true
     }
 
@@ -266,15 +268,17 @@ internal object SymbolRailSelection {
         opening: Boolean = false,
         hasRecents: Boolean = true,
     ): Int {
-        if (opening) {
-            return if (!hasRecents) {
-                categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
-            } else {
-                0
+        if (recentsSelected) {
+            if (opening && !hasRecents) {
+                return categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
             }
+            return 0
         }
-        if (recentsSelected) return 0
         val index = categories.indexOfFirst { it?.id == selectedCategoryId }
-        return if (index >= 0) index else 0
+        if (index >= 0) return index
+        if (opening && !hasRecents) {
+            return categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
+        }
+        return 0
     }
 }

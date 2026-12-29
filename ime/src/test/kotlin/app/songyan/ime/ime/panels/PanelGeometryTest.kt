@@ -336,4 +336,90 @@ class PanelGeometryTest {
         val expectedTop = contentTop + (contentBottom - contentTop - lineHeight) / 2f
         assertEquals(expectedTop, layout.lineTopsPx.single(), 0.001f)
     }
+
+    @Test
+    fun emptyStateKeepsAllLinesWhenHeightMatchesLineCountDespiteFloatRounding() {
+        // 3 * 20.1f = 60.3f; with buttonHeight = 44f and contentHeight = 114f, maxTextAndGapHeight = 70f.
+        // Subtracting the shrunk gap (70f - 60.3f = 9.7f) back from 70f can yield 60.299995f,
+        // whose division by 20.1f is 2.9999998f. Counting lines directly keeps all 3 lines.
+        val lineHeight = 20.1f
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 0f,
+                contentTopPx = 0f,
+                contentRightPx = 300f,
+                contentBottomPx = 114f,
+                lines = listOf("Line one", "Line two", "Line three"),
+                lineHeightPx = lineHeight,
+                hasAction = true,
+                actionWantedWidthPx = 140f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+            )
+        assertEquals(listOf("Line one", "Line two", "Line three"), layout.lines)
+    }
+
+    @Test
+    fun emptyStateTruncationDoesNotInsertSpacesIntoChineseOrJapaneseText() {
+        val captured = mutableListOf<String>()
+        PanelGeometry.emptyStateLayout(
+            contentLeftPx = 0f,
+            contentTopPx = 0f,
+            contentRightPx = 300f,
+            contentBottomPx = 90f,
+            lines = listOf("剪贴板历史已关闭，", "请在设置中", "开启。"),
+            lineHeightPx = 22f,
+            hasAction = true,
+            actionWantedWidthPx = 140f,
+            actionHeightPx = 44f,
+            actionHorizontalInsetPx = 16f,
+            actionGapPx = 16f,
+            ellipsizeLine = { line ->
+                captured += line
+                line
+            },
+        )
+        assertEquals(listOf("请在设置中开启。"), captured)
+
+        captured.clear()
+        PanelGeometry.emptyStateLayout(
+            contentLeftPx = 0f,
+            contentTopPx = 0f,
+            contentRightPx = 300f,
+            contentBottomPx = 90f,
+            lines = listOf("クリップボード履歴は", "現在オフに", "なっています。"),
+            lineHeightPx = 22f,
+            hasAction = true,
+            actionWantedWidthPx = 140f,
+            actionHeightPx = 44f,
+            actionHorizontalInsetPx = 16f,
+            actionGapPx = 16f,
+            ellipsizeLine = { line ->
+                captured += line
+                line
+            },
+        )
+        assertEquals(listOf("現在オフになっています。"), captured)
+
+        captured.clear()
+        PanelGeometry.emptyStateLayout(
+            contentLeftPx = 0f,
+            contentTopPx = 0f,
+            contentRightPx = 300f,
+            contentBottomPx = 90f,
+            lines = listOf("Clipboard history", "is turned off", "right now."),
+            lineHeightPx = 22f,
+            hasAction = true,
+            actionWantedWidthPx = 140f,
+            actionHeightPx = 44f,
+            actionHorizontalInsetPx = 16f,
+            actionGapPx = 16f,
+            ellipsizeLine = { line ->
+                captured += line
+                line
+            },
+        )
+        assertEquals(listOf("is turned off right now."), captured)
+    }
 }

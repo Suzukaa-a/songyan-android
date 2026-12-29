@@ -265,20 +265,20 @@ object PanelGeometry {
         if (visibleLines.isNotEmpty()) {
             val neededWithPreferredGap = visibleLines.size * safeLineHeight + effectiveGap
             if (neededWithPreferredGap > maxTextAndGapHeight) {
-                if (showButton) {
-                    val roomAfterLines = maxTextAndGapHeight - visibleLines.size * safeLineHeight
-                    effectiveGap = roomAfterLines.coerceIn(0f, effectiveGap)
+                var maxLines = visibleLines.size
+                while (maxLines > 0 && maxLines * safeLineHeight > maxTextAndGapHeight) {
+                    maxLines--
                 }
-                val availableForText = (maxTextAndGapHeight - effectiveGap).coerceAtLeast(0f)
-                val maxLines = (availableForText / safeLineHeight).toInt()
                 if (maxLines <= 0) {
                     visibleLines = emptyList()
                     effectiveGap = 0f
-                } else if (maxLines < visibleLines.size) {
-                    val kept = visibleLines.take(maxLines - 1)
-                    val tail = ellipsizeLine(visibleLines.drop(maxLines - 1).joinToString(" "))
-                    visibleLines = kept + tail
-                    // Recompute gap with the reduced line count, capped at preferred actionGapPx.
+                } else {
+                    if (maxLines < visibleLines.size) {
+                        val kept = visibleLines.take(maxLines - 1)
+                        val tail = ellipsizeLine(joinTruncatedLines(visibleLines.drop(maxLines - 1)))
+                        visibleLines = kept + tail
+                    }
+                    // Recompute gap with the fitted line count, capped at preferred actionGapPx.
                     effectiveGap =
                         if (showButton) {
                             (maxTextAndGapHeight - visibleLines.size * safeLineHeight)
@@ -320,6 +320,31 @@ object PanelGeometry {
             actionBox = actionBox,
         )
     }
+
+    private fun joinTruncatedLines(lines: List<String>): String =
+        buildString {
+            for (line in lines) {
+                if (line.isEmpty()) continue
+                if (isNotEmpty()) {
+                    val prev = Character.codePointBefore(this, length)
+                    val next = line.codePointAt(0)
+                    if (!isCjkOrFullwidth(prev) && !isCjkOrFullwidth(next)) {
+                        append(' ')
+                    }
+                }
+                append(line)
+            }
+        }
+
+    private fun isCjkOrFullwidth(codePoint: Int): Boolean =
+        codePoint in 0x3000..0x30FF ||
+            codePoint in 0x3100..0x312F ||
+            codePoint in 0x31F0..0x31FF ||
+            codePoint in 0x3400..0x4DBF ||
+            codePoint in 0x4E00..0x9FFF ||
+            codePoint in 0xF900..0xFAFF ||
+            codePoint in 0xFF00..0xFFEF ||
+            codePoint in 0x20000..0x2FA1F
 }
 
 /** Pixel bounds of the optional empty-state action button. */

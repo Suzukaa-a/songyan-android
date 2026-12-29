@@ -40,6 +40,7 @@ class SettingsMotionTest {
         assertEquals(SettingsRoutes.ABOUT, SettingsRoutes.topLevelOf(SettingsRoutes.LICENSES))
         assertEquals(SettingsRoutes.ABOUT, SettingsRoutes.topLevelOf(SettingsRoutes.LICENSE_DETAIL))
         assertEquals(SettingsRoutes.APPEARANCE, SettingsRoutes.topLevelOf(SettingsRoutes.APPEARANCE))
+        assertEquals(SettingsRoutes.SONGYAN_PINYIN, SettingsRoutes.topLevelOf(SettingsRoutes.SONGYAN_PINYIN))
         assertEquals(null, SettingsRoutes.topLevelOf(null))
     }
 }

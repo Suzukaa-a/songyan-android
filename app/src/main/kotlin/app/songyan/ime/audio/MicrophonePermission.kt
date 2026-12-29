@@ -64,28 +64,20 @@ object MicrophonePermission {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**
-     * Upper bound for a permission request that Android rejected immediately without displaying
-     * a system dialog (permanently denied). Backing out of a shown dialog takes longer than this.
-     */
-    internal const val NO_DIALOG_THRESHOLD_MS = 500L
-
-    /**
      * Classifies a permission callback result. [Outcome.BLOCKED] requires an explicit denial
-     * (`granted == false`), rationale false both before and after, and an immediate return
-     * indicating no dialog appeared — so backing out of the first dialog or receiving an empty
-     * result stays [Outcome.DENIED].
+     * (`granted == false`), rationale false both before and after, and that the activity never
+     * lost window focus to a system dialog — so backing out of the first dialog or receiving an
+     * empty result stays [Outcome.DENIED].
      */
     internal fun classifyOutcome(
         granted: Boolean?,
         rationaleBefore: Boolean,
         rationaleAfter: Boolean,
-        elapsedMs: Long,
-        noDialogThresholdMs: Long = NO_DIALOG_THRESHOLD_MS,
+        lostWindowFocus: Boolean,
     ): Outcome =
         when {
             granted == true -> Outcome.GRANTED
-            granted == false && !rationaleBefore && !rationaleAfter && elapsedMs in 0 until noDialogThresholdMs ->
-                Outcome.BLOCKED
+            granted == false && !rationaleBefore && !rationaleAfter && !lostWindowFocus -> Outcome.BLOCKED
             else -> Outcome.DENIED
         }
 

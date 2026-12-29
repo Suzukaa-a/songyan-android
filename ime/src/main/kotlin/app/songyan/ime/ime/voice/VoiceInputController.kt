@@ -365,9 +365,13 @@ class VoiceInputController(
         onChanged()
     }
 
-    /** The keyboard window returned: deliver any permission answer that arrived while hidden. */
+    /** The keyboard window returned: end any unanswered permission request, or deliver a queued answer. */
     fun onWindowShown() {
         windowHidden = false
+        if (permissionRequest?.isActive == true) {
+            permissionRequest?.cancel()
+            permissionRequest = null
+        }
         val result = pendingPermissionResult ?: return
         pendingPermissionResult = null
         // Do not surprise-start a script recording after the keyboard was dismissed and reopened.

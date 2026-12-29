@@ -47,7 +47,7 @@ class MicrophonePermissionTest {
                 granted = true,
                 rationaleBefore = false,
                 rationaleAfter = false,
-                elapsedMs = 10,
+                lostWindowFocus = false,
             ),
         )
         // Interrupted or empty permission result (e.g., configuration change) must never be BLOCKED.
@@ -57,7 +57,7 @@ class MicrophonePermissionTest {
                 granted = null,
                 rationaleBefore = false,
                 rationaleAfter = false,
-                elapsedMs = 10,
+                lostWindowFocus = false,
             ),
         )
         // First refusal sets rationale = true.
@@ -67,7 +67,7 @@ class MicrophonePermissionTest {
                 granted = false,
                 rationaleBefore = false,
                 rationaleAfter = true,
-                elapsedMs = 900,
+                lostWindowFocus = true,
             ),
         )
         // Second refusal had rationaleBefore = true, so a dialog was shown.
@@ -77,37 +77,27 @@ class MicrophonePermissionTest {
                 granted = false,
                 rationaleBefore = true,
                 rationaleAfter = false,
-                elapsedMs = 50,
+                lostWindowFocus = true,
             ),
         )
-        // Backing out of the first dialog keeps rationale false before and after, but takes dialog time.
+        // Backing out of the first dialog keeps rationale false before and after, but the dialog took focus.
         assertEquals(
             MicrophonePermission.Outcome.DENIED,
             MicrophonePermission.classifyOutcome(
                 granted = false,
                 rationaleBefore = false,
                 rationaleAfter = false,
-                elapsedMs = MicrophonePermission.NO_DIALOG_THRESHOLD_MS,
+                lostWindowFocus = true,
             ),
         )
-        // Permanently refused returns immediately without showing a dialog.
+        // Permanently refused returns without showing a dialog, so the activity never lost window focus.
         assertEquals(
             MicrophonePermission.Outcome.BLOCKED,
             MicrophonePermission.classifyOutcome(
                 granted = false,
                 rationaleBefore = false,
                 rationaleAfter = false,
-                elapsedMs = 50,
-            ),
-        )
-        // Missing timestamp fails safe to DENIED.
-        assertEquals(
-            MicrophonePermission.Outcome.DENIED,
-            MicrophonePermission.classifyOutcome(
-                granted = false,
-                rationaleBefore = false,
-                rationaleAfter = false,
-                elapsedMs = -1,
+                lostWindowFocus = false,
             ),
         )
     }

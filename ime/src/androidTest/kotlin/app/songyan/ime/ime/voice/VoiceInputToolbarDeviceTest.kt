@@ -556,6 +556,49 @@ class VoiceInputToolbarDeviceTest {
     }
 
     @Test
+    fun unansweredPermissionRequestEndsWhenKeyboardReturnsSoNextHoldWorks() {
+        val target = field("你好")
+        val firstRequested = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstCancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val neverAnswers = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var calls = 0
+        val host =
+            FakeHost(
+                permission = false,
+                permissionResult = VoicePermissionResult.GRANTED,
+                onPermissionRequested = {
+                    calls += 1
+                    if (calls == 1) {
+                        firstRequested.complete(Unit)
+                        try {
+                            neverAnswers.await()
+                        } finally {
+                            firstCancelled.complete(Unit)
+                        }
+                    }
+                },
+            )
+        val keyboard = offlineToolbar(host, target)
+        val firstPress = Press(keyboard.toolbar)
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(3_000) { firstRequested.await() } }
+        // Simulate pressing Home while the noHistory permission dialog is open: it ends with no answer.
+        instrumentation.runOnMainSync { keyboard.onWindowHidden() }
+        firstPress.release()
+        // Keyboard appears again in another app before any timeout fires.
+        instrumentation.runOnMainSync { keyboard.onWindowShown() }
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(3_000) { firstCancelled.await() } }
+        assertTrue("returning without an answer must not show a stale permission error", messages.isEmpty())
+
+        val secondPress = Press(keyboard.toolbar)
+        awaitMessage(context.getString(R.string.ime_voice_tap_hint))
+        secondPress.release()
+        assertEquals(2, host.waits)
+        assertEquals(0, host.starts)
+        assertEquals(context.getString(R.string.ime_voice_tap_hint), keyboard.toolbar.voiceStatus)
+        instrumentation.runOnMainSync { keyboard.retire() }
+    }
+
+    @Test
     fun dictationKeysAndLongPressAskForPermissionInPlaceWithoutStartingRecording() {
         val grantedMic = FakeHost(permission = false, permissionResult = VoicePermissionResult.GRANTED)
         withVoiceKeys(mic = grantedMic) { host, mic ->

@@ -121,6 +121,21 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun luaFunctionsAreIndexedUnderInputOptionsAndFoundBySearch() {
+        val entry = SettingsSearch.entries.single { it.route == SettingsRoutes.FEATURES }
+        assertEquals(R.string.features_title, entry.title)
+        assertEquals(R.string.row_options_title, entry.section)
+
+        val resolved =
+            listOf(
+                SearchResult(SettingsRoutes.FEATURES, "Lua functions", "Input options"),
+                SearchResult(SettingsRoutes.OPTIONS, "Input options", "Keyboard"),
+            )
+        val hits = SettingsSearch.filter(resolved, "Lua functions")
+        assertEquals(listOf(SettingsRoutes.FEATURES), hits.map { it.route })
+    }
+
+    @Test
     fun rimeConfigurationSearchOpensTheDedicatedRimeConfigPage() {
         val entry = SettingsSearch.entries.single { it.title == R.string.rime_config_section }
         assertEquals(SettingsRoutes.RIME_CONFIG, entry.route)

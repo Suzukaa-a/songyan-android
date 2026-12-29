@@ -14,6 +14,7 @@ import app.songyan.ime.rime.RimeEngine
 import app.songyan.ime.rime.RimeKey
 import app.songyan.ime.settings.state.EngineFeaturesHolder
 import app.songyan.ime.settings.state.FeatureChangeResult
+import app.songyan.ime.settings.state.GrammarSelection
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
@@ -230,13 +231,14 @@ class KagiroiInstallDeviceTest {
             // One real option change, through the settings gateway the user's screen uses: it stores the
             // choice and sends the production REDEPLOY_ACTIVE request, which republishes the package.
             val published = publisher.usablePublication() ?: installed
-            val wasOn = featureStore.read().typoCorrection
+            val wasOff = featureStore.read().grammar[schemaId]?.let { it.model == null } == true
+            val nextSelection = if (wasOff) GrammarSelection.SchemeDefault else GrammarSelection.Off
             assertTrue(
                 "the engine features gateway is unavailable in this build",
                 EngineFeaturesHolder.current.available,
             )
             val changeStart = SystemClock.elapsedRealtime()
-            val change = EngineFeaturesHolder.current.setTypoCorrection(!wasOn)
+            val change = EngineFeaturesHolder.current.setGrammar(schemaId, nextSelection)
             val changeMs = SystemClock.elapsedRealtime() - changeStart
             if (change !is FeatureChangeResult.Success) {
                 val reason = (change as? FeatureChangeResult.Failure)?.message ?: "no reason reported"
@@ -247,8 +249,8 @@ class KagiroiInstallDeviceTest {
             }
             assertEquals(
                 "the option change was not stored",
-                !wasOn,
-                featureStore.read().typoCorrection,
+                !wasOff,
+                featureStore.read().grammar[schemaId]?.let { it.model == null } == true,
             )
             val republished =
                 requireNotNull(publisher.usablePublication()) { "no usable generation after the option change" }
@@ -314,9 +316,9 @@ class KagiroiInstallDeviceTest {
                     .put("optionChangeMs", changeMs)
                     .put("candidates", JSONArray(typed.candidates))
                     .put("committed", typed.committed)
-                    .put("optionName", "typoCorrection")
-                    .put("optionFrom", wasOn)
-                    .put("optionTo", !wasOn)
+                    .put("optionName", "grammar")
+                    .put("optionFrom", if (wasOff) "off" else "schemeDefault")
+                    .put("optionTo", if (wasOff) "schemeDefault" else "off")
                     .put("generationsPublished", records.size)
                     .put("generationsOfSource", ours.size)
                     .put("generationsOnDisk", generationDirs)

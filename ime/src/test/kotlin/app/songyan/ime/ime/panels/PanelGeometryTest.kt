@@ -241,4 +241,141 @@ class PanelGeometryTest {
         assertFalse(PanelGeometry.sectionTitleVisible(firstCellTopDp = 200.0, contentBottomDp = 200.0))
         assertFalse(PanelGeometry.sectionTitleVisible(firstCellTopDp = 260.0, contentBottomDp = 200.0))
     }
+
+    @Test
+    fun emptyStateCentersTextAndActionAboveBottomBarWithConsistentGap() {
+        // Portrait panel: contentTop = 44dp, contentBottom = 224dp (48dp bottom bar excluded).
+        val contentTop = 44f
+        val contentBottom = 224f
+        val lineHeight = 20f
+        val gap = 16f
+        val buttonHeight = 44f
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 80f,
+                contentTopPx = contentTop,
+                contentRightPx = 360f,
+                contentBottomPx = contentBottom,
+                lines = listOf("The symbol library", "is empty."),
+                lineHeightPx = lineHeight,
+                hasAction = true,
+                actionWantedWidthPx = 180f,
+                actionHeightPx = buttonHeight,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = gap,
+            )
+        assertEquals(2, layout.lines.size)
+        val button = layout.actionBox!!
+        val textTop = layout.lineTopsPx.first()
+        val textBottom = layout.lineTopsPx.last() + lineHeight
+        // Button sits directly below the last wrapped line by the configured gap.
+        assertEquals(textBottom + gap, button.topPx, 0.001f)
+        assertEquals(buttonHeight, button.heightPx, 0.001f)
+        // Entire block is centered vertically in [contentTop, contentBottom].
+        val topSpace = textTop - contentTop
+        val bottomSpace = contentBottom - button.bottomPx
+        assertEquals(topSpace, bottomSpace, 0.001f)
+        // Strictly within safe horizontal and vertical bounds.
+        assertTrue(textTop >= contentTop)
+        assertTrue(button.bottomPx <= contentBottom)
+        assertEquals(220f, (button.leftPx + button.rightPx) / 2f, 0.001f)
+    }
+
+    @Test
+    fun emptyStateClampsStrictlyInsideShortLandscapeHeightAtMaxFontScale() {
+        // Short landscape content area (90px) with 3 wrapped lines at max 1.3x font scale + 44px button.
+        val contentTop = 40f
+        val contentBottom = 130f
+        val lineHeight = 25f
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 72f,
+                contentTopPx = contentTop,
+                contentRightPx = 320f,
+                contentBottomPx = contentBottom,
+                lines = listOf("Clipboard history", "is turned off", "right now."),
+                lineHeightPx = lineHeight,
+                hasAction = true,
+                actionWantedWidthPx = 220f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+                ellipsizeLine = { "$it…" },
+            )
+        val button = layout.actionBox!!
+        assertTrue("button stays below top", button.topPx >= contentTop)
+        assertTrue("button stays above bottom bar", button.bottomPx <= contentBottom)
+        assertTrue("at least one line remains visible", layout.lines.isNotEmpty())
+        val textTop = layout.lineTopsPx.first()
+        val textBottom = layout.lineTopsPx.last() + lineHeight
+        assertTrue("text stays below top", textTop >= contentTop)
+        assertTrue("text never overlaps action button", textBottom <= button.topPx)
+    }
+
+    @Test
+    fun emptyStateWithoutActionCentersMessageInsideSafeRegion() {
+        val contentTop = 44f
+        val contentBottom = 196f
+        val lineHeight = 24f
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 72f,
+                contentTopPx = contentTop,
+                contentRightPx = 360f,
+                contentBottomPx = contentBottom,
+                lines = listOf("No recent symbols yet."),
+                lineHeightPx = lineHeight,
+                hasAction = false,
+                actionWantedWidthPx = 0f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+            )
+        assertEquals(null, layout.actionBox)
+        assertEquals(1, layout.lines.size)
+        val expectedTop = contentTop + (contentBottom - contentTop - lineHeight) / 2f
+        assertEquals(expectedTop, layout.lineTopsPx.single(), 0.001f)
+    }
+
+    @Test
+    fun emptyStateKeepsAllLinesWhenHeightMatchesLineCountDespiteFloatRounding() {
+        // 3 * 20.1f = 60.3f; with buttonHeight = 44f and contentHeight = 114f, maxTextAndGapHeight = 70f.
+        // Subtracting the shrunk gap (70f - 60.3f = 9.7f) back from 70f can yield 60.299995f,
+        // whose division by 20.1f is 2.9999998f. Counting lines directly keeps all 3 lines.
+        val lineHeight = 20.1f
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 0f,
+                contentTopPx = 0f,
+                contentRightPx = 300f,
+                contentBottomPx = 114f,
+                lines = listOf("Line one", "Line two", "Line three"),
+                lineHeightPx = lineHeight,
+                hasAction = true,
+                actionWantedWidthPx = 140f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+            )
+        assertEquals(listOf("Line one", "Line two", "Line three"), layout.lines)
+    }
+
+    @Test
+    fun emptyStateTruncationEndsTheLastVisibleLineWithAnEllipsis() {
+        val layout =
+            PanelGeometry.emptyStateLayout(
+                contentLeftPx = 0f,
+                contentTopPx = 0f,
+                contentRightPx = 300f,
+                contentBottomPx = 90f,
+                lines = listOf("剪贴板历史已关闭，", "请在设置中", "开启。"),
+                lineHeightPx = 22f,
+                hasAction = true,
+                actionWantedWidthPx = 140f,
+                actionHeightPx = 44f,
+                actionHorizontalInsetPx = 16f,
+                actionGapPx = 16f,
+            )
+        assertEquals(listOf("剪贴板历史已关闭，", "请在设置中…"), layout.lines)
+    }
 }

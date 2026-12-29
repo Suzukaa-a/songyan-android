@@ -53,6 +53,12 @@ class SymbolPanelView(
     private var selectedCategoryId: String? = null
     private var recentsSelected = true
 
+    /** The panel was just opened: skip the Recent tab only if it is the remembered tab and empty. */
+    private var opening = true
+
+    /** The panel left an empty Recent tab by itself, so Recent is still the tab to reopen. */
+    private var skippedRecents = false
+
     // Panel chrome (title, rail, empty states) is app UI, so it follows the app language; only
     // the key faces of the bottom bar follow the input language.
     override val titleText: String get() = context.getString(R.string.ime_panel_symbols_title)
@@ -70,6 +76,7 @@ class SymbolPanelView(
         catalog: SymbolCatalog,
         recents: List<String>,
         builtinCatalog: Boolean = false,
+        fromCache: Boolean = false,
     ) {
         val browsing = captureBrowsingState()
         this.catalog = catalog
@@ -94,16 +101,27 @@ class SymbolPanelView(
             categories += category
         }
         railCategories = categories
-        val wanted = SymbolRailSelection.reopenIndex(railCategories, recentsSelected, selectedCategoryId)
+        val wasOpening = opening
+        val wanted =
+            SymbolRailSelection.reopenIndex(
+                categories = railCategories,
+                recentsSelected = recentsSelected,
+                selectedCategoryId = selectedCategoryId,
+                opening = wasOpening,
+                hasRecents = recents.isNotEmpty(),
+            )
+        val skippedEmptyRecents = wasOpening && recents.isEmpty() && recentsSelected && wanted != 0
+        if (!fromCache || skippedEmptyRecents) opening = false
         updateRail(
             labels,
             PanelBrowsingState(
                 rail = wanted,
-                railScrollDp = browsing.railScrollDp,
-                contentScrollDp = browsing.contentScrollDp,
+                railScrollDp = if (skippedEmptyRecents) 0.0 else browsing.railScrollDp,
+                contentScrollDp = if (skippedEmptyRecents) 0.0 else browsing.contentScrollDp,
             ),
         )
-        loadCells(wanted, keepScroll = true)
+        loadCells(wanted, keepScroll = !skippedEmptyRecents)
+        if (skippedEmptyRecents) skippedRecents = true
     }
 
     /**
@@ -120,6 +138,13 @@ class SymbolPanelView(
         invalidate()
     }
 
+    /** Marks the next [update] as a panel opening so an empty Recent tab is skipped while a chosen category is kept. */
+    fun prepareOpen() {
+        opening = true
+        if (skippedRecents) recentsSelected = true
+        skippedRecents = false
+    }
+
     /**
      * A hidden panel holds no catalog: an [update] fills the rails and cells again and reopens the
      * category remembered by [selectedCategoryId] (or the recent slot, which has no id).
@@ -131,6 +156,7 @@ class SymbolPanelView(
         railCategories = emptyList()
         cells = emptyList()
         updateRail(emptyList())
+        opening = true
         invalidate()
     }
 
@@ -154,6 +180,8 @@ class SymbolPanelView(
     }
 
     override fun onRailSelected(index: Int) {
+        opening = false
+        skippedRecents = false
         reloadCells(index)
     }
 
@@ -244,9 +272,20 @@ internal object SymbolRailSelection {
         categories: List<SymbolCategory?>,
         recentsSelected: Boolean,
         selectedCategoryId: String?,
+        opening: Boolean = false,
+        hasRecents: Boolean = true,
     ): Int {
-        if (recentsSelected) return 0
+        if (recentsSelected) {
+            if (opening && !hasRecents) {
+                return categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
+            }
+            return 0
+        }
         val index = categories.indexOfFirst { it?.id == selectedCategoryId }
-        return if (index >= 0) index else 0
+        if (index >= 0) return index
+        if (opening && !hasRecents) {
+            return categories.indexOfFirst { it != null }.takeIf { it >= 0 } ?: 0
+        }
+        return 0
     }
 }

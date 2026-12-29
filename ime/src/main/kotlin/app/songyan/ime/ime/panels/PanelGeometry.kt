@@ -211,4 +211,131 @@ object PanelGeometry {
         x: Double,
         y: Double,
     ): Int = boxes.indexOfFirst { it.contains(x, y) }
+
+    /**
+     * Unified empty-state layout in pixels inside `[contentLeftPx, contentRightPx]` x
+     * `[contentTopPx, contentBottomPx]`.
+     *
+     * Computing the visible text lines and the optional action button rectangle together keeps
+     * canvas drawing, touch hit-testing, pressed-state overlays, and TalkBack bounds identical
+     * while guaranteeing neither element overflows into the title bar or bottom bar.
+     */
+    fun emptyStateLayout(
+        contentLeftPx: Float,
+        contentTopPx: Float,
+        contentRightPx: Float,
+        contentBottomPx: Float,
+        lines: List<String>,
+        lineHeightPx: Float,
+        hasAction: Boolean,
+        actionWantedWidthPx: Float,
+        actionHeightPx: Float,
+        actionHorizontalInsetPx: Float,
+        actionGapPx: Float,
+        ellipsizeLine: (String) -> String = { it },
+    ): EmptyStateLayout {
+        val contentWidth = contentRightPx - contentLeftPx
+        val contentHeight = contentBottomPx - contentTopPx
+        if (contentWidth <= 0f || contentHeight <= 0f) {
+            return EmptyStateLayout(emptyList(), emptyList(), null)
+        }
+        val centreX = (contentLeftPx + contentRightPx) / 2f
+        val safeLineHeight = lineHeightPx.coerceAtLeast(1f)
+        val clampedButtonWidth =
+            if (hasAction) {
+                minOf(actionWantedWidthPx, (contentWidth - actionHorizontalInsetPx * 2f).coerceAtLeast(0f))
+                    .coerceAtLeast(0f)
+            } else {
+                0f
+            }
+        val clampedButtonHeight =
+            if (hasAction && clampedButtonWidth > 0f) {
+                minOf(actionHeightPx, contentHeight).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+        val showButton = hasAction && clampedButtonWidth > 0f && clampedButtonHeight > 0f
+        val maxTextAndGapHeight =
+            if (showButton) (contentHeight - clampedButtonHeight).coerceAtLeast(0f) else contentHeight
+
+        // Choose how many wrapped lines fit cleanly above the action button (shrinking the gap only
+        // when the safe content area is too short for the preferred gap).
+        var visibleLines = lines
+        var effectiveGap = if (showButton && visibleLines.isNotEmpty()) actionGapPx.coerceAtLeast(0f) else 0f
+        if (visibleLines.isNotEmpty()) {
+            val neededWithPreferredGap = visibleLines.size * safeLineHeight + effectiveGap
+            if (neededWithPreferredGap > maxTextAndGapHeight) {
+                var maxLines = visibleLines.size
+                while (maxLines > 0 && maxLines * safeLineHeight > maxTextAndGapHeight) {
+                    maxLines--
+                }
+                if (maxLines <= 0) {
+                    visibleLines = emptyList()
+                    effectiveGap = 0f
+                } else {
+                    if (maxLines < visibleLines.size) {
+                        val kept = visibleLines.take(maxLines - 1)
+                        val tail = ellipsizeLine(visibleLines[maxLines - 1] + "…")
+                        visibleLines = kept + tail
+                    }
+                    // Recompute gap with the fitted line count, capped at preferred actionGapPx.
+                    effectiveGap =
+                        if (showButton) {
+                            (maxTextAndGapHeight - visibleLines.size * safeLineHeight)
+                                .coerceIn(0f, actionGapPx.coerceAtLeast(0f))
+                        } else {
+                            0f
+                        }
+                }
+            }
+        }
+
+        val textBlockHeight = visibleLines.size * safeLineHeight
+        val totalHeight = textBlockHeight + effectiveGap + clampedButtonHeight
+        val blockTop =
+            (contentTopPx + (contentHeight - totalHeight) / 2f)
+                .coerceIn(contentTopPx, (contentBottomPx - totalHeight).coerceAtLeast(contentTopPx))
+
+        val lineTops = List(visibleLines.size) { index -> blockTop + index * safeLineHeight }
+        val actionBox =
+            if (showButton) {
+                val buttonTop =
+                    (blockTop + textBlockHeight + effectiveGap)
+                        .coerceIn(contentTopPx, (contentBottomPx - clampedButtonHeight).coerceAtLeast(contentTopPx))
+                val buttonBottom = (buttonTop + clampedButtonHeight).coerceAtMost(contentBottomPx)
+                val buttonLeft = (centreX - clampedButtonWidth / 2f).coerceAtLeast(contentLeftPx)
+                val buttonRight = (centreX + clampedButtonWidth / 2f).coerceAtMost(contentRightPx)
+                EmptyActionBox(
+                    leftPx = buttonLeft,
+                    topPx = buttonTop,
+                    rightPx = buttonRight,
+                    bottomPx = buttonBottom,
+                )
+            } else {
+                null
+            }
+        return EmptyStateLayout(
+            lines = visibleLines,
+            lineTopsPx = lineTops,
+            actionBox = actionBox,
+        )
+    }
 }
+
+/** Pixel bounds of the optional empty-state action button. */
+data class EmptyActionBox(
+    val leftPx: Float,
+    val topPx: Float,
+    val rightPx: Float,
+    val bottomPx: Float,
+) {
+    val widthPx: Float get() = rightPx - leftPx
+    val heightPx: Float get() = bottomPx - topPx
+}
+
+/** Result of a unified empty-state layout pass in pixel coordinates. */
+data class EmptyStateLayout(
+    val lines: List<String>,
+    val lineTopsPx: List<Float>,
+    val actionBox: EmptyActionBox?,
+)

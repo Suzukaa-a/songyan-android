@@ -65,6 +65,8 @@
 - 9 键「符」键角上的 0 不能滑动输入。
 - 在编辑面板长按方向键或删除键，可能误触旁边的按键。
 - 部分中文输入方案的语言切换键没有显示「中/英」。
+- 符号、短语和剪贴板面板没有内容时，提示文字和按钮可能重叠。
+- 没有最近使用的符号时，符号面板会停在空的「最近」。
 
 ### New
 
@@ -129,6 +131,8 @@
 - The 0 in the corner of the 9-key 符 key could not be typed by swiping.
 - Holding an arrow or Delete in the editing panel could press a neighbouring key.
 - The language switch key did not show 中/英 for some Chinese input schemes.
+- The message and button in an empty symbol, phrase or clipboard panel could overlap.
+- The symbol panel opened on an empty Recent tab when there were no recent symbols.
 
 ## 0.2.0 (2026-11-20)
 

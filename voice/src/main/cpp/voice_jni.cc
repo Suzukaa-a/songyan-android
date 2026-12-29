@@ -18,6 +18,7 @@ struct Speech {
   sym_recording* recording = nullptr;
   syasr_postproc_t* editor = nullptr;
   bool spaced = false;
+  int ending = SYASR_ENDING_ON;
 
   ~Speech() {
     if (editor) syasr_postproc_close(editor);
@@ -39,10 +40,11 @@ struct Speech {
 };
 
 // Drafts and final text share one form, so nothing changes shape on release.
-jbyteArray display(JNIEnv* env, const char* text, size_t length, bool spaced) {
+jbyteArray display(JNIEnv* env, const char* text, size_t length, bool spaced, int ending) {
   // Punctuation can grow from one byte to three, and English can gain two spaces.
   std::vector<char> shown(length * 3 + 64);
-  const auto bytes = syasr_format_dictation(text, spaced, shown.data(), shown.size());
+  auto bytes = syasr_format_dictation(text, spaced, shown.data(), shown.size());
+  bytes = syasr_trim_ending(shown.data(), bytes, ending);
   // JNI modified UTF-8 cannot represent four-byte Unicode characters directly.
   auto out = env->NewByteArray(static_cast<jsize>(bytes));
   if (out && bytes) env->SetByteArrayRegion(out, 0, static_cast<jsize>(bytes), reinterpret_cast<jbyte*>(shown.data()));
@@ -83,7 +85,7 @@ struct Take {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
-    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean spaced, jboolean review) {
+    JNIEnv* env, jobject, jstring folder, jboolean polish, jboolean spaced, jint ending, jboolean review) {
   const char* path = env->GetStringUTFChars(folder, nullptr);
   if (!path) return 0;
   try {
@@ -93,6 +95,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_app_songyan_ime_voice_VoiceNative_open(
     auto speech = std::make_unique<Speech>();
     if (!speech->open(dir, polish)) return 0;
     speech->spaced = spaced;
+    speech->ending = ending;
     if (review) sym_recording_enable_review(speech->recording);
     return reinterpret_cast<jlong>(speech.release());
   } catch (...) {
@@ -111,7 +114,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_f
   const auto length = env->GetArrayLength(text);
   std::string utf8(length, '\0');
   env->GetByteArrayRegion(text, 0, length, reinterpret_cast<jbyte*>(utf8.data()));
-  return env->ExceptionCheck() ? nullptr : display(env, utf8.c_str(), utf8.size(), spaced);
+  return env->ExceptionCheck() ? nullptr : display(env, utf8.c_str(), utf8.size(), spaced, SYASR_ENDING_ON);
 } catch (...) {
   return nullptr;
 }
@@ -168,7 +171,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_p
   const int n = sym_recording_preview(speech.recording, text.data(), text.size() - 1);
   if (n <= 0) return nullptr;
   text[n] = 0;
-  return display(env, text.data(), n, speech.spaced);
+  return display(env, text.data(), n, speech.spaced, speech.ending);
 } catch (...) {
   return nullptr;
 }
@@ -192,7 +195,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_app_songyan_ime_voice_VoiceNative_f
         text.swap(edited);
       }
     }
-    return display(env, text.data(), n, speech.spaced);
+    return display(env, text.data(), n, speech.spaced, speech.ending);
   } catch (...) {
     return nullptr;
   }

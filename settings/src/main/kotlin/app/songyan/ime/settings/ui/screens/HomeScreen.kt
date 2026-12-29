@@ -133,9 +133,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val searchIndex = remember(context) { SettingsSearch.resolve(context) }
-    val songyanSearchTitle = stringResource(R.string.songyan_pinyin_title)
-    val songyanSearchSection = stringResource(R.string.section_keyboard)
-    val songyanSearchKeywords = stringResource(R.string.songyan_pinyin_entry_subtitle)
+    val songyanSearchIndex = remember(context) { SettingsSearch.resolveSongyanPinyin(context) }
     val glideSearchTitle = stringResource(R.string.options_glide_typing_title)
     val glideSearchSection = stringResource(R.string.row_options_title)
     val glideSearchKeywords =
@@ -151,36 +149,30 @@ fun HomeScreen(
         remember(
             query,
             searchIndex,
+            songyanSearchIndex,
             activeSongyanPinyinSource,
-            songyanSearchTitle,
-            songyanSearchSection,
-            songyanSearchKeywords,
             glideSearchTitle,
             glideSearchSection,
             glideSearchKeywords,
         ) {
             val effectiveIndex =
-                if (activeSongyanPinyinSource != null) {
-                    searchIndex +
-                        SearchResult(
-                            route = SettingsRoutes.songyanPinyin(activeSongyanPinyinSource.id),
-                            title = songyanSearchTitle,
-                            section = songyanSearchSection,
-                            keywords = songyanSearchKeywords,
-                        ) +
-                        SearchResult(
-                            route = SettingsRoutes.OPTIONS,
-                            title = glideSearchTitle,
-                            section = glideSearchSection,
-                            keywords = glideSearchKeywords,
-                            anchor = "glide_typing",
-                        )
-                } else {
-                    searchIndex
-                }
-            SettingsSearch.filter(effectiveIndex, query).filterNot {
-                activeIsSongyanPinyin && it.route == SettingsRoutes.MODELS
-            }
+                SettingsSearch.indexForActiveScheme(
+                    baseResults = searchIndex,
+                    songyanPinyinRoute =
+                        activeSongyanPinyinSource?.let { SettingsRoutes.songyanPinyin(it.id) },
+                    songyanPinyinResults = songyanSearchIndex,
+                    extraSongyanResults =
+                        listOf(
+                            SearchResult(
+                                route = SettingsRoutes.OPTIONS,
+                                title = glideSearchTitle,
+                                section = glideSearchSection,
+                                keywords = glideSearchKeywords,
+                                anchor = "glide_typing",
+                            ),
+                        ),
+                )
+            SettingsSearch.filter(effectiveIndex, query)
         }
     SettingsScaffold(
         title = stringResource(R.string.app_name_settings),
@@ -323,7 +315,7 @@ fun HomeScreen(
                             subtitle = stringResource(R.string.songyan_pinyin_entry_subtitle),
                             icon = Icons.Outlined.Tune,
                             onClick = { onOpen(route) },
-                            selected = selectedRoute == route,
+                            selected = selectedRoute == SettingsRoutes.SONGYAN_PINYIN,
                         )
                     }
                     SettingsRow(

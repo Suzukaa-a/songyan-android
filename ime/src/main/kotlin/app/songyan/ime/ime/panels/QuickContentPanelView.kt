@@ -9,7 +9,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -17,6 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.ime.AccessibleCanvasView
+import app.songyan.ime.ime.FeedbackKind
 import app.songyan.ime.ime.ImeText
 import app.songyan.ime.ime.KeyNames
 import app.songyan.ime.ime.KeyboardDesignTokens
@@ -58,6 +58,9 @@ abstract class QuickContentPanelView(
 
     /** The user asked to close the panel (title bar button, back navigation or TalkBack). */
     var onClose: () -> Unit = {}
+
+    /** Key haptic and sound feedback for panel taps, holds and key repeats. */
+    var onFeedback: (FeedbackKind) -> Unit = {}
 
     /** Rail choices; an empty list gives the content the full width. */
     protected var railLabels: List<String> = emptyList()
@@ -116,7 +119,7 @@ abstract class QuickContentPanelView(
             if (onCellLongPressed(cell)) {
                 longPressHandled = true
                 pressedItem = -1
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onFeedback(FeedbackKind.HOLD)
                 invalidate()
             }
         }
@@ -140,7 +143,7 @@ abstract class QuickContentPanelView(
                     if (item != bottom + bottomItemBase() || bottom !in keys.indices || !keys[bottom].repeatable) {
                         return
                     }
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onFeedback(FeedbackKind.REPEAT)
                     keys[bottom].action()
                     ui.postDelayed(this, BACKSPACE_REPEAT_INTERVAL_MS)
                     return
@@ -149,7 +152,7 @@ abstract class QuickContentPanelView(
                 val item = pressedItem
                 if (cell < 0 || item != cell + cellItemBase() || !cellEnabled(cell)) return
                 val token = repeatToken
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onFeedback(FeedbackKind.REPEAT)
                 onCellRepeated(cell) {
                     token == repeatToken && repeatingCell == cell && pressedItem == item
                 }
@@ -1248,7 +1251,7 @@ abstract class QuickContentPanelView(
 
     private fun activateTouchedItem(index: Int) {
         if (!itemEnabled(index)) return
-        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        onFeedback(FeedbackKind.PRESS)
         val bottomIndex = index - bottomItemBase()
         if (bottomIndex in bottomKeys().indices) {
             bottomKeys()[bottomIndex].action()

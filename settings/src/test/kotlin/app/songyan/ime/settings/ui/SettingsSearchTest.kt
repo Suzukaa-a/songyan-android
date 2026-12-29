@@ -62,6 +62,7 @@ class SettingsSearchTest {
                 SettingsRoutes.NINE_KEY_EDITOR,
                 SettingsRoutes.TRY_OUT,
                 SettingsRoutes.SCHEMES,
+                SettingsRoutes.RIME_CONFIG,
                 SettingsRoutes.DICTIONARIES,
                 SettingsRoutes.MODELS,
                 SettingsRoutes.ADD_SCHEME,
@@ -117,5 +118,68 @@ class SettingsSearchTest {
         val neural = SettingsSearch.entries.single { it.title == R.string.features_neural_title }
         assertEquals(SettingsRoutes.MODELS, grammar.route)
         assertEquals(SettingsRoutes.MODELS, neural.route)
+    }
+
+    @Test
+    fun rimeConfigurationSearchOpensTheDedicatedRimeConfigPage() {
+        val entry = SettingsSearch.entries.single { it.title == R.string.rime_config_section }
+        assertEquals(SettingsRoutes.RIME_CONFIG, entry.route)
+        assertEquals(SettingsRoutes.SCHEMES, SettingsRoutes.topLevelOf(entry.route))
+    }
+
+    @Test
+    fun songyanPinyinControlsAreIndexedUnderSongyanPinyinRoute() {
+        val titles = SettingsSearch.songyanPinyinEntries.map { it.title }.toSet()
+        assertTrue(SettingsSearch.songyanPinyinEntries.all { it.route == SettingsRoutes.SONGYAN_PINYIN })
+        assertTrue(R.string.songyan_pinyin_title in titles)
+        assertTrue(R.string.songyan_pinyin_perf_title in titles)
+        assertTrue(R.string.songyan_pinyin_script_section in titles)
+        assertTrue(R.string.songyan_pinyin_english_title in titles)
+        assertTrue(R.string.songyan_pinyin_emoji_title in titles)
+        assertTrue(R.string.songyan_pinyin_cantonese_title in titles)
+        assertTrue(R.string.songyan_pinyin_punctuation_section in titles)
+    }
+
+    @Test
+    fun modelAndSongyanPinyinQueriesRouteToSongyanPinyinWhenActive() {
+        val base =
+            listOf(
+                SearchResult(SettingsRoutes.MODELS, "Grammar & Language Models", "Content", "model grammar language"),
+                SearchResult(SettingsRoutes.MODELS, "Grammar model", "Grammar & Language Models", "model grammar"),
+                SearchResult(SettingsRoutes.MODELS, "Language model", "Grammar & Language Models", "model neural"),
+                SearchResult(SettingsRoutes.MODELS, "Next-word prediction", "Grammar & Language Models"),
+                SearchResult(SettingsRoutes.OPTIONS, "Input Options", "Keyboard"),
+            )
+        val songyanControls =
+            listOf(
+                SearchResult(SettingsRoutes.SONGYAN_PINYIN, "Songyan Pinyin settings", "Keyboard"),
+                SearchResult(
+                    SettingsRoutes.SONGYAN_PINYIN,
+                    "Performance tier",
+                    "Songyan Pinyin settings",
+                    "Smart model",
+                ),
+                SearchResult(SettingsRoutes.SONGYAN_PINYIN, "Simplified & Traditional", "Songyan Pinyin settings"),
+                SearchResult(SettingsRoutes.SONGYAN_PINYIN, "Cantonese lexicon", "Songyan Pinyin settings"),
+            )
+        val activeRoute = "schemes/songyan-pinyin/songyanPinyin"
+
+        val activeIndex = SettingsSearch.indexForActiveScheme(base, activeRoute, songyanControls)
+        val modelHits = SettingsSearch.filter(activeIndex, "grammar")
+        assertTrue(modelHits.isNotEmpty())
+        assertTrue(modelHits.all { it.route == activeRoute })
+
+        val neuralHits = SettingsSearch.filter(activeIndex, "prediction")
+        assertEquals(listOf(activeRoute), neuralHits.map { it.route })
+
+        val cantoneseHits = SettingsSearch.filter(activeIndex, "cantonese")
+        assertEquals(listOf(activeRoute), cantoneseHits.map { it.route })
+
+        val tierHits = SettingsSearch.filter(activeIndex, "performance tier")
+        assertEquals(listOf(activeRoute), tierHits.map { it.route })
+
+        val inactiveIndex = SettingsSearch.indexForActiveScheme(base, null, songyanControls)
+        assertEquals(SettingsRoutes.MODELS, SettingsSearch.filter(inactiveIndex, "grammar").first().route)
+        assertTrue(SettingsSearch.filter(inactiveIndex, "cantonese").isEmpty())
     }
 }

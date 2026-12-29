@@ -24,7 +24,6 @@
     <string name="schemes_dictionary_url_note">链接要直接指向 .dict.yaml 文件。</string>
     <string name="schemes_dictionary_url_confirm">导入</string>
     <string name="schemes_dictionary_target_title">加到哪个输入方案？</string>
-    <string name="schemes_dictionary_target_builtin">松烟内置</string>
     <string name="schemes_dictionary_target_continue">继续</string>
     <string name="schemes_dictionary_stacked_on">加在「%1$s」上</string>
 </resources>

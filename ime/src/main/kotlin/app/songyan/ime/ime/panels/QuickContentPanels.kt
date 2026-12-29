@@ -5,6 +5,7 @@ import android.view.View
 import app.songyan.ime.content.EmojiCatalog
 import app.songyan.ime.content.QuickInsertDateFormat
 import app.songyan.ime.ime.EditAction
+import app.songyan.ime.ime.FeedbackKind
 import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.support.SettingsTarget
 import app.songyan.ime.layout.KeyboardPageCategory
@@ -123,6 +124,12 @@ class QuickContentPanels(
 
         /** The emoji metadata version the editor can render; 0 when it does not say. */
         fun emojiMetadataVersion(): Int
+
+        /** Haptic and sound feedback for a panel tap, hold, repeat, or tick. */
+        fun feedback(
+            view: View,
+            kind: FeedbackKind,
+        ) = Unit
     }
 
     /** Every panel view created so far; appearance refresh and memory trimming walk it. */
@@ -137,6 +144,7 @@ class QuickContentPanels(
     private fun <T : QuickContentPanelView> lazyPanel(factory: () -> T): Lazy<T> =
         lazy(LazyThreadSafetyMode.NONE) {
             val panel = factory()
+            panel.onFeedback = { kind -> callbacks.feedback(panel, kind) }
             initializedPanels += panel
             panel
         }

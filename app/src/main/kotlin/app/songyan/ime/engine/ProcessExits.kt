@@ -3,7 +3,6 @@ package app.songyan.ime.engine
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import app.songyan.ime.engine.EngineStartGuard.PreviousExit
 
@@ -11,7 +10,7 @@ import app.songyan.ime.engine.EngineStartGuard.PreviousExit
  * Why this app's main process last died, from the system's own record (Android 11+,
  * https://developer.android.com/reference/android/app/ActivityManager#getHistoricalProcessExitReasons(java.lang.String,%20int,%20int)).
  * The record is kept by the platform, not by the vendor's task killer, so it tells a crash from a
- * kill on every device that has it; older systems answer [PreviousExit.UNKNOWN].
+ * kill.
  */
 object ProcessExits {
     private const val TAG = "ProcessExits"
@@ -22,7 +21,6 @@ object ProcessExits {
         context: Context,
         sinceEpochMs: Long,
     ): PreviousExit {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return PreviousExit.UNKNOWN
         val manager = context.getSystemService(ActivityManager::class.java) ?: return PreviousExit.UNKNOWN
         val last =
             try {

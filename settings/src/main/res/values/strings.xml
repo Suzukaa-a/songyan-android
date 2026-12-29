@@ -518,6 +518,11 @@
     <string name="voice_spacing">Space around English</string>
     <string name="voice_spacing_on">Example: 我很 like 这样的设计。</string>
     <string name="voice_spacing_off">Example: 我很like这样的设计。</string>
+    <string name="voice_ending">Closing punctuation</string>
+    <string name="voice_ending_off">Off</string>
+    <string name="voice_ending_long">Long sentences only</string>
+    <string name="voice_ending_long_hint">Kept on more than 15 characters or words.</string>
+    <string name="voice_ending_on">On</string>
     <string name="voice_download">Download voice model</string>
     <string name="voice_download_subtitle">About 694 MB, from Hugging Face.</string>
     <string name="voice_download_confirm_title">Download the voice model?</string>

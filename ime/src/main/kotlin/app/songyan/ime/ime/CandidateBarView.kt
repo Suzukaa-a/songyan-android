@@ -10,7 +10,6 @@ import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextPaint
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -363,6 +362,9 @@ class CandidateBarView(
 
     /** A finger landed on something that acts: the same tick a key gives at touch-down. */
     var onPressFeedback: () -> Unit = {}
+
+    /** A long press opened or dismissed a candidate popup. */
+    var onHoldFeedback: () -> Unit = {}
     var onCandidateCharacter: (CharacterPick) -> Unit = {}
     var onDeleteWord: (DeleteRequest) -> Unit = {}
     var onExpanded: (Boolean) -> Unit = {}
@@ -527,7 +529,7 @@ class CandidateBarView(
                 popupOpenedByGesture = true
                 popupGestureSlid = false
             }
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onHoldFeedback()
             invalidate()
         }
 
@@ -1091,7 +1093,7 @@ class CandidateBarView(
         if (!itemLongClickable(index)) return false
         val entry = entries.getOrNull(index) ?: return false
         if (popup?.text == entry.text) dismissPopup() else showPopup(index, entry.text)
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onHoldFeedback()
         return true
     }
 

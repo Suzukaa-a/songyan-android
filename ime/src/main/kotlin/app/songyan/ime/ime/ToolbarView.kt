@@ -392,7 +392,11 @@ class ToolbarView(
     private val showingVoice: Boolean
         get() =
             voiceStatus != null &&
-                (Action.VOICE_INPUT in actions || (Action.VOICE_UNDO in actions && voiceButton?.preparing == true))
+                (
+                    voiceButton?.fromKey == true ||
+                        Action.VOICE_INPUT in actions ||
+                        (Action.VOICE_UNDO in actions && voiceButton?.preparing == true)
+                )
     private var voiceCaption: String? = null
     private var voiceTextSize = 0f
     private var captionWidth = 0f

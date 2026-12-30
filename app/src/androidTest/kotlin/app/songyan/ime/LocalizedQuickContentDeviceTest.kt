@@ -254,21 +254,24 @@ class LocalizedQuickContentDeviceTest {
     private fun openSymbolPanel(tag: String) {
         val recent = inLocale(tag).getString(ImeR.string.ime_panel_recent)
         repeat(3) {
-            val key =
-                findNode(symbolKeyNames(tag)) ?: run {
-                    val numbers =
-                        requireNotNull(awaitNode(numberKeyNames(tag), TIMEOUT_MS)) {
-                            "no numbers page control in ${keyboardLabels()}"
-                        }
-                    assertTrue(numbers.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                    requireNotNull(awaitNode(symbolKeyNames(tag), TIMEOUT_MS)) {
-                        "no symbols control on the numbers page: ${keyboardLabels()}"
-                    }
-                }
+            val key = findNode(symbolKeyNames(tag)) ?: openNumbersPage(tag)
             val clicked = key.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
             if (clicked && awaitLabel(recent, OPEN_ATTEMPT_MS) != null) return
         }
         throw AssertionError("the symbol panel did not open; keyboard: ${keyboardLabels()}")
+    }
+
+    /**
+     * The symbols control of the numbers page. The keys can be on screen before the engine is up, and
+     * the keyboard ignores every press until then, so the page key is pressed until its page opens.
+     */
+    private fun openNumbersPage(tag: String): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + PANEL_TIMEOUT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            findNode(numberKeyNames(tag))?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            awaitNode(symbolKeyNames(tag), PAGE_ATTEMPT_MS)?.let { return it }
+        }
+        throw AssertionError("the numbers page did not open: ${keyboardLabels()}")
     }
 
     // TalkBack names of the page keys follow the app language whatever the input language (see KeyNames).
@@ -521,6 +524,7 @@ class LocalizedQuickContentDeviceTest {
         const val PANEL_TIMEOUT_MS = 20_000L
         const val EMOJI_TIMEOUT_MS = 60_000L
         const val OPEN_ATTEMPT_MS = 5_000L
+        const val PAGE_ATTEMPT_MS = 2_000L
         const val BACK_SETTLE_MS = 300L
         const val POLL_MS = 100L
 

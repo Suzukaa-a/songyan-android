@@ -9,8 +9,14 @@
       keyboard's window does.
     -->
     <application>
+        <!--
+          The panel is attached to one instance of this activity. A device that is still starting up
+          can change its configuration (SIM, keyboards), and recreating the activity then would
+          leave the panel on the destroyed one.
+        -->
         <activity
             android:name="app.songyan.ime.addon.sample.debug.PanelHostActivity"
+            android:configChanges="mcc|mnc|locale|layoutDirection|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|density|fontScale|fontWeightAdjustment|colorMode|uiMode"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 

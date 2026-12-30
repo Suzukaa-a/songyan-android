@@ -1,5 +1,6 @@
 package app.songyan.ime.settings
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,6 +40,11 @@ class QuickContentScreenTest {
     /** The dialog is the only place with a text field; its title also names a button on the page. */
     private fun dialogOpen() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
 
+    /** Not a tap, which can miss: the dialog moves up with a rising keyboard after its position is read. */
+    private fun clickSave() {
+        compose.onNodeWithText(str(R.string.quick_content_save)).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     @Test
     fun theAddDialogOpensWithItsFieldFocusedAndHasASearchTermField() {
         compose.setContent {
@@ -58,7 +65,7 @@ class QuickContentScreenTest {
         compose.waitUntil(5_000) { dialogOpen() }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("到站了")
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("dz")
-        compose.onNodeWithText(str(R.string.quick_content_save)).performClick()
+        clickSave()
         waitFor { contentStore().read().phrases.any { it.text == "到站了" && it.shortcut == "dz" } }
     }
 
@@ -75,7 +82,7 @@ class QuickContentScreenTest {
         waitFor { dialogOpen() }
         compose.onNode(hasSetTextAction() and hasText("sd")).assertExists()
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("一下")
-        compose.onNodeWithText(str(R.string.quick_content_save)).performClick()
+        clickSave()
         waitFor { contentStore().read().phrases.any { it.id == id && it.text.contains("一下") && it.shortcut == "sd" } }
     }
 
@@ -86,7 +93,7 @@ class QuickContentScreenTest {
         }
         compose.waitUntil(5_000) { dialogOpen() }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("已收到")
-        compose.onNodeWithText(str(R.string.quick_content_save)).performClick()
+        clickSave()
         runCatching {
             compose.waitUntil(5_000) { has("已收到") && !dialogOpen() }
         }.onFailure {
@@ -100,7 +107,7 @@ class QuickContentScreenTest {
             SongyanTheme(dynamicColor = false) { QuickContentScreen(onBack = {}, startWithAddPhrase = true) }
         }
         compose.waitUntil(5_000) { dialogOpen() }
-        compose.onNodeWithText(str(R.string.quick_content_save)).performClick()
+        clickSave()
         compose.onNodeWithText(str(R.string.quick_content_error_text_required)).assertExists()
     }
 

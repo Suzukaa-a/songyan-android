@@ -78,10 +78,7 @@ class HardwareKeyboardDeviceTest {
         SongyanInputMethodService.systemSoftKeysForTest = null
         openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        val first = awaitFirstCandidate()
+        val first = typeNi()
         press(KeyEvent.KEYCODE_SPACE)
         awaitField(first)
     }
@@ -93,10 +90,7 @@ class HardwareKeyboardDeviceTest {
         Thread.sleep(SETTLE_MS)
         assertNull("nothing of the keyboard shows before a key", imeWindow())
 
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        typeNi()
         val window = requireNotNull(imeWindow())
         val leaves = imeLeaves()
         assertTrue("candidates are listed: $leaves", leaves.isNotEmpty())
@@ -138,10 +132,7 @@ class HardwareKeyboardDeviceTest {
     fun aBarCandidateCanBeTapped() {
         SongyanInputMethodService.systemSoftKeysForTest = false
         openField()
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        typeNi()
         val candidate = imeButtons().minWith(compareBy({ it.second.top }, { it.second.left }))
         val word = candidate.first.substringBefore(' ')
         val clicked = imeNode { it.contentDescription?.toString() == candidate.first }
@@ -155,11 +146,8 @@ class HardwareKeyboardDeviceTest {
         SongyanInputMethodService.systemSoftKeysForTest = null
         openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
+        val first = typeNi()
         press(KeyEvent.KEYCODE_SPACE)
-        val first = awaitFirstCandidateOrNull()
         Thread.sleep(SETTLE_MS)
         val end = selectionStart()
         assertTrue("something was committed", end > 0)
@@ -173,10 +161,7 @@ class HardwareKeyboardDeviceTest {
     fun backDismissesTheBarAndTheNextKeyBringsItBack() {
         SongyanInputMethodService.systemSoftKeysForTest = false
         openField()
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        typeNi()
 
         device.pressBack()
         awaitNoImeWindow()
@@ -199,10 +184,7 @@ class HardwareKeyboardDeviceTest {
         awaitNoImeWindow()
 
         // Composing with nothing on screen would let Space commit a candidate the user never saw.
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        typeNi()
         assertNotNull("the keyboard is back", imeWindow())
     }
 
@@ -211,6 +193,23 @@ class HardwareKeyboardDeviceTest {
     private fun press(keyCode: Int) {
         assertTrue(device.pressKeyCode(keyCode))
         Thread.sleep(KEY_GAP_MS)
+    }
+
+    /**
+     * Types "ni" into the engine. Until it is up the app gets the keys itself, and the screen does not
+     * always say so: letters that bring no candidates are taken back and typed again.
+     */
+    private fun typeNi(): String {
+        val deadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS
+        while (true) {
+            press(KeyEvent.KEYCODE_N)
+            press(KeyEvent.KEYCODE_I)
+            awaitField("ni")
+            awaitFirstCandidateOrNull(BAR_ATTEMPT_MS)?.let { return it }
+            check(SystemClock.elapsedRealtime() < deadline) { "no candidate appeared; ${labels()}" }
+            repeat(2) { press(KeyEvent.KEYCODE_DEL) }
+            awaitField("")
+        }
     }
 
     private fun openField() {
@@ -270,17 +269,14 @@ class HardwareKeyboardDeviceTest {
         return last
     }
 
-    /** The first candidate's word: the leftmost button of the topmost row of the keyboard window. */
-    private fun awaitFirstCandidate(): String =
-        // Right after an install the engine is still preparing its dictionaries.
-        requireNotNull(awaitFirstCandidateOrNull(READY_TIMEOUT_MS)) { "no candidate appeared; ${labels()}" }
-
+    /** The first candidate's word: the leftmost Chinese button of the topmost row that has one. */
     private fun awaitFirstCandidateOrNull(timeoutMs: Long = TIMEOUT_MS): String? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
-            imeButtons().minWithOrNull(compareBy({ it.second.top }, { it.second.left }))?.let {
-                return it.first.substringBefore(' ')
-            }
+            imeButtons()
+                .filter { (label, _) -> label.firstOrNull()?.let { Character.isIdeographic(it.code) } == true }
+                .minWithOrNull(compareBy({ it.second.top }, { it.second.left }))
+                ?.let { return it.first.substringBefore(' ') }
             Thread.sleep(250)
         }
         return null
@@ -359,6 +355,7 @@ class HardwareKeyboardDeviceTest {
         const val KEYBOARD_ID = "app.songyan.ime.debug/app.songyan.ime.SongyanInputMethodService"
         const val TIMEOUT_MS = 15_000L
         const val READY_TIMEOUT_MS = 120_000L
+        const val BAR_ATTEMPT_MS = 3_000L
         const val SETTLE_MS = 1_500L
         const val KEY_GAP_MS = 150L
         const val MAX_BAR_DP = 120

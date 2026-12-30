@@ -196,19 +196,23 @@ class EngineFeatureStore(
     }
 
     /** Runs [block] holding the cross-process feature lock. */
-    fun <T> lock(block: () -> T): T {
-        storage.featuresDir.mkdirs()
-        FileChannel
-            .open(
-                File(storage.featuresDir, LOCK_FILE).toPath(),
-                StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE,
-            ).use { channel ->
-                channel.lock().use { return block() }
-            }
-    }
+    fun <T> lock(block: () -> T): T =
+        // FileChannel.lock() is JVM-wide and throws OverlappingFileLockException on concurrent
+        // same-process calls, so serialize in-process callers before acquiring the OS file lock.
+        synchronized(inProcessLock) {
+            storage.featuresDir.mkdirs()
+            FileChannel
+                .open(
+                    File(storage.featuresDir, LOCK_FILE).toPath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                ).use { channel ->
+                    channel.lock().use { block() }
+                }
+        }
 
     companion object {
         private const val LOCK_FILE = "features.lock"
+        private val inProcessLock = Any()
     }
 }

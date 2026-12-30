@@ -15,6 +15,9 @@ import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class EngineFeatureStoreTest {
     @get:Rule
@@ -173,6 +176,66 @@ class EngineFeatureStoreTest {
                 grammar = ModelFailureEntry(file = "gram2.sygr", outcome = ModelLoadFailure.RETRYABLE),
             ),
             store.readRuntimeReceipt(),
+        )
+    }
+
+    @Test
+    fun concurrentLocksAcrossInstancesWaitAndPreserveBothUpdates() {
+        val storage = AppStorage(tempFolder.newFolder())
+        val storeA = EngineFeatureStore(storage)
+        val storeB = EngineFeatureStore(storage)
+        val neuralEntry = ModelFailureEntry(file = "lm.sylm", outcome = ModelLoadFailure.DAMAGED)
+        val grammarEntry = ModelFailureEntry(file = "gram.sygr", outcome = ModelLoadFailure.RETRYABLE)
+
+        val firstInsideLock = CountDownLatch(1)
+        val secondReady = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+
+        lateinit var threadB: Thread
+        val threadA =
+            Thread {
+                try {
+                    storeA.lock {
+                        firstInsideLock.countDown()
+                        assertTrue(secondReady.await(5, TimeUnit.SECONDS))
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                        while (
+                            threadB.state != Thread.State.BLOCKED &&
+                            threadB.isAlive &&
+                            System.nanoTime() < deadline
+                        ) {
+                            Thread.yield()
+                        }
+                        storeA.updateRuntimeReceipt { it.copy(neural = neuralEntry) }
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+        threadB =
+            Thread {
+                try {
+                    assertTrue(firstInsideLock.await(5, TimeUnit.SECONDS))
+                    secondReady.countDown()
+                    storeB.lock {
+                        storeB.updateRuntimeReceipt { it.copy(grammar = grammarEntry) }
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                }
+            }
+
+        threadA.start()
+        threadB.start()
+        threadA.join(10_000)
+        threadB.join(10_000)
+
+        assertFalse("threadA did not finish", threadA.isAlive)
+        assertFalse("threadB did not finish", threadB.isAlive)
+        failure.get()?.let { throw AssertionError("Concurrent lock threw", it) }
+        assertEquals(
+            ModelRuntimeReceipt(neural = neuralEntry, grammar = grammarEntry),
+            storeA.readRuntimeReceipt(),
         )
     }
 

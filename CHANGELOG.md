@@ -26,6 +26,7 @@
 
 ### 改进
 
+- 连续打字时，按下字母键就会显示，不用等松手。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
 - 离线听写时轻点麦克风，会提示「长按说话，或上滑保持听写」；还没允许使用麦克风时，在键盘上就能允许。
 - 单手模式可以拖动侧边空白调整宽度。
@@ -96,6 +97,7 @@
 
 ### Improved
 
+- While you type a word, letters appear as soon as you press the key, not when you lift your finger.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
 - Tapping the microphone for offline dictation shows “Hold to speak, or slide up to lock”, and you can allow the microphone right from the keyboard.
 - Drag the empty side area to resize the one-handed keyboard.

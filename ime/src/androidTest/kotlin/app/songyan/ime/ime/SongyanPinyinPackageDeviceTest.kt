@@ -293,6 +293,20 @@ class SongyanPinyinPackageDeviceTest {
                             host.tapBar("你好")
                             host.assertText("你好")
                             host.clearEditor()
+                            if (scheme == PINYIN &&
+                                layout in listOf(KeyboardLayoutKind.QWERTY26, KeyboardLayoutKind.PHONE9)
+                            ) {
+                                host.pressLetters(layout, "n")
+                                val key = if (layout == KeyboardLayoutKind.PHONE9) "GHI 4" else "i"
+                                val typed = {
+                                    val snapshot = host.backend.currentSnapshot()
+                                    snapshot.rawInput.length
+                                }
+                                val shown = host.hold(key, PRESS_MS) { typed() }
+                                assertEquals("$name typed before the finger lifted", 2, shown)
+                                assertEquals(name, 2, typed())
+                                host.main { host.controller.discardComposition() }
+                            }
                             if (scheme == PINYIN && layout == KeyboardLayoutKind.QWERTY26) {
                                 // Only the first word is abbreviated; it must not be taken for a stray key.
                                 host.pressLetters(layout, "hyongdeya")
@@ -944,6 +958,9 @@ class SongyanPinyinPackageDeviceTest {
 
     private companion object {
         const val PINYIN = "songyan_pinyin"
+
+        /** How long a finger usually rests on a key; far below a long press. */
+        const val PRESS_MS = 80L
         const val JYUTPING = "songyan_jyutping"
         const val PLAIN = "review_plain"
         const val FLYPY = "songyan_flypy"

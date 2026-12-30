@@ -463,6 +463,15 @@ class KeyboardView(
         }
 
     var onAction: (LayoutAction) -> Unit = {}
+
+    /** Whether [onTypeOnPress] may type this key's letter before the finger lifts. */
+    var typesOnPress: (LayoutAction) -> Boolean = { false }
+
+    /** A letter typed at its press; [onTakeBack] follows if the press turns out to be another gesture. */
+    var onTypeOnPress: (LayoutAction) -> Unit = {}
+
+    /** Removes the letter of the last [onTypeOnPress]. */
+    var onTakeBack: () -> Unit = {}
     var onTouchOffset: (Char, Int, Int) -> Unit = { _, _, _ -> }
     var onT9FirstKey: (LayoutAction) -> Unit = { onAction(it) }
 
@@ -632,6 +641,8 @@ class KeyboardView(
         var tracker: LetterSwipeTracker? = null,
         /** A Delete press deleted at its DOWN while a composition was in progress (see [handleDown]). */
         var startedComposing: Boolean = false,
+        /** The key's letter was typed at its DOWN; any gesture that types something else takes it back. */
+        var typed: Boolean = false,
         /** The flick direction a kana press currently resolves to, for the cross preview. */
         var kanaDirection: Kana12Direction = Kana12Direction.Center,
         /** A left swipe on Delete took the press over: the release deletes the characters it selected. */

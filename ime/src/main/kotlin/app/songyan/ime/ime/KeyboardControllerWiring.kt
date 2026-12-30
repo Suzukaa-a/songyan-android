@@ -88,6 +88,12 @@ internal fun KeyboardController.wireViews() {
         candidates.dismissPopup()
         enqueueKey(action)
     }
+    keyboard.typesOnPress = { action -> typesOnPress(action) }
+    keyboard.onTypeOnPress = { action ->
+        candidates.dismissPopup()
+        enqueuePress { typeOnPress(action) }
+    }
+    keyboard.onTakeBack = { enqueuePress { takeBackPress() } }
     keyboard.onTouchOffset = { ch, dxPct, dyPct ->
         recordTouchOffset(ch, dxPct, dyPct)
     }

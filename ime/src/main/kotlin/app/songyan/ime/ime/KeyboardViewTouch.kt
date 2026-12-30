@@ -141,6 +141,10 @@ internal fun KeyboardView.handleDown(
         press.startedComposing = composing()
         BackspaceTrace.record(BackspaceTrace.Event.TOUCH_DOWN_DELETE, press.startedComposing)
         activate(press.snapshot)
+    } else if (canTypeOnPress(press)) {
+        reportTouchOffset(press.key, press.snapshot.action, x, y)
+        press.typed = true
+        onTypeOnPress(press.snapshot.action)
     }
     if (press.snapshot.action.type == LayoutActionKind.VOICE && beginVoice(press, held = false)) {
         invalidateKey(slot)
@@ -149,6 +153,29 @@ internal fun KeyboardView.handleDown(
     showPreview(press)
     postLongPress(press)
     invalidateKey(slot)
+}
+
+/**
+ * While something is being typed, a letter acts on the press: waiting for the release adds the whole
+ * time the finger rests on the key to every letter. The first letter still waits, because a hold or a
+ * flick on an idle keyboard types a digit and the letter would flash in the field. So do keys whose
+ * press may start a glide or dictation, and touch exploration, which has no press of its own.
+ */
+private fun KeyboardView.canTypeOnPress(press: Press): Boolean =
+    press.snapshot.action.type == LayoutActionKind.CODE &&
+        press.snapshot.railLabel == null &&
+        !press.snapshot.t9FirstKey &&
+        !press.snapshot.holdsVoice &&
+        press.glideStartLetter == null &&
+        kana12 == null &&
+        !touchExploring &&
+        typesOnPress(press.snapshot.action)
+
+/** The press became another gesture, or none: its letter goes before anything else is typed. */
+private fun KeyboardView.takeBack(press: Press) {
+    if (!press.typed) return
+    press.typed = false
+    onTakeBack()
 }
 
 /** Gives the finger to the microphone. False when dictation takes no hold here: the key is then tapped. */
@@ -268,11 +295,16 @@ internal fun KeyboardView.rollOver() {
             endFlick(press.key)
             pointers.removeAt(i)
             invalidateKey(press.key)
+            takeBack(press)
             swipeCodes.getOrNull(swipeChoice)?.let { onAction(LayoutAction(LayoutActionKind.CODE, it)) }
             onReleaseFeedback()
             continue
         }
-        if (press.held || press.moved) continue
+        if (press.held || press.moved) {
+            // Its letter has to go now: after the second finger's key it would no longer be the last.
+            takeBack(press)
+            continue
+        }
         if (popupKey >= 0 && popupOwner == press.pointerId) continue
         press.task?.let { timers.removeCallbacks(it) }
         fadeOut(press, SystemClock.uptimeMillis())
@@ -282,7 +314,7 @@ internal fun KeyboardView.rollOver() {
         if (press.snapshot.isBackspace) {
             // Already deleted at its DOWN: the second finger only ends its hold.
             BackspaceTrace.record(BackspaceTrace.Event.TOUCH_ENDED_BY_SECOND_FINGER)
-        } else {
+        } else if (!press.typed) {
             reportTouchOffset(press.key, press.snapshot.action, press.startX, press.startY)
             activate(press.snapshot)
         }
@@ -445,6 +477,7 @@ internal fun KeyboardView.openPopup(press: Press) {
     val options = press.snapshot.longPress
     if (options.isEmpty()) return
     val slot = bounds.getOrNull(press.key) ?: return
+    takeBack(press)
     endFlick(press.key)
     popupKey = press.key
     popupOwner = press.pointerId
@@ -976,7 +1009,10 @@ internal fun KeyboardView.handleUp(
         val x = event.getX(pointerIndex)
         val y = event.getY(pointerIndex)
         val now = SystemClock.uptimeMillis()
+        if (press.typed && !keepsTypedLetter(press, x, y)) takeBack(press)
         when {
+            // The press typed this key's own letter, and the release confirms it.
+            press.typed -> Unit
             press.voice -> voicePress?.release(event.screenY(pointerIndex))
             press.gliding -> {
                 glideTrail.add(x, y, now)
@@ -1047,6 +1083,19 @@ internal fun KeyboardView.handleUp(
     performClick()
 }
 
+/** Whether lifting at ([x], [y]) types the key that was pressed, as in the release rules of [handleUp]. */
+private fun KeyboardView.keepsTypedLetter(
+    press: Press,
+    x: Float,
+    y: Float,
+): Boolean =
+    !press.held &&
+        press.tracker?.choice == null &&
+        !press.flickArmed &&
+        !press.flickVoid &&
+        !press.cursorEntered &&
+        (!press.moved || KeyGeometry.hitCorrected(hitBounds, x, y, height.toFloat()) == press.key)
+
 internal fun KeyboardView.popupSelection(
     press: Press,
     x: Float,
@@ -1111,6 +1160,7 @@ internal fun KeyboardView.cancelTouches() {
         press.task?.let { timers.removeCallbacks(it) }
         fadeOut(press, now)
         if (press.voice) voicePress?.cancel()
+        takeBack(press)
         if (press.deleteSwipe) {
             BackspaceTrace.record(BackspaceTrace.Event.TOUCH_SWIPE_CANCELLED)
             onDeleteSwipeEnd(false)

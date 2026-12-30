@@ -12,6 +12,8 @@ data class DegradedModelNotice(
     val outcome: ModelLoadFailure,
     /** True when the failing file was imported by the user rather than downloaded by the app. */
     val isUserImported: Boolean,
+    /** Managed model files that will be re-downloaded when the user confirms "Download again". */
+    val redownloadFiles: List<SongyanPinyinSettings.ModelFileSpec> = emptyList(),
 )
 
 /**

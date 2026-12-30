@@ -64,7 +64,7 @@ internal class SongyanPinyinGatewayImpl(
     ): SongyanPinyinSnapshot? =
         withContext(Dispatchers.IO) {
             if (!SongyanPinyinScheme.isSongyanPinyin(schemaIds)) return@withContext null
-            val all = store.lock { store.read() }
+            val (all, receipt) = store.lock { store.read() to store.readRuntimeReceipt() }
             val installedGrammar =
                 all.grammarModels
                     .filter { store.grammarModel(all, it.name) != null }
@@ -100,7 +100,7 @@ internal class SongyanPinyinGatewayImpl(
                     installedGrammarNames = installedGrammar,
                     installedNeuralNames = installedNeural,
                 )
-            val degradedModel = resolveDegradedModelNotice(all, store.readRuntimeReceipt())
+            val degradedModel = resolveDegradedModelNotice(all, receipt)
             SongyanPinyinSnapshot(
                 settings = loadedSettings,
                 userOwned = userOwned,
@@ -144,15 +144,23 @@ internal class SongyanPinyinGatewayImpl(
                     withContext(Dispatchers.IO) {
                         tier.requiredFiles().filter { spec -> findInstalled(initial, spec) == null }
                     }
-                if (toDownload.isNotEmpty()) {
-                    val downloadFailure = downloadMissingModels(toDownload, progress)
-                    if (downloadFailure != null) return@withLock downloadFailure
-                }
+                val downloadedBySpec =
+                    if (toDownload.isNotEmpty()) {
+                        when (val outcome = downloadMissingModels(toDownload, progress)) {
+                            is DownloadOutcome.Failed -> return@withLock outcome.failure
+                            is DownloadOutcome.Succeeded -> outcome.storedBySpec
+                        }
+                    } else {
+                        emptyMap()
+                    }
                 val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
                 val requiredSpecs = tier.requiredFiles()
                 val resolvedBySpec =
                     withContext(Dispatchers.IO) {
-                        requiredSpecs.associateWith { spec -> findInstalled(previous, spec) }
+                        requiredSpecs.associateWith { spec ->
+                            downloadedBySpec[spec]?.takeIf { isStoredInstalled(previous, spec.kind, it.name) }
+                                ?: findInstalled(previous, spec)
+                        }
                     }
                 if (tier != PerformanceTier.OFF && resolvedBySpec.values.any { it == null }) {
                     return@withLock FeatureChangeResult.Failure(appContext.getString(R.string.features_error_save))
@@ -238,31 +246,39 @@ internal class SongyanPinyinGatewayImpl(
                 if (targets.isEmpty()) {
                     return@withLock FeatureChangeResult.Success
                 }
-                val downloadFailure = downloadMissingModels(targets.map { it.spec }, progress)
-                if (downloadFailure != null) return@withLock downloadFailure
+                val downloadedBySpec =
+                    when (val outcome = downloadMissingModels(targets.map { it.spec }, progress)) {
+                        is DownloadOutcome.Failed -> return@withLock outcome.failure
+                        is DownloadOutcome.Succeeded -> outcome.storedBySpec
+                    }
 
                 val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
-                val resolvedBySpec =
+                val resolvedByTarget =
                     withContext(Dispatchers.IO) {
-                        targets.associate { target -> target to findInstalled(previous, target.spec) }
+                        resolveRepairReplacements(
+                            settings = previous,
+                            targets = targets,
+                            downloadedBySpec = downloadedBySpec,
+                            isInstalled = { kind, name -> isStoredInstalled(previous, kind, name) },
+                        )
                     }
-                if (resolvedBySpec.values.any { it == null }) {
+                if (resolvedByTarget == null) {
                     return@withLock FeatureChangeResult.Failure(appContext.getString(R.string.features_error_save))
                 }
                 val next =
                     replaceDamagedManagedBindings(
                         previous = previous,
-                        replacements = resolvedBySpec.mapValues { it.value!! },
+                        replacements = resolvedByTarget,
                     )
                 val replacedNeural =
                     targets
                         .filter { it.spec.kind == ModelFileKind.LANGUAGE_MODEL }
-                        .flatMap { listOfNotNull(it.oldStoredName, resolvedBySpec[it]?.name) }
+                        .flatMap { listOfNotNull(it.oldStoredName, resolvedByTarget[it]?.name) }
                         .toSet()
                 val replacedGrammar =
                     targets
                         .filter { it.spec.kind == ModelFileKind.GRAMMAR }
-                        .flatMap { listOfNotNull(it.oldStoredName, resolvedBySpec[it]?.name) }
+                        .flatMap { listOfNotNull(it.oldStoredName, resolvedByTarget[it]?.name) }
                         .toSet()
                 val activeSourceId = withContext(Dispatchers.IO) { publisher.readActive()?.sourceId }
                 val result =
@@ -422,12 +438,23 @@ internal class SongyanPinyinGatewayImpl(
 
     override fun cancelDownload() = client.cancelCurrent()
 
+    private sealed interface DownloadOutcome {
+        data class Succeeded(
+            val storedBySpec: Map<ModelFileSpec, EngineFeatureSettings.StoredFile>,
+        ) : DownloadOutcome
+
+        data class Failed(
+            val failure: FeatureChangeResult.Failure,
+        ) : DownloadOutcome
+    }
+
     private suspend fun downloadMissingModels(
         missing: List<ModelFileSpec>,
         progress: (TransferProgress) -> Unit,
-    ): FeatureChangeResult.Failure? {
+    ): DownloadOutcome {
         val totalApprox = missing.sumOf { it.approxBytes }
         var completedBytes = 0L
+        val storedBySpec = LinkedHashMap<ModelFileSpec, EngineFeatureSettings.StoredFile>()
         for (spec in missing) {
             val request = DeployRequest(DeployContract.newRequestId(), DeployMode.DOWNLOAD_FILE, url = spec.url)
             val downloadedFile = storage.downloadFile(request.requestId)
@@ -444,17 +471,19 @@ internal class SongyanPinyinGatewayImpl(
                             val problem =
                                 DictionaryImportProblems.kindNamed(outcome.status.problem)
                                     ?: DictionaryImportProblemKind.DOWNLOAD_FAILED
-                            return downloadFailure(problem, outcome.status.paths)
+                            return DownloadOutcome.Failed(downloadFailure(problem, outcome.status.paths))
                         }
                         val stored =
                             installDownloadedModel(downloadedFile, spec)
-                                ?: return FeatureChangeResult.Failure(
-                                    appContext.getString(
-                                        if (spec.isGrammar) {
-                                            R.string.features_error_grammar_file
-                                        } else {
-                                            R.string.features_error_neural_file
-                                        },
+                                ?: return DownloadOutcome.Failed(
+                                    FeatureChangeResult.Failure(
+                                        appContext.getString(
+                                            if (spec.isGrammar) {
+                                                R.string.features_error_grammar_file
+                                            } else {
+                                                R.string.features_error_neural_file
+                                            },
+                                        ),
                                     ),
                                 )
                         // Persist each validated file immediately so a later failure never discards
@@ -478,21 +507,26 @@ internal class SongyanPinyinGatewayImpl(
                                 store.write(updated)
                             }
                         }
+                        storedBySpec[spec] = stored
                         completedBytes += stored.size
                     }
 
                     DeployWait.TimedOut ->
-                        return downloadFailure(DictionaryImportProblemKind.DEPLOY_TIMEOUT, emptyList())
+                        return DownloadOutcome.Failed(
+                            downloadFailure(DictionaryImportProblemKind.DEPLOY_TIMEOUT, emptyList()),
+                        )
 
                     DeployWait.Unavailable ->
-                        return downloadFailure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE, emptyList())
+                        return DownloadOutcome.Failed(
+                            downloadFailure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE, emptyList()),
+                        )
                 }
             } finally {
                 downloadedFile.delete()
             }
         }
         progress(TransferProgress(completedBytes, completedBytes))
-        return null
+        return DownloadOutcome.Succeeded(storedBySpec)
     }
 
     private suspend fun installDownloadedModel(
@@ -547,6 +581,16 @@ internal class SongyanPinyinGatewayImpl(
             }
         }
 
+    private fun isStoredInstalled(
+        settings: EngineFeatureSettings,
+        kind: ModelFileKind,
+        storedName: String,
+    ): Boolean =
+        when (kind) {
+            ModelFileKind.GRAMMAR -> store.grammarModel(settings, storedName) != null
+            ModelFileKind.LANGUAGE_MODEL -> store.neuralModel(settings, storedName) != null
+        }
+
     private fun findInstalled(
         settings: EngineFeatureSettings,
         spec: ModelFileSpec,
@@ -558,11 +602,7 @@ internal class SongyanPinyinGatewayImpl(
             }
         return list.firstOrNull { stored ->
             val label = stored.displayName ?: stored.name
-            label.equals(spec.fileName, ignoreCase = true) &&
-                when (spec.kind) {
-                    ModelFileKind.GRAMMAR -> store.grammarModel(settings, stored.name) != null
-                    ModelFileKind.LANGUAGE_MODEL -> store.neuralModel(settings, stored.name) != null
-                }
+            label.equals(spec.fileName, ignoreCase = true) && isStoredInstalled(settings, spec.kind, stored.name)
         }
     }
 
@@ -663,11 +703,50 @@ internal class SongyanPinyinGatewayImpl(
                     val managed = stored != null && isManagedStoredFile(stored, managedGrammarNames)
                     DegradedModelNotice(outcome = entry.outcome, isUserImported = !managed)
                 }
-            return when {
-                neuralNotice?.outcome == ModelLoadFailure.DAMAGED -> neuralNotice
-                grammarNotice?.outcome == ModelLoadFailure.DAMAGED -> grammarNotice
-                else -> neuralNotice ?: grammarNotice
+            val chosen =
+                when {
+                    neuralNotice?.outcome == ModelLoadFailure.DAMAGED -> neuralNotice
+                    grammarNotice?.outcome == ModelLoadFailure.DAMAGED -> grammarNotice
+                    else -> neuralNotice ?: grammarNotice
+                } ?: return null
+            if (chosen.outcome != ModelLoadFailure.DAMAGED || chosen.isUserImported) {
+                return chosen
             }
+            val redownloadFiles =
+                damagedManagedTargets(
+                    settings = settings,
+                    receipt = receipt,
+                    managedGrammarNames = managedGrammarNames,
+                    managedNeuralNames = managedNeuralNames,
+                ).map { it.spec }
+            return chosen.copy(redownloadFiles = redownloadFiles)
+        }
+
+        /**
+         * Resolves each repair [targets] entry strictly to the freshly downloaded [StoredFile] in
+         * [downloadedBySpec] (verified against [settings] and [isInstalled]). Never falls back to
+         * matching by `displayName`, which would otherwise pick an older damaged entry with the
+         * same `displayName` ahead of the newly appended download.
+         */
+        internal fun resolveRepairReplacements(
+            settings: EngineFeatureSettings,
+            targets: List<ManagedRepairTarget>,
+            downloadedBySpec: Map<ModelFileSpec, EngineFeatureSettings.StoredFile>,
+            isInstalled: (ModelFileKind, String) -> Boolean = { _, _ -> true },
+        ): Map<ManagedRepairTarget, EngineFeatureSettings.StoredFile>? {
+            val resolved = LinkedHashMap<ManagedRepairTarget, EngineFeatureSettings.StoredFile>(targets.size)
+            for (target in targets) {
+                val downloaded = downloadedBySpec[target.spec] ?: return null
+                val list =
+                    when (target.spec.kind) {
+                        ModelFileKind.GRAMMAR -> settings.grammarModels
+                        ModelFileKind.LANGUAGE_MODEL -> settings.neuralModels
+                    }
+                val persisted = list.firstOrNull { it.name == downloaded.name } ?: return null
+                if (!isInstalled(target.spec.kind, persisted.name)) return null
+                resolved[target] = persisted
+            }
+            return resolved
         }
 
         /**

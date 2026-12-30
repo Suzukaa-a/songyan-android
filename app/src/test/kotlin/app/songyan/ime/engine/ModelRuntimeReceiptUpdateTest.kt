@@ -92,7 +92,7 @@ class ModelRuntimeReceiptUpdateTest {
                 songyanPinyin = SongyanPinyinSettings(performanceTier = PerformanceTier.OFF),
             )
 
-        // Managed neural failure -> isUserImported = false.
+        // Managed neural failure -> isUserImported = false, with redownloadFiles populated.
         val managedNotice =
             SongyanPinyinGatewayImpl.resolveDegradedModelNotice(
                 settings = settings,
@@ -102,7 +102,16 @@ class ModelRuntimeReceiptUpdateTest {
                     ),
             )
         assertEquals(
-            DegradedModelNotice(outcome = ModelLoadFailure.DAMAGED, isUserImported = false),
+            DegradedModelNotice(
+                outcome = ModelLoadFailure.DAMAGED,
+                isUserImported = false,
+                redownloadFiles =
+                    listOf(
+                        PerformanceTier.BALANCE
+                            .requiredFiles()
+                            .first { it.fileName == SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE },
+                    ),
+            ),
             managedNotice,
         )
 
@@ -184,5 +193,77 @@ class ModelRuntimeReceiptUpdateTest {
         assertEquals(settings.neural, sameNameResult.neural)
         assertEquals(settings.grammar, sameNameResult.grammar)
         assertEquals(PerformanceTier.BALANCE, sameNameResult.songyanPinyin.performanceTier)
+    }
+
+    @Test
+    fun repairResolutionUsesNewDownloadWhenBothOldAndNewEntriesShareDisplayName() {
+        val oldDamaged =
+            EngineFeatureSettings.StoredFile(
+                name = "songyan-lm-0000000000000001.sylm",
+                size = 100L,
+                sha256 = "1".repeat(64),
+                displayName = SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
+            )
+        val newDownloaded =
+            EngineFeatureSettings.StoredFile(
+                name = "songyan-lm-0000000000000002.sylm",
+                size = 100L,
+                sha256 = "2".repeat(64),
+                displayName = SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE,
+            )
+        val userGram =
+            EngineFeatureSettings.StoredFile(
+                name = "my_custom.sygr",
+                size = 50L,
+                sha256 = "b".repeat(64),
+            )
+        // Both entries are in neuralModels with the same displayName, old damaged entry first.
+        val settingsAfterDownload =
+            EngineFeatureSettings(
+                neuralModels = listOf(oldDamaged, newDownloaded),
+                grammarModels = listOf(userGram),
+                neural =
+                    mapOf(
+                        "songyan_pinyin" to EngineFeatureSettings.NeuralChoice(oldDamaged.name, prediction = false),
+                    ),
+                grammar =
+                    mapOf(
+                        "songyan_pinyin" to EngineFeatureSettings.GrammarChoice(userGram.name),
+                    ),
+                songyanPinyin = SongyanPinyinSettings(performanceTier = PerformanceTier.BALANCE),
+            )
+        val receipt =
+            ModelRuntimeReceipt(
+                neural = ModelFailureEntry(oldDamaged.name, ModelLoadFailure.DAMAGED),
+            )
+        val targets = SongyanPinyinGatewayImpl.damagedManagedTargets(settingsAfterDownload, receipt)
+        assertEquals(1, targets.size)
+        val target = targets.single()
+        assertEquals(oldDamaged.name, target.oldStoredName)
+
+        // Must resolve strictly to the newly downloaded file, never the first displayName match (oldDamaged).
+        val replacements =
+            SongyanPinyinGatewayImpl.resolveRepairReplacements(
+                settings = settingsAfterDownload,
+                targets = targets,
+                downloadedBySpec = mapOf(target.spec to newDownloaded),
+            )
+        assertEquals(mapOf(target to newDownloaded), replacements)
+
+        val next = SongyanPinyinGatewayImpl.replaceDamagedManagedBindings(settingsAfterDownload, replacements!!)
+        assertEquals(newDownloaded.name, next.neural["songyan_pinyin"]?.model)
+        assertEquals(false, next.neural["songyan_pinyin"]?.prediction)
+        assertEquals(listOf(newDownloaded), next.neuralModels)
+        assertEquals(settingsAfterDownload.grammar, next.grammar)
+        assertEquals(PerformanceTier.BALANCE, next.songyanPinyin.performanceTier)
+
+        // Missing download entry must fail rather than falling back to oldDamaged.
+        assertNull(
+            SongyanPinyinGatewayImpl.resolveRepairReplacements(
+                settings = settingsAfterDownload,
+                targets = targets,
+                downloadedBySpec = emptyMap(),
+            ),
+        )
     }
 }

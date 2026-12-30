@@ -3,6 +3,7 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
@@ -25,6 +26,13 @@ data class PendingTierDownload(
     val approxTotalBytes: Long get() = missingFiles.sumOf { it.approxBytes }
 }
 
+/** Damaged or missing managed model files that require user confirmation before re-downloading. */
+data class PendingRepairDownload(
+    val files: List<ModelFileSpec>,
+) {
+    val approxTotalBytes: Long get() = files.sumOf { it.approxBytes }
+}
+
 data class SongyanPinyinUiState(
     val loading: Boolean = true,
     val available: Boolean = false,
@@ -37,6 +45,7 @@ data class SongyanPinyinUiState(
     val downloadedManagedBytes: Long = 0L,
     val upgradePending: Boolean = false,
     val pendingTierDownload: PendingTierDownload? = null,
+    val pendingRepairDownload: PendingRepairDownload? = null,
     val transfer: TransferProgress? = null,
     val cancellable: Boolean = false,
     val failure: String? = null,
@@ -159,6 +168,7 @@ class SongyanPinyinViewModel(
                 cancellable = false,
                 transfer = null,
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,
@@ -295,6 +305,37 @@ class SongyanPinyinViewModel(
         gateway.cancelDownload()
     }
 
+    /** Prompts download size confirmation before re-downloading damaged app-managed model(s). */
+    fun requestReDownloadDamagedModels() {
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        val notice = state.degradedModel ?: return
+        if (notice.outcome != ModelLoadFailure.DAMAGED || notice.isUserImported) return
+        if (notice.redownloadFiles.isNotEmpty()) {
+            mutable.update {
+                it.copy(
+                    pendingTierDownload = null,
+                    pendingRepairDownload = PendingRepairDownload(files = notice.redownloadFiles),
+                    failure = null,
+                    failureRetryable = false,
+                    savedNotice = false,
+                )
+            }
+        } else {
+            reDownloadDamagedModels()
+        }
+    }
+
+    fun dismissRepairDownloadDialog() {
+        mutable.update { it.copy(pendingRepairDownload = null) }
+    }
+
+    fun confirmReDownloadDamagedModels() {
+        if (mutable.value.pendingRepairDownload == null) return
+        mutable.update { it.copy(pendingRepairDownload = null) }
+        reDownloadDamagedModels()
+    }
+
     /** Re-downloads only the damaged app-managed model file(s), preserving user selections. */
     fun reDownloadDamagedModels() {
         val sourceId = currentSourceId ?: return
@@ -308,6 +349,7 @@ class SongyanPinyinViewModel(
                 cancellable = true,
                 transfer = TransferProgress(0L, null),
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,
@@ -337,6 +379,7 @@ class SongyanPinyinViewModel(
                 cancellable = false,
                 transfer = null,
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,
@@ -468,6 +511,7 @@ class SongyanPinyinViewModel(
                 cancellable = downloadsNeeded,
                 transfer = if (downloadsNeeded) TransferProgress(0L, null) else null,
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,

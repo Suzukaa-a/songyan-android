@@ -413,6 +413,10 @@ class SongyanPinyinViewModelTest {
     @Test
     fun degradedModelNoticeSurfacesTwoOutcomesAndRespectsUserImportedModels() =
         runTest(dispatcher) {
+            val lm30mSpec =
+                PerformanceTier.BALANCE
+                    .requiredFiles()
+                    .first { it.fileName == SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE }
             val gateway =
                 FakeGateway(
                     snapshot =
@@ -424,6 +428,7 @@ class SongyanPinyinViewModelTest {
                                 DegradedModelNotice(
                                     outcome = ModelLoadFailure.DAMAGED,
                                     isUserImported = false,
+                                    redownloadFiles = listOf(lm30mSpec),
                                 ),
                         ),
                 )
@@ -432,13 +437,32 @@ class SongyanPinyinViewModelTest {
             advanceUntilIdle()
 
             assertEquals(
-                DegradedModelNotice(outcome = ModelLoadFailure.DAMAGED, isUserImported = false),
+                DegradedModelNotice(
+                    outcome = ModelLoadFailure.DAMAGED,
+                    isUserImported = false,
+                    redownloadFiles = listOf(lm30mSpec),
+                ),
                 vm.uiState.value.degradedModel,
             )
 
-            // Re-downloading repairs only the damaged managed model without switching tiers.
-            vm.reDownloadDamagedModels()
+            // "Download again" first shows the download size confirmation dialog.
+            vm.requestReDownloadDamagedModels()
             advanceUntilIdle()
+            assertTrue(gateway.repairCalls.isEmpty())
+            val pendingRepair = vm.uiState.value.pendingRepairDownload
+            assertEquals(listOf(lm30mSpec), pendingRepair?.files)
+            assertEquals(lm30mSpec.approxBytes, pendingRepair?.approxTotalBytes)
+
+            // Dismissing the dialog leaves the model untouched and does not start a download.
+            vm.dismissRepairDownloadDialog()
+            assertNull(vm.uiState.value.pendingRepairDownload)
+            assertTrue(gateway.repairCalls.isEmpty())
+
+            // Confirming repairs only the damaged managed model without switching tiers.
+            vm.requestReDownloadDamagedModels()
+            vm.confirmReDownloadDamagedModels()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingRepairDownload)
             assertEquals(listOf("songyan-pinyin"), gateway.repairCalls)
             assertTrue(gateway.appliedTiers.isEmpty())
             assertNull(vm.uiState.value.degradedModel)
@@ -489,9 +513,10 @@ class SongyanPinyinViewModelTest {
 
             assertEquals(notice, vm.uiState.value.degradedModel)
 
-            // Managed re-download must not touch a user-imported model.
-            vm.reDownloadDamagedModels()
+            // Managed re-download must not prompt or touch a user-imported model.
+            vm.requestReDownloadDamagedModels()
             advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingRepairDownload)
             assertTrue(gateway.repairCalls.isEmpty())
             assertEquals(notice, vm.uiState.value.degradedModel)
         }

@@ -1191,10 +1191,15 @@ class RimeEngineBackend internal constructor(
 
     suspend fun loadNeuralModel(path: java.io.File): Boolean = loadNeuralModelWithStatus(path) == 0
 
-    suspend fun loadNeuralModelWithStatus(path: java.io.File): Int {
+    suspend fun loadNeuralModelWithStatus(path: java.io.File): Int? {
         val targetPath = path.absolutePath
         if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return 0
-        val status = catchingNonCancellation { engine.loadNeuralModelWithStatus(path) }.getOrDefault(1)
+        val status = catchingNonCancellation { engine.loadNeuralModelWithStatus(path) }.getOrNull()
+        if (status == null) {
+            neuralModelLoaded = false
+            loadedNeuralModelPath = null
+            return null
+        }
         val ok = status == 0
         neuralModelLoaded = ok
         loadedNeuralModelPath = if (ok) targetPath else null
@@ -1218,10 +1223,15 @@ class RimeEngineBackend internal constructor(
 
     suspend fun loadSongyanGrammar(path: java.io.File): Boolean = loadSongyanGrammarWithStatus(path) == 0
 
-    suspend fun loadSongyanGrammarWithStatus(path: java.io.File): Int {
+    suspend fun loadSongyanGrammarWithStatus(path: java.io.File): Int? {
         val targetPath = path.absolutePath
         if (songyanGrammarLoaded && loadedSongyanGrammarPath == targetPath) return 0
-        val status = catchingNonCancellation { engine.loadSongyanGrammarWithStatus(path) }.getOrDefault(1)
+        val status = catchingNonCancellation { engine.loadSongyanGrammarWithStatus(path) }.getOrNull()
+        if (status == null) {
+            songyanGrammarLoaded = false
+            loadedSongyanGrammarPath = null
+            return null
+        }
         val ok = status == 0
         songyanGrammarLoaded = ok
         loadedSongyanGrammarPath = if (ok) targetPath else null

@@ -532,15 +532,7 @@ internal class EngineFeaturesGatewayImpl(
                     store.lock {
                         // Undo only our own change: a later write would have moved on from [next].
                         if (!succeeded && store.read() == next) store.write(previous)
-                        val current = store.read()
-                        store.deleteUnnamed(current)
-                        if (succeeded) {
-                            store.reconcileRuntimeReceipt(
-                                settings = current,
-                                replacedNeuralFiles = replacedNeuralFiles,
-                                replacedGrammarFiles = replacedGrammarFiles,
-                            )
-                        }
+                        store.deleteUnnamed(store.read())
                     }
                 }
                 when {

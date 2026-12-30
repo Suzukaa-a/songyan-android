@@ -454,11 +454,13 @@
     <string name="songyan_pinyin_clear_models_dialog_body">將刪除自動下載的模型並釋放約 %1$s 空間，同時關閉效能檔位。你手動匯入的模型不會受影響。</string>
     <string name="songyan_pinyin_clear_models_confirm">清除</string>
     <string name="songyan_pinyin_model_degraded_title">模型未載入</string>
-    <string name="songyan_pinyin_model_degraded_corrupt">模型檔案已損壞或不相容，請重新下載。</string>
-    <string name="songyan_pinyin_model_degraded_corrupt_imported">模型檔案已損壞或不相容，請重新匯入。</string>
+    <string name="songyan_pinyin_model_degraded_corrupt">模型檔案無法使用，請重新下載。</string>
+    <string name="songyan_pinyin_model_degraded_corrupt_imported">模型檔案無法使用，請重新匯入。</string>
     <string name="songyan_pinyin_model_degraded_retry">無法載入模型，請重試。</string>
     <string name="songyan_pinyin_model_action_redownload">重新下載</string>
     <string name="songyan_pinyin_model_action_reimport">重新匯入</string>
+    <string name="songyan_pinyin_model_redownload_title">重新下載模型？</string>
+    <string name="songyan_pinyin_model_redownload_body">將重新下載模型檔案（共約 %1$s），建議連線 Wi-Fi。</string>
     <string name="songyan_pinyin_manage_models_title">手動管理模型</string>
     <string name="songyan_pinyin_manage_models_body">匯入、切換或刪除語言模型</string>
     <string name="songyan_pinyin_user_managed">由你的自訂配置控制，無法在這裡修改。</string>

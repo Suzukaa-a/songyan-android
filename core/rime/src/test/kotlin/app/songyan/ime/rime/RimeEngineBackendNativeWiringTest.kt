@@ -7,6 +7,7 @@ import app.songyan.ime.keyboard.engine.KeyboardResourceSet
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
 import app.songyan.ime.keyboard.engine.VoiceReplacement
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
@@ -328,11 +329,20 @@ class RimeEngineBackendNativeWiringTest {
 
         override suspend fun setLearningSuppressed(suppressed: Boolean) = Unit
 
+        var neuralLoadAction: (suspend (File) -> Int)? = null
+        var grammarLoadAction: (suspend (File) -> Int)? = null
+
         override suspend fun loadNeuralModel(path: File): Boolean = allowNeuralLoad
+
+        override suspend fun loadNeuralModelWithStatus(path: File): Int =
+            neuralLoadAction?.invoke(path) ?: if (loadNeuralModel(path)) 0 else 1
 
         override suspend fun unloadNeuralModel() = Unit
 
         override suspend fun loadSongyanGrammar(path: File): Boolean = false
+
+        override suspend fun loadSongyanGrammarWithStatus(path: File): Int =
+            grammarLoadAction?.invoke(path) ?: if (loadSongyanGrammar(path)) 0 else 1
 
         override suspend fun unloadSongyanGrammar() = Unit
 
@@ -1288,6 +1298,45 @@ class RimeEngineBackendNativeWiringTest {
             // Mid-preedit caret maps accurately across inserted apostrophes.
             val midCaret = base.copy(cursorPos = 2)
             assertEquals(2, backend.toEngineSnapshot(midCaret, "songyan_double_pinyin").preeditCaretByte)
+        }
+
+    @Test
+    fun interruptedModelLoadReturnsNullAndPropagatesCancellation() =
+        runTest {
+            val port = FakeRimeEnginePort()
+            val backend = RimeEngineBackend(port)
+
+            // Engine throwing a non-cancellation exception (e.g., closed/replaced) yields null, not status 1.
+            port.neuralLoadAction = { throw IllegalStateException("engine closed") }
+            port.grammarLoadAction = { throw IllegalStateException("engine closed") }
+            assertNull(backend.loadNeuralModelWithStatus(File("healthy.sylm")))
+            assertNull(backend.loadSongyanGrammarWithStatus(File("healthy.sygr")))
+
+            // CancellationException must propagate instead of being turned into a load failure.
+            port.neuralLoadAction = { throw CancellationException("cancelled") }
+            port.grammarLoadAction = { throw CancellationException("cancelled") }
+            val neuralCancelled =
+                try {
+                    backend.loadNeuralModelWithStatus(File("healthy.sylm"))
+                    false
+                } catch (_: CancellationException) {
+                    true
+                }
+            val grammarCancelled =
+                try {
+                    backend.loadSongyanGrammarWithStatus(File("healthy.sygr"))
+                    false
+                } catch (_: CancellationException) {
+                    true
+                }
+            assertTrue(neuralCancelled)
+            assertTrue(grammarCancelled)
+
+            // When the engine returns a status code, it is forwarded unchanged.
+            port.neuralLoadAction = { 2 }
+            port.grammarLoadAction = { 3 }
+            assertEquals(2, backend.loadNeuralModelWithStatus(File("damaged.sylm")))
+            assertEquals(3, backend.loadSongyanGrammarWithStatus(File("oom.sygr")))
         }
 }
 

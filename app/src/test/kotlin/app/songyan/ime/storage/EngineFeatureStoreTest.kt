@@ -130,6 +130,52 @@ class EngineFeatureStoreTest {
         assertNull(store.readRuntimeReceipt())
     }
 
+    @Test
+    fun updateRuntimeReceiptUpdatesOnlyChangedSlotAndPreservesSettingsClears() {
+        val storage = AppStorage(tempFolder.newFolder())
+        val store = EngineFeatureStore(storage)
+        val initial =
+            ModelRuntimeReceipt(
+                neural = ModelFailureEntry(file = "lm.sylm", outcome = ModelLoadFailure.DAMAGED),
+                grammar = ModelFailureEntry(file = "gram.sygr", outcome = ModelLoadFailure.DAMAGED),
+            )
+        store.writeRuntimeReceipt(initial)
+
+        // Settings clears the neural slot on disk.
+        store.lock {
+            store.updateRuntimeReceipt { it.copy(neural = null) }
+        }
+        assertEquals(ModelRuntimeReceipt(grammar = initial.grammar), store.readRuntimeReceipt())
+
+        // IME updates only the grammar slot; cleared neural slot must stay null.
+        store.lock {
+            store.updateRuntimeReceipt { latest ->
+                latest.copy(grammar = ModelFailureEntry(file = "gram2.sygr", outcome = ModelLoadFailure.RETRYABLE))
+            }
+        }
+        assertEquals(
+            ModelRuntimeReceipt(
+                neural = null,
+                grammar = ModelFailureEntry(file = "gram2.sygr", outcome = ModelLoadFailure.RETRYABLE),
+            ),
+            store.readRuntimeReceipt(),
+        )
+
+        // Later failure on the same neural file is written again because disk is read instead of stale cache.
+        store.lock {
+            store.updateRuntimeReceipt { latest ->
+                latest.copy(neural = ModelFailureEntry(file = "lm.sylm", outcome = ModelLoadFailure.DAMAGED))
+            }
+        }
+        assertEquals(
+            ModelRuntimeReceipt(
+                neural = ModelFailureEntry(file = "lm.sylm", outcome = ModelLoadFailure.DAMAGED),
+                grammar = ModelFailureEntry(file = "gram2.sygr", outcome = ModelLoadFailure.RETRYABLE),
+            ),
+            store.readRuntimeReceipt(),
+        )
+    }
+
     private fun makeSylm(): ByteArray {
         val data = ByteArray(256)
         System.arraycopy("SYLM".toByteArray(Charsets.US_ASCII), 0, data, 0, 4)

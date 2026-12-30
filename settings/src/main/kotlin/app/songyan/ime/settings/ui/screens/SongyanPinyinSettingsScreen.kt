@@ -60,6 +60,7 @@ import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.DegradedModelNotice
 import app.songyan.ime.settings.state.downloadSizeLabel
+import app.songyan.ime.settings.ui.PendingRepairDownload
 import app.songyan.ime.settings.ui.PendingTierDownload
 import app.songyan.ime.settings.ui.SongyanPinyinUiState
 import app.songyan.ime.settings.ui.SongyanPinyinViewModel
@@ -198,6 +199,14 @@ fun SongyanPinyinSettingsScreen(
         )
     }
 
+    state.pendingRepairDownload?.let { pending ->
+        RepairDownloadConfirmDialog(
+            pending = pending,
+            onConfirm = viewModel::confirmReDownloadDamagedModels,
+            onDismiss = viewModel::dismissRepairDownloadDialog,
+        )
+    }
+
     if (confirmClearModels && state.downloadedManagedBytes > 0L) {
         val context = LocalContext.current
         val sizeText = Formatter.formatShortFileSize(context, state.downloadedManagedBytes)
@@ -246,7 +255,7 @@ private fun SongyanPinyinSettingsBody(
         ModelDegradedBanner(
             notice = notice,
             enabled = editable,
-            onReDownload = viewModel::reDownloadDamagedModels,
+            onReDownload = viewModel::requestReDownloadDamagedModels,
             onReImport = onOpenModels,
             onRetry = viewModel::retryModelLoad,
         )
@@ -612,13 +621,49 @@ private fun TierDownloadConfirmDialog(
 ) {
     val tierName = tierLabel(pending.tier)
     val sizeLabel = downloadSizeLabel(pending.approxTotalBytes)
+    ModelDownloadConfirmDialog(
+        title = stringResource(R.string.songyan_pinyin_perf_download_title, tierName),
+        body = stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel),
+        files = pending.missingFiles,
+        confirmLabel = stringResource(R.string.songyan_pinyin_perf_download_confirm),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun RepairDownloadConfirmDialog(
+    pending: PendingRepairDownload,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sizeLabel = downloadSizeLabel(pending.approxTotalBytes)
+    ModelDownloadConfirmDialog(
+        title = stringResource(R.string.songyan_pinyin_model_redownload_title),
+        body = stringResource(R.string.songyan_pinyin_model_redownload_body, sizeLabel),
+        files = pending.files,
+        confirmLabel = stringResource(R.string.songyan_pinyin_model_action_redownload),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun ModelDownloadConfirmDialog(
+    title: String,
+    body: String,
+    files: List<ModelFileSpec>,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.songyan_pinyin_perf_download_title, tierName)) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel))
-                for (spec in pending.missingFiles) {
+                Text(body)
+                for (spec in files) {
                     Text(
                         text = "• ${modelSpecLabel(spec)} · ${downloadSizeLabel(spec.approxBytes)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -629,7 +674,7 @@ private fun TierDownloadConfirmDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.songyan_pinyin_perf_download_confirm))
+                Text(confirmLabel)
             }
         },
         dismissButton = {

@@ -165,7 +165,7 @@ class ModelLoadWarningDeviceTest {
                     store.readRuntimeReceipt()?.grammar,
                 )
                 vm.refresh()
-                withTimeout(10_000) { while (vm.uiState.value.loading) delay(20) }
+                delay(200)
                 assertEquals(
                     DegradedModelNotice(outcome = ModelLoadFailure.DAMAGED, isUserImported = true),
                     vm.uiState.value.degradedModel,
@@ -200,7 +200,7 @@ class ModelLoadWarningDeviceTest {
                 assertNull(store.readRuntimeReceipt())
 
                 vm.refresh()
-                withTimeout(10_000) { while (vm.uiState.value.loading) delay(20) }
+                withTimeout(10_000) { while (vm.uiState.value.degradedModel != null) delay(20) }
                 assertNull(vm.uiState.value.degradedModel)
             } finally {
                 runtime.close()

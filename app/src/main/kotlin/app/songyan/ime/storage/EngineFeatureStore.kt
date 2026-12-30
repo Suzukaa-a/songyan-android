@@ -118,6 +118,22 @@ class EngineFeatureStore(
     }
 
     /**
+     * Reads the current runtime receipt from disk, applies [transform], and persists the result
+     * only when it changed. Call inside [lock] so IME and Settings slot updates never clobber
+     * each other.
+     */
+    fun updateRuntimeReceipt(transform: (ModelRuntimeReceipt) -> ModelRuntimeReceipt) {
+        val current = readRuntimeReceipt() ?: ModelRuntimeReceipt()
+        val next = transform(current)
+        if (next == current) return
+        if (next.isEmpty) {
+            clearRuntimeReceipt()
+        } else {
+            writeRuntimeReceipt(next)
+        }
+    }
+
+    /**
      * Reconciles the persisted runtime receipt against [settings] after a model file is imported,
      * replaced, unbound, or deleted. Clears only the slot(s) whose file was replaced or is no
      * longer stored/selected, and skips disk writes when nothing changed.

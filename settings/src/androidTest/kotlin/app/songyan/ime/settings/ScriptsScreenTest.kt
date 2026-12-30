@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.songyan.ime.script.ScriptSourceOrigin
@@ -84,6 +86,11 @@ class ScriptsScreenTest {
     private fun importDialogConfirm(): SemanticsMatcher =
         hasText(str(R.string.scripts_add)) and hasClickAction() and addSheet()
 
+    /** Not a tap, which can miss: the dialog moves up with a rising keyboard after its position is read. */
+    private fun clickImportConfirm() {
+        compose.onNode(importDialogConfirm()).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     private fun waitForOne(matcher: SemanticsMatcher) {
         compose.waitUntilExactlyOneExists(matcher, timeoutMillis = 5_000)
     }
@@ -136,7 +143,7 @@ class ScriptsScreenTest {
         waitForOne(hasText(str(R.string.scripts_add_paste_title)))
         compose.onNodeWithText(str(R.string.scripts_add_paste_label)).assertExists()
         compose.onNode(dialogTextField()).performTextInput(SCRIPT_SOURCE)
-        compose.onNode(importDialogConfirm()).assertIsEnabled().performClick()
+        clickImportConfirm()
 
         waitForOne(hasText(str(R.string.scripts_confirm_title)))
         val pasted = registry.adds.single().first
@@ -190,7 +197,7 @@ class ScriptsScreenTest {
         val confirm = compose.onNode(importDialogConfirm())
         confirm.assertIsNotEnabled()
         compose.onNode(dialogTextField()).performTextInput(LINK)
-        confirm.assertIsEnabled().performClick()
+        clickImportConfirm()
 
         waitForOne(hasText(str(R.string.scripts_confirm_title)))
         assertEquals(listOf(LINK), registry.links)
@@ -225,7 +232,7 @@ class ScriptsScreenTest {
         compose.onNodeWithText(str(R.string.scripts_add_paste)).performClick()
         waitForOne(hasText(str(R.string.scripts_add_paste_title)))
         compose.onNode(dialogTextField()).performTextInput(SCRIPT_SOURCE)
-        compose.onNode(importDialogConfirm()).performClick()
+        clickImportConfirm()
 
         waitForOne(hasText(str(R.string.scripts_confirm_title)))
         compose.onNode(hasSetTextAction() and passwordField()).performTextInput(SECRET)

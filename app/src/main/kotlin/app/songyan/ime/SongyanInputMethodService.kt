@@ -765,11 +765,7 @@ class SongyanInputMethodService : InputMethodService() {
      * second one, and the target makes it land on that page rather than wherever it was left.
      */
     private fun openSongyanSettings(target: SettingsTarget = SettingsTarget.HOME) {
-        startActivity(
-            Intent(this, SongyanSettingsActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(SettingsTarget.EXTRA, target.id),
-        )
+        startActivity(SongyanSettingsActivity.intent(this, target))
     }
 
     private fun updatePanelBack(visible: Boolean) {
@@ -948,6 +944,9 @@ class SongyanInputMethodService : InputMethodService() {
                         WindowInsets.Type.captionBar() or
                         WindowInsets.Type.displayCutout(),
                 )
+            // The first bars can arrive after the window took its height, and that layout pass only squeezes
+            // the keys into it. A pass requested afterwards lets the wrap-content window grow.
+            if (view.paddingBottom != bars.bottom) view.post { view.requestLayout() }
             view.setPadding(bars.left, 0, bars.right, bars.bottom)
             val bottomPx = bars.bottom
             val bottomDp = bottomPx / resources.displayMetrics.density

@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -17,7 +16,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -76,12 +74,9 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun typingOnAHardwareKeyboardComposesAndCommits() {
         SongyanInputMethodService.systemSoftKeysForTest = null
-        openTryOutField()
+        openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        val first = awaitFirstCandidate()
+        val first = typeNi()
         press(KeyEvent.KEYCODE_SPACE)
         awaitField(first)
     }
@@ -89,15 +84,12 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun withTheOnScreenKeyboardOffOnlyTheBarAppears() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
+        openField()
         Thread.sleep(SETTLE_MS)
-        assertNull("nothing of the keyboard shows before a key", imeWindow())
+        assertNull("nothing of the keyboard shows before a key", keyboardWindow())
 
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
-        val window = requireNotNull(imeWindow())
+        typeNi()
+        val window = requireNotNull(keyboardWindow())
         val leaves = imeLeaves()
         assertTrue("candidates are listed: $leaves", leaves.isNotEmpty())
         assertNull(
@@ -137,11 +129,8 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun aBarCandidateCanBeTapped() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        openField()
+        typeNi()
         val candidate = imeButtons().minWith(compareBy({ it.second.top }, { it.second.left }))
         val word = candidate.first.substringBefore(' ')
         val clicked = imeNode { it.contentDescription?.toString() == candidate.first }
@@ -153,13 +142,10 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun idleArrowKeysMoveTheCaretInTheField() {
         SongyanInputMethodService.systemSoftKeysForTest = null
-        openTryOutField()
+        openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
+        val first = typeNi()
         press(KeyEvent.KEYCODE_SPACE)
-        val first = awaitFirstCandidateOrNull()
         Thread.sleep(SETTLE_MS)
         val end = selectionStart()
         assertTrue("something was committed", end > 0)
@@ -172,11 +158,8 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun backDismissesTheBarAndTheNextKeyBringsItBack() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
+        openField()
+        typeNi()
 
         device.pressBack()
         awaitNoImeWindow()
@@ -186,24 +169,21 @@ class HardwareKeyboardDeviceTest {
         press(KeyEvent.KEYCODE_N)
         awaitField("n")
         awaitFirstCandidateOrNull()
-        assertNotNull("the bar is back", imeWindow())
+        assertNotNull("the bar is back", keyboardWindow())
     }
 
     @Test
     fun withTheOnScreenKeyboardOnBackThenAKeyBringsTheKeyboardBack() {
         SongyanInputMethodService.systemSoftKeysForTest = true
-        openTryOutField()
+        openField()
         awaitKey("q")
 
         device.pressBack()
         awaitNoImeWindow()
 
         // Composing with nothing on screen would let Space commit a candidate the user never saw.
-        press(KeyEvent.KEYCODE_N)
-        press(KeyEvent.KEYCODE_I)
-        awaitField("ni")
-        awaitFirstCandidate()
-        assertNotNull("the keyboard is back", imeWindow())
+        typeNi()
+        assertNotNull("the keyboard is back", keyboardWindow())
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -213,12 +193,28 @@ class HardwareKeyboardDeviceTest {
         Thread.sleep(KEY_GAP_MS)
     }
 
-    private fun openTryOutField() {
+    /**
+     * Types "ni" into the engine. Until it is up the app gets the keys itself, and the screen does not
+     * always say so: letters that bring no candidates are taken back and typed again.
+     */
+    private fun typeNi(): String {
+        val deadline = SystemClock.elapsedRealtime() + READY_TIMEOUT_MS
+        while (true) {
+            press(KeyEvent.KEYCODE_N)
+            press(KeyEvent.KEYCODE_I)
+            awaitField("ni")
+            awaitFirstCandidateOrNull(BAR_ATTEMPT_MS)?.let { return it }
+            check(SystemClock.elapsedRealtime() < deadline) { "no candidate appeared; ${labels()}" }
+            repeat(2) { press(KeyEvent.KEYCODE_DEL) }
+            awaitField("")
+        }
+    }
+
+    private fun openField() {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        clickWhenSettled(By.text(context.getString(SettingsR.string.row_tryout_title)))
-        clickWhenSettled(FIELD)
+        openTryOutField(context.getString(SettingsR.string.row_tryout_title))
         instrumentation.runOnMainSync {
             host =
                 ActivityLifecycleMonitorRegistry
@@ -226,19 +222,6 @@ class HardwareKeyboardDeviceTest {
                     .getActivitiesInStage(Stage.RESUMED)
                     .firstOrNull { it is SongyanSettingsActivity }
         }
-    }
-
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
     }
 
     private fun fieldText(): String {
@@ -284,16 +267,14 @@ class HardwareKeyboardDeviceTest {
         return last
     }
 
-    /** The first candidate's word: the leftmost button of the topmost row of the keyboard window. */
-    private fun awaitFirstCandidate(): String =
-        requireNotNull(awaitFirstCandidateOrNull()) { "no candidate appeared; ${labels()}" }
-
-    private fun awaitFirstCandidateOrNull(): String? {
-        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+    /** The first candidate's word: the leftmost Chinese button of the topmost row that has one. */
+    private fun awaitFirstCandidateOrNull(timeoutMs: Long = TIMEOUT_MS): String? {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
-            imeButtons().minWithOrNull(compareBy({ it.second.top }, { it.second.left }))?.let {
-                return it.first.substringBefore(' ')
-            }
+            imeButtons()
+                .filter { (label, _) -> label.firstOrNull()?.let { Character.isIdeographic(it.code) } == true }
+                .minWithOrNull(compareBy({ it.second.top }, { it.second.left }))
+                ?.let { return it.first.substringBefore(' ') }
             Thread.sleep(250)
         }
         return null
@@ -311,14 +292,11 @@ class HardwareKeyboardDeviceTest {
     private fun awaitNoImeWindow() {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (imeWindow() == null) return
+            if (keyboardWindow() == null) return
             Thread.sleep(250)
         }
         throw AssertionError("the keyboard window stayed")
     }
-
-    private fun imeWindow(): AccessibilityWindowInfo? =
-        instrumentation.uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
     private fun imeNode(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun walk(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -326,7 +304,7 @@ class HardwareKeyboardDeviceTest {
             for (i in 0 until node.childCount) node.getChild(i)?.let { child -> walk(child)?.let { return it } }
             return null
         }
-        return imeWindow()?.root?.let(::walk)
+        return keyboardWindow()?.root?.let(::walk)
     }
 
     /** Every visible button of the keyboard window with its label and screen bounds. */
@@ -343,7 +321,7 @@ class HardwareKeyboardDeviceTest {
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let(::walk)
         }
-        imeWindow()?.root?.let(::walk)
+        keyboardWindow()?.root?.let(::walk)
         return out
     }
 
@@ -368,6 +346,7 @@ class HardwareKeyboardDeviceTest {
         const val KEYBOARD_ID = "app.songyan.ime.debug/app.songyan.ime.SongyanInputMethodService"
         const val TIMEOUT_MS = 15_000L
         const val READY_TIMEOUT_MS = 120_000L
+        const val BAR_ATTEMPT_MS = 3_000L
         const val SETTLE_MS = 1_500L
         const val KEY_GAP_MS = 150L
         const val MAX_BAR_DP = 120

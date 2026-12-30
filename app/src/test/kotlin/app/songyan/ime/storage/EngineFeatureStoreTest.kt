@@ -73,7 +73,7 @@ class EngineFeatureStoreTest {
             ModelRuntimeReceipt(
                 schemaId = "songyan_pinyin",
                 neuralModelName = "lm.sylm",
-                neuralStatusCode = ModelLoadStatus.INVALID_HEADER_OR_CORRUPT.code,
+                neuralStatusCode = ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE.code,
                 grammarModelName = "gram.sygr",
                 grammarStatusCode = ModelLoadStatus.OK.code,
                 updatedAtEpochMs = 42L,

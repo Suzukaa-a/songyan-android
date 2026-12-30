@@ -38,4 +38,21 @@ class MicrophonePermissionTest {
             MicrophonePermission.forgetPreviousOutcome()
             assertNull(MicrophonePermission.awaitOutcome(100))
         }
+
+    @Test
+    fun onlyARepeatedRefusalWithoutRationaleIsBlocked() {
+        fun outcome(
+            granted: Boolean?,
+            before: Boolean = false,
+            after: Boolean = false,
+            refusedBefore: Boolean = true,
+        ) = MicrophonePermission.classifyOutcome(granted, before, after, refusedBefore)
+
+        assertEquals(MicrophonePermission.Outcome.GRANTED, outcome(granted = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = null))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, after = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, before = true))
+        assertEquals(MicrophonePermission.Outcome.DENIED, outcome(granted = false, refusedBefore = false))
+        assertEquals(MicrophonePermission.Outcome.BLOCKED, outcome(granted = false))
+    }
 }

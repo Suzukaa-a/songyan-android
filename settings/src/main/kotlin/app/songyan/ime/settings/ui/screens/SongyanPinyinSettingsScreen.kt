@@ -455,19 +455,13 @@ private fun ModelDegradedBanner(
 ) {
     val bodyText =
         when (status) {
-            ModelLoadStatus.FILE_NOT_FOUND ->
-                stringResource(R.string.songyan_pinyin_model_degraded_missing)
-            ModelLoadStatus.INVALID_HEADER_OR_CORRUPT ->
+            ModelLoadStatus.UNREADABLE ->
+                stringResource(R.string.songyan_pinyin_model_degraded_io)
+            ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE ->
                 stringResource(R.string.songyan_pinyin_model_degraded_corrupt)
-            ModelLoadStatus.UNSUPPORTED_VERSION ->
-                stringResource(R.string.songyan_pinyin_model_degraded_incompatible)
             ModelLoadStatus.OUT_OF_MEMORY ->
                 stringResource(R.string.songyan_pinyin_model_degraded_oom)
-            ModelLoadStatus.IO_OR_MMAP_FAILED ->
-                stringResource(R.string.songyan_pinyin_model_degraded_io)
-            ModelLoadStatus.OK,
-            ModelLoadStatus.NOT_CONFIGURED,
-            -> return
+            ModelLoadStatus.OK -> return
         }
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
@@ -490,10 +484,7 @@ private fun ModelDegradedBanner(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (status) {
-                    ModelLoadStatus.FILE_NOT_FOUND,
-                    ModelLoadStatus.INVALID_HEADER_OR_CORRUPT,
-                    ModelLoadStatus.UNSUPPORTED_VERSION,
-                    -> {
+                    ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE -> {
                         OutlinedButton(onClick = onReDownload, enabled = enabled) {
                             Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
                         }
@@ -510,14 +501,15 @@ private fun ModelDegradedBanner(
                             }
                         }
                     }
-                    ModelLoadStatus.IO_OR_MMAP_FAILED -> {
+                    ModelLoadStatus.UNREADABLE -> {
                         OutlinedButton(onClick = onRetry, enabled = enabled) {
                             Text(stringResource(R.string.features_retry))
                         }
+                        OutlinedButton(onClick = onReDownload, enabled = enabled) {
+                            Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
+                        }
                     }
-                    ModelLoadStatus.OK,
-                    ModelLoadStatus.NOT_CONFIGURED,
-                    -> Unit
+                    ModelLoadStatus.OK -> Unit
                 }
             }
         }

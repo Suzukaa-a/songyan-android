@@ -945,7 +945,7 @@ class RimeEngine private constructor(
     suspend fun loadNeuralModelWithStatus(path: File): Int =
         dispatcher.onEngine {
             val loaded = RimeNative.nativeLmLoadModel(path.absolutePath)
-            if (loaded) 0 else RimeNative.nativeLmLastModelStatus()
+            if (loaded) 0 else RimeNative.nativeLmLastModelStatus().takeIf { it != 0 } ?: 1
         }
 
     suspend fun unloadNeuralModel() {
@@ -959,7 +959,7 @@ class RimeEngine private constructor(
     suspend fun loadSongyanGrammarWithStatus(path: File): Int =
         dispatcher.onEngine {
             val loaded = RimeNative.nativeLmLoadGrammar(path.absolutePath)
-            if (loaded) 0 else RimeNative.nativeLmLastGrammarStatus()
+            if (loaded) 0 else RimeNative.nativeLmLastGrammarStatus().takeIf { it != 0 } ?: 1
         }
 
     suspend fun unloadSongyanGrammar() {

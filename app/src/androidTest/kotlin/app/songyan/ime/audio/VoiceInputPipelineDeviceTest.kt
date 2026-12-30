@@ -16,6 +16,7 @@ import app.songyan.ime.ime.keyboardCallbacks
 import app.songyan.ime.ime.voice.VoiceInputController
 import app.songyan.ime.ime.voice.VoiceInputHost
 import app.songyan.ime.ime.voice.VoiceInputProblem
+import app.songyan.ime.ime.voice.VoicePermissionResult
 import app.songyan.ime.ime.voice.VoiceRecordingResult
 import app.songyan.ime.ime.voice.VoiceScript
 import app.songyan.ime.ime.voice.VoiceScriptResult
@@ -320,9 +321,9 @@ class VoiceInputPipelineDeviceTest {
 
                 override fun hasMicrophonePermission(): Boolean = false
 
-                override suspend fun awaitMicrophonePermission(): Boolean {
+                override suspend fun requestMicrophonePermission(): VoicePermissionResult {
                     waits += 1
-                    return false
+                    return VoicePermissionResult.DENIED
                 }
 
                 override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? {

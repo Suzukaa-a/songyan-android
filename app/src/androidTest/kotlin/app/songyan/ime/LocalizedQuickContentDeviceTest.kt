@@ -18,7 +18,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import app.songyan.ime.content.SettingsInForeground
 import app.songyan.ime.content.SymbolCatalogStore
 import app.songyan.ime.prefs.KeyboardPreferences
@@ -225,8 +224,7 @@ class LocalizedQuickContentDeviceTest {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        clickWhenSettled(By.text(inLocale(tag).getString(SettingsR.string.row_tryout_title)))
-        clickWhenSettled(FIELD)
+        openTryOutField(inLocale(tag).getString(SettingsR.string.row_tryout_title))
         // Letter layouts expose the numbers page first; the symbols control appears on that page.
         requireNotNull(awaitNode(pageKeyNames(tag), READY_TIMEOUT_MS)) {
             "the keys never appeared for $tag; keyboard: ${keyboardLabels()}"
@@ -256,21 +254,24 @@ class LocalizedQuickContentDeviceTest {
     private fun openSymbolPanel(tag: String) {
         val recent = inLocale(tag).getString(ImeR.string.ime_panel_recent)
         repeat(3) {
-            val key =
-                findNode(symbolKeyNames(tag)) ?: run {
-                    val numbers =
-                        requireNotNull(awaitNode(numberKeyNames(tag), TIMEOUT_MS)) {
-                            "no numbers page control in ${keyboardLabels()}"
-                        }
-                    assertTrue(numbers.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                    requireNotNull(awaitNode(symbolKeyNames(tag), TIMEOUT_MS)) {
-                        "no symbols control on the numbers page: ${keyboardLabels()}"
-                    }
-                }
+            val key = findNode(symbolKeyNames(tag)) ?: openNumbersPage(tag)
             val clicked = key.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
             if (clicked && awaitLabel(recent, OPEN_ATTEMPT_MS) != null) return
         }
         throw AssertionError("the symbol panel did not open; keyboard: ${keyboardLabels()}")
+    }
+
+    /**
+     * The symbols control of the numbers page. The keys can be on screen before the engine is up, and
+     * the keyboard ignores every press until then, so the page key is pressed until its page opens.
+     */
+    private fun openNumbersPage(tag: String): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + PANEL_TIMEOUT_MS
+        while (SystemClock.elapsedRealtime() < deadline) {
+            findNode(numberKeyNames(tag))?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            awaitNode(symbolKeyNames(tag), PAGE_ATTEMPT_MS)?.let { return it }
+        }
+        throw AssertionError("the numbers page did not open: ${keyboardLabels()}")
     }
 
     // TalkBack names of the page keys follow the app language whatever the input language (see KeyNames).
@@ -373,20 +374,6 @@ class LocalizedQuickContentDeviceTest {
         val node = requireNotNull(awaitLabel(label)) { "no $label in ${keyboardLabels()}" }
         assertTrue("$label did not take the click", node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         SystemClock.sleep(POLL_MS)
-    }
-
-    /** Settings redraws while a deploy finishes, which can replace a node between finding and clicking it. */
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
     }
 
     private fun awaitLabel(
@@ -537,6 +524,7 @@ class LocalizedQuickContentDeviceTest {
         const val PANEL_TIMEOUT_MS = 20_000L
         const val EMOJI_TIMEOUT_MS = 60_000L
         const val OPEN_ATTEMPT_MS = 5_000L
+        const val PAGE_ATTEMPT_MS = 2_000L
         const val BACK_SETTLE_MS = 300L
         const val POLL_MS = 100L
 

@@ -1238,6 +1238,9 @@ class KeyboardController(
         }
     }
 
+    /** The raw input right after a letter typed at its press, while the finger may still take it back. */
+    internal var pressedInput: String? = null
+
     /** Hardware key downs whose composing or engine-consumed press was swallowed; their release is too. */
     internal val swallowedHardwareDowns = HashSet<Int>()
 
@@ -1690,6 +1693,7 @@ class KeyboardController(
      */
     fun onWindowShown() {
         windowShown = true
+        voiceInput.onWindowShown()
         copiedChipSource?.onInputStarted(
             privateInput = policy.privateInput,
             acceptedMediaMimeTypes = policy.contentMimeTypes,

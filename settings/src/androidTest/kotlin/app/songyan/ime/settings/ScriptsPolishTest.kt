@@ -268,6 +268,8 @@ class ScriptsPolishTest {
         compose.onNode(hasSetTextAction() and hasText("https://saved.example/v1")).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.scripts_editor_save)).performClick()
 
+        // Saving runs outside the composition, so an idle screen does not mean it has finished.
+        compose.waitUntil(timeoutMillis = 5_000) { registry.confirms.isNotEmpty() }
         val saved = registry.confirms.single().second
         assertEquals("", saved[DECLARED_SETTINGS[1].key])
         assertEquals(listOf(emptySet<String>()), registry.clearedSecrets.map { it.second })

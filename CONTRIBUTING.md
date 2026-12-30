@@ -52,6 +52,9 @@ shellcheck -S warning scripts/*.sh native/scripts/*.sh
 | `./gradlew :core:keyboard:test` | iterating on one module (any module path works) |
 | `./gradlew :core:rime:connectedDebugAndroidTest` | engine replay and learning cases; needs a device or emulator |
 | `./gradlew :ime:connectedDebugAndroidTest` | keyboard and editor behavior; needs a device or emulator |
+| `./gradlew :settings:connectedDebugAndroidTest` | Compose settings screens; needs a device or emulator |
+| `./gradlew :voice:connectedDebugAndroidTest` | native voice text formatting (and transcription when `voice.zip` is staged); needs a device or emulator |
+| `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=app.songyan.ime.addons` | app-level device workflows (`ManualRunFilter` excludes manual tests and `notPackage` excludes addon host tests); needs a device or emulator |
 | `scripts/check-native-engine.sh <apk>` | native engine changes: checks 16 KB alignment, required symbols and the embedded librime version |
 
 Run the instrumented tests one module at a time, one Gradle invocation each. Several modules in one command run in parallel on the same device and interfere with each other (the engine starts twice, Compose times out), so the failures look like code regressions.

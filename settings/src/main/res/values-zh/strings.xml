@@ -454,9 +454,7 @@
     <string name="songyan_pinyin_clear_models_dialog_body">将删除自动下载的模型并释放约 %1$s 空间，同时关闭性能档位。你手动导入的模型不会受影响。</string>
     <string name="songyan_pinyin_clear_models_confirm">清除</string>
     <string name="songyan_pinyin_model_degraded_title">语言模型未生效</string>
-    <string name="songyan_pinyin_model_degraded_missing">模型文件缺失，当前已回退到基础词库。重新下载即可恢复智能候选。</string>
     <string name="songyan_pinyin_model_degraded_corrupt">模型文件已损坏，当前已回退到基础词库。重新下载即可恢复智能候选。</string>
-    <string name="songyan_pinyin_model_degraded_incompatible">模型版本与当前应用不兼容，当前已回退到基础词库。请重新下载以获取兼容版本。</string>
     <string name="songyan_pinyin_model_degraded_oom">设备可用内存不足，无法加载当前档位，已回退到基础词库。建议切换到更轻档位。</string>
     <string name="songyan_pinyin_model_degraded_io">暂时无法读取模型文件，当前已回退到基础词库。请重试加载。</string>
     <string name="songyan_pinyin_model_action_redownload">重新下载</string>

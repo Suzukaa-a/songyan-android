@@ -3,10 +3,13 @@ package app.songyan.ime.content
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.Uri
 import android.os.Build
+import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -47,6 +50,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs the real dictionary import on a device: the settings gateway stages a source, the :deploy
@@ -307,6 +312,7 @@ class DictionaryImportDeviceTest {
                     requests.read(name.removeSuffix(".json"))?.state == RequestState.RUNNING
                 }
             if (running) {
+                awaitDeployServiceBound()
                 val manager = context.getSystemService(ActivityManager::class.java)
                 val deploy =
                     manager.runningAppProcesses.orEmpty().first { it.processName == context.packageName + ":deploy" }
@@ -316,6 +322,31 @@ class DictionaryImportDeviceTest {
             Thread.sleep(5)
         }
         throw AssertionError("no import request started running")
+    }
+
+    /**
+     * Android delivers a start command again when the process dies before finishing it, and the import
+     * then succeeds. A binding made after the start connects only once that command is done.
+     */
+    private fun awaitDeployServiceBound() {
+        val connected = CountDownLatch(1)
+        val connection =
+            object : ServiceConnection {
+                override fun onServiceConnected(
+                    name: ComponentName,
+                    service: IBinder,
+                ) = connected.countDown()
+
+                override fun onServiceDisconnected(name: ComponentName) = Unit
+            }
+        assertTrue(
+            context.bindService(Intent(context, DeployService::class.java), connection, Context.BIND_AUTO_CREATE),
+        )
+        try {
+            assertTrue("the deploy service never connected", connected.await(RUNNING_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        } finally {
+            context.unbindService(connection)
+        }
     }
 
     private fun requestFileNames(): Set<String> =

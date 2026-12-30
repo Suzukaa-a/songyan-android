@@ -408,7 +408,7 @@ class SongyanPinyinViewModelTest {
             val corruptReceipt =
                 ModelRuntimeReceipt(
                     schemaId = "songyan_pinyin",
-                    neuralStatusCode = ModelLoadStatus.INVALID_HEADER_OR_CORRUPT.code,
+                    neuralStatusCode = ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE.code,
                     grammarStatusCode = ModelLoadStatus.OK.code,
                 )
             val gateway =
@@ -425,7 +425,7 @@ class SongyanPinyinViewModelTest {
             vm.load("songyan-pinyin", listOf("songyan_pinyin"))
             advanceUntilIdle()
 
-            assertEquals(ModelLoadStatus.INVALID_HEADER_OR_CORRUPT, vm.uiState.value.degradedLoadStatus)
+            assertEquals(ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE, vm.uiState.value.degradedLoadStatus)
             assertEquals(PerformanceTier.LIGHT, vm.uiState.value.lighterTier)
 
             // Re-download forces a fresh download and clears the degraded state.
@@ -440,11 +440,11 @@ class SongyanPinyinViewModelTest {
             // Transient I/O failure uses retry without forcing a re-download.
             gateway.snapshot =
                 gateway.snapshot!!.copy(
-                    runtimeReceipt = corruptReceipt.copy(neuralStatusCode = ModelLoadStatus.IO_OR_MMAP_FAILED.code),
+                    runtimeReceipt = corruptReceipt.copy(neuralStatusCode = ModelLoadStatus.UNREADABLE.code),
                 )
             vm.refresh()
             advanceUntilIdle()
-            assertEquals(ModelLoadStatus.IO_OR_MMAP_FAILED, vm.uiState.value.degradedLoadStatus)
+            assertEquals(ModelLoadStatus.UNREADABLE, vm.uiState.value.degradedLoadStatus)
 
             vm.retryCurrentTier()
             advanceUntilIdle()
@@ -483,7 +483,7 @@ class SongyanPinyinViewModelTest {
             val receipt =
                 ModelRuntimeReceipt(
                     schemaId = "songyan_pinyin",
-                    neuralStatusCode = ModelLoadStatus.FILE_NOT_FOUND.code,
+                    neuralStatusCode = ModelLoadStatus.UNREADABLE.code,
                 )
             val gateway =
                 FakeGateway(

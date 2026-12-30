@@ -10,7 +10,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -67,26 +66,12 @@ class HideWhileComposingDeviceTest {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        clickWhenSettled(By.text(context.getString(SettingsR.string.row_tryout_title)))
-        clickWhenSettled(FIELD)
+        openTryOutField(context.getString(SettingsR.string.row_tryout_title))
+        awaitKeyboardReady()
         // The keys only appear once the engine is up.
         requireNotNull(awaitKey(context.getString(ImeR.string.ime_language_to_english))) {
             "Chinese input never became ready; keys: ${keyLabels()}"
         }
-    }
-
-    /** Settings redraws while a deploy finishes, which can replace a node between finding and clicking it. */
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
     }
 
     /** The try-out field's text from a fresh node; an empty field reports its hint as its text. */
@@ -159,7 +144,6 @@ class HideWhileComposingDeviceTest {
     private companion object {
         /** Debug builds add `.debug` to the package, not to the class. */
         const val KEYBOARD_ID = "app.songyan.ime.debug/app.songyan.ime.SongyanInputMethodService"
-        const val TIMEOUT_MS = 15_000L
 
         /** A debug reinstall redeploys; a large imported scheme can take minutes before Chinese input is back. */
         const val READY_TIMEOUT_MS = 300_000L

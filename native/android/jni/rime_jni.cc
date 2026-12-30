@@ -702,6 +702,16 @@ ENTRY jstring JNI_FN(nativeCandidateSyllablesJson)(JNIEnv* env, jclass, jlong se
   SONGYAN_JNI_CATCH(nullptr)
 }
 
+ENTRY jstring JNI_FN(nativeCandidateSyllablesRangeJson)(JNIEnv* env, jclass, jlong session,
+                                                        jint from_index, jint count) {
+  SONGYAN_JNI_TRY
+  if (SESSION_ID(session) == 0 || from_index < 0 || count <= 0 || count > 1024) return nullptr;
+  return NewStringOwning(
+      env, rb_copy_candidate_syllables_range_json(SESSION_ID(session), from_index, count),
+      [](char* text) { free(text); });
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
 ENTRY jstring JNI_FN(nativeAmbiguitySpellingsJson)(JNIEnv* env, jclass, jlong session,
                                                    jint max_items) {
   SONGYAN_JNI_TRY
@@ -938,12 +948,8 @@ ENTRY jboolean JNI_FN(nativeLmIsLoaded)(JNIEnv*, jclass) {
 
 ENTRY jint JNI_FN(nativeLmLastModelStatus)(JNIEnv*, jclass) {
   SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
   return static_cast<jint>(rb_lm_last_model_status());
-#else
-  return static_cast<jint>(RB_LM_LOAD_NOT_CONFIGURED);
-#endif
-  SONGYAN_JNI_CATCH(static_cast<jint>(RB_LM_LOAD_IO_OR_MMAP_FAILED))
+  SONGYAN_JNI_CATCH(1)
 }
 
 ENTRY void JNI_FN(nativeLmSetEnabled)(JNIEnv*, jclass, jboolean enabled) {
@@ -1037,12 +1043,8 @@ ENTRY void JNI_FN(nativeLmUnloadGrammar)(JNIEnv*, jclass) {
 
 ENTRY jint JNI_FN(nativeLmLastGrammarStatus)(JNIEnv*, jclass) {
   SONGYAN_JNI_TRY
-#ifdef RB_WITH_SONGYAN_LM
   return static_cast<jint>(rb_lm_last_grammar_status());
-#else
-  return static_cast<jint>(RB_LM_LOAD_NOT_CONFIGURED);
-#endif
-  SONGYAN_JNI_CATCH(static_cast<jint>(RB_LM_LOAD_IO_OR_MMAP_FAILED))
+  SONGYAN_JNI_CATCH(1)
 }
 
 // ---- SongyanIME (native C++20 two-stage decoder middleware) ----------------

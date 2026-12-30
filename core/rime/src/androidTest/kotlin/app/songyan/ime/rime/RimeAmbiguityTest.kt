@@ -237,6 +237,58 @@ class RimeAmbiguityTest {
             engine.clearComposition()
         }
 
+    @Test
+    fun batchedReadCandidatesAndReadingRailMatchPerItemCandidateSyllables() =
+        withBuiltin { engine, adapters ->
+            val t9 = requireNotNull(adapters["songyan_quanpin" to 9]) { "no 9-key adapter in $adapters" }
+            assertTrue(engine.selectSchema(t9))
+            for (traditional in listOf(false, true)) {
+                engine.setOption("traditionalization", traditional)
+                for (input in listOf("6", "64", "64426", "986")) {
+                    engine.clearComposition()
+                    type(engine, input)
+                    val before = engine.readSnapshot()
+
+                    val decodesBeforeBatch = engine.spellingDecodeCount()
+                    val batched = requireNotNull(engine.readCandidates(0, 32, includeReadings = true))
+                    val batchDecodes = engine.spellingDecodeCount() - decodesBeforeBatch
+                    assertTrue("$input (trad=$traditional): expected candidates", batched.isNotEmpty())
+                    assertEquals("$input (trad=$traditional): read-only", before, engine.readSnapshot())
+
+                    val decodesBeforePerItem = engine.spellingDecodeCount()
+                    val perItem = batched.map { engine.candidateSyllables(it.absoluteIndex) }
+                    val perItemDecodes = engine.spellingDecodeCount() - decodesBeforePerItem
+
+                    assertEquals("$input (trad=$traditional): decode count parity", perItemDecodes, batchDecodes)
+                    batched.zip(perItem).forEach { (candidate, expected) ->
+                        assertEquals(
+                            "$input (trad=$traditional) idx=${candidate.absoluteIndex}: readingPaths",
+                            expected?.paths,
+                            candidate.readingPaths,
+                        )
+                        assertEquals(
+                            "$input (trad=$traditional) idx=${candidate.absoluteIndex}: readingsComplete",
+                            expected?.isComplete ?: false,
+                            candidate.readingsComplete,
+                        )
+                    }
+
+                    val rail =
+                        engine.readingRail(
+                            spellings = true,
+                            readFrom = 0,
+                            readCount = 16,
+                            pageFrom = 16,
+                            pageCount = 16,
+                        )
+                    val railAll = rail.readings?.getOrThrow().orEmpty() + rail.page?.getOrThrow().orEmpty()
+                    assertEquals("$input (trad=$traditional): readingRail parity", batched, railAll)
+                }
+            }
+            engine.setOption("traditionalization", false)
+            engine.clearComposition()
+        }
+
     /** Applies [canonical] to [merged], checks the guards, and restores the typed code. */
     private suspend fun lockAndRestore(
         engine: RimeEngine,

@@ -9,7 +9,6 @@ import app.songyan.ime.ime.panels.QuickSettingChange
 import app.songyan.ime.ime.voice.VoiceButton
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.session.InputSession
-import app.songyan.ime.keyboard.support.SettingsTarget
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
@@ -89,6 +88,12 @@ internal fun KeyboardController.wireViews() {
         candidates.dismissPopup()
         enqueueKey(action)
     }
+    keyboard.typesOnPress = { action -> typesOnPress(action) }
+    keyboard.onTypeOnPress = { action ->
+        candidates.dismissPopup()
+        enqueuePress { typeOnPress(action) }
+    }
+    keyboard.onTakeBack = { enqueuePress { takeBackPress() } }
     keyboard.onTouchOffset = { ch, dxPct, dyPct ->
         recordTouchOffset(ch, dxPct, dyPct)
     }
@@ -255,7 +260,6 @@ internal fun KeyboardController.wireViews() {
             scope,
             voiceInput,
             holdDelay = { keyboard.longPressDelayMs() },
-            settings = { callbacks.openSettingsPage(SettingsTarget.VOICE_INPUT) },
             feedback = { feedback.hold(toolbar) },
         )
     keyboard.voicePress = toolbar.voiceButton

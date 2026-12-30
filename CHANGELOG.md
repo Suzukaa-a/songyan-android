@@ -26,7 +26,9 @@
 
 ### 改进
 
+- 连续打字时，按下字母键就会显示，不用等松手。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
+- 离线听写时轻点麦克风，会提示「长按说话，或上滑保持听写」；还没允许使用麦克风时，在键盘上就能允许。
 - 单手模式可以拖动侧边空白调整宽度。
 - 「底部留白」默认自动调整，上限提高到 96 dp。
 - 「左滑删除键选择文字」滑得越快，选得越多。
@@ -47,12 +49,14 @@
 - 关闭振动后，面板、键盘菜单和长按候选词仍会振动。
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
+- 使用 TalkBack 时，刚打开的表情、符号和常用语面板可能读不出内容。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
 - 更新带语法模型的输入方案后，键盘可能继续使用旧模型。
 - 「输入方案」可能把用不了的键盘显示为正在使用。
 - 九键选定读音后可能少字，或找不到下一个音节。
 - 快速打字时候选栏频繁闪动。
 - 用松烟拼音打长句时，拼音之间的空格时有时无。
+- 用松烟拼音时，第一个字只打声母（如「hyongdeya」），首选会漏掉这个字。
 - 连续退格后点选候选词，可能选中另一个词。
 - 切换输入框后，候选词可能受上一个输入框影响。
 - 展开多行候选时，后面的候选可能不再加载。
@@ -67,6 +71,7 @@
 - 部分中文输入方案的语言切换键没有显示「中/英」。
 - 符号、短语和剪贴板面板没有内容时，提示文字和按钮可能重叠。
 - 没有最近使用的符号时，符号面板会停在空的「最近」。
+- 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 
 ### New
 
@@ -92,7 +97,9 @@
 
 ### Improved
 
+- While you type a word, letters appear as soon as you press the key, not when you lift your finger.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
+- Tapping the microphone for offline dictation shows “Hold to speak, or slide up to lock”, and you can allow the microphone right from the keyboard.
 - Drag the empty side area to resize the one-handed keyboard.
 - Bottom gap adjusts automatically by default and can go up to 96 dp.
 - Swipe left on Delete to select picks up more text the faster you swipe.
@@ -113,12 +120,14 @@
 - Panels, the keyboard menu and held candidates still vibrated with Vibration turned off.
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
+- With TalkBack, the emoji, symbol and phrase panels could be unreadable right after opening.
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.
 - The keyboard could keep using an old grammar model after its input scheme was updated.
 - Input schemes could show an unusable keyboard as the one in use.
 - Choosing a reading on the 9-key keyboard could drop characters or hide the next syllable.
 - The candidate bar flickered during fast typing.
 - The spaces between syllables came and went while typing long sentences with Songyan Pinyin.
+- With Songyan Pinyin, the first suggestion could drop the first word when only its initial was typed, as in "hyongdeya".
 - Tapping a suggestion after several backspaces could insert a different word.
 - Suggestions could be affected by the text field you just left.
 - Expanded suggestions could stop loading.
@@ -133,6 +142,7 @@
 - The language switch key did not show 中/英 for some Chinese input schemes.
 - The message and button in an empty symbol, phrase or clipboard panel could overlap.
 - The symbol panel opened on an empty Recent tab when there were no recent symbols.
+- With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 
 ## 0.2.0 (2026-11-20)
 

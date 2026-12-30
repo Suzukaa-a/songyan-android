@@ -5,16 +5,22 @@ import android.app.Activity
 import android.app.UiAutomation
 import android.content.Intent
 import android.os.SystemClock
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.songyan.ime.content.CommonPhrase
+import app.songyan.ime.content.EmojiCategory
+import app.songyan.ime.content.EmojiEntry
 import app.songyan.ime.content.QuickInsertDateFormat
+import app.songyan.ime.content.SymbolCatalog
+import app.songyan.ime.ime.panels.EmojiPanelView
 import app.songyan.ime.ime.panels.PhraseClipboardPanelView
 import app.songyan.ime.ime.panels.QuickInsertFormatRow
 import app.songyan.ime.ime.panels.QuickInsertHost
 import app.songyan.ime.ime.panels.QuickInsertState
+import app.songyan.ime.ime.panels.SymbolPanelView
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertFalse
@@ -201,6 +207,59 @@ class PanelAccessibilityCacheDeviceTest {
         }
     }
 
+    /** A screen reader can read a panel before its lists arrive; it must then be told that they did. */
+    @Test
+    fun contentThatArrivesAfterThePanelWasReadIsReadable() {
+        val automation = instrumentation.uiAutomation
+        val restoreFlags = requestInteractiveWindows(automation)
+        val activity =
+            instrumentation.startActivitySync(
+                Intent(context, PanelHostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        try {
+            val emoji = EmojiPanelView(activity)
+            val emojiCategory = EmojiCategory("Smileys & Emotion", listOf(EmojiEntry("😀")))
+            assertUpdateIsReadable(activity, emoji, context.getString(R.string.ime_emoji_category_smileys)) {
+                emoji.update(listOf(emojiCategory), emptyList())
+            }
+            val phrases = PhraseClipboardPanelView(activity)
+            assertUpdateIsReadable(activity, phrases, PHRASE) { phrases.update(listOf(PHRASE), emptyList(), false) }
+
+            val symbols = SymbolPanelView(activity)
+            assertUpdateIsReadable(activity, symbols, context.getString(R.string.ime_panel_recent)) {
+                symbols.update(SymbolCatalog(), emptyList())
+            }
+            assertUpdateIsReadable(activity, symbols, "±") { symbols.updateRecents(listOf("±")) }
+        } finally {
+            restoreFlags()
+            instrumentation.runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun assertUpdateIsReadable(
+        activity: Activity,
+        panel: View,
+        label: String,
+        update: () -> Unit,
+    ) {
+        instrumentation.runOnMainSync { if (panel.parent == null) activity.setContentView(panel) }
+        val automation = instrumentation.uiAutomation
+        val closeKey = context.getString(R.string.ime_panel_close)
+        assertTrue("the panel never appeared", awaitWindow(automation) { closeKey in windowLabels(automation) })
+        // A freshly shown window still announces changes of its own; read the panel after those.
+        SystemClock.sleep(SETTLE_MS)
+        assertFalse("$label is there before the update", label in windowLabels(automation))
+        instrumentation.runOnMainSync(update)
+        val deadline = SystemClock.uptimeMillis() + UPDATE_TIMEOUT_MS
+        while (label !in windowLabels(automation)) {
+            assertTrue(
+                "$label never became readable: ${windowLabels(automation)}",
+                SystemClock.uptimeMillis() < deadline,
+            )
+            SystemClock.sleep(WINDOW_POLL_MS)
+        }
+    }
+
     /** Shows the keyboard in a real window; the accessibility client only reads attached trees. */
     private fun startWindow(host: FeatureHost): Activity {
         val activity =
@@ -336,6 +395,7 @@ class PanelAccessibilityCacheDeviceTest {
         private const val MAX_DEPTH = 24
         private const val WINDOW_TIMEOUT_MS = 30_000L
         private const val WINDOW_POLL_MS = 100L
+        private const val UPDATE_TIMEOUT_MS = 5_000L
         private const val ANR_WAIT_BUTTON = "android:id/aerr_wait"
 
         /** The five date formats the app offers, with previews a fixed instant would produce. */

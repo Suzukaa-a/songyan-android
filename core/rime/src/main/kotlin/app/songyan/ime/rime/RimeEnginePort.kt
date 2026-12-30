@@ -115,13 +115,13 @@ internal interface RimeEnginePort {
 
     suspend fun loadNeuralModel(path: File): Boolean
 
-    suspend fun loadNeuralModelWithStatus(path: File): Int = if (loadNeuralModel(path)) 0 else 3
+    suspend fun loadNeuralModelWithStatus(path: File): Int = if (loadNeuralModel(path)) 0 else 1
 
     suspend fun unloadNeuralModel()
 
     suspend fun loadSongyanGrammar(path: File): Boolean
 
-    suspend fun loadSongyanGrammarWithStatus(path: File): Int = if (loadSongyanGrammar(path)) 0 else 3
+    suspend fun loadSongyanGrammarWithStatus(path: File): Int = if (loadSongyanGrammar(path)) 0 else 1
 
     suspend fun unloadSongyanGrammar()
 

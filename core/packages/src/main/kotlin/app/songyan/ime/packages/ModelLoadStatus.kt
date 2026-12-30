@@ -13,19 +13,16 @@ enum class ModelLoadStatus(
     val code: Int,
 ) {
     OK(0),
-    NOT_CONFIGURED(1),
-    FILE_NOT_FOUND(2),
-    IO_OR_MMAP_FAILED(3),
-    INVALID_HEADER_OR_CORRUPT(4),
-    UNSUPPORTED_VERSION(5),
-    OUT_OF_MEMORY(6),
+    UNREADABLE(1),
+    CORRUPT_OR_INCOMPATIBLE(2),
+    OUT_OF_MEMORY(3),
     ;
 
     val isFailure: Boolean
-        get() = this != OK && this != NOT_CONFIGURED
+        get() = this != OK
 
     companion object {
-        fun fromCode(code: Int): ModelLoadStatus = entries.firstOrNull { it.code == code } ?: IO_OR_MMAP_FAILED
+        fun fromCode(code: Int): ModelLoadStatus = entries.firstOrNull { it.code == code } ?: UNREADABLE
     }
 }
 
@@ -38,9 +35,9 @@ enum class ModelLoadStatus(
 data class ModelRuntimeReceipt(
     @SerialName("schemaId") val schemaId: String = "",
     @SerialName("neuralModelName") val neuralModelName: String? = null,
-    @SerialName("neuralStatusCode") val neuralStatusCode: Int = ModelLoadStatus.NOT_CONFIGURED.code,
+    @SerialName("neuralStatusCode") val neuralStatusCode: Int = ModelLoadStatus.OK.code,
     @SerialName("grammarModelName") val grammarModelName: String? = null,
-    @SerialName("grammarStatusCode") val grammarStatusCode: Int = ModelLoadStatus.NOT_CONFIGURED.code,
+    @SerialName("grammarStatusCode") val grammarStatusCode: Int = ModelLoadStatus.OK.code,
     @SerialName("updatedAtEpochMs") val updatedAtEpochMs: Long = 0L,
 ) {
     val neuralStatus: ModelLoadStatus

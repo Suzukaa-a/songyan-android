@@ -433,6 +433,7 @@ abstract class QuickContentPanelView(
                     .coerceIn(0.0, maxRailScrollDp())
         }
         invalidate()
+        announceItemsChanged()
     }
 
     /** Replaces the rail choices and returns to the first one. */

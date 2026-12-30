@@ -4,6 +4,13 @@ import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.lifecycleScope
+import app.songyan.ime.SongyanSettingsActivity
+import app.songyan.ime.keyboard.support.SettingsTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Asks for RECORD_AUDIO over the keyboard and disappears.
@@ -12,12 +19,32 @@ import androidx.activity.result.contract.ActivityResultContracts
  * through [MicrophonePermission.requestIntent]. The activity has no content and a translucent
  * theme, so the keyboard stays visible below it; it asks the system (or only checks when the
  * permission is already there) and finishes in the same pass, publishing the answer to
- * [MicrophonePermission] for the service that launched it.
+ * [MicrophonePermission] for the service that launched it. When Android denies without showing a
+ * dialog (permanently refused), this activity opens voice input settings directly so the fallback
+ * still works even if the keyboard window was hidden while the request was active.
  */
 class MicrophonePermissionActivity : ComponentActivity() {
+    private var rationaleBeforeRequest = false
+
     private val requestMicrophone =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            finishWith(if (granted) MicrophonePermission.Outcome.GRANTED else MicrophonePermission.Outcome.DENIED)
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val granted = results[Manifest.permission.RECORD_AUDIO]
+            val rationaleAfter =
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
+            lifecycleScope.launch {
+                val refusedBefore =
+                    withContext(Dispatchers.IO) {
+                        MicrophonePermission.recordAnswer(applicationContext, granted)
+                    }
+                finishWith(
+                    MicrophonePermission.classifyOutcome(
+                        granted = granted,
+                        rationaleBefore = rationaleBeforeRequest,
+                        rationaleAfter = rationaleAfter,
+                        refusedBefore = refusedBefore,
+                    ),
+                )
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,13 +53,31 @@ class MicrophonePermissionActivity : ComponentActivity() {
             finishWith(MicrophonePermission.Outcome.GRANTED)
             return
         }
-        requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        if (savedInstanceState == null) {
+            rationaleBeforeRequest =
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.RECORD_AUDIO)
+            requestMicrophone.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+        } else {
+            rationaleBeforeRequest = savedInstanceState.getBoolean(STATE_RATIONALE_BEFORE, false)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_RATIONALE_BEFORE, rationaleBeforeRequest)
     }
 
     /** The activity result is for anyone launching this for the answer; the flow is for the service. */
     private fun finishWith(outcome: MicrophonePermission.Outcome) {
+        if (outcome == MicrophonePermission.Outcome.BLOCKED) {
+            startActivity(SongyanSettingsActivity.intent(this, SettingsTarget.VOICE_INPUT))
+        }
         setResult(if (outcome == MicrophonePermission.Outcome.GRANTED) RESULT_OK else RESULT_CANCELED)
         MicrophonePermission.publish(outcome)
         finish()
+    }
+
+    private companion object {
+        const val STATE_RATIONALE_BEFORE = "rationale_before_request"
     }
 }

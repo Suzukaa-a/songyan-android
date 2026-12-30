@@ -357,9 +357,9 @@ class ImeEngineRuntime(
                             val neuralMissingStatus =
                                 if (neuralName != null && neural == null) {
                                     if (!storage.neuralModelFile(neuralName).isFile) {
-                                        ModelLoadStatus.FILE_NOT_FOUND
+                                        ModelLoadStatus.UNREADABLE
                                     } else {
-                                        ModelLoadStatus.INVALID_HEADER_OR_CORRUPT
+                                        ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE
                                     }
                                 } else {
                                     null
@@ -370,9 +370,9 @@ class ImeEngineRuntime(
                             val sygrMissingStatus =
                                 if (sygrName != null && sygr == null) {
                                     if (!storage.grammarModelFile(sygrName).isFile) {
-                                        ModelLoadStatus.FILE_NOT_FOUND
+                                        ModelLoadStatus.UNREADABLE
                                     } else {
-                                        ModelLoadStatus.INVALID_HEADER_OR_CORRUPT
+                                        ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE
                                     }
                                 } else {
                                     null
@@ -393,7 +393,7 @@ class ImeEngineRuntime(
                             resources.neural != null -> {
                                 val code =
                                     runCatching { rimeBackend.loadNeuralModelWithStatus(resources.neural) }
-                                        .getOrElse { ModelLoadStatus.IO_OR_MMAP_FAILED.code }
+                                        .getOrElse { ModelLoadStatus.UNREADABLE.code }
                                 val status = ModelLoadStatus.fromCode(code)
                                 if (status == ModelLoadStatus.OK) {
                                     Log.i(
@@ -418,7 +418,7 @@ class ImeEngineRuntime(
                             }
                             else -> {
                                 runCatching { rimeBackend.unloadNeuralModel() }
-                                ModelLoadStatus.NOT_CONFIGURED
+                                ModelLoadStatus.OK
                             }
                         }
                     // Strict mutual exclusion with octagram: load .sygr only when this schema
@@ -428,7 +428,7 @@ class ImeEngineRuntime(
                             resources.sygr != null -> {
                                 val code =
                                     runCatching { rimeBackend.loadSongyanGrammarWithStatus(resources.sygr) }
-                                        .getOrElse { ModelLoadStatus.IO_OR_MMAP_FAILED.code }
+                                        .getOrElse { ModelLoadStatus.UNREADABLE.code }
                                 val status = ModelLoadStatus.fromCode(code)
                                 if (status.isFailure) {
                                     Log.w(
@@ -448,7 +448,7 @@ class ImeEngineRuntime(
                             }
                             else -> {
                                 runCatching { rimeBackend.unloadSongyanGrammar() }
-                                ModelLoadStatus.NOT_CONFIGURED
+                                ModelLoadStatus.OK
                             }
                         }
                     val receipt =

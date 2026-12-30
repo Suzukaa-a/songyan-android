@@ -1,10 +1,12 @@
 package app.songyan.ime.ime
 
 import android.os.Trace
+import app.songyan.ime.candidate.AmbiguitySpellingPicker
 import app.songyan.ime.keyboard.layout.KeyAction
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
+import app.songyan.ime.keyboard.support.ShiftState
 import app.songyan.ime.layout.KeyboardPageKind
 import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.LayoutActionKind
@@ -116,6 +118,56 @@ internal suspend fun KeyboardController.endLayoutVisit(target: LayoutPageTarget)
     syncMenu()
     openPage(target)
     return true
+}
+
+/**
+ * Whether a letter key may type at its press: only into a composition that is already open, at its
+ * end, with an engine that can take the letter back exactly.
+ */
+internal fun KeyboardController.typesOnPress(action: LayoutAction): Boolean {
+    val active = session.takeIf { ready } ?: return false
+    val code = action.value?.singleOrNull() ?: return false
+    val letter = code in 'a'..'z' || (layoutKind == KeyboardLayoutKind.PHONE9 && code in '2'..'9')
+    val shown = active.snapshot
+    return letter &&
+        page == null &&
+        active.mode == InputMode.CHINESE &&
+        active.shiftState == ShiftState.OFF &&
+        shown.isComposing &&
+        !shown.isAsciiMode &&
+        shown.preeditCaretByte == shown.preedit.toByteArray(Charsets.UTF_8).size &&
+        ambiguityPicker.phase != AmbiguitySpellingPicker.Phase.LOCKED &&
+        takesBackLetters(active)
+}
+
+/**
+ * Whether Backspace right after a letter restores the composition the letter was typed into. Known
+ * only for Songyan's own schemes: others may commit by themselves when a code is full. librime also
+ * reopens an earlier choice when Backspace reaches it, so there nothing may be chosen yet.
+ */
+private fun takesBackLetters(active: InputSession): Boolean =
+    active.engine.isNativeImeActive ||
+        (active.selectedSchemaID.startsWith(SONGYAN_SCHEMA_PREFIX) && active.snapshot.preeditSelStart == 0)
+
+private const val SONGYAN_SCHEMA_PREFIX = "songyan_"
+
+/** Types the letter of a key that is still down, and remembers the input it gave. */
+internal suspend fun KeyboardController.typeOnPress(action: LayoutAction) {
+    val before = session?.snapshot?.rawInput
+    pressedInput = null
+    dispatch(action)
+    val shown = session.takeIf { ready }?.snapshot ?: return
+    if (before != null && shown.isComposing && shown.rawInput.length == before.length + 1) {
+        pressedInput = shown.rawInput
+    }
+}
+
+/** Takes the letter of [typeOnPress] back, unless the composition has changed since. */
+internal suspend fun KeyboardController.takeBackPress() {
+    val typed = pressedInput ?: return
+    pressedInput = null
+    val active = session.takeIf { ready } ?: return
+    if (active.snapshot.isComposing && active.snapshot.rawInput == typed) active.tap(KeyAction.Backspace)
 }
 
 internal suspend fun KeyboardController.dispatch(

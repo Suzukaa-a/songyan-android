@@ -44,6 +44,27 @@ class DeployWorkerStateTest {
         assertEquals(2, state.idleStartId())
     }
 
+    /**
+     * A service that stopped looks for work left behind only after its end. A request that had
+     * started the next service by then was failed as abandoned, though it was about to run.
+     */
+    @Test
+    fun workIsAbandonedOnlyWhenNoServiceKeepsItRunning() {
+        val stopped = DeployWorker.IdleListener {}
+        state.idleListeners += stopped
+        state.idleListeners -= stopped
+        assertFalse("nothing is left", state.abandonable)
+
+        val next = DeployWorker.IdleListener {}
+        state.idleListeners += next
+        state.queue.offer(request("a"))
+        assertTrue(state.started(1))
+        assertFalse("the next service runs it", state.abandonable)
+
+        state.idleListeners -= next
+        assertTrue("nobody runs it any more", state.abandonable)
+    }
+
     @Test
     fun aStartWithoutWorkLeavesAnIdleServiceStoppable() {
         assertFalse(state.started(5))

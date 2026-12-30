@@ -152,7 +152,7 @@ class DeployService : Service() {
      */
     override fun onDestroy() {
         worker.removeIdleListener(stopWhenIdle)
-        handoff.execute { if (worker.busy && !DeployJobService.pending(this)) worker.abandon() }
+        handoff.execute { if (!DeployJobService.pending(this)) worker.abandon() }
         handoff.shutdown()
         super.onDestroy()
     }

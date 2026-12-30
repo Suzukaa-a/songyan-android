@@ -338,6 +338,16 @@ class DeployWorkerState {
 
     val busy: Boolean get() = running || downloads > 0 || queue.size > 0
 
+    /** The components that keep the process running for the worker, told when it runs dry. */
+    val idleListeners = mutableSetOf<DeployWorker.IdleListener>()
+
+    /**
+     * Whether the work left has nobody to keep it running. A service that stopped decides this
+     * after its end, and by then a request may have started the next service: that one runs the
+     * work, so failing it would report a failure for a request that is fine.
+     */
+    val abandonable: Boolean get() = busy && idleListeners.isEmpty()
+
     /**
      * The start id an ending worker may stop the service with, or null when it must not: a start
      * command that arrived after the worker found the queue empty launched a worker of its own, and

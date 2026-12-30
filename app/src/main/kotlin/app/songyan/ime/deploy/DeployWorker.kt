@@ -16,7 +16,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.concurrent.thread
 
 /**
@@ -44,19 +43,19 @@ class DeployWorker private constructor(
     private val downloads = mutableSetOf<QueuedDeploy>()
     private var drainJob: Job? = null
     private val cancelled = ConcurrentHashMap.newKeySet<String>()
-    private val idleListeners = CopyOnWriteArraySet<IdleListener>()
 
     /** Hears that the queue ran dry; [lastStartId] is the service's newest start command. */
     fun interface IdleListener {
         fun onIdle(lastStartId: Int)
     }
 
+    /** Every component that keeps this process running for the worker listens until it ends. */
     fun addIdleListener(listener: IdleListener) {
-        idleListeners += listener
+        synchronized(lock) { state.idleListeners += listener }
     }
 
     fun removeIdleListener(listener: IdleListener) {
-        idleListeners -= listener
+        synchronized(lock) { state.idleListeners -= listener }
     }
 
     val busy: Boolean get() = synchronized(lock) { state.busy }
@@ -87,10 +86,12 @@ class DeployWorker private constructor(
     /**
      * Fails everything queued and the request in flight, for when no component keeps this process
      * running any more: nothing would ever run them, and their waiters must not wait forever.
+     * Does nothing while a component does, see [DeployWorkerState.abandonable].
      */
     fun abandon() {
         val abandoned =
             synchronized(lock) {
+                if (!state.abandonable) return
                 val running = listOfNotNull(current) + downloads
                 running.forEach { cancelled += it.request.requestId }
                 drainJob?.cancel()
@@ -184,9 +185,10 @@ class DeployWorker private constructor(
      * own worker by now, and a download may still run beside it; the last one to end reports.
      */
     private fun reportIdle(success: Boolean) {
-        val idle = synchronized(lock) { state.idleStartId() } ?: return
+        val (idle, listeners) =
+            synchronized(lock) { state.idleStartId()?.let { it to state.idleListeners.toList() } } ?: return
         DeployNotifications.notifyFinished(app, success)
-        idleListeners.forEach { it.onIdle(idle) }
+        listeners.forEach { it.onIdle(idle) }
     }
 
     /**

@@ -1,8 +1,11 @@
 package app.songyan.ime
 
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import app.songyan.ime.ime.R as ImeR
 
 /**
  * Opens the try-out page from the settings home and puts the caret in its field.
@@ -26,6 +29,32 @@ internal fun openTryOutField(rowTitle: String) {
         find(root, ::isField)?.clickable()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true &&
             fieldKeepsFocus()
     }
+}
+
+/**
+ * The keyboard's window, read afresh. Nodes read while the window is still coming up are cached as not
+ * visible, and neither showing nor moving the window tells accessibility anything that would drop them.
+ */
+internal fun keyboardWindow(): AccessibilityWindowInfo? {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+    return automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+}
+
+/**
+ * Waits until the keyboard on screen takes presses. It can show its keys while the engine still starts:
+ * it ignores them then, and a notice stands where the toolbar buttons will be.
+ */
+internal fun awaitKeyboardReady() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val button = context.getString(ImeR.string.ime_panel_clipboard)
+    val deadline = SystemClock.elapsedRealtime() + ENGINE_TIMEOUT_MS
+    while (SystemClock.elapsedRealtime() < deadline) {
+        val keyboard = keyboardWindow()?.root
+        if (keyboard != null && find(keyboard) { it.contentDescription?.toString() == button } != null) return
+        SystemClock.sleep(POLL_MS)
+    }
+    throw AssertionError("the keyboard never became ready")
 }
 
 private fun awaitPage(
@@ -68,5 +97,8 @@ private fun find(
 }
 
 private const val PAGE_TIMEOUT_MS = 30_000L
+
+/** A debug reinstall redeploys; a large imported scheme can take minutes. */
+private const val ENGINE_TIMEOUT_MS = 300_000L
 private const val POLL_MS = 100L
 private const val FOCUS_CHECKS = 8

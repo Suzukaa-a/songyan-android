@@ -67,6 +67,7 @@ class HideWhileComposingDeviceTest {
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         openTryOutField(context.getString(SettingsR.string.row_tryout_title))
+        awaitKeyboardReady()
         // The keys only appear once the engine is up.
         requireNotNull(awaitKey(context.getString(ImeR.string.ime_language_to_english))) {
             "Chinese input never became ready; keys: ${keyLabels()}"

@@ -4,12 +4,10 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
-import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -88,10 +86,10 @@ class HardwareKeyboardDeviceTest {
         SongyanInputMethodService.systemSoftKeysForTest = false
         openField()
         Thread.sleep(SETTLE_MS)
-        assertNull("nothing of the keyboard shows before a key", imeWindow())
+        assertNull("nothing of the keyboard shows before a key", keyboardWindow())
 
         typeNi()
-        val window = requireNotNull(imeWindow())
+        val window = requireNotNull(keyboardWindow())
         val leaves = imeLeaves()
         assertTrue("candidates are listed: $leaves", leaves.isNotEmpty())
         assertNull(
@@ -171,7 +169,7 @@ class HardwareKeyboardDeviceTest {
         press(KeyEvent.KEYCODE_N)
         awaitField("n")
         awaitFirstCandidateOrNull()
-        assertNotNull("the bar is back", imeWindow())
+        assertNotNull("the bar is back", keyboardWindow())
     }
 
     @Test
@@ -185,7 +183,7 @@ class HardwareKeyboardDeviceTest {
 
         // Composing with nothing on screen would let Space commit a candidate the user never saw.
         typeNi()
-        assertNotNull("the keyboard is back", imeWindow())
+        assertNotNull("the keyboard is back", keyboardWindow())
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -294,17 +292,10 @@ class HardwareKeyboardDeviceTest {
     private fun awaitNoImeWindow() {
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (imeWindow() == null) return
+            if (keyboardWindow() == null) return
             Thread.sleep(250)
         }
         throw AssertionError("the keyboard window stayed")
-    }
-
-    private fun imeWindow(): AccessibilityWindowInfo? {
-        // Nodes read while the window is still coming up are cached as not visible, and showing the
-        // window tells accessibility nothing that would drop them.
-        if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
-        return instrumentation.uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
     }
 
     private fun imeNode(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
@@ -313,7 +304,7 @@ class HardwareKeyboardDeviceTest {
             for (i in 0 until node.childCount) node.getChild(i)?.let { child -> walk(child)?.let { return it } }
             return null
         }
-        return imeWindow()?.root?.let(::walk)
+        return keyboardWindow()?.root?.let(::walk)
     }
 
     /** Every visible button of the keyboard window with its label and screen bounds. */
@@ -330,7 +321,7 @@ class HardwareKeyboardDeviceTest {
             }
             for (i in 0 until node.childCount) node.getChild(i)?.let(::walk)
         }
-        imeWindow()?.root?.let(::walk)
+        keyboardWindow()?.root?.let(::walk)
         return out
     }
 

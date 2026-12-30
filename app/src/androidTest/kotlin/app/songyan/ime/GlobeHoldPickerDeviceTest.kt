@@ -131,6 +131,7 @@ class GlobeHoldPickerDeviceTest {
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         openTryOutField(context.getString(SettingsR.string.row_tryout_title))
+        awaitKeyboardReady()
         // The keys are redrawn once the engine is up and again when a background deploy publishes;
         // a hold must not straddle either.
         requireNotNull(awaitKey(context.getString(ImeR.string.ime_language_to_english))) {

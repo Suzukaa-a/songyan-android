@@ -7,7 +7,6 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -175,6 +174,7 @@ class ImeWindowInsetsDeviceTest {
         )
         val tryOut = context.getString(SettingsR.string.row_tryout_title)
         openTryOutField(tryOut)
+        awaitKeyboardReady()
         instrumentation.runOnMainSync {
             host =
                 ActivityLifecycleMonitorRegistry
@@ -199,10 +199,7 @@ class ImeWindowInsetsDeviceTest {
     }
 
     private fun imeLeaves(): List<Rect> {
-        val window =
-            instrumentation.uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-                ?: return emptyList()
-        val root = window.root ?: return emptyList()
+        val root = keyboardWindow()?.root ?: return emptyList()
         val out = mutableListOf<Rect>()
         collectLeaves(root, out)
         return out.sortedWith(compareBy({ it.top }, { it.left }))

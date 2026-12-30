@@ -46,7 +46,7 @@
 | --- | --- |
 | 从 iOS 同步的引擎源码、补丁、版本钉、levers | `native/src/`（含 `native/src/songyan_lm/` 语言模型与语法模型、`native/src/songyan_ime/` C++20 两阶段解码中间件）、`native/patches/`、`native/grammar/`、`native/lua/`、`native/levers/`、`native/*.env` |
 | 松烟拼音错键纠正 | `native/src/songyan_ime/songyan_ime_spelling.h` 按需读取输入方案里的 `dicts/songyan_spelling.syki`。全拼、双拼和九键共用读音索引，v9 模型在候选重排时选词。 |
-| 松烟离线语音 | `scripts/sync-voice-runtime.sh ../songyan-lm ../songyan-asr` 从两个仓库的 `runtime` 复制推理源码到 `voice/src/main/cpp`。Android 的 CMake 和 JNI 入口留在同一目录。 |
+| 松烟离线语音 | `scripts/sync-voice-runtime.sh ../songyan-asr` 从 songyan-asr 的 `runtime` 复制推理源码到 `voice/src/main/cpp`。Android 的 CMake 和 JNI 入口留在同一目录。 |
 | 来源提交 | `native/UPSTREAM` |
 | Android 独有构建与 JNI 胶水 | `native/android/CMakeLists.txt`（取源码、缓存键、JNI 与 `rb_*` 桥、链接）、`native/android/engine/`（librime、依赖、Lua 与插件的静态库子工程，含 `lua-config.h`）、`native/android/exports.map`（链接版本脚本，只导出 JNI 入口与构建标记）、`native/android/jni/rime_jni.cc`、`native/android/jni/jni_guard.h`、`app/proguard-rules.pro`（release R8 对 `RimeNative` 原生方法的 keep） |
 | 构建方式 | CMake FetchContent 按 `native/*.env` 的 commit / sha256 拉取依赖到主工作区的 `.local/cmake-deps/`，全部静态链接进 `libsongyan_rime.so`；所有 Gradle 变体一律以 `RelWithDebInfo` 编译引擎（`CMakeLists.txt` 强制），`-fvisibility=hidden`、`--gc-sections`、`--exclude-libs,ALL`，只导出 JNI 入口与构建标记，打包时由 AGP 去符号；`native/patches/` 的 librime 补丁按文件名顺序应用（资源 id 为绝对路径或含 `..` 组件、反斜杠、NUL 时拒绝解析，输入方案配置无法让引擎读写数据目录以外的文件；表文件扩容重映射后重取指针，避免极小词库编译时崩溃；TSV 写入错误上报），octagram instrumentation 也在引擎子工程里完成 |

@@ -312,6 +312,46 @@ class RimeSyllablesJsonTest {
         val incomplete = RimeCandidateSyllables.fromJson("""{"paths":[["ni","hao"]],"complete":false}""")
         assertFalse(incomplete?.isComplete == true)
     }
+
+    @Test
+    fun candidateSyllablesFromJsonArrayDecodesValidNullAndEmptyEntries() {
+        val decoded =
+            RimeCandidateSyllables.fromJsonArray(
+                """[{"complete":true,"paths":[["ni","hao"]]},null,{"complete":false,"paths":[["ni"],["yi"]]},{"complete":true,"paths":[]}]""",
+            )
+        assertEquals(
+            listOf(
+                RimeCandidateSyllables(listOf(listOf("ni", "hao")), isComplete = true),
+                null,
+                RimeCandidateSyllables(listOf(listOf("ni"), listOf("yi")), isComplete = false),
+                RimeCandidateSyllables(emptyList(), isComplete = false),
+            ),
+            decoded,
+        )
+        assertEquals(emptyList<RimeCandidateSyllables?>(), RimeCandidateSyllables.fromJsonArray("[]"))
+    }
+
+    @Test
+    fun candidateSyllablesFromJsonArrayRejectsMalformedJson() {
+        assertNull(RimeCandidateSyllables.fromJsonArray("not json"))
+        assertNull(RimeCandidateSyllables.fromJsonArray(""))
+        assertNull(RimeCandidateSyllables.fromJsonArray("{}"))
+        assertNull(RimeCandidateSyllables.fromJsonArray("null"))
+        assertNull(RimeCandidateSyllables.fromJsonArray("""{"complete":true,"paths":[["ni"]]}"""))
+
+        val withBadElement =
+            RimeCandidateSyllables.fromJsonArray(
+                """[{"complete":true,"paths":[["ni"]]},123,{"complete":true}]""",
+            )
+        assertEquals(
+            listOf(
+                RimeCandidateSyllables(listOf(listOf("ni")), isComplete = true),
+                null,
+                null,
+            ),
+            withBadElement,
+        )
+    }
 }
 
 class RimeRewriteVerificationTest {

@@ -239,6 +239,12 @@ internal object RimeNative {
         index: Int,
     ): String?
 
+    external fun nativeCandidateSyllablesRangeJson(
+        session: Long,
+        fromIndex: Int,
+        count: Int,
+    ): String?
+
     external fun nativeAmbiguitySpellingsJson(
         session: Long,
         maxItems: Int,

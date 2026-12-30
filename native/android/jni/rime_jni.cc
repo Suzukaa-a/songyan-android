@@ -702,6 +702,16 @@ ENTRY jstring JNI_FN(nativeCandidateSyllablesJson)(JNIEnv* env, jclass, jlong se
   SONGYAN_JNI_CATCH(nullptr)
 }
 
+ENTRY jstring JNI_FN(nativeCandidateSyllablesRangeJson)(JNIEnv* env, jclass, jlong session,
+                                                        jint from_index, jint count) {
+  SONGYAN_JNI_TRY
+  if (SESSION_ID(session) == 0 || from_index < 0 || count <= 0 || count > 1024) return nullptr;
+  return NewStringOwning(
+      env, rb_copy_candidate_syllables_range_json(SESSION_ID(session), from_index, count),
+      [](char* text) { free(text); });
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
 ENTRY jstring JNI_FN(nativeAmbiguitySpellingsJson)(JNIEnv* env, jclass, jlong session,
                                                    jint max_items) {
   SONGYAN_JNI_TRY

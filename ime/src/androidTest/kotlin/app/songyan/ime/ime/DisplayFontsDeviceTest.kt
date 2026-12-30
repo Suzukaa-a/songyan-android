@@ -67,13 +67,14 @@ class DisplayFontsDeviceTest {
             // The candidate bar is only on screen while the engine is composing.
             host.type("ka")
             host.awaitIdle()
-            val before = host.main2 { host.find(KeyboardView::class.java).paint.typeface }
+            val before = keyTypeface(host)
             val keysBefore = drawKeys(host)
 
             host.displayFontsFlow.value =
                 DisplayFontSpec(candidates = listOf(handwriting), keys = listOf(script, handwriting))
             host.awaitIdle()
-            waitUntil { DisplayFonts.keys != null }
+            // The fonts load off the main thread and reach the views a moment later.
+            waitUntil { DisplayFonts.keys != null && keyTypeface(host) === DisplayFonts.keys }
 
             val keys = requireNotNull(DisplayFonts.keys)
             val candidates = requireNotNull(DisplayFonts.candidates)
@@ -88,10 +89,7 @@ class DisplayFontsDeviceTest {
 
             host.displayFontsFlow.value = DisplayFontSpec.SYSTEM
             host.awaitIdle()
-            waitUntil { DisplayFonts.keys == null }
-            host.main {
-                assertEquals(before, host.find(KeyboardView::class.java).paint.typeface)
-            }
+            waitUntil { DisplayFonts.keys == null && keyTypeface(host) == before }
         } finally {
             host.displayFontsFlow.value = DisplayFontSpec.SYSTEM
             DisplayFonts.configure(DisplayFontSpec.SYSTEM)
@@ -99,6 +97,9 @@ class DisplayFontsDeviceTest {
             runBlocking { host.backend.shutdown() }
         }
     }
+
+    private fun keyTypeface(host: FeatureHost): Typeface? =
+        host.main2 { host.find(KeyboardView::class.java).paint.typeface }
 
     private fun drawKeys(host: FeatureHost): Bitmap {
         lateinit var bitmap: Bitmap

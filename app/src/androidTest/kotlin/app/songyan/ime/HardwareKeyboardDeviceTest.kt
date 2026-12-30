@@ -17,7 +17,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -76,7 +75,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun typingOnAHardwareKeyboardComposesAndCommits() {
         SongyanInputMethodService.systemSoftKeysForTest = null
-        openTryOutField()
+        openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
         press(KeyEvent.KEYCODE_N)
         press(KeyEvent.KEYCODE_I)
@@ -89,7 +88,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun withTheOnScreenKeyboardOffOnlyTheBarAppears() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
+        openField()
         Thread.sleep(SETTLE_MS)
         assertNull("nothing of the keyboard shows before a key", imeWindow())
 
@@ -137,7 +136,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun aBarCandidateCanBeTapped() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
+        openField()
         press(KeyEvent.KEYCODE_N)
         press(KeyEvent.KEYCODE_I)
         awaitField("ni")
@@ -153,7 +152,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun idleArrowKeysMoveTheCaretInTheField() {
         SongyanInputMethodService.systemSoftKeysForTest = null
-        openTryOutField()
+        openField()
         awaitKey(context.getString(ImeR.string.ime_language_to_english))
         press(KeyEvent.KEYCODE_N)
         press(KeyEvent.KEYCODE_I)
@@ -172,7 +171,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun backDismissesTheBarAndTheNextKeyBringsItBack() {
         SongyanInputMethodService.systemSoftKeysForTest = false
-        openTryOutField()
+        openField()
         press(KeyEvent.KEYCODE_N)
         press(KeyEvent.KEYCODE_I)
         awaitField("ni")
@@ -192,7 +191,7 @@ class HardwareKeyboardDeviceTest {
     @Test
     fun withTheOnScreenKeyboardOnBackThenAKeyBringsTheKeyboardBack() {
         SongyanInputMethodService.systemSoftKeysForTest = true
-        openTryOutField()
+        openField()
         awaitKey("q")
 
         device.pressBack()
@@ -213,12 +212,11 @@ class HardwareKeyboardDeviceTest {
         Thread.sleep(KEY_GAP_MS)
     }
 
-    private fun openTryOutField() {
+    private fun openField() {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        clickWhenSettled(By.text(context.getString(SettingsR.string.row_tryout_title)))
-        clickWhenSettled(FIELD)
+        openTryOutField(context.getString(SettingsR.string.row_tryout_title))
         instrumentation.runOnMainSync {
             host =
                 ActivityLifecycleMonitorRegistry
@@ -226,19 +224,6 @@ class HardwareKeyboardDeviceTest {
                     .getActivitiesInStage(Stage.RESUMED)
                     .firstOrNull { it is SongyanSettingsActivity }
         }
-    }
-
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
     }
 
     private fun fieldText(): String {
@@ -286,10 +271,11 @@ class HardwareKeyboardDeviceTest {
 
     /** The first candidate's word: the leftmost button of the topmost row of the keyboard window. */
     private fun awaitFirstCandidate(): String =
-        requireNotNull(awaitFirstCandidateOrNull()) { "no candidate appeared; ${labels()}" }
+        // Right after an install the engine is still preparing its dictionaries.
+        requireNotNull(awaitFirstCandidateOrNull(READY_TIMEOUT_MS)) { "no candidate appeared; ${labels()}" }
 
-    private fun awaitFirstCandidateOrNull(): String? {
-        val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
+    private fun awaitFirstCandidateOrNull(timeoutMs: Long = TIMEOUT_MS): String? {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             imeButtons().minWithOrNull(compareBy({ it.second.top }, { it.second.left }))?.let {
                 return it.first.substringBefore(' ')

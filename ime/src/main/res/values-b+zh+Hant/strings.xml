@@ -154,7 +154,7 @@
     <string name="ime_voice_selection_unavailable">無法取代選中的文字，請先輕觸要輸入的位置。</string>
     <string name="ime_voice_selection_changed">游標或選區變了，請重新聽寫。</string>
     <string name="ime_voice_undone">已撤銷。</string>
-    <string name="ime_voice_no_script">先在設定裡選一個語音指令碼。</string>
+    <string name="ime_voice_no_script">先在設定裡開啟「語音輸入」。</string>
     <string name="ime_toolbar_voice_undo">撤銷語音輸入</string>
     <string name="ime_menu_extensions">擴充功能</string>
     <string name="ime_menu_extensions_loading">正在載入擴充功能…</string>
@@ -162,6 +162,7 @@
     <string name="ime_height_resize_done">完成</string>
     <string name="ime_height_resize_hint">上下拖動調整鍵盤高度</string>
     <string name="ime_voice_hold">鬆開上屏，下滑取消，上滑保持。</string>
+    <string name="ime_voice_tap_hint">長按說話，或上滑保持聽寫</string>
     <string name="ime_voice_prepare_gestures">下滑取消，上滑保持</string>
     <string name="ime_voice_gestures_short">↓ 取消　↑ 保持</string>
     <string name="ime_voice_locked_short">輕觸結束　↓ 取消</string>

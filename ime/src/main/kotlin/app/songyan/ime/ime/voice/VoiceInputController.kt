@@ -134,6 +134,9 @@ class VoiceInputController(
 
     private var local: LocalTake? = null
     private var work: Job? = null
+    private var permissionRequest: Job? = null
+    private var pendingPermissionResult: VoicePermissionResult? = null
+    private var windowHidden = false
     private var pendingInsert: Job? = null
     private var autoStop: Job? = null
 
@@ -144,6 +147,11 @@ class VoiceInputController(
     ) {
         if (this.enabled == enabled && this.scriptId == scriptId) return
         dropTake()
+        pendingPermissionResult = null
+        if (!enabled) {
+            permissionRequest?.cancel()
+            permissionRequest = null
+        }
         review = null
         this.enabled = enabled
         this.scriptId = scriptId
@@ -158,6 +166,9 @@ class VoiceInputController(
     fun available(): Boolean =
         enabled && canWrite() && (onDevice() || selectedScript() != null || selectedAddon() != null)
 
+    /** Whether a hold can record now; a live composition is never written into. */
+    internal fun canHold(): Boolean = onDevice() && available() && !isComposing()
+
     /** A finger may already have left when a permission dialog closes. Never start a held take later. */
     fun hasPermission(): Boolean = host.hasMicrophonePermission()
 
@@ -171,7 +182,8 @@ class VoiceInputController(
         val samples = Channel<ByteArray>(Channel.UNLIMITED)
         val previewActive = AtomicBoolean(true)
         val receivedBytes = AtomicInteger()
-        val collect = reviewBeforeCommit && review == null
+        val singleWord = review != null
+        val collect = reviewBeforeCommit && !singleWord
         val text =
             scope.async(Dispatchers.IO) {
                 try {
@@ -181,6 +193,7 @@ class VoiceInputController(
                         host
                             .transcribeOnDevice(
                                 id,
+                                singleWord,
                                 samples.receiveAsFlow(),
                                 previewActive::get,
                                 receivedBytes::get,
@@ -289,12 +302,14 @@ class VoiceInputController(
         onListening: () -> Unit,
         cancelAtLimit: () -> Boolean,
     ) {
+        windowHidden = false
         when (state) {
             State.OPENING -> discard()
             State.RECORDING -> if (addonTake) stopAddonTake() else stopAndRun()
             State.TRANSCRIBING -> if (onDevice()) discard()
             State.IDLE, State.UNDOABLE, State.REVIEWING -> {
                 if (state == State.REVIEWING && review?.selectedIndex == null) return
+                if (!canWrite()) return
                 if (!available()) {
                     onMessage(context.getString(R.string.ime_voice_no_script))
                     return
@@ -311,11 +326,7 @@ class VoiceInputController(
                     return
                 }
                 if (!host.hasMicrophonePermission()) {
-                    if (onDevice()) {
-                        onMessage(context.getString(R.string.ime_voice_permission_needed))
-                    } else {
-                        requestPermissionThenStart()
-                    }
+                    requestPermissionThenStart()
                     return
                 }
                 startTake(onListening, cancelAtLimit)
@@ -354,8 +365,24 @@ class VoiceInputController(
         onChanged()
     }
 
-    /** The keyboard window is going away: stop the take and drop the offer. */
-    fun onWindowHidden() = onEditorChanged()
+    /**
+     * The keyboard window returned: deliver a queued answer. An open request stays open, because the
+     * window also returns for a moment while the system dialog is still coming up.
+     */
+    fun onWindowShown() {
+        windowHidden = false
+        val result = pendingPermissionResult ?: return
+        pendingPermissionResult = null
+        // Do not surprise-start a script recording after the keyboard was dismissed and reopened.
+        if (result == VoicePermissionResult.GRANTED && !onDevice()) return
+        applyPermissionResult(result)
+    }
+
+    /** The keyboard window is going away: stop the take and drop the offer, but keep waiting for a permission answer. */
+    fun onWindowHidden() {
+        windowHidden = true
+        onEditorChanged()
+    }
 
     /** The keyboard view is being destroyed. */
     fun dispose() {
@@ -365,6 +392,9 @@ class VoiceInputController(
         review = null
         work?.cancel()
         work = null
+        permissionRequest?.cancel()
+        permissionRequest = null
+        pendingPermissionResult = null
     }
 
     private fun selectedScript(): VoiceScript? =
@@ -442,26 +472,55 @@ class VoiceInputController(
     }
 
     /**
-     * Asks the host for the microphone and starts the take it was waiting for. The host owns the
-     * wait (it bounds it, so a system that silently refuses the activity cannot leave this stuck);
-     * the outer timeout is only a belt for a host that never answers.
+     * Asks the host for the microphone and delivers the answer even if the permission dialog
+     * temporarily hid the keyboard. The host owns the wait (it bounds it, so a system that silently
+     * refuses the activity cannot leave this stuck); the outer timeout is only a belt for a host
+     * that never answers. A press while a request is still open means its dialog was left unanswered,
+     * so the new request replaces it.
      */
     private fun requestPermissionThenStart() {
-        if (work?.isActive == true) return
-        work =
+        permissionRequest?.cancel()
+        pendingPermissionResult = null
+        permissionRequest =
             scope.launch {
-                val granted =
+                val result =
                     try {
-                        withTimeoutOrNull(PERMISSION_WAIT_MS) { host.awaitMicrophonePermission() } ?: false
+                        // Without an answer there is nothing to say, least of all this much later.
+                        withTimeoutOrNull(PERMISSION_WAIT_MS) { host.requestMicrophonePermission() }
+                            ?: return@launch
                     } catch (error: Throwable) {
                         if (error is CancellationException) throw error
-                        false
+                        VoicePermissionResult.DENIED
                     }
-                // The editor may have changed while the dialog was up: then nothing starts.
-                if (!canWrite()) return@launch
-                if (state != State.IDLE && state != State.UNDOABLE) return@launch
-                if (granted) startTake() else onMessage(context.getString(R.string.ime_voice_permission_needed))
+                if (windowHidden) {
+                    // When BLOCKED, MicrophonePermissionActivity opens settings directly; only
+                    // queue answers meant for the keyboard when it returns.
+                    if (result != VoicePermissionResult.BLOCKED) pendingPermissionResult = result
+                    return@launch
+                }
+                applyPermissionResult(result)
             }
+    }
+
+    private fun applyPermissionResult(result: VoicePermissionResult) {
+        // The editor may have changed while the dialog was up: then nothing starts.
+        if (!canWrite() || isComposing()) return
+        if (state != State.IDLE && state != State.UNDOABLE && state != State.REVIEWING) return
+        when (result) {
+            VoicePermissionResult.GRANTED ->
+                if (onDevice()) {
+                    // The finger left the button while answering the dialog; wait for the next hold.
+                    onMessage(context.getString(R.string.ime_voice_tap_hint))
+                } else {
+                    startTake()
+                }
+            VoicePermissionResult.BLOCKED,
+            VoicePermissionResult.DENIED,
+            ->
+                if (!host.hasMicrophonePermission()) {
+                    onMessage(context.getString(R.string.ime_voice_permission_needed))
+                }
+        }
     }
 
     private fun startTake(

@@ -259,6 +259,7 @@
     <string name="layout_action_jump">跳转到…</string>
     <string name="layout_action_symbol_lock">锁定符号</string>
     <string name="layout_action_clear">重输</string>
+    <string name="layout_action_voice">语音输入</string>
     <string name="layout_action_next_layout">下一个布局</string>
     <string name="layout_action_globe">切换输入法</string>
     <string name="layout_action_globe_hint">打开「%1$s」后显示。</string>

@@ -18,7 +18,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import app.songyan.ime.content.SettingsInForeground
 import app.songyan.ime.content.SymbolCatalogStore
 import app.songyan.ime.prefs.KeyboardPreferences
@@ -225,8 +224,7 @@ class LocalizedQuickContentDeviceTest {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        clickWhenSettled(By.text(inLocale(tag).getString(SettingsR.string.row_tryout_title)))
-        clickWhenSettled(FIELD)
+        openTryOutField(inLocale(tag).getString(SettingsR.string.row_tryout_title))
         // Letter layouts expose the numbers page first; the symbols control appears on that page.
         requireNotNull(awaitNode(pageKeyNames(tag), READY_TIMEOUT_MS)) {
             "the keys never appeared for $tag; keyboard: ${keyboardLabels()}"
@@ -373,20 +371,6 @@ class LocalizedQuickContentDeviceTest {
         val node = requireNotNull(awaitLabel(label)) { "no $label in ${keyboardLabels()}" }
         assertTrue("$label did not take the click", node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         SystemClock.sleep(POLL_MS)
-    }
-
-    /** Settings redraws while a deploy finishes, which can replace a node between finding and clicking it. */
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
     }
 
     private fun awaitLabel(

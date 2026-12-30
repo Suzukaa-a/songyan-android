@@ -3,7 +3,6 @@ package app.songyan.ime.deploy
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -96,14 +95,13 @@ class KagiroiDeploymentDeviceTest {
 
     /**
      * How the :deploy process died after [startedMs], or null when it is alive or the platform keeps
-     * no exit history (API 29 falls back to the timeout). rss and pss are the system's exit-statistic
-     * values in KiB, not the probe's VmHWM.
+     * no exit history. rss and pss are the system's exit-statistic values in KiB, not the probe's
+     * VmHWM.
      */
     private fun diedSince(
         context: Context,
         startedMs: Long,
     ): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val manager = context.getSystemService(ActivityManager::class.java) ?: return null
         val exit =
             runCatching { manager.getHistoricalProcessExitReasons(context.packageName, 0, EXIT_RECORDS) }

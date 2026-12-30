@@ -2,7 +2,6 @@ package app.songyan.ime.ime
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Build
 import android.os.Bundle
 import android.util.Size
 import android.view.ViewGroup
@@ -10,7 +9,6 @@ import android.view.inputmethod.InlineSuggestion
 import android.view.inputmethod.InlineSuggestionsRequest
 import android.view.inputmethod.InlineSuggestionsResponse
 import android.widget.inline.InlinePresentationSpec
-import androidx.annotation.RequiresApi
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.common.TextViewStyle
 import androidx.autofill.inline.common.ViewStyle
@@ -65,7 +63,6 @@ class InlineGeneration {
  * See https://developer.android.com/guide/topics/text/ime-autofill. The suggestions come from the
  * platform; this keyboard reads no messages and holds no SMS permission.
  */
-@RequiresApi(Build.VERSION_CODES.R)
 object InlineAutofill {
     /** More suggestions than fit the bar would only scroll off; five is what a phone shows. */
     const val MAX_SUGGESTIONS = 5

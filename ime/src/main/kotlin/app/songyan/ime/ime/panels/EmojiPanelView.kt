@@ -110,7 +110,9 @@ class EmojiPanelView(
     /** The recent list changed after an insert; nothing else moves. */
     fun updateRecents(recents: List<String>) {
         this.recents = recents
-        if (recentsSelected && variantsOf == null) loadCells(0, keepScroll = true)
+        if (!recentsSelected || variantsOf != null) return
+        loadCells(0, keepScroll = true)
+        announceItemsChanged()
     }
 
     /** Back to the category grid; a closed panel never reopens on a variants page. */

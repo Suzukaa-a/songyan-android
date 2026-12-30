@@ -39,7 +39,7 @@ class DependencyBoundaryPlugin : Plugin<Project> {
                 group = "verification"
                 description =
                     "Checks the script platform dependency direction: :ime must not reach :script " +
-                        "and :core:tools must stay a pure JVM module."
+                    "and :core:tools must stay a pure JVM module."
                 notCompatibleWithConfigurationCache("Depends on the per-project checks that resolve the graph.")
                 doLast {
                     // A missing project means nothing was checked, so this task must not report success.
@@ -97,7 +97,10 @@ class DependencyBoundaryPlugin : Plugin<Project> {
         )
     }
 
-    private fun checkTools(tools: Project, root: Project) {
+    private fun checkTools(
+        tools: Project,
+        root: Project,
+    ) {
         val androidPlugin = ANDROID_PLUGIN_IDS.firstOrNull { tools.pluginManager.hasPlugin(it) }
         if (androidPlugin != null) {
             throw GradleException(
@@ -116,12 +119,12 @@ class DependencyBoundaryPlugin : Plugin<Project> {
                 .mapNotNull { component ->
                     val id = component.id as? ProjectComponentIdentifier ?: return@mapNotNull null
                     val dependencyProject = root.findProject(id.projectPath) ?: return@mapNotNull null
-                    ANDROID_PLUGIN_IDS.firstOrNull { dependencyProject.pluginManager.hasPlugin(it) }
+                    ANDROID_PLUGIN_IDS
+                        .firstOrNull { dependencyProject.pluginManager.hasPlugin(it) }
                         ?.let { plugin ->
                             configuration.name + ": " + dependencyPath(result, id) + " (Android module " + plugin + ")"
                         }
-                }
-                .forEach { offenders.add(it) }
+                }.forEach { offenders.add(it) }
         }
         if (offenders.isEmpty()) return
         throw GradleException(
@@ -137,7 +140,10 @@ class DependencyBoundaryPlugin : Plugin<Project> {
      * unresolvable edge disappears from [ResolutionResult.getAllComponents] and the gate would report
      * a clean build for a graph it never saw.
      */
-    private fun resolvedClasspath(project: Project, configuration: Configuration): ResolutionResult {
+    private fun resolvedClasspath(
+        project: Project,
+        configuration: Configuration,
+    ): ResolutionResult {
         val result = configuration.incoming.resolutionResult
         val unresolved = result.allDependencies.filterIsInstance<UnresolvedDependencyResult>()
         if (unresolved.isNotEmpty()) {
@@ -175,12 +181,14 @@ class DependencyBoundaryPlugin : Plugin<Project> {
             .filter {
                 val name = it.name.lowercase()
                 name.endsWith("compileclasspath") || name.endsWith("runtimeclasspath")
-            }
-            .filterNot { it.name.contains("Test") }
+            }.filterNot { it.name.contains("Test") }
             .sortedBy { it.name }
 
     /** Prints the chain from the checked project to the offending component, for the failure message. */
-    private fun dependencyPath(result: ResolutionResult, target: ComponentIdentifier): String {
+    private fun dependencyPath(
+        result: ResolutionResult,
+        target: ComponentIdentifier,
+    ): String {
         val visited = HashSet<ComponentIdentifier>()
 
         fun walk(component: ResolvedComponentResult): List<String>? {

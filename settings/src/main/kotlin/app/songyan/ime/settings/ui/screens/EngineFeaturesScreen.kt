@@ -1,21 +1,13 @@
 package app.songyan.ime.settings.ui.screens
 
-import android.text.format.Formatter
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,19 +19,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.packages.EngineFeatureReport.Availability
-import app.songyan.ime.packages.FuzzyPinyin
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.LuaComponentInfo
@@ -48,17 +36,16 @@ import app.songyan.ime.settings.ui.EngineFeaturesViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.ImeDialog
 import app.songyan.ime.settings.ui.components.SectionHeader
-import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import app.songyan.ime.settings.ui.normalizeDictionaryUrl
 
 /**
- * Typo correction, fuzzy pinyin, next-word prediction and the scheme's Lua components, for the
- * input method in use. The grammar and language models belong to each input method and are set
- * from its input scheme ([MethodModelsScreen]). Everything shown is read from the keyboard's current
- * build; a change is saved by deploying it, which the screen waits for.
+ * The scheme's Lua components for the input method in use. The grammar and language models belong
+ * to each input method and are set from its input scheme ([MethodModelsScreen]). Everything shown
+ * is read from the keyboard's current build; a change is saved by deploying it, which the screen
+ * waits for.
  */
 @Composable
 fun EngineFeaturesScreen(
@@ -69,12 +56,6 @@ fun EngineFeaturesScreen(
 ) {
     LaunchedEffect(schemaId) { viewModel.show(schemaId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val databasePicker =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            uri?.let(viewModel::importPredictionDatabase)
-        }
-    var linkDialog by rememberSaveable { mutableStateOf(false) }
-    var fuzzyDialog by rememberSaveable { mutableStateOf(false) }
 
     SettingsScaffold(
         title = stringResource(R.string.features_title),
@@ -109,37 +90,10 @@ fun EngineFeaturesScreen(
                     FeatureRows(
                         snapshot = snapshot,
                         enabled = !state.saving,
-                        onTypoCorrection = viewModel::setTypoCorrection,
-                        onOpenFuzzy = { fuzzyDialog = true },
-                        onPrediction = viewModel::setPrediction,
-                        onImportDatabase = { databasePicker.launch(arrayOf("*/*")) },
-                        onImportDatabaseFromLink = { linkDialog = true },
                         onLuaComponent = viewModel::setLuaComponent,
                     )
             }
         }
-    }
-
-    if (linkDialog) {
-        FeatureLinkDialog(
-            onDismiss = { linkDialog = false },
-            onConfirm = { url ->
-                linkDialog = false
-                viewModel.importPredictionDatabaseFromUrl(url)
-            },
-        )
-    }
-
-    val snapshot = state.snapshot
-    if (fuzzyDialog && snapshot != null) {
-        FuzzyPinyinDialog(
-            initial = snapshot.fuzzyPairs,
-            onDismiss = { fuzzyDialog = false },
-            onSave = { pairs ->
-                fuzzyDialog = false
-                viewModel.setFuzzyPinyin(pairs)
-            },
-        )
     }
 }
 
@@ -147,113 +101,32 @@ fun EngineFeaturesScreen(
 private fun FeatureRows(
     snapshot: EngineFeaturesSnapshot,
     enabled: Boolean,
-    onTypoCorrection: (Boolean) -> Unit,
-    onOpenFuzzy: () -> Unit,
-    onPrediction: (Boolean) -> Unit,
-    onImportDatabase: () -> Unit,
-    onImportDatabaseFromLink: () -> Unit,
     onLuaComponent: (String, Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
-    val schemeManaged = stringResource(R.string.features_scheme_managed)
-
-    SectionHeader(stringResource(R.string.features_correction_section))
-    SwitchRow(
-        title = stringResource(R.string.features_typo_title),
-        subtitle =
-            when (snapshot.typoCorrection) {
-                Availability.AVAILABLE -> stringResource(R.string.features_typo_body)
-                Availability.SCHEME -> schemeManaged
-                Availability.UNSUPPORTED -> stringResource(R.string.features_typo_unsupported)
-            },
-        checked = snapshot.typoCorrectionOn,
-        onCheckedChange = onTypoCorrection,
-        enabled = enabled && snapshot.typoCorrection == Availability.AVAILABLE,
-    )
-    when (snapshot.fuzzyPinyin) {
-        Availability.AVAILABLE ->
-            SettingsRow(
-                title = stringResource(R.string.features_fuzzy_title),
-                subtitle =
-                    if (snapshot.fuzzyPairs.isEmpty()) {
-                        stringResource(R.string.features_fuzzy_off)
-                    } else {
-                        stringResource(
-                            R.string.features_fuzzy_on,
-                            FuzzyPinyin.allPairs
-                                .filter { it.id in snapshot.fuzzyPairs }
-                                .joinToString(stringResource(R.string.features_list_separator)) { it.label },
-                        )
-                    },
-                onClick = { if (enabled) onOpenFuzzy() },
-            )
-        Availability.SCHEME -> DetailRow(title = stringResource(R.string.features_fuzzy_title), body = schemeManaged)
-        Availability.UNSUPPORTED ->
-            DetailRow(
-                title = stringResource(R.string.features_fuzzy_title),
-                body = stringResource(R.string.features_fuzzy_unsupported),
-            )
-    }
-
-    SectionHeader(stringResource(R.string.features_prediction_section))
-    val database = snapshot.predictionDatabase
-    SwitchRow(
-        title = stringResource(R.string.features_prediction_title),
-        subtitle =
-            when {
-                snapshot.prediction == Availability.SCHEME -> schemeManaged
-                snapshot.prediction == Availability.UNSUPPORTED ->
-                    stringResource(
-                        R.string.features_prediction_unsupported,
-                    )
-                database == null -> stringResource(R.string.features_prediction_needs_database)
-                else -> stringResource(R.string.features_prediction_body)
-            },
-        checked = snapshot.predictionOn,
-        onCheckedChange = onPrediction,
-        enabled = enabled && snapshot.prediction == Availability.AVAILABLE && database != null,
-    )
-    if (snapshot.prediction != Availability.SCHEME) {
-        SettingsRow(
-            title =
-                stringResource(
-                    if (database == null) R.string.features_prediction_import else R.string.features_prediction_replace,
-                ),
-            subtitle =
-                database?.let {
-                    stringResource(
-                        R.string.features_prediction_imported,
-                        Formatter.formatShortFileSize(context, it.size),
-                    )
-                },
-            onClick = { if (enabled) onImportDatabase() },
+    if (snapshot.luaComponents.isEmpty()) {
+        DetailRow(
+            title = stringResource(R.string.features_lua_section),
+            body = stringResource(R.string.features_lua_empty),
         )
-        SettingsRow(
-            title = stringResource(R.string.features_link_import),
-            subtitle = null,
-            onClick = { if (enabled) onImportDatabaseFromLink() },
+        return
+    }
+    SectionHeader(stringResource(R.string.features_lua_section))
+    if (snapshot.lua == Availability.SCHEME) {
+        Text(
+            text = stringResource(R.string.features_lua_scheme_managed),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
-
-    if (snapshot.luaComponents.isNotEmpty()) {
-        SectionHeader(stringResource(R.string.features_lua_section))
-        if (snapshot.lua == Availability.SCHEME) {
-            Text(
-                text = stringResource(R.string.features_lua_scheme_managed),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-        }
-        snapshot.luaComponents.forEachIndexed { index, component ->
-            SwitchRow(
-                title = component.displayName,
-                subtitle = luaKind(component),
-                checked = component.enabled,
-                onCheckedChange = { onLuaComponent(component.prescription, it) },
-                enabled = enabled && snapshot.lua == Availability.AVAILABLE,
-            )
-        }
+    snapshot.luaComponents.forEach { component ->
+        SwitchRow(
+            title = component.displayName,
+            subtitle = luaKind(component),
+            checked = component.enabled,
+            onCheckedChange = { onLuaComponent(component.prescription, it) },
+            enabled = enabled && snapshot.lua == Availability.AVAILABLE,
+        )
     }
 }
 
@@ -269,48 +142,6 @@ private fun luaKind(component: LuaComponentInfo): String {
             },
         )
     return if (component.list == "processors") stringResource(R.string.features_lua_affects_input, kind) else kind
-}
-
-/** Multiple choice with an explicit save: each save deploys, so the choices go out together. */
-@Composable
-internal fun FuzzyPinyinDialog(
-    initial: Set<String>,
-    onDismiss: () -> Unit,
-    onSave: (Set<String>) -> Unit,
-) {
-    var selected by rememberSaveable { mutableStateOf(initial.toList()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.features_fuzzy_dialog_title)) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                for (pair in FuzzyPinyin.allPairs) {
-                    val checked = pair.id in selected
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .toggleable(value = checked, role = Role.Checkbox) { on ->
-                                    selected = if (on) selected + pair.id else selected - pair.id
-                                }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Checkbox(checked = checked, onCheckedChange = null)
-                        Text(pair.label, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(selected.toSet()) },
-                enabled = selected.toSet() != initial,
-            ) { Text(stringResource(R.string.features_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.features_cancel)) } },
-    )
 }
 
 /** Asks for an https link; the keyboard and settings only go online after this dialog's "Import". */

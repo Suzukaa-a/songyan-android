@@ -5,6 +5,7 @@ import android.view.View
 import app.songyan.ime.content.EmojiCatalog
 import app.songyan.ime.content.QuickInsertDateFormat
 import app.songyan.ime.ime.EditAction
+import app.songyan.ime.ime.FeedbackKind
 import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.support.SettingsTarget
 import app.songyan.ime.layout.KeyboardPageCategory
@@ -123,6 +124,12 @@ class QuickContentPanels(
 
         /** The emoji metadata version the editor can render; 0 when it does not say. */
         fun emojiMetadataVersion(): Int
+
+        /** Haptic and sound feedback for a panel tap, hold, repeat, or tick. */
+        fun feedback(
+            view: View,
+            kind: FeedbackKind,
+        ) = Unit
     }
 
     /** Every panel view created so far; appearance refresh and memory trimming walk it. */
@@ -137,6 +144,7 @@ class QuickContentPanels(
     private fun <T : QuickContentPanelView> lazyPanel(factory: () -> T): Lazy<T> =
         lazy(LazyThreadSafetyMode.NONE) {
             val panel = factory()
+            panel.onFeedback = { kind -> callbacks.feedback(panel, kind) }
             initializedPanels += panel
             panel
         }
@@ -289,8 +297,9 @@ class QuickContentPanels(
 
     fun openSymbols() {
         val panel = symbols.value
+        panel.prepareOpen()
         show(panel)
-        content?.let { applyContent(it) }
+        content?.let { applyContent(it, fromCache = true) }
         scope.launch { refreshContent() }
     }
 
@@ -484,13 +493,16 @@ class QuickContentPanels(
      * Pushes freshly loaded content to the panel on screen only. A hidden panel was released on trim
      * and must not be filled back by a load that finishes after it closed.
      */
-    private fun applyContent(loaded: QuickContentPanelContent) {
+    private fun applyContent(
+        loaded: QuickContentPanelContent,
+        fromCache: Boolean = false,
+    ) {
         val panel = visiblePanel ?: return
         val symbolView = symbols.initializedValue
         val phraseView = phrases.initializedValue
         when {
             symbolView != null && panel === symbolView ->
-                symbolView.update(loaded.catalog, loaded.recentSymbols, loaded.builtinCatalog)
+                symbolView.update(loaded.catalog, loaded.recentSymbols, loaded.builtinCatalog, fromCache = fromCache)
             phraseView != null && panel === phraseView ->
                 phraseView.update(
                     loaded.phrases.map { it.text },

@@ -258,6 +258,7 @@
     <string name="layout_action_jump">移動…</string>
     <string name="layout_action_symbol_lock">記号をロック</string>
     <string name="layout_action_clear">入力をクリア</string>
+    <string name="layout_action_voice">音声入力</string>
     <string name="layout_action_next_layout">次のキー配列</string>
     <string name="layout_action_globe">入力メソッドを切り替え</string>
     <string name="layout_action_globe_hint">「%1$s」をオンにすると表示されます。</string>

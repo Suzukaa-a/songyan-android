@@ -7,6 +7,7 @@ import app.songyan.ime.ime.voice.AddonVoiceListener
 import app.songyan.ime.ime.voice.AddonVoiceProvider
 import app.songyan.ime.ime.voice.VoiceInputHost
 import app.songyan.ime.ime.voice.VoiceInputProblem
+import app.songyan.ime.ime.voice.VoicePermissionResult
 import app.songyan.ime.ime.voice.VoiceRecordingResult
 import app.songyan.ime.ime.voice.VoiceScript
 import app.songyan.ime.ime.voice.VoiceScriptResult
@@ -16,6 +17,7 @@ import app.songyan.ime.script.ScriptRegistryHolder
 import app.songyan.ime.script.ScriptRunOutcome
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
+import app.songyan.ime.voice.VoiceEnding
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -53,24 +55,31 @@ class VoiceInputHostImpl(
 
     override suspend fun transcribeOnDevice(
         id: String,
+        singleWord: Boolean,
         audio: Flow<ByteArray>,
         previewActive: () -> Boolean,
         receivedBytes: () -> Int,
         onAlternatives: ((String) -> Unit)?,
         onPreview: suspend (String) -> Unit,
     ): String? {
-        val choice = VoiceChoice.fromId(id) ?: return null
+        val stored = VoiceChoice.fromId(id) ?: return null
+        val choice = if (singleWord) stored.copy(ending = VoiceEnding.OFF) else stored
         return DeviceSpeech.transcribe(context, choice, audio, previewActive, receivedBytes, onAlternatives, onPreview)
     }
 
     override fun hasMicrophonePermission(): Boolean = MicrophonePermission.isGranted(context)
 
-    override suspend fun awaitMicrophonePermission(): Boolean {
-        if (MicrophonePermission.isGranted(context)) return true
+    override suspend fun requestMicrophonePermission(): VoicePermissionResult? {
+        if (MicrophonePermission.isGranted(context)) return VoicePermissionResult.GRANTED
         // The previous answer must not be taken for this request; the activity publishes the new one.
         MicrophonePermission.forgetPreviousOutcome()
         context.startActivity(MicrophonePermission.requestIntent(context))
-        return MicrophonePermission.awaitOutcome(permissionTimeoutMs) == MicrophonePermission.Outcome.GRANTED
+        return when (MicrophonePermission.awaitOutcome(permissionTimeoutMs)) {
+            MicrophonePermission.Outcome.GRANTED -> VoicePermissionResult.GRANTED
+            MicrophonePermission.Outcome.BLOCKED -> VoicePermissionResult.BLOCKED
+            MicrophonePermission.Outcome.DENIED -> VoicePermissionResult.DENIED
+            null -> null
+        }
     }
 
     override suspend fun startRecording(onPcm: ((ByteArray) -> Unit)?): VoiceInputProblem? =

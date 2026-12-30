@@ -91,4 +91,58 @@ class PanelTextTest {
         assertEquals("abcd", lines[0])
         assertTrue(lines[1].endsWith("\u2026"))
     }
+
+    @Test
+    fun wrapLinesKeepsEnglishWordsIntactAcrossMultipleLines() {
+        val text = "The symbol library is empty."
+        val lines = PanelText.wrapLines(text, 120f) { measure(it, 10f) }
+        assertEquals(listOf("The symbol", "library is", "empty."), lines)
+        for (line in lines) {
+            assertTrue("line fits: $line", measure(line, 10f) <= 120f)
+        }
+    }
+
+    @Test
+    fun wrapLinesWrapsRealEnglishEmptyCopyWithoutMidWordBreaks() {
+        val messages =
+            listOf(
+                "No phrases yet.",
+                "Clipboard history is off.",
+                "Nothing recorded yet.",
+                "No recent symbols yet.",
+                "The symbol library is empty.",
+            )
+        for (message in messages) {
+            val words = message.split(' ')
+            val lines = PanelText.wrapLines(message, 140f) { measure(it, 10f) }
+            assertEquals("no words split or lost in '$message'", words, lines.flatMap { it.split(' ') })
+            for (line in lines) {
+                assertTrue("line '$line' fits", measure(line, 10f) <= 140f)
+            }
+        }
+    }
+
+    @Test
+    fun wrapLinesWrapsCjkCleanlyWithinWidth() {
+        val text = "剪贴板历史已关闭，请在设置中开启。"
+        val lines = PanelText.wrapLines(text, 80f) { measure(it, 10f) }
+        assertTrue("wraps into multiple lines: $lines", lines.size >= 2)
+        assertEquals(text, lines.joinToString(""))
+        for (line in lines) {
+            assertTrue("line '$line' fits", measure(line, 10f) <= 80f)
+            assertTrue("no leading kinsoku punctuation in '$line'", line.first() !in "，。")
+        }
+    }
+
+    @Test
+    fun wrapLinesBreaksAnOverlongSingleWordOnlyWhenItCannotFitAlone() {
+        val lines = PanelText.wrapLines("supercalifragilistic", 60f) { measure(it, 10f) }
+        assertEquals(listOf("superc", "alifra", "gilist", "ic"), lines)
+    }
+
+    @Test
+    fun wrapLinesHandlesBlankAndZeroWidth() {
+        assertEquals(emptyList<String>(), PanelText.wrapLines("   ", 100f) { measure(it, 10f) })
+        assertEquals(listOf("No phrases yet."), PanelText.wrapLines("No phrases yet.", 0f) { measure(it, 10f) })
+    }
 }

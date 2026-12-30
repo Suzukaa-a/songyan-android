@@ -2,7 +2,8 @@ package app.songyan.ime.storage
 
 import app.songyan.ime.content.EngineFeaturesGatewayImpl
 import app.songyan.ime.packages.EngineFeatureSettings
-import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelFailureEntry
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.ModelRuntimeReceipt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -71,12 +72,8 @@ class EngineFeatureStoreTest {
 
         val failed =
             ModelRuntimeReceipt(
-                schemaId = "songyan_pinyin",
-                neuralModelName = "lm.sylm",
-                neuralStatusCode = ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE.code,
-                grammarModelName = "gram.sygr",
-                grammarStatusCode = ModelLoadStatus.OK.code,
-                updatedAtEpochMs = 42L,
+                neural = ModelFailureEntry(file = "lm.sylm", outcome = ModelLoadFailure.DAMAGED),
+                grammar = ModelFailureEntry(file = "gram.sygr", outcome = ModelLoadFailure.RETRYABLE),
             )
         store.writeRuntimeReceipt(failed)
         assertEquals(failed, store.readRuntimeReceipt())
@@ -86,11 +83,50 @@ class EngineFeatureStoreTest {
         }
         assertEquals(failed, store.readRuntimeReceipt())
 
-        val recovered = failed.copy(neuralStatusCode = ModelLoadStatus.OK.code, updatedAtEpochMs = 84L)
+        val recovered = failed.copy(neural = null)
         store.writeRuntimeReceipt(recovered)
         assertEquals(recovered, store.readRuntimeReceipt())
 
         store.clearRuntimeReceipt()
+        assertNull(store.readRuntimeReceipt())
+    }
+
+    @Test
+    fun reconcileRuntimeReceiptClearsOnlyReplacedOrRemovedSlots() {
+        val storage = AppStorage(tempFolder.newFolder())
+        val store = EngineFeatureStore(storage)
+        storage.neuralModelsDir.mkdirs()
+        storage.grammarModelsDir.mkdirs()
+        val lm = storage.neuralModelFile("lm.sylm").apply { writeBytes(makeSylm()) }
+        val gram = storage.grammarModelFile("gram.sygr").apply { writeBytes(ByteArray(104)) }
+        val settings =
+            EngineFeatureSettings(
+                neuralModels = listOf(EngineFeatureSettings.StoredFile(lm.name, lm.length(), "a".repeat(64))),
+                grammarModels = listOf(EngineFeatureSettings.StoredFile(gram.name, gram.length(), "b".repeat(64))),
+                neural = mapOf("songyan_pinyin" to EngineFeatureSettings.NeuralChoice(lm.name)),
+                grammar = mapOf("songyan_pinyin" to EngineFeatureSettings.GrammarChoice(gram.name)),
+            )
+        val initial =
+            ModelRuntimeReceipt(
+                neural = ModelFailureEntry(file = lm.name, outcome = ModelLoadFailure.DAMAGED),
+                grammar = ModelFailureEntry(file = gram.name, outcome = ModelLoadFailure.DAMAGED),
+            )
+        store.writeRuntimeReceipt(initial)
+
+        // When both files remain bound and untouched, reconcile keeps both slots.
+        store.reconcileRuntimeReceipt(settings)
+        assertEquals(initial, store.readRuntimeReceipt())
+
+        // Replacing neural clears ONLY the neural slot; grammar stays.
+        store.reconcileRuntimeReceipt(settings, replacedNeuralFiles = setOf(lm.name))
+        assertEquals(
+            ModelRuntimeReceipt(grammar = initial.grammar),
+            store.readRuntimeReceipt(),
+        )
+
+        // Removing grammar from settings clears the remaining slot and deletes the receipt file.
+        val withoutGrammar = settings.copy(grammar = emptyMap(), grammarModels = emptyList())
+        store.reconcileRuntimeReceipt(withoutGrammar)
         assertNull(store.readRuntimeReceipt())
     }
 

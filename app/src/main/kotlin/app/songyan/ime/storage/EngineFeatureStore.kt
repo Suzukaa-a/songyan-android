@@ -117,6 +117,38 @@ class EngineFeatureStore(
         storage.modelRuntimeStatusFile.delete()
     }
 
+    /**
+     * Reconciles the persisted runtime receipt against [settings] after a model file is imported,
+     * replaced, unbound, or deleted. Clears only the slot(s) whose file was replaced or is no
+     * longer stored/selected, and skips disk writes when nothing changed.
+     */
+    fun reconcileRuntimeReceipt(
+        settings: EngineFeatureSettings,
+        replacedNeuralFiles: Set<String> = emptySet(),
+        replacedGrammarFiles: Set<String> = emptySet(),
+    ) {
+        val current = readRuntimeReceipt() ?: return
+        val nextNeural =
+            current.neural?.takeUnless { entry ->
+                entry.file in replacedNeuralFiles ||
+                    settings.neuralModels.none { it.name == entry.file } ||
+                    settings.neural.values.none { it.model == entry.file }
+            }
+        val nextGrammar =
+            current.grammar?.takeUnless { entry ->
+                entry.file in replacedGrammarFiles ||
+                    settings.grammarModels.none { it.name == entry.file } ||
+                    settings.grammar.values.none { it.model == entry.file }
+            }
+        val next = ModelRuntimeReceipt(neural = nextNeural, grammar = nextGrammar)
+        if (next == current) return
+        if (next.isEmpty) {
+            clearRuntimeReceipt()
+        } else {
+            writeRuntimeReceipt(next)
+        }
+    }
+
     /** Deletes stored feature files [settings] does not name (and abandoned temporary files). Call inside [lock]. */
     fun deleteUnnamed(settings: EngineFeatureSettings) {
         val database = settings.predictionDatabase?.name

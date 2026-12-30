@@ -49,7 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -58,6 +58,7 @@ import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.R
+import app.songyan.ime.settings.state.DegradedModelNotice
 import app.songyan.ime.settings.state.downloadSizeLabel
 import app.songyan.ime.settings.ui.PendingTierDownload
 import app.songyan.ime.settings.ui.SongyanPinyinUiState
@@ -241,14 +242,13 @@ private fun SongyanPinyinSettingsBody(
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
     // 0. 4-tier on-device model performance slider + LM prediction toggle + model storage/manual entry
-    state.degradedLoadStatus?.let { status ->
+    state.degradedModel?.let { notice ->
         ModelDegradedBanner(
-            status = status,
-            lighterTier = state.lighterTier,
+            notice = notice,
             enabled = editable,
-            onReDownload = viewModel::reDownloadCurrentTier,
-            onSwitchLighterTier = viewModel::switchToLighterTier,
-            onRetry = viewModel::retryCurrentTier,
+            onReDownload = viewModel::reDownloadDamagedModels,
+            onReImport = onOpenModels,
+            onRetry = viewModel::retryModelLoad,
         )
     }
     PerformanceTierSection(
@@ -446,22 +446,24 @@ private fun SongyanPinyinSettingsBody(
 
 @Composable
 private fun ModelDegradedBanner(
-    status: ModelLoadStatus,
-    lighterTier: PerformanceTier?,
+    notice: DegradedModelNotice,
     enabled: Boolean,
     onReDownload: () -> Unit,
-    onSwitchLighterTier: () -> Unit,
+    onReImport: (() -> Unit)?,
     onRetry: () -> Unit,
 ) {
     val bodyText =
-        when (status) {
-            ModelLoadStatus.UNREADABLE ->
-                stringResource(R.string.songyan_pinyin_model_degraded_io)
-            ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE ->
-                stringResource(R.string.songyan_pinyin_model_degraded_corrupt)
-            ModelLoadStatus.OUT_OF_MEMORY ->
-                stringResource(R.string.songyan_pinyin_model_degraded_oom)
-            ModelLoadStatus.OK -> return
+        when (notice.outcome) {
+            ModelLoadFailure.DAMAGED ->
+                stringResource(
+                    if (notice.isUserImported) {
+                        R.string.songyan_pinyin_model_degraded_corrupt_imported
+                    } else {
+                        R.string.songyan_pinyin_model_degraded_corrupt
+                    },
+                )
+            ModelLoadFailure.RETRYABLE ->
+                stringResource(R.string.songyan_pinyin_model_degraded_retry)
         }
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
@@ -483,33 +485,25 @@ private fun ModelDegradedBanner(
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (status) {
-                    ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE -> {
-                        OutlinedButton(onClick = onReDownload, enabled = enabled) {
-                            Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
-                        }
-                    }
-                    ModelLoadStatus.OUT_OF_MEMORY -> {
-                        if (lighterTier != null) {
-                            OutlinedButton(onClick = onSwitchLighterTier, enabled = enabled) {
-                                Text(
-                                    stringResource(
-                                        R.string.songyan_pinyin_model_action_switch_tier,
-                                        tierLabel(lighterTier),
-                                    ),
-                                )
+                when (notice.outcome) {
+                    ModelLoadFailure.DAMAGED -> {
+                        if (notice.isUserImported) {
+                            if (onReImport != null) {
+                                OutlinedButton(onClick = onReImport, enabled = enabled) {
+                                    Text(stringResource(R.string.songyan_pinyin_model_action_reimport))
+                                }
+                            }
+                        } else {
+                            OutlinedButton(onClick = onReDownload, enabled = enabled) {
+                                Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
                             }
                         }
                     }
-                    ModelLoadStatus.UNREADABLE -> {
+                    ModelLoadFailure.RETRYABLE -> {
                         OutlinedButton(onClick = onRetry, enabled = enabled) {
                             Text(stringResource(R.string.features_retry))
                         }
-                        OutlinedButton(onClick = onReDownload, enabled = enabled) {
-                            Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
-                        }
                     }
-                    ModelLoadStatus.OK -> Unit
                 }
             }
         }

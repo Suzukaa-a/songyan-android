@@ -4,7 +4,8 @@ import android.util.Log
 import app.songyan.ime.deploy.DeployState
 import app.songyan.ime.deploy.DeployStatusStore
 import app.songyan.ime.keyboard.engine.EngineBackend
-import app.songyan.ime.packages.ModelLoadStatus
+import app.songyan.ime.packages.ModelFailureEntry
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.ModelRuntimeReceipt
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.BuildStamp
@@ -22,6 +23,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -105,6 +108,7 @@ class ImeEngineRuntime(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val receiptWriteMutex = Mutex()
 
     @Volatile
     private var handle: EngineHandle? = null
@@ -340,6 +344,11 @@ class ImeEngineRuntime(
         if (createdHandle != null) {
             val rimeBackend = createdHandle.backend as? app.songyan.ime.rime.RimeEngineBackend
             if (rimeBackend != null) {
+                val store =
+                    app.songyan.ime.storage
+                        .EngineFeatureStore(storage)
+                var lastReceipt =
+                    withContext(ioDispatcher) { store.readRuntimeReceipt() ?: ModelRuntimeReceipt() }
                 val syncModelsForSchema: suspend (String?) -> Unit = { schemaId ->
                     val resolvedSchemaId =
                         schemaId?.let { id ->
@@ -347,19 +356,16 @@ class ImeEngineRuntime(
                         }
                     val resources =
                         withContext(ioDispatcher) {
-                            val store =
-                                app.songyan.ime.storage
-                                    .EngineFeatureStore(storage)
                             val settings = store.read()
                             val chosenNeuralChoice = resolvedSchemaId?.let { settings.neural[it] }
                             val neuralName = chosenNeuralChoice?.model
                             val neural = neuralName?.let { store.neuralModel(settings, it) }
-                            val neuralMissingStatus =
+                            val neuralMissingFailure =
                                 if (neuralName != null && neural == null) {
                                     if (!storage.neuralModelFile(neuralName).isFile) {
-                                        ModelLoadStatus.UNREADABLE
+                                        ModelLoadFailure.RETRYABLE
                                     } else {
-                                        ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE
+                                        ModelLoadFailure.DAMAGED
                                     }
                                 } else {
                                     null
@@ -367,12 +373,12 @@ class ImeEngineRuntime(
                             val chosenGrammar = resolvedSchemaId?.let { settings.grammar[it]?.model }
                             val sygrName = chosenGrammar?.takeIf { it.endsWith(".sygr") }
                             val sygr = sygrName?.let { store.grammarModel(settings, it) }
-                            val sygrMissingStatus =
+                            val sygrMissingFailure =
                                 if (sygrName != null && sygr == null) {
                                     if (!storage.grammarModelFile(sygrName).isFile) {
-                                        ModelLoadStatus.UNREADABLE
+                                        ModelLoadFailure.RETRYABLE
                                     } else {
-                                        ModelLoadStatus.CORRUPT_OR_INCOMPATIBLE
+                                        ModelLoadFailure.DAMAGED
                                     }
                                 } else {
                                     null
@@ -380,22 +386,22 @@ class ImeEngineRuntime(
                             NeuralSchemaResources(
                                 neural = neural,
                                 neuralName = neuralName,
-                                neuralMissingStatus = neuralMissingStatus,
+                                neuralMissingFailure = neuralMissingFailure,
                                 sygr = sygr,
                                 sygrName = sygrName,
-                                sygrMissingStatus = sygrMissingStatus,
+                                sygrMissingFailure = sygrMissingFailure,
                                 predictionEnabled = chosenNeuralChoice?.prediction ?: true,
                             )
                         }
                     rimeBackend.setNeuralPredictionEnabled(resources.predictionEnabled)
-                    val modelStatus =
+                    val neuralFailure =
                         when {
                             resources.neural != null -> {
                                 val code =
                                     runCatching { rimeBackend.loadNeuralModelWithStatus(resources.neural) }
-                                        .getOrElse { ModelLoadStatus.UNREADABLE.code }
-                                val status = ModelLoadStatus.fromCode(code)
-                                if (status == ModelLoadStatus.OK) {
+                                        .getOrElse { 1 }
+                                val failure = ModelLoadFailure.fromNativeCode(code)
+                                if (failure == null) {
                                     Log.i(
                                         TAG,
                                         "neural model ready schema=$resolvedSchemaId nativeIme=${rimeBackend.isNativeImeActive}",
@@ -403,69 +409,65 @@ class ImeEngineRuntime(
                                 } else {
                                     Log.w(
                                         TAG,
-                                        "neural model load failed schema=$resolvedSchemaId status=$status file=${resources.neuralName}",
+                                        "neural model load failed schema=$resolvedSchemaId code=$code outcome=$failure file=${resources.neuralName}",
                                     )
                                 }
-                                status
+                                failure
                             }
-                            resources.neuralMissingStatus != null -> {
+                            resources.neuralMissingFailure != null -> {
                                 Log.w(
                                     TAG,
-                                    "neural model unavailable schema=$resolvedSchemaId status=${resources.neuralMissingStatus} file=${resources.neuralName}",
+                                    "neural model unavailable schema=$resolvedSchemaId outcome=${resources.neuralMissingFailure} file=${resources.neuralName}",
                                 )
                                 runCatching { rimeBackend.unloadNeuralModel() }
-                                resources.neuralMissingStatus
+                                resources.neuralMissingFailure
                             }
                             else -> {
                                 runCatching { rimeBackend.unloadNeuralModel() }
-                                ModelLoadStatus.OK
+                                null
                             }
                         }
                     // Strict mutual exclusion with octagram: load .sygr only when this schema
                     // explicitly binds a .sygr file, otherwise unload it.
-                    val grammarStatus =
+                    val grammarFailure =
                         when {
                             resources.sygr != null -> {
                                 val code =
                                     runCatching { rimeBackend.loadSongyanGrammarWithStatus(resources.sygr) }
-                                        .getOrElse { ModelLoadStatus.UNREADABLE.code }
-                                val status = ModelLoadStatus.fromCode(code)
-                                if (status.isFailure) {
+                                        .getOrElse { 1 }
+                                val failure = ModelLoadFailure.fromNativeCode(code)
+                                if (failure != null) {
                                     Log.w(
                                         TAG,
-                                        "grammar model load failed schema=$resolvedSchemaId status=$status file=${resources.sygrName}",
+                                        "grammar model load failed schema=$resolvedSchemaId code=$code outcome=$failure file=${resources.sygrName}",
                                     )
                                 }
-                                status
+                                failure
                             }
-                            resources.sygrMissingStatus != null -> {
+                            resources.sygrMissingFailure != null -> {
                                 Log.w(
                                     TAG,
-                                    "grammar model unavailable schema=$resolvedSchemaId status=${resources.sygrMissingStatus} file=${resources.sygrName}",
+                                    "grammar model unavailable schema=$resolvedSchemaId outcome=${resources.sygrMissingFailure} file=${resources.sygrName}",
                                 )
                                 runCatching { rimeBackend.unloadSongyanGrammar() }
-                                resources.sygrMissingStatus
+                                resources.sygrMissingFailure
                             }
                             else -> {
                                 runCatching { rimeBackend.unloadSongyanGrammar() }
-                                ModelLoadStatus.OK
+                                null
                             }
                         }
-                    val receipt =
-                        ModelRuntimeReceipt(
-                            schemaId = resolvedSchemaId.orEmpty(),
-                            neuralModelName = resources.neuralName,
-                            neuralStatusCode = modelStatus.code,
-                            grammarModelName = resources.sygrName,
-                            grammarStatusCode = grammarStatus.code,
-                            updatedAtEpochMs = System.currentTimeMillis(),
+                    val nextReceipt =
+                        nextRuntimeReceipt(
+                            current = lastReceipt,
+                            neuralFile = resources.neuralName,
+                            neuralFailure = neuralFailure,
+                            grammarFile = resources.sygrName,
+                            grammarFailure = grammarFailure,
                         )
-                    withContext(ioDispatcher) {
-                        runCatching {
-                            app.songyan.ime.storage
-                                .EngineFeatureStore(storage)
-                                .writeRuntimeReceipt(receipt)
-                        }.onFailure { Log.w(TAG, "failed to persist model runtime receipt", it) }
+                    if (nextReceipt != lastReceipt) {
+                        lastReceipt = nextReceipt
+                        persistRuntimeReceiptAsync(store, nextReceipt)
                     }
                 }
                 rimeBackend.onSchemaSelected = { schemaId -> syncModelsForSchema(schemaId) }
@@ -573,20 +575,70 @@ class ImeEngineRuntime(
         ownership.withLock { releaseCurrent(notify = false) }
     }
 
+    /**
+     * Persists [receipt] off the schema-switch path so `selectSchema` never waits for disk or
+     * `fsync`, serialized by [receiptWriteMutex] to preserve write order.
+     */
+    private fun persistRuntimeReceiptAsync(
+        store: app.songyan.ime.storage.EngineFeatureStore,
+        receipt: ModelRuntimeReceipt,
+    ) {
+        scope.launch(ioDispatcher) {
+            receiptWriteMutex.withLock {
+                runCatching {
+                    if (receipt.isEmpty) {
+                        store.clearRuntimeReceipt()
+                    } else {
+                        store.writeRuntimeReceipt(receipt)
+                    }
+                }.onFailure { Log.w(TAG, "failed to persist model runtime receipt", it) }
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "ImeEngineRuntime"
 
         /** Longest wait for queued key presses before a swap; an engine call is far shorter. */
         private const val INPUT_IDLE_TIMEOUT_MS = 5_000L
+
+        /**
+         * Updates the neural and grammar failure slots independently. Switching to a schema that
+         * binds neither model leaves both slots untouched; loading a model clears its slot only
+         * when that same file succeeded.
+         */
+        internal fun nextRuntimeReceipt(
+            current: ModelRuntimeReceipt,
+            neuralFile: String?,
+            neuralFailure: ModelLoadFailure?,
+            grammarFile: String?,
+            grammarFailure: ModelLoadFailure?,
+        ): ModelRuntimeReceipt {
+            val nextNeural =
+                when {
+                    neuralFile == null -> current.neural
+                    neuralFailure != null -> ModelFailureEntry(file = neuralFile, outcome = neuralFailure)
+                    current.neural?.file == neuralFile -> null
+                    else -> current.neural
+                }
+            val nextGrammar =
+                when {
+                    grammarFile == null -> current.grammar
+                    grammarFailure != null -> ModelFailureEntry(file = grammarFile, outcome = grammarFailure)
+                    current.grammar?.file == grammarFile -> null
+                    else -> current.grammar
+                }
+            return ModelRuntimeReceipt(neural = nextNeural, grammar = nextGrammar)
+        }
     }
 }
 
 private data class NeuralSchemaResources(
     val neural: File?,
     val neuralName: String?,
-    val neuralMissingStatus: ModelLoadStatus?,
+    val neuralMissingFailure: ModelLoadFailure?,
     val sygr: File?,
     val sygrName: String?,
-    val sygrMissingStatus: ModelLoadStatus?,
+    val sygrMissingFailure: ModelLoadFailure?,
     val predictionEnabled: Boolean,
 )

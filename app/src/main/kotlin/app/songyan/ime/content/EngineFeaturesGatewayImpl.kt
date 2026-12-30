@@ -251,7 +251,7 @@ internal class EngineFeaturesGatewayImpl(
         update: (EngineFeatureSettings) -> EngineFeatureSettings,
     ): FeatureChangeResult {
         val used = withContext(Dispatchers.IO) { store.lock { inUse(store.read()) } }
-        return if (used) change(update) else storeOnly(update)
+        return if (used) change(update = update) else storeOnly(update = update)
     }
 
     override suspend fun importNeuralModel(
@@ -298,7 +298,13 @@ internal class EngineFeaturesGatewayImpl(
                         settings.copy(grammarModels = models, grammar = map)
                     }
                 }
-                val result = if (bindSchemaId != null) change(update) else storeOnly(update)
+                val replacedGrammar = setOf(imported.file.name)
+                val result =
+                    if (bindSchemaId != null) {
+                        change(replacedGrammarFiles = replacedGrammar, update = update)
+                    } else {
+                        storeOnly(replacedGrammarFiles = replacedGrammar, update = update)
+                    }
                 result.also {
                     if (it is FeatureChangeResult.Success) SettingsAppStateHolder.current.refresh()
                 }
@@ -312,7 +318,7 @@ internal class EngineFeaturesGatewayImpl(
         when (imported) {
             is Imported.Refused -> imported.result
             is Imported.Stored ->
-                change { settings ->
+                change(replacedNeuralFiles = setOf(imported.file.name)) { settings ->
                     val models = settings.neuralModels.filter { it.name != imported.file.name } + imported.file
                     val map = settings.neural.toMutableMap()
                     val prev = map[schemaId]
@@ -467,7 +473,11 @@ internal class EngineFeaturesGatewayImpl(
      * Records a downloaded or imported file in the feature store without redeploying the active
      * build, because storing a file does not enable it for any input method.
      */
-    private suspend fun storeOnly(update: (EngineFeatureSettings) -> EngineFeatureSettings): FeatureChangeResult =
+    private suspend fun storeOnly(
+        replacedNeuralFiles: Set<String> = emptySet(),
+        replacedGrammarFiles: Set<String> = emptySet(),
+        update: (EngineFeatureSettings) -> EngineFeatureSettings,
+    ): FeatureChangeResult =
         client.detached {
             changes.withLock {
                 withContext(Dispatchers.IO) {
@@ -478,6 +488,11 @@ internal class EngineFeaturesGatewayImpl(
                             store.write(next)
                             store.deleteUnnamed(next)
                         }
+                        store.reconcileRuntimeReceipt(
+                            settings = next,
+                            replacedNeuralFiles = replacedNeuralFiles,
+                            replacedGrammarFiles = replacedGrammarFiles,
+                        )
                     }
                 }
                 FeatureChangeResult.Success
@@ -488,13 +503,28 @@ internal class EngineFeaturesGatewayImpl(
      * Stores the settings [update] makes and redeploys the source in use; on failure the previous
      * settings come back. Files no setting names any more are deleted either way.
      */
-    private suspend fun change(update: (EngineFeatureSettings) -> EngineFeatureSettings): FeatureChangeResult =
+    private suspend fun change(
+        replacedNeuralFiles: Set<String> = emptySet(),
+        replacedGrammarFiles: Set<String> = emptySet(),
+        update: (EngineFeatureSettings) -> EngineFeatureSettings,
+    ): FeatureChangeResult =
         client.detached {
             changes.withLock {
                 val previous = withContext(Dispatchers.IO) { store.lock { store.read() } }
                 val next = update(previous)
-                if (next == previous) return@withLock FeatureChangeResult.Success
-                withContext(Dispatchers.IO) { store.lock { store.write(next) } }
+                if (next == previous && replacedNeuralFiles.isEmpty() && replacedGrammarFiles.isEmpty()) {
+                    return@withLock FeatureChangeResult.Success
+                }
+                withContext(Dispatchers.IO) {
+                    store.lock {
+                        if (next != previous) store.write(next)
+                        store.reconcileRuntimeReceipt(
+                            settings = next,
+                            replacedNeuralFiles = replacedNeuralFiles,
+                            replacedGrammarFiles = replacedGrammarFiles,
+                        )
+                    }
+                }
                 val outcome =
                     client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
                 val succeeded = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
@@ -502,7 +532,15 @@ internal class EngineFeaturesGatewayImpl(
                     store.lock {
                         // Undo only our own change: a later write would have moved on from [next].
                         if (!succeeded && store.read() == next) store.write(previous)
-                        store.deleteUnnamed(store.read())
+                        val current = store.read()
+                        store.deleteUnnamed(current)
+                        if (succeeded) {
+                            store.reconcileRuntimeReceipt(
+                                settings = current,
+                                replacedNeuralFiles = replacedNeuralFiles,
+                                replacedGrammarFiles = replacedGrammarFiles,
+                            )
+                        }
                     }
                 }
                 when {

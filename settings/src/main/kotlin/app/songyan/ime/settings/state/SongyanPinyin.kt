@@ -1,7 +1,18 @@
 package app.songyan.ime.settings.state
 
-import app.songyan.ime.packages.ModelRuntimeReceipt
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinSettings
+
+/**
+ * Active model load problem affecting `songyan-pinyin`, resolved against the currently selected
+ * neural and grammar model files so Settings can offer the matching recovery action without
+ * changing the user's selection.
+ */
+data class DegradedModelNotice(
+    val outcome: ModelLoadFailure,
+    /** True when the failing file was imported by the user rather than downloaded by the app. */
+    val isUserImported: Boolean,
+)
 
 /**
  * Current `songyan-pinyin` settings together with which feature groups the user's own
@@ -20,8 +31,8 @@ data class SongyanPinyinSnapshot(
     val upgradePending: Boolean = false,
     /** Whether the installed `songyan-pinyin` package ships `songyan_pinyin_yue.dict.yaml`. */
     val cantoneseLexiconSupported: Boolean = true,
-    /** Latest cross-process model load receipt recorded by the IME process, if any. */
-    val runtimeReceipt: ModelRuntimeReceipt? = null,
+    /** Active model load failure for `songyan-pinyin`, if any. */
+    val degradedModel: DegradedModelNotice? = null,
 )
 
 /**
@@ -53,16 +64,19 @@ interface SongyanPinyinGateway {
     ): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     /**
-     * Repairs the active [tier] by optionally forcing a fresh download of all required model files
-     * (replacing any corrupt or unreadable files on disk), clearing any degraded runtime receipt,
-     * and redeploying when [sourceId] is active so the IME retries loading immediately.
+     * Re-downloads only the damaged app-managed model file(s) currently selected for
+     * `songyan-pinyin`, leaving any user-imported model files and selections untouched.
      */
-    suspend fun repairPerformanceTier(
+    suspend fun repairDamagedManagedModels(
         sourceId: String,
-        tier: SongyanPinyinSettings.PerformanceTier,
-        forceRedownload: Boolean = true,
         progress: (TransferProgress) -> Unit = {},
-    ): FeatureChangeResult = applyPerformanceTier(sourceId, tier, progress)
+    ): FeatureChangeResult = FeatureChangeResult.Failure(null)
+
+    /**
+     * Clears the pending Songyan Pinyin model failure notice and reloads the active source without
+     * downloading or changing any model selection.
+     */
+    suspend fun retryModelLoad(sourceId: String): FeatureChangeResult = FeatureChangeResult.Failure(null)
 
     /** Toggles language-model next-word prediction exclusively for `songyan-pinyin`. */
     suspend fun setNeuralPrediction(

@@ -293,6 +293,18 @@ class SongyanPinyinPackageDeviceTest {
                             host.tapBar("你好")
                             host.assertText("你好")
                             host.clearEditor()
+                            if (scheme == PINYIN && layout == KeyboardLayoutKind.QWERTY26) {
+                                // Only the first word is abbreviated; it must not be taken for a stray key.
+                                host.pressLetters(layout, "hyongdeya")
+                                assertTrue(
+                                    "$name ${host.barLabels()}",
+                                    host.await { host.barLabels().firstOrNull() == "好用的呀" },
+                                )
+                                host.assertText("h yong de ya")
+                                host.tapBar("好用的呀")
+                                host.assertText("好用的呀")
+                                host.clearEditor()
+                            }
                             if (scheme == PINYIN &&
                                 layout == KeyboardLayoutKind.MERGED18 &&
                                 model != null &&

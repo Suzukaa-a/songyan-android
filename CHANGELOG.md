@@ -54,6 +54,7 @@
 - 九键选定读音后可能少字，或找不到下一个音节。
 - 快速打字时候选栏频繁闪动。
 - 用松烟拼音打长句时，拼音之间的空格时有时无。
+- 用松烟拼音时，第一个字只打声母（如「hyongdeya」），首选会漏掉这个字。
 - 连续退格后点选候选词，可能选中另一个词。
 - 切换输入框后，候选词可能受上一个输入框影响。
 - 展开多行候选时，后面的候选可能不再加载。
@@ -122,6 +123,7 @@
 - Choosing a reading on the 9-key keyboard could drop characters or hide the next syllable.
 - The candidate bar flickered during fast typing.
 - The spaces between syllables came and went while typing long sentences with Songyan Pinyin.
+- With Songyan Pinyin, the first suggestion could drop the first word when only its initial was typed, as in "hyongdeya".
 - Tapping a suggestion after several backspaces could insert a different word.
 - Suggestions could be affected by the text field you just left.
 - Expanded suggestions could stop loading.

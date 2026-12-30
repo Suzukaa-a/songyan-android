@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowInsets
@@ -303,8 +304,12 @@ class HardwareKeyboardDeviceTest {
         throw AssertionError("the keyboard window stayed")
     }
 
-    private fun imeWindow(): AccessibilityWindowInfo? =
-        instrumentation.uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    private fun imeWindow(): AccessibilityWindowInfo? {
+        // Nodes read while the window is still coming up are cached as not visible, and showing the
+        // window tells accessibility nothing that would drop them.
+        if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+        return instrumentation.uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    }
 
     private fun imeNode(match: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         fun walk(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

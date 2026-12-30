@@ -74,6 +74,7 @@
 - 符号、短语和剪贴板面板没有内容时，提示文字和按钮可能重叠。
 - 没有最近使用的符号时，符号面板会停在空的「最近」。
 - 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
+- 刚打开「常用语与剪贴板」就删除或修改常用语、剪贴板记录，列表可能又显示旧内容。
 
 ### New
 
@@ -147,6 +148,7 @@
 - The message and button in an empty symbol, phrase or clipboard panel could overlap.
 - The symbol panel opened on an empty Recent tab when there were no recent symbols.
 - With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
+- Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
 
 ## 0.2.0 (2026-11-20)
 

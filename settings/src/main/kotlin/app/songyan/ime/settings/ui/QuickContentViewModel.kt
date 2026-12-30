@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -100,6 +102,12 @@ class QuickContentViewModel(
 
     private val mutableState = MutableStateFlow(QuickContentUiState())
     val uiState: StateFlow<QuickContentUiState> = mutableState.asStateFlow()
+
+    /**
+     * Held from touching the files until the result is shown: a load that read the files before a
+     * change would otherwise finish after it and put the old list back on screen.
+     */
+    private val storage = Mutex()
 
     private val mutableMessage = MutableStateFlow<QuickContentMessage?>(null)
     val message: StateFlow<QuickContentMessage?> = mutableMessage.asStateFlow()
@@ -252,34 +260,19 @@ class QuickContentViewModel(
 
     fun setClipboardEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.setClipboardEnabled(enabled) })
-                notifyContentChanged()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            if (change { stores.quickContent.setClipboardEnabled(enabled) } == null) notifyContentChanged()
         }
     }
 
     fun setClipboardLimit(limit: Int) {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.setClipboardLimit(limit) })
-                notifyContentChanged()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            if (change { stores.quickContent.setClipboardLimit(limit) } == null) notifyContentChanged()
         }
     }
 
     fun clearClipboard() {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.clearClipboard() })
-                notifyContentChanged()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            if (change { stores.quickContent.clearClipboard() } == null) notifyContentChanged()
         }
     }
 
@@ -288,13 +281,9 @@ class QuickContentViewModel(
         onDeleted: () -> Unit,
     ) {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.deleteClipboard(text) })
-                notifyContentChanged()
-                onDeleted()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            if (change { stores.quickContent.deleteClipboard(text) } != null) return@launch
+            notifyContentChanged()
+            onDeleted()
         }
     }
 
@@ -333,15 +322,7 @@ class QuickContentViewModel(
                 id = editingId ?: UUID.randomUUID().toString(),
             )
         viewModelScope.launch {
-            val failure =
-                try {
-                    apply(io { stores.quickContent.savePhrase(phrase) })
-                    null
-                } catch (error: ContentException) {
-                    report(error)
-                    error.code
-                }
-            onResult(failure)
+            onResult(change { stores.quickContent.savePhrase(phrase) })
         }
     }
 
@@ -350,27 +331,21 @@ class QuickContentViewModel(
         onDeleted: () -> Unit,
     ) {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.deletePhrase(id) })
-                onDeleted()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            if (change { stores.quickContent.deletePhrase(id) } == null) onDeleted()
         }
     }
 
     /** Puts a deleted clipboard entry back at the front, where it was copied last. */
     fun restoreClipboardEntry(text: String) {
         viewModelScope.launch {
-            try {
-                // Only an entry that was in the list can be undone, so history is on; the store
-                // refuses the write otherwise, which is the right outcome.
-                io { stores.quickContent.recordExplicitPaste(text) }
-                load()
-                notifyContentChanged()
-            } catch (error: ContentException) {
-                report(error)
-            }
+            val failure =
+                change {
+                    // Only an entry that was in the list can be undone, so history is on; the store
+                    // refuses the write otherwise, which is the right outcome.
+                    stores.quickContent.recordExplicitPaste(text)
+                    stores.quickContent.read()
+                }
+            if (failure == null) notifyContentChanged()
         }
     }
 
@@ -380,11 +355,7 @@ class QuickContentViewModel(
         index: Int,
     ) {
         viewModelScope.launch {
-            try {
-                apply(io { stores.quickContent.restorePhrase(phrase, index) })
-            } catch (error: ContentException) {
-                report(error)
-            }
+            change { stores.quickContent.restorePhrase(phrase, index) }
         }
     }
 
@@ -401,30 +372,39 @@ class QuickContentViewModel(
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    private suspend fun load() {
-        withContext(Dispatchers.IO) {
+    private suspend fun load() =
+        storage.withLock {
             try {
-                val content = stores.quickContent.read()
-                var symbolError: ContentErrorCode? = null
-                val catalog = stores.symbols.loadActive { symbolError = it.code }
-                mutableState.value =
-                    stateOf(content).copy(
-                        loading = false,
-                        symbolItemCount = catalog.items.size,
-                        symbolCategoryCount = catalog.categories.size,
-                        customSymbolCatalog = stores.symbols.hasCustomCatalog,
-                        symbolCatalogError = symbolError,
-                        recentSymbolCount = stores.recents.read().size,
-                    )
+                mutableState.value = io { read() }
             } catch (error: ContentException) {
-                mutableState.value = mutableState.value.copy(loading = false, error = error.code)
+                report(error)
             }
         }
+
+    private fun read(): QuickContentUiState {
+        val content = stores.quickContent.read()
+        var symbolError: ContentErrorCode? = null
+        val catalog = stores.symbols.loadActive { symbolError = it.code }
+        return stateOf(content).copy(
+            symbolItemCount = catalog.items.size,
+            symbolCategoryCount = catalog.categories.size,
+            customSymbolCatalog = stores.symbols.hasCustomCatalog,
+            symbolCatalogError = symbolError,
+            recentSymbolCount = stores.recents.read().size,
+        )
     }
 
-    private fun apply(content: QuickContentState) {
-        mutableState.value = stateOf(content)
-    }
+    /** Runs a change of the phrases or the clipboard and shows its result; returns why it failed, or null. */
+    private suspend fun change(operation: () -> QuickContentState): ContentErrorCode? =
+        storage.withLock {
+            try {
+                mutableState.value = stateOf(io(operation))
+                null
+            } catch (error: ContentException) {
+                report(error)
+                error.code
+            }
+        }
 
     private fun stateOf(content: QuickContentState): QuickContentUiState =
         mutableState.value.copy(

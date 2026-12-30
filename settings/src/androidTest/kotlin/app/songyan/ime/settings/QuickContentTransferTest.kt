@@ -45,6 +45,14 @@ class QuickContentTransferTest {
 
     private fun fileUri(name: String): Uri = Uri.fromFile(File(scratch, name))
 
+    /** The model can finish loading a frame before the list replaces the progress indicator. */
+    private fun waitForContent(viewModel: QuickContentViewModel) {
+        compose.waitUntil(5_000) {
+            !viewModel.uiState.value.loading &&
+                compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun waitForMessage(
         viewModel: QuickContentViewModel,
         expected: (QuickContentMessage) -> Boolean,
@@ -102,7 +110,7 @@ class QuickContentTransferTest {
         File(scratch, "symbols.json").writeText(customCatalog)
         val model = viewModel()
         compose.setContent { SongyanTheme(dynamicColor = false) { QuickContentScreen(onBack = {}, viewModel = model) } }
-        compose.waitUntil(5_000) { !model.uiState.value.loading }
+        waitForContent(model)
         compose.onNodeWithText(str(R.string.quick_content_symbols_builtin)).assertExists()
 
         model.importSymbols(context.contentResolver, fileUri("symbols.json"))
@@ -165,7 +173,7 @@ class QuickContentTransferTest {
         symbols.activeFile.toFile().writeText("{broken")
         val model = viewModel()
         compose.setContent { SongyanTheme(dynamicColor = false) { QuickContentScreen(onBack = {}, viewModel = model) } }
-        compose.waitUntil(5_000) { !model.uiState.value.loading }
+        waitForContent(model)
         compose.onNode(hasScrollAction()).performScrollToNode(hasText(str(R.string.quick_content_symbols_read_failed)))
         compose.onNodeWithText(str(R.string.quick_content_symbols_read_failed)).assertExists()
         compose.onNodeWithText(str(R.string.quick_content_symbols_builtin)).assertExists()

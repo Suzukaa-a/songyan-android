@@ -136,6 +136,7 @@ class SymbolPanelView(
         if (!recentsSelected) return
         cells = recents.map { SymbolCell(text = it, label = it) }
         invalidate()
+        announceItemsChanged()
     }
 
     /** Marks the next [update] as a panel opening so an empty Recent tab is skipped while a chosen category is kept. */

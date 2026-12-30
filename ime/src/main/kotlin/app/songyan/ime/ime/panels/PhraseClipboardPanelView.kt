@@ -88,6 +88,7 @@ class PhraseClipboardPanelView(
         )
         applyWantedSection()
         invalidate()
+        announceItemsChanged()
     }
 
     /** Pushes the repeat and date/time rows; the date previews are as old as the panel opening. */

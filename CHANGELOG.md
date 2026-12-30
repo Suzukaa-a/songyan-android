@@ -48,6 +48,7 @@
 - 关闭振动后，面板、键盘菜单和长按候选词仍会振动。
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
+- 使用 TalkBack 时，刚打开的表情、符号和常用语面板可能读不出内容。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
 - 更新带语法模型的输入方案后，键盘可能继续使用旧模型。
 - 「输入方案」可能把用不了的键盘显示为正在使用。
@@ -117,6 +118,7 @@
 - Panels, the keyboard menu and held candidates still vibrated with Vibration turned off.
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
+- With TalkBack, the emoji, symbol and phrase panels could be unreadable right after opening.
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.
 - The keyboard could keep using an old grammar model after its input scheme was updated.
 - Input schemes could show an unusable keyboard as the one in use.

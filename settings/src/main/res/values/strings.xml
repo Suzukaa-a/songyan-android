@@ -453,6 +453,14 @@
     <string name="songyan_pinyin_clear_models_dialog_title">Clear downloaded models?</string>
     <string name="songyan_pinyin_clear_models_dialog_body">Deletes automatically downloaded models to free about %1$s and turns off the performance tier. Models you imported manually stay untouched.</string>
     <string name="songyan_pinyin_clear_models_confirm">Clear</string>
+    <string name="songyan_pinyin_model_degraded_title">Model not loaded</string>
+    <string name="songyan_pinyin_model_degraded_corrupt">The model file cannot be used. Download it again.</string>
+    <string name="songyan_pinyin_model_degraded_corrupt_imported">The model file cannot be used. Import it again.</string>
+    <string name="songyan_pinyin_model_degraded_retry">The model could not be loaded. Try again.</string>
+    <string name="songyan_pinyin_model_action_redownload">Download again</string>
+    <string name="songyan_pinyin_model_action_reimport">Import again</string>
+    <string name="songyan_pinyin_model_redownload_title">Download model files again?</string>
+    <string name="songyan_pinyin_model_redownload_body">This downloads the model files again (about %1$s total). Wi-Fi is recommended.</string>
     <string name="songyan_pinyin_manage_models_title">Manage models manually</string>
     <string name="songyan_pinyin_manage_models_body">Import, switch, or delete language models</string>
     <string name="songyan_pinyin_user_managed">Controlled by your custom configuration; edit it there instead.</string>

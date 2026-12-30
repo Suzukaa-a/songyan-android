@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -57,7 +58,9 @@ import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
 import app.songyan.ime.settings.R
+import app.songyan.ime.settings.state.DegradedModelNotice
 import app.songyan.ime.settings.state.downloadSizeLabel
+import app.songyan.ime.settings.ui.PendingRepairDownload
 import app.songyan.ime.settings.ui.PendingTierDownload
 import app.songyan.ime.settings.ui.SongyanPinyinUiState
 import app.songyan.ime.settings.ui.SongyanPinyinViewModel
@@ -196,6 +199,14 @@ fun SongyanPinyinSettingsScreen(
         )
     }
 
+    state.pendingRepairDownload?.let { pending ->
+        RepairDownloadConfirmDialog(
+            pending = pending,
+            onConfirm = viewModel::confirmReDownloadDamagedModels,
+            onDismiss = viewModel::dismissRepairDownloadDialog,
+        )
+    }
+
     if (confirmClearModels && state.downloadedManagedBytes > 0L) {
         val context = LocalContext.current
         val sizeText = Formatter.formatShortFileSize(context, state.downloadedManagedBytes)
@@ -240,6 +251,15 @@ private fun SongyanPinyinSettingsBody(
     val userManagedText = stringResource(R.string.songyan_pinyin_user_managed)
 
     // 0. 4-tier on-device model performance slider + LM prediction toggle + model storage/manual entry
+    state.degradedModel?.let { notice ->
+        ModelDegradedBanner(
+            notice = notice,
+            enabled = editable,
+            onReDownload = viewModel::requestReDownloadDamagedModels,
+            onReImport = onOpenModels,
+            onRetry = viewModel::retryModelLoad,
+        )
+    }
     PerformanceTierSection(
         activeTier = state.activeTier,
         pendingTier = state.pendingTierDownload?.tier,
@@ -434,6 +454,72 @@ private fun SongyanPinyinSettingsBody(
 }
 
 @Composable
+private fun ModelDegradedBanner(
+    notice: DegradedModelNotice,
+    enabled: Boolean,
+    onReDownload: () -> Unit,
+    onReImport: (() -> Unit)?,
+    onRetry: () -> Unit,
+) {
+    val bodyText =
+        when (notice.outcome) {
+            ModelLoadFailure.DAMAGED ->
+                stringResource(
+                    if (notice.isUserImported) {
+                        R.string.songyan_pinyin_model_degraded_corrupt_imported
+                    } else {
+                        R.string.songyan_pinyin_model_degraded_corrupt
+                    },
+                )
+            ModelLoadFailure.RETRYABLE ->
+                stringResource(R.string.songyan_pinyin_model_degraded_retry)
+        }
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.songyan_pinyin_model_degraded_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                text = bodyText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (notice.outcome) {
+                    ModelLoadFailure.DAMAGED -> {
+                        if (notice.isUserImported) {
+                            if (onReImport != null) {
+                                OutlinedButton(onClick = onReImport, enabled = enabled) {
+                                    Text(stringResource(R.string.songyan_pinyin_model_action_reimport))
+                                }
+                            }
+                        } else {
+                            OutlinedButton(onClick = onReDownload, enabled = enabled) {
+                                Text(stringResource(R.string.songyan_pinyin_model_action_redownload))
+                            }
+                        }
+                    }
+                    ModelLoadFailure.RETRYABLE -> {
+                        OutlinedButton(onClick = onRetry, enabled = enabled) {
+                            Text(stringResource(R.string.features_retry))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PerformanceTierSection(
     activeTier: PerformanceTier,
     pendingTier: PerformanceTier?,
@@ -535,13 +621,49 @@ private fun TierDownloadConfirmDialog(
 ) {
     val tierName = tierLabel(pending.tier)
     val sizeLabel = downloadSizeLabel(pending.approxTotalBytes)
+    ModelDownloadConfirmDialog(
+        title = stringResource(R.string.songyan_pinyin_perf_download_title, tierName),
+        body = stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel),
+        files = pending.missingFiles,
+        confirmLabel = stringResource(R.string.songyan_pinyin_perf_download_confirm),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun RepairDownloadConfirmDialog(
+    pending: PendingRepairDownload,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sizeLabel = downloadSizeLabel(pending.approxTotalBytes)
+    ModelDownloadConfirmDialog(
+        title = stringResource(R.string.songyan_pinyin_model_redownload_title),
+        body = stringResource(R.string.songyan_pinyin_model_redownload_body, sizeLabel),
+        files = pending.files,
+        confirmLabel = stringResource(R.string.songyan_pinyin_model_action_redownload),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun ModelDownloadConfirmDialog(
+    title: String,
+    body: String,
+    files: List<ModelFileSpec>,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.songyan_pinyin_perf_download_title, tierName)) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.songyan_pinyin_perf_download_body, sizeLabel))
-                for (spec in pending.missingFiles) {
+                Text(body)
+                for (spec in files) {
                     Text(
                         text = "• ${modelSpecLabel(spec)} · ${downloadSizeLabel(spec.approxBytes)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -552,7 +674,7 @@ private fun TierDownloadConfirmDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(stringResource(R.string.songyan_pinyin_perf_download_confirm))
+                Text(confirmLabel)
             }
         },
         dismissButton = {

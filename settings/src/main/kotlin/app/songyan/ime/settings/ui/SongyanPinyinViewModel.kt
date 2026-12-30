@@ -3,9 +3,11 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
+import app.songyan.ime.settings.state.DegradedModelNotice
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinHolder
@@ -24,6 +26,13 @@ data class PendingTierDownload(
     val approxTotalBytes: Long get() = missingFiles.sumOf { it.approxBytes }
 }
 
+/** Damaged or missing managed model files that require user confirmation before re-downloading. */
+data class PendingRepairDownload(
+    val files: List<ModelFileSpec>,
+) {
+    val approxTotalBytes: Long get() = files.sumOf { it.approxBytes }
+}
+
 data class SongyanPinyinUiState(
     val loading: Boolean = true,
     val available: Boolean = false,
@@ -36,12 +45,14 @@ data class SongyanPinyinUiState(
     val downloadedManagedBytes: Long = 0L,
     val upgradePending: Boolean = false,
     val pendingTierDownload: PendingTierDownload? = null,
+    val pendingRepairDownload: PendingRepairDownload? = null,
     val transfer: TransferProgress? = null,
     val cancellable: Boolean = false,
     val failure: String? = null,
     val failureRetryable: Boolean = false,
     val savedNotice: Boolean = false,
     val cantoneseLexiconSupported: Boolean = false,
+    val degradedModel: DegradedModelNotice? = null,
 ) {
     val activeTier: PerformanceTier get() = saved.performanceTier
 
@@ -106,6 +117,7 @@ class SongyanPinyinViewModel(
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         upgradePending = snapshot.upgradePending,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
+                        degradedModel = snapshot.degradedModel,
                     )
             }
         }
@@ -137,6 +149,7 @@ class SongyanPinyinViewModel(
                         downloadedManagedBytes = snapshot.downloadedManagedBytes,
                         upgradePending = snapshot.upgradePending,
                         cantoneseLexiconSupported = snapshot.cantoneseLexiconSupported,
+                        degradedModel = snapshot.degradedModel,
                     )
                 }
             }
@@ -155,6 +168,7 @@ class SongyanPinyinViewModel(
                 cancellable = false,
                 transfer = null,
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,
@@ -178,6 +192,7 @@ class SongyanPinyinViewModel(
                             installedNeuralFiles = refreshed?.installedNeuralFiles ?: emptySet(),
                             downloadedManagedBytes = refreshed?.downloadedManagedBytes ?: 0L,
                             upgradePending = refreshed?.upgradePending ?: false,
+                            degradedModel = refreshed?.degradedModel,
                             savedNotice = true,
                         )
                     }
@@ -290,6 +305,142 @@ class SongyanPinyinViewModel(
         gateway.cancelDownload()
     }
 
+    /** Prompts download size confirmation before re-downloading damaged app-managed model(s). */
+    fun requestReDownloadDamagedModels() {
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        val notice = state.degradedModel ?: return
+        if (notice.outcome != ModelLoadFailure.DAMAGED || notice.isUserImported) return
+        if (notice.redownloadFiles.isNotEmpty()) {
+            mutable.update {
+                it.copy(
+                    pendingTierDownload = null,
+                    pendingRepairDownload = PendingRepairDownload(files = notice.redownloadFiles),
+                    failure = null,
+                    failureRetryable = false,
+                    savedNotice = false,
+                )
+            }
+        } else {
+            reDownloadDamagedModels()
+        }
+    }
+
+    fun dismissRepairDownloadDialog() {
+        mutable.update { it.copy(pendingRepairDownload = null) }
+    }
+
+    fun confirmReDownloadDamagedModels() {
+        if (mutable.value.pendingRepairDownload == null) return
+        mutable.update { it.copy(pendingRepairDownload = null) }
+        reDownloadDamagedModels()
+    }
+
+    /** Re-downloads only the damaged app-managed model file(s), preserving user selections. */
+    fun reDownloadDamagedModels() {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        if (state.degradedModel?.isUserImported != false) return
+        lastRetryTier = null
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = true,
+                transfer = TransferProgress(0L, null),
+                pendingTierDownload = null,
+                pendingRepairDownload = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result =
+                gateway.repairDamagedManagedModels(sourceId) { progress ->
+                    mutable.update { current ->
+                        if (current.saving) current.copy(transfer = progress) else current
+                    }
+                }
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            applyRecoveryResult(result, refreshed)
+        }
+    }
+
+    /** Retries loading the currently selected model(s) without downloading or changing selections. */
+    fun retryModelLoad() {
+        val sourceId = currentSourceId ?: return
+        val state = mutable.value
+        if (!state.available || state.saving) return
+        lastRetryTier = null
+        mutable.update {
+            it.copy(
+                saving = true,
+                cancellable = false,
+                transfer = null,
+                pendingTierDownload = null,
+                pendingRepairDownload = null,
+                failure = null,
+                failureRetryable = false,
+                savedNotice = false,
+            )
+        }
+        viewModelScope.launch {
+            val result = gateway.retryModelLoad(sourceId)
+            val refreshed = gateway.load(sourceId, currentSchemaIds)
+            applyRecoveryResult(result, refreshed)
+        }
+    }
+
+    private fun applyRecoveryResult(
+        result: FeatureChangeResult,
+        refreshed: app.songyan.ime.settings.state.SongyanPinyinSnapshot?,
+    ) {
+        when (result) {
+            FeatureChangeResult.Success -> {
+                mutable.update { current ->
+                    val persisted = refreshed?.settings?.normalized() ?: current.saved
+                    current.copy(
+                        saving = false,
+                        cancellable = false,
+                        transfer = null,
+                        saved = persisted,
+                        draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                        userOwned = refreshed?.userOwned ?: current.userOwned,
+                        installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                        installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                        downloadedManagedBytes =
+                            refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                        upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                        degradedModel = refreshed?.degradedModel,
+                        savedNotice = true,
+                    )
+                }
+            }
+            is FeatureChangeResult.Failure -> {
+                mutable.update { current ->
+                    val persisted = refreshed?.settings?.normalized() ?: current.saved
+                    current.copy(
+                        saving = false,
+                        cancellable = false,
+                        transfer = null,
+                        saved = persisted,
+                        draft = current.draft.copy(performanceTier = persisted.performanceTier).normalized(),
+                        installedGrammarFiles = refreshed?.installedGrammarFiles ?: current.installedGrammarFiles,
+                        installedNeuralFiles = refreshed?.installedNeuralFiles ?: current.installedNeuralFiles,
+                        downloadedManagedBytes =
+                            refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
+                        upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                        degradedModel = refreshed?.degradedModel ?: current.degradedModel,
+                        failure = result.message,
+                        failureRetryable = false,
+                        savedNotice = false,
+                    )
+                }
+            }
+        }
+    }
+
     /** Toggles language-model next-word prediction immediately when a model tier is active. */
     fun setNeuralPrediction(enabled: Boolean) {
         val sourceId = currentSourceId ?: return
@@ -360,6 +511,7 @@ class SongyanPinyinViewModel(
                 cancellable = downloadsNeeded,
                 transfer = if (downloadsNeeded) TransferProgress(0L, null) else null,
                 pendingTierDownload = null,
+                pendingRepairDownload = null,
                 failure = null,
                 failureRetryable = false,
                 savedNotice = false,
@@ -392,6 +544,7 @@ class SongyanPinyinViewModel(
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            degradedModel = refreshed?.degradedModel,
                             savedNotice = true,
                         )
                     }
@@ -411,6 +564,7 @@ class SongyanPinyinViewModel(
                             downloadedManagedBytes =
                                 refreshed?.downloadedManagedBytes ?: current.downloadedManagedBytes,
                             upgradePending = refreshed?.upgradePending ?: current.upgradePending,
+                            degradedModel = refreshed?.degradedModel ?: current.degradedModel,
                             failure = result.message,
                             failureRetryable = result.retryable,
                             savedNotice = false,

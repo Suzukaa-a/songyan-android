@@ -31,6 +31,7 @@ class AppStorage(
      */
     val featuresDir: File = File(rimeRoot, "features")
     val featureSettingsFile: File = File(featuresDir, "settings.json")
+    val modelRuntimeStatusFile: File = File(featuresDir, "runtime-status.json")
     val grammarModelsDir: File = File(featuresDir, "grammar")
     val neuralModelsDir: File = File(featuresDir, "neural")
 

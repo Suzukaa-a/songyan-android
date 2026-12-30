@@ -382,9 +382,13 @@ internal object RimeNative {
 
     external fun nativeLmIsLoaded(): Boolean
 
+    external fun nativeLmLastModelStatus(): Int
+
     external fun nativeLmLoadGrammar(path: String): Boolean
 
     external fun nativeLmUnloadGrammar()
+
+    external fun nativeLmLastGrammarStatus(): Int
 
     external fun nativeLmSetEnabled(enabled: Boolean)
 

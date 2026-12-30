@@ -42,6 +42,7 @@
 - 搜索设置后会直接跳到对应的选项。
 - 自定义词库统一放在「词库」页，「Rime 配置」改为单独的页面，都可以从「输入方案」页进入。
 - 搜索设置时可以找到「松烟拼音设置」里的选项。
+- 语言或语法模型无法加载时，在「松烟拼音设置」里提示并提供重新下载、重新导入或重试。
 - 移除「在网页上编辑外观」。
 
 ### 修复
@@ -113,6 +114,7 @@
 - Input schemes and grammar models take up less storage.
 - Settings search jumps straight to the option you choose.
 - Settings search finds the options in Songyan Pinyin settings.
+- Songyan Pinyin settings warn when a language or grammar model fails to load, with a direct action to download again, import again, or retry.
 - Removed the web appearance editor.
 - Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 

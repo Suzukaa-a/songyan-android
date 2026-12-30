@@ -1,5 +1,6 @@
 package app.songyan.ime.settings.ui
 
+import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.FeatureGroup
@@ -7,6 +8,7 @@ import app.songyan.ime.packages.SongyanPinyinSettings.PairedPunctuationStyle
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
 import app.songyan.ime.packages.SongyanPinyinSettings.PunctuationMode
 import app.songyan.ime.packages.SongyanPinyinSettings.ScriptMode
+import app.songyan.ime.settings.state.DegradedModelNotice
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.SongyanPinyinGateway
 import app.songyan.ime.settings.state.SongyanPinyinSnapshot
@@ -48,6 +50,8 @@ class SongyanPinyinViewModelTest {
         override val available: Boolean = true
         val saved = mutableListOf<Pair<String, SongyanPinyinSettings>>()
         val appliedTiers = mutableListOf<Pair<String, PerformanceTier>>()
+        val repairCalls = mutableListOf<String>()
+        val retryCalls = mutableListOf<String>()
         val clearCalls = mutableListOf<String>()
         var clearResult: FeatureChangeResult = FeatureChangeResult.Success
         var cancelCalls = 0
@@ -87,7 +91,30 @@ class SongyanPinyinViewModelTest {
                         installedGrammarFiles = nextGrammar,
                         installedNeuralFiles = nextNeural,
                         upgradePending = false,
+                        degradedModel = null,
                     )
+            }
+            return tierResult
+        }
+
+        override suspend fun repairDamagedManagedModels(
+            sourceId: String,
+            progress: (TransferProgress) -> Unit,
+        ): FeatureChangeResult {
+            repairCalls += sourceId
+            progress(TransferProgress(100L, 100L))
+            if (tierResult is FeatureChangeResult.Success) {
+                val prev = snapshot ?: SongyanPinyinSnapshot()
+                snapshot = prev.copy(degradedModel = null)
+            }
+            return tierResult
+        }
+
+        override suspend fun retryModelLoad(sourceId: String): FeatureChangeResult {
+            retryCalls += sourceId
+            if (tierResult is FeatureChangeResult.Success) {
+                val prev = snapshot ?: SongyanPinyinSnapshot()
+                snapshot = prev.copy(degradedModel = null)
             }
             return tierResult
         }
@@ -381,5 +408,116 @@ class SongyanPinyinViewModelTest {
                 gateway.appliedTiers,
             )
             assertFalse(vm.uiState.value.upgradePending)
+        }
+
+    @Test
+    fun degradedModelNoticeSurfacesTwoOutcomesAndRespectsUserImportedModels() =
+        runTest(dispatcher) {
+            val lm30mSpec =
+                PerformanceTier.BALANCE
+                    .requiredFiles()
+                    .first { it.fileName == SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE }
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.BALANCE),
+                            installedGrammarFiles = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                            installedNeuralFiles = setOf(SongyanPinyinPatchContract.SONGYAN_LM_30M_FILE),
+                            degradedModel =
+                                DegradedModelNotice(
+                                    outcome = ModelLoadFailure.DAMAGED,
+                                    isUserImported = false,
+                                    redownloadFiles = listOf(lm30mSpec),
+                                ),
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+
+            assertEquals(
+                DegradedModelNotice(
+                    outcome = ModelLoadFailure.DAMAGED,
+                    isUserImported = false,
+                    redownloadFiles = listOf(lm30mSpec),
+                ),
+                vm.uiState.value.degradedModel,
+            )
+
+            // "Download again" first shows the download size confirmation dialog.
+            vm.requestReDownloadDamagedModels()
+            advanceUntilIdle()
+            assertTrue(gateway.repairCalls.isEmpty())
+            val pendingRepair = vm.uiState.value.pendingRepairDownload
+            assertEquals(listOf(lm30mSpec), pendingRepair?.files)
+            assertEquals(lm30mSpec.approxBytes, pendingRepair?.approxTotalBytes)
+
+            // Dismissing the dialog leaves the model untouched and does not start a download.
+            vm.dismissRepairDownloadDialog()
+            assertNull(vm.uiState.value.pendingRepairDownload)
+            assertTrue(gateway.repairCalls.isEmpty())
+
+            // Confirming repairs only the damaged managed model without switching tiers.
+            vm.requestReDownloadDamagedModels()
+            vm.confirmReDownloadDamagedModels()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingRepairDownload)
+            assertEquals(listOf("songyan-pinyin"), gateway.repairCalls)
+            assertTrue(gateway.appliedTiers.isEmpty())
+            assertNull(vm.uiState.value.degradedModel)
+
+            // Retryable failure (unreadable / OOM) uses retry without downloading or changing selection.
+            gateway.snapshot =
+                gateway.snapshot!!.copy(
+                    degradedModel =
+                        DegradedModelNotice(
+                            outcome = ModelLoadFailure.RETRYABLE,
+                            isUserImported = false,
+                        ),
+                )
+            vm.refresh()
+            advanceUntilIdle()
+            assertEquals(
+                ModelLoadFailure.RETRYABLE,
+                vm.uiState.value.degradedModel
+                    ?.outcome,
+            )
+
+            vm.retryModelLoad()
+            advanceUntilIdle()
+            assertEquals(listOf("songyan-pinyin"), gateway.retryCalls)
+            assertEquals(listOf("songyan-pinyin"), gateway.repairCalls)
+            assertNull(vm.uiState.value.degradedModel)
+        }
+
+    @Test
+    fun damagedUserImportedModelShowsEvenWhenTierOffAndDoesNotTriggerManagedDownload() =
+        runTest(dispatcher) {
+            val notice =
+                DegradedModelNotice(
+                    outcome = ModelLoadFailure.DAMAGED,
+                    isUserImported = true,
+                )
+            val gateway =
+                FakeGateway(
+                    snapshot =
+                        SongyanPinyinSnapshot(
+                            settings = SongyanPinyinSettings(performanceTier = PerformanceTier.OFF),
+                            degradedModel = notice,
+                        ),
+                )
+            val vm = SongyanPinyinViewModel(gateway)
+            vm.load("songyan-pinyin", listOf("songyan_pinyin"))
+            advanceUntilIdle()
+
+            assertEquals(notice, vm.uiState.value.degradedModel)
+
+            // Managed re-download must not prompt or touch a user-imported model.
+            vm.requestReDownloadDamagedModels()
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.pendingRepairDownload)
+            assertTrue(gateway.repairCalls.isEmpty())
+            assertEquals(notice, vm.uiState.value.degradedModel)
         }
 }

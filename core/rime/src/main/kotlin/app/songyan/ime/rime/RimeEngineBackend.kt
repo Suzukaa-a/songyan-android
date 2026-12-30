@@ -1189,16 +1189,24 @@ class RimeEngineBackend internal constructor(
         activeTier3OnDemand = enabled
     }
 
-    suspend fun loadNeuralModel(path: java.io.File): Boolean {
+    suspend fun loadNeuralModel(path: java.io.File): Boolean = loadNeuralModelWithStatus(path) == 0
+
+    suspend fun loadNeuralModelWithStatus(path: java.io.File): Int? {
         val targetPath = path.absolutePath
-        if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return true
-        val ok = catchingNonCancellation { engine.loadNeuralModel(path) }.getOrDefault(false)
+        if (neuralModelLoaded && loadedNeuralModelPath == targetPath) return 0
+        val status = catchingNonCancellation { engine.loadNeuralModelWithStatus(path) }.getOrNull()
+        if (status == null) {
+            neuralModelLoaded = false
+            loadedNeuralModelPath = null
+            return null
+        }
+        val ok = status == 0
         neuralModelLoaded = ok
         loadedNeuralModelPath = if (ok) targetPath else null
         if (ok) {
             catchingNonCancellation { engine.setNeuralEnabled(!neuralSuppressed) }
         }
-        return ok
+        return status
     }
 
     // The native model is process-wide and outlives this backend: a backend over a new generation
@@ -1213,13 +1221,21 @@ class RimeEngineBackend internal constructor(
     private var songyanGrammarLoaded = false
     private var loadedSongyanGrammarPath: String? = null
 
-    suspend fun loadSongyanGrammar(path: java.io.File): Boolean {
+    suspend fun loadSongyanGrammar(path: java.io.File): Boolean = loadSongyanGrammarWithStatus(path) == 0
+
+    suspend fun loadSongyanGrammarWithStatus(path: java.io.File): Int? {
         val targetPath = path.absolutePath
-        if (songyanGrammarLoaded && loadedSongyanGrammarPath == targetPath) return true
-        val ok = catchingNonCancellation { engine.loadSongyanGrammar(path) }.getOrDefault(false)
+        if (songyanGrammarLoaded && loadedSongyanGrammarPath == targetPath) return 0
+        val status = catchingNonCancellation { engine.loadSongyanGrammarWithStatus(path) }.getOrNull()
+        if (status == null) {
+            songyanGrammarLoaded = false
+            loadedSongyanGrammarPath = null
+            return null
+        }
+        val ok = status == 0
         songyanGrammarLoaded = ok
         loadedSongyanGrammarPath = if (ok) targetPath else null
-        return ok
+        return status
     }
 
     // Process-wide like the neural model; see [unloadNeuralModel].

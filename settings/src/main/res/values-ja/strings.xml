@@ -452,6 +452,14 @@
     <string name="songyan_pinyin_clear_models_dialog_title">ダウンロード済みモデルを削除しますか？</string>
     <string name="songyan_pinyin_clear_models_dialog_body">自動でダウンロードしたモデルを削除して約 %1$s の容量を空け、パフォーマンス段階をオフにします。手動で読み込んだモデルは残ります。</string>
     <string name="songyan_pinyin_clear_models_confirm">削除</string>
+    <string name="songyan_pinyin_model_degraded_title">モデルが読み込まれていません</string>
+    <string name="songyan_pinyin_model_degraded_corrupt">モデルファイルを使用できません。再ダウンロードしてください。</string>
+    <string name="songyan_pinyin_model_degraded_corrupt_imported">モデルファイルを使用できません。もう一度読み込んでください。</string>
+    <string name="songyan_pinyin_model_degraded_retry">モデルを読み込めませんでした。もう一度お試しください。</string>
+    <string name="songyan_pinyin_model_action_redownload">再ダウンロード</string>
+    <string name="songyan_pinyin_model_action_reimport">もう一度読み込む</string>
+    <string name="songyan_pinyin_model_redownload_title">モデルを再ダウンロードしますか？</string>
+    <string name="songyan_pinyin_model_redownload_body">モデルファイルを再ダウンロードします（合計約 %1$s）。Wi-Fi 接続をおすすめします。</string>
     <string name="songyan_pinyin_manage_models_title">モデルを手動で管理</string>
     <string name="songyan_pinyin_manage_models_body">言語モデルの読み込み、切り替え、削除</string>
     <string name="songyan_pinyin_user_managed">カスタム設定で管理されているため、ここでは変更できません。</string>

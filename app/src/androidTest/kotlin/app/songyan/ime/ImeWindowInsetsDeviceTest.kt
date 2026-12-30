@@ -12,11 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -173,33 +169,12 @@ class ImeWindowInsetsDeviceTest {
         return bottom
     }
 
-    /**
-     * Settings redraws when a deploy started by an earlier test finishes, which can replace the node
-     * between finding and clicking it; find it again rather than fail on a node that went away.
-     */
-    private fun clickWhenSettled(
-        selector: BySelector,
-        what: String,
-    ) {
-        repeat(3) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), LAUNCH_TIMEOUT_MS)) { "$what did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$what kept being replaced")
-    }
-
     private fun raiseKeyboardInTryOutField() {
         context.startActivity(
             Intent(context, SongyanSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         val tryOut = context.getString(SettingsR.string.row_tryout_title)
-        clickWhenSettled(By.text(tryOut), "the try-out row")
-        clickWhenSettled(By.clazz("android.widget.EditText"), "the try-out field")
+        openTryOutField(tryOut)
         instrumentation.runOnMainSync {
             host =
                 ActivityLifecycleMonitorRegistry
@@ -263,7 +238,6 @@ class ImeWindowInsetsDeviceTest {
     private companion object {
         /** Debug builds add `.debug` to the package, not to the class. */
         const val KEYBOARD_ID = "app.songyan.ime.debug/app.songyan.ime.SongyanInputMethodService"
-        const val LAUNCH_TIMEOUT_MS = 15_000L
 
         /** A first deployment on a fresh install has to finish before the keys appear. */
         const val READY_TIMEOUT_MS = 120_000L

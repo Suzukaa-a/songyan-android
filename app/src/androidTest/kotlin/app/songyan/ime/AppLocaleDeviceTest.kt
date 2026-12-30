@@ -11,11 +11,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -111,21 +107,7 @@ class AppLocaleDeviceTest {
                         .Configuration()
                         .apply { setLocales(this@AppLocaleDeviceTest.localeManager.applicationLocales) },
                 ).getString(SettingsR.string.row_tryout_title)
-        clickWhenSettled(By.text(tryOut))
-        clickWhenSettled(FIELD)
-    }
-
-    private fun clickWhenSettled(selector: BySelector) {
-        repeat(5) {
-            val node =
-                requireNotNull(device.wait(Until.findObject(selector), TIMEOUT_MS)) { "$selector did not appear" }
-            try {
-                node.click()
-                return
-            } catch (_: StaleObjectException) {
-            }
-        }
-        throw AssertionError("$selector kept being replaced")
+        openTryOutField(tryOut)
     }
 
     private fun awaitLabel(label: String): AccessibilityNodeInfo? {
@@ -215,7 +197,5 @@ class AppLocaleDeviceTest {
                 "zh-Hant" to TRADITIONAL_CHROME,
                 "ja-JP" to JAPANESE_CHROME,
             )
-
-        val FIELD: BySelector = By.clazz("android.widget.EditText")
     }
 }

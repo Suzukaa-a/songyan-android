@@ -230,6 +230,10 @@
     <string name="layout_editor_long_press">长按选项</string>
     <string name="layout_editor_long_press_add">添加选项</string>
     <string name="layout_editor_long_press_remove">删除这个选项</string>
+    <string name="layout_editor_long_press_action">选中后</string>
+    <string name="layout_editor_long_press_cursor">长按后左右滑动移动光标，上滑选择其他选项。</string>
+    <string name="layout_editor_long_press_language">长按只弹这些选项，不再选择输入方式。</string>
+    <string name="layout_editor_long_press_globe">长按只弹这些选项，不再选择输入法。</string>
     <string name="layout_editor_bottom_section">底部一行</string>
     <string name="layout_editor_split_section">大屏拆分</string>
     <string name="layout_editor_shell_separator">分词</string>
@@ -262,6 +266,7 @@
     <string name="layout_action_voice">语音输入</string>
     <string name="layout_action_next_layout">下一个布局</string>
     <string name="layout_action_globe">切换输入法</string>
+    <string name="layout_action_move_cursor">移动光标</string>
     <string name="layout_action_globe_hint">打开「%1$s」后显示。</string>
     <string name="layout_page_letters">字母页</string>
     <string name="layout_page_numeric">123</string>

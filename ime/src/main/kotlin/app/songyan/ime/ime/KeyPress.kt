@@ -74,6 +74,15 @@ internal data class KeyPressSnapshot(
     val holdsVoice: Boolean
         get() = !isBackspace && longPress.singleOrNull()?.action?.type == LayoutActionKind.VOICE
 
+    /** Sliding sideways while the key is held moves the cursor. */
+    val movesCursor: Boolean get() = !isBackspace && longPress.any { it.action.type == LayoutActionKind.MOVE_CURSOR }
+
+    /** The options picked from the popup; moving the cursor is a slide along the key instead. */
+    val choices: List<LayoutOption> get() = longPress.filter { it.action.type != LayoutActionKind.MOVE_CURSOR }
+
+    /** The choice a hold starts on: the first option, or none when that one is the cursor. */
+    val firstChoice: Int get() = if (longPress.firstOrNull()?.action?.type == LayoutActionKind.MOVE_CURSOR) -1 else 0
+
     /**
      * A long press opens the symbol panel, unless the key has long-press options: the nine-key 符
      * types 0 on a long press, as on iOS.

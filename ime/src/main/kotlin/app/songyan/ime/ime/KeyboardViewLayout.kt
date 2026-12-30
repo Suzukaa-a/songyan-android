@@ -1020,7 +1020,7 @@ internal fun KeyboardView.keySnapshot(index: Int): KeyPressSnapshot {
         railLabel = if (index in railIndices) labels.getOrNull(index) else null,
         railPosition = if (index in railIndices) railPosition(index) else -1,
         railApplied = index in railIndices && railPosition(index) < railSelectedCount,
-        longPress = keys[index].longPress.orEmpty(),
+        longPress = keys[index].holdOptions,
         swipeCodes = swipeCodes.getOrNull(index),
         hint = keys[index].secondaryLabel,
     )

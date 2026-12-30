@@ -180,6 +180,13 @@ enum class LayoutActionKind {
      */
     @SerialName("voice")
     VOICE,
+
+    /**
+     * Moves the text cursor while the finger slides sideways. Only a long press does it: a space bar
+     * without options of its own has this one, see [LayoutKey.holdOptions].
+     */
+    @SerialName("moveCursor")
+    MOVE_CURSOR,
 }
 
 /** The only pages a [LayoutActionKind.PAGE_SWITCH] key may open. */
@@ -371,6 +378,7 @@ data class LayoutAction(
             LayoutActionKind.KANA_MODIFIER,
             LayoutActionKind.CURSOR_LEFT,
             LayoutActionKind.VOICE,
+            LayoutActionKind.MOVE_CURSOR,
             ->
                 if (value != null) {
                     throw LayoutException.Invalid(LayoutInvalidCode.KEY_OF_KIND_TAKES_NO_VALUE, type.name)
@@ -422,7 +430,44 @@ data class LayoutAction(
 @Serializable data class LayoutOption(
     val label: String,
     val action: LayoutAction,
-)
+) {
+    /** The option doing [action] instead; one still named after what it did takes the new name. */
+    fun withAction(action: LayoutAction): LayoutOption =
+        if (label.isEmpty() || label == nameOf(this.action)) of(action) else copy(action = action)
+
+    companion object {
+        fun of(action: LayoutAction): LayoutOption = LayoutOption(nameOf(action), action)
+
+        /** Short enough for a popup cell, and Simplified Chinese like the other names stored in a layout. */
+        private fun nameOf(action: LayoutAction): String =
+            when (action.type) {
+                LayoutActionKind.CODE, LayoutActionKind.LITERAL -> action.value.orEmpty()
+                LayoutActionKind.SPACE -> "空格"
+                LayoutActionKind.BACKSPACE -> "⌫"
+                LayoutActionKind.ENTER -> "⏎"
+                LayoutActionKind.GLOBE -> "🌐"
+                LayoutActionKind.MODE_SWITCH -> "布局"
+                LayoutActionKind.SHIFT -> "⇧"
+                LayoutActionKind.PAGE_SWITCH -> pageName(action.pageSwitchTarget)
+                LayoutActionKind.LAYOUT_PAGE_SWITCH -> pageName(action.layoutPageJump?.page)
+                LayoutActionKind.LANGUAGE_SWITCH -> "中/英"
+                LayoutActionKind.SYMBOL_LOCK -> "锁定"
+                LayoutActionKind.CLEAR_INPUT -> "重输"
+                LayoutActionKind.KANA -> action.value.orEmpty()
+                LayoutActionKind.KANA_MODIFIER -> "小゛゜"
+                LayoutActionKind.CURSOR_LEFT -> "←"
+                LayoutActionKind.VOICE -> "语音"
+                LayoutActionKind.MOVE_CURSOR -> "光标"
+            }
+
+        private fun pageName(page: LayoutPageTarget?): String =
+            when (page) {
+                LayoutPageTarget.LETTERS -> "ABC"
+                LayoutPageTarget.SYMBOLS -> "符号"
+                LayoutPageTarget.NUMERIC, null -> "123"
+            }
+    }
+}
 
 /** How a key face derives its title; null keeps the class semantics (host draws the live face). */
 @Serializable
@@ -476,6 +521,27 @@ data class LayoutKey(
     fun withAction(action: LayoutAction): LayoutKey = copy(action = action)
 
     fun withLongPress(options: List<LayoutOption>?): LayoutKey = copy(longPress = options)
+
+    /** What holding the key offers: its own options, or moving the cursor for a space bar without any. */
+    val holdOptions: List<LayoutOption>
+        get() =
+            if (longPress.isNullOrEmpty() &&
+                action.type == LayoutActionKind.SPACE
+            ) {
+                SPACE_HOLD
+            } else {
+                longPress.orEmpty()
+            }
+
+    /** Stores [options] as [holdOptions]; what the key does by itself is not written down. */
+    fun withHoldOptions(options: List<LayoutOption>): LayoutKey {
+        val native = action.type == LayoutActionKind.SPACE && options.map { it.action } == SPACE_HOLD.map { it.action }
+        return copy(longPress = options.takeUnless { it.isEmpty() || native })
+    }
+
+    private companion object {
+        val SPACE_HOLD = listOf(LayoutOption.of(LayoutAction(LayoutActionKind.MOVE_CURSOR)))
+    }
 }
 
 @Serializable data class LayoutRow(

@@ -209,10 +209,37 @@ class LayoutDefinitionTest {
             LayoutActionKind.SYMBOL_LOCK,
             LayoutActionKind.CLEAR_INPUT,
             LayoutActionKind.VOICE,
+            LayoutActionKind.MOVE_CURSOR,
         )
         ) {
             LayoutAction(kind).validate()
             assertThrows(LayoutException::class.java) { LayoutAction(kind, "x").validate() }
+        }
+    }
+
+    @Test
+    fun aSpaceBarMovesTheCursorWhenHeldUntilItsOptionsSayOtherwise() {
+        val cursor = LayoutOption.of(LayoutAction(LayoutActionKind.MOVE_CURSOR))
+        val comma = LayoutOption.of(LayoutAction.literal("，"))
+        val space = LayoutKey("空格", action = LayoutAction(LayoutActionKind.SPACE))
+        assertEquals(listOf(cursor), space.holdOptions)
+        // Adding one keeps the cursor; only taking it out of the list stops it.
+        val both = space.withHoldOptions(space.holdOptions + comma)
+        assertEquals(listOf(cursor, comma), both.longPress)
+        assertEquals(listOf(comma), space.withHoldOptions(listOf(comma)).holdOptions)
+        // The native hold is not written into the layout, so an unchanged space bar stays as it was.
+        assertEquals(space, both.withHoldOptions(listOf(cursor)))
+        assertEquals(emptyList<LayoutOption>(), LayoutKey("a", action = LayoutAction.code("a")).holdOptions)
+    }
+
+    @Test
+    fun anOptionIsNamedAfterItsActionUntilItIsRenamed() {
+        val voice = LayoutAction(LayoutActionKind.VOICE)
+        assertEquals(LayoutOption("语音", voice), LayoutOption.of(LayoutAction.literal("，")).withAction(voice))
+        assertEquals(LayoutOption("说", voice), LayoutOption("说", LayoutAction.literal("，")).withAction(voice))
+        for (kind in LayoutActionKind.entries -
+            listOf(LayoutActionKind.CODE, LayoutActionKind.LITERAL, LayoutActionKind.KANA)) {
+            assertTrue(kind.name, LayoutOption.of(LayoutAction(kind)).label.isNotEmpty())
         }
     }
 

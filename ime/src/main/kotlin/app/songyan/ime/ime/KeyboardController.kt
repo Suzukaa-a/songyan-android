@@ -1147,6 +1147,8 @@ class KeyboardController(
             toolbar.voiceButton?.toggle()
             return
         }
+        // Only a held key moves the cursor, and the view does that itself.
+        if (action.type == LayoutActionKind.MOVE_CURSOR) return
         val shown =
             when (action.type) {
                 LayoutActionKind.SPACE ->

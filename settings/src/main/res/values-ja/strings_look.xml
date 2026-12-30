@@ -229,6 +229,10 @@
     <string name="layout_editor_long_press">長押しの選択肢</string>
     <string name="layout_editor_long_press_add">選択肢を追加</string>
     <string name="layout_editor_long_press_remove">この選択肢を削除</string>
+    <string name="layout_editor_long_press_action">選んだとき</string>
+    <string name="layout_editor_long_press_cursor">長押ししたまま左右に動かすとカーソルが移動し、上に動かすとほかの項目を選べます。</string>
+    <string name="layout_editor_long_press_language">長押しではこれらの項目だけを表示し、入力方式は選べません。</string>
+    <string name="layout_editor_long_press_globe">長押しではこれらの項目だけを表示し、入力メソッドは選べません。</string>
     <string name="layout_editor_bottom_section">最下段</string>
     <string name="layout_editor_split_section">大画面での分割</string>
     <string name="layout_editor_shell_separator">区切り</string>
@@ -261,6 +265,7 @@
     <string name="layout_action_voice">音声入力</string>
     <string name="layout_action_next_layout">次のキー配列</string>
     <string name="layout_action_globe">入力メソッドを切り替え</string>
+    <string name="layout_action_move_cursor">カーソルを移動</string>
     <string name="layout_action_globe_hint">「%1$s」をオンにすると表示されます。</string>
     <string name="layout_page_letters">文字ページ</string>
     <string name="layout_page_numeric">123</string>

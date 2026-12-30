@@ -28,6 +28,7 @@
 
 - 连续打字时，按下字母键就会显示，不用等松手。
 - 键盘高度可以在 50%–150% 之间连续调节，也可以直接在键盘上拖动。
+- 「键盘布局」的「长按选项」可以选择和点按相同的动作，也可以设为「移动光标」；空格键加了其他选项后，仍能长按移动光标。
 - 离线听写时轻点麦克风，会提示「长按说话，或上滑保持听写」；还没允许使用麦克风时，在键盘上就能允许。
 - 单手模式可以拖动侧边空白调整宽度。
 - 「底部留白」默认自动调整，上限提高到 96 dp。
@@ -75,6 +76,7 @@
 - 没有最近使用的符号时，符号面板会停在空的「最近」。
 - 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 - 刚打开「常用语与剪贴板」就删除或修改常用语、剪贴板记录，列表可能又显示旧内容。
+- 给空格键、语言切换键和切换输入法键添加的「长按选项」不生效。
 
 ### New
 
@@ -102,6 +104,7 @@
 
 - While you type a word, letters appear as soon as you press the key, not when you lift your finger.
 - Set the keyboard height anywhere from 50% to 150%, or drag it on the keyboard itself.
+- In Keyboard layouts, Long-press choices offer the same actions as a tap, plus Move the cursor. The space bar still moves the cursor when held after you add other choices.
 - Tapping the microphone for offline dictation shows “Hold to speak, or slide up to lock”, and you can allow the microphone right from the keyboard.
 - Drag the empty side area to resize the one-handed keyboard.
 - Bottom gap adjusts automatically by default and can go up to 96 dp.
@@ -149,6 +152,7 @@
 - The symbol panel opened on an empty Recent tab when there were no recent symbols.
 - With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 - Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
+- Long-press choices added to the space bar, the language key or the keyboard switch key did nothing.
 
 ## 0.2.0 (2026-11-20)
 

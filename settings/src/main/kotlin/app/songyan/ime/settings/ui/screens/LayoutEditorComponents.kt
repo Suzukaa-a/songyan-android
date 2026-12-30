@@ -30,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -584,14 +585,9 @@ fun KeyFields(
         WidthField(key.width, span) { onChange(key.copy(width = it)) }
         if (editPrimaryAction) ActionFields(key, allowCode, literalOnly, allowJump, onChange, codes)
         // A held Delete repeats and a held dictation key records, so neither opens an option.
-        LongPressFields(
-            key,
-            allowVoice =
-                !literalOnly &&
-                    key.action.type != LayoutActionKind.BACKSPACE &&
-                    key.action.type != LayoutActionKind.VOICE,
-            onChange = onChange,
-        )
+        if (key.action.type != LayoutActionKind.BACKSPACE && key.action.type != LayoutActionKind.VOICE) {
+            LongPressFields(key, allowCode, literalOnly, allowJump, onChange)
+        }
     }
 }
 
@@ -652,12 +648,22 @@ private fun ActionFields(
     allowJump: Boolean,
     onChange: (LayoutKey) -> Unit,
     codes: KeyCodesField?,
+    /** The fields of a long-press option instead of the tap. */
+    longPress: Boolean = false,
 ) {
-    val choices = if (literalOnly) listOf(KeyActionChoice.LITERAL) else KeyActionChoice.allowed(allowCode, allowJump)
+    val choices =
+        if (literalOnly) {
+            listOf(KeyActionChoice.LITERAL)
+        } else {
+            KeyActionChoice.allowed(allowCode, allowJump, longPress)
+        }
     val current = KeyActionChoice.of(key.action)
     val pageLabels = jumpPageLabels()
     Dropdown(
-        label = stringResource(R.string.layout_editor_key_action),
+        label =
+            stringResource(
+                if (longPress) R.string.layout_editor_long_press_action else R.string.layout_editor_key_action,
+            ),
         selectedText = current?.let { stringResource(actionLabel(it)) } ?: key.action.type.name,
         options = choices.map { stringResource(actionLabel(it)) },
         onSelect = { index ->
@@ -803,6 +809,7 @@ private fun actionLabel(choice: KeyActionChoice): Int =
         KeyActionChoice.VOICE -> R.string.layout_action_voice
         KeyActionChoice.MODE_SWITCH -> R.string.layout_action_next_layout
         KeyActionChoice.GLOBE -> R.string.layout_action_globe
+        KeyActionChoice.MOVE_CURSOR -> R.string.layout_action_move_cursor
     }
 
 private fun pageTargetLabel(target: LayoutPageTarget): Int =
@@ -851,70 +858,113 @@ private fun languageBehaviorLabel(behavior: LayoutLanguageSwitchBehavior?): Int 
         LayoutLanguageSwitchBehavior.LETTERS -> R.string.layout_language_letters
     }
 
-/** The long-press choices of a key: each is a text the key types when it is picked. */
+/** What holding the key offers: each option does one of the things a tap can do, or moves the cursor. */
 @Composable
 private fun LongPressFields(
     key: LayoutKey,
-    allowVoice: Boolean,
+    allowCode: Boolean,
+    literalOnly: Boolean,
+    allowJump: Boolean,
     onChange: (LayoutKey) -> Unit,
 ) {
-    val options = key.longPress.orEmpty()
-    Column {
+    val options = key.holdOptions
+
+    fun store(change: MutableList<LayoutOption>.() -> Unit) =
+        onChange(key.withHoldOptions(options.toMutableList().apply(change)))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = stringResource(R.string.layout_editor_long_press),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
         options.forEachIndexed { index, option ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = option.label,
-                    onValueChange = { text ->
-                        onChange(
-                            key.copy(
-                                longPress =
-                                    options.toMutableList().also {
-                                        it[index] = VoiceKeyEditing.relabel(option, text)
-                                    },
-                            ),
-                        )
-                    },
-                    label =
-                        if (option.action.type == LayoutActionKind.VOICE) {
-                            { Text(stringResource(R.string.layout_action_voice)) }
-                        } else {
-                            null
-                        },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).padding(vertical = 2.dp),
-                )
-                IconButton(
-                    onClick = {
-                        val rest = options.filterIndexed { i, _ -> i != index }
-                        onChange(key.copy(longPress = rest.ifEmpty { null }))
-                    },
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.layout_editor_long_press_remove),
-                    )
-                }
-            }
+            LongPressOption(
+                option = option,
+                allowCode = allowCode,
+                literalOnly = literalOnly,
+                allowJump = allowJump,
+                onChange = { changed -> store { set(index, changed) } },
+                onUp = { store { add(index - 1, removeAt(index)) } }.takeIf { index > 0 },
+                onDown = { store { add(index + 1, removeAt(index)) } }.takeIf { index < options.lastIndex },
+                // What a space bar does by itself can be changed or added to, not left out.
+                onRemove = { store { removeAt(index) } }.takeIf { !key.longPress.isNullOrEmpty() },
+            )
+            HorizontalDivider()
+        }
+        longPressNote(key)?.let {
+            Text(
+                stringResource(it),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         TextButton(
-            onClick = { onChange(key.copy(longPress = options + LayoutOption(" ", LayoutAction.literal(" ")))) },
+            onClick = { store { add(LayoutOption.of(LayoutAction.literal("。"))) } },
             enabled = options.size < MAX_LONG_PRESS,
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(stringResource(R.string.layout_editor_long_press_add), modifier = Modifier.padding(start = 4.dp))
         }
-        if (allowVoice && options.none { it.action.type == LayoutActionKind.VOICE }) {
-            TextButton(
-                onClick = { onChange(key.copy(longPress = options + VoiceKeyEditing.option)) },
-                enabled = options.size < MAX_LONG_PRESS,
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.layout_action_voice), modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+/** How the options work together, where the list alone does not say it. */
+private fun longPressNote(key: LayoutKey): Int? {
+    val options = key.holdOptions
+    val cursor = options.any { it.action.type == LayoutActionKind.MOVE_CURSOR }
+    return when {
+        cursor && options.size > 1 -> R.string.layout_editor_long_press_cursor
+        options.isEmpty() -> null
+        key.action.type == LayoutActionKind.LANGUAGE_SWITCH -> R.string.layout_editor_long_press_language
+        key.action.type == LayoutActionKind.GLOBE -> R.string.layout_editor_long_press_globe
+        else -> null
+    }
+}
+
+@Composable
+private fun LongPressOption(
+    option: LayoutOption,
+    allowCode: Boolean,
+    literalOnly: Boolean,
+    allowJump: Boolean,
+    onChange: (LayoutOption) -> Unit,
+    onUp: (() -> Unit)?,
+    onDown: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The very fields of the tap: only the action they give is taken, the option keeps its own name.
+        ActionFields(
+            key = LayoutKey(option.label, action = option.action),
+            allowCode = allowCode,
+            literalOnly = literalOnly,
+            allowJump = allowJump,
+            onChange = { onChange(option.withAction(it.action)) },
+            codes = null,
+            longPress = true,
+        )
+        // The cursor is a slide along the key, so it has no name to show in the popup.
+        if (option.action.type != LayoutActionKind.MOVE_CURSOR) {
+            OutlinedTextField(
+                value = option.label,
+                onValueChange = { onChange(option.copy(label = it)) },
+                label = { Text(stringResource(R.string.layout_editor_key_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(modifier = Modifier.align(Alignment.End)) {
+            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null) {
+                Icon(Icons.Filled.ArrowUpward, contentDescription = stringResource(R.string.toolbar_move_up))
+            }
+            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null) {
+                Icon(Icons.Filled.ArrowDownward, contentDescription = stringResource(R.string.toolbar_move_down))
+            }
+            IconButton(onClick = { onRemove?.invoke() }, enabled = onRemove != null) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.layout_editor_long_press_remove),
+                )
             }
         }
     }

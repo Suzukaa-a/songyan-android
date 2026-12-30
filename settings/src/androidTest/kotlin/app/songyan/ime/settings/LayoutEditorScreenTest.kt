@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.layout.BuiltinLayouts
+import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutAuxiliaryArea
 import app.songyan.ime.layout.LayoutRegistry
 import app.songyan.ime.layout.PhoneKeypadRailPolicy
@@ -147,6 +148,39 @@ class LayoutEditorScreenTest {
         show()
         keyNode(4, 4, "空格").performClick()
         compose.onNodeWithText(str(R.string.layout_editor_selected_section, "空格")).assertIsDisplayed()
+    }
+
+    @Test
+    fun aSpaceBarShowsItsHeldCursorAndKeepsItWhenAnOptionIsAdded() {
+        show()
+        keyNode(4, 4, "空格").performScrollTo().performClick()
+        val cursor = compose.onNode(hasSetTextAction().not() and hasText(str(R.string.layout_action_move_cursor)))
+        cursor.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(str(R.string.layout_editor_long_press_remove)).assertIsNotEnabled()
+
+        compose.onNodeWithText(str(R.string.layout_editor_long_press_add)).performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.layout_editor_long_press_cursor)).assertExists()
+        // The new option takes any action a tap can have.
+        compose
+            .onNode(
+                hasText(str(R.string.layout_editor_long_press_action)) and hasText(str(R.string.layout_action_literal)),
+            ).performScrollTo()
+            .performClick()
+        compose.onNodeWithText(str(R.string.layout_action_clear)).assertExists()
+        compose.onNodeWithText(str(R.string.layout_action_voice)).performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.layout_editor_save)).performClick()
+        compose.waitForIdle()
+        val space =
+            source.registry.value!!
+                .layout("qwerty26")!!
+                .rows
+                .last()
+                .keys[3]
+        assertEquals(
+            listOf(LayoutActionKind.MOVE_CURSOR, LayoutActionKind.VOICE),
+            space.longPress!!.map { it.action.type },
+        )
+        assertEquals("语音", space.longPress!!.last().label)
     }
 
     @Test
@@ -305,7 +339,9 @@ class LayoutEditorScreenTest {
         show("phone9")
         keyNode(2, 2, "JKL").performClick()
         compose
-            .onNode(hasSetTextAction() and hasText(str(R.string.layout_editor_key_label)))
+            // The key's own title; its long-press option below has one too.
+            .onAllNodes(hasSetTextAction() and hasText(str(R.string.layout_editor_key_label)))
+            .onFirst()
             .performTextReplacement("我的")
         compose.onNodeWithText(str(R.string.layout_editor_save)).performClick()
         compose.waitForIdle()

@@ -230,6 +230,10 @@
     <string name="layout_editor_long_press">Long-press choices</string>
     <string name="layout_editor_long_press_add">Add a choice</string>
     <string name="layout_editor_long_press_remove">Remove this choice</string>
+    <string name="layout_editor_long_press_action">When chosen</string>
+    <string name="layout_editor_long_press_cursor">After holding, slide sideways to move the cursor, or up to pick another choice.</string>
+    <string name="layout_editor_long_press_language">Holding the key shows only these choices, not the input methods.</string>
+    <string name="layout_editor_long_press_globe">Holding the key shows only these choices, not the system’s list of keyboards.</string>
     <string name="layout_editor_bottom_section">Bottom row</string>
     <string name="layout_editor_split_section">Split on large screens</string>
     <string name="layout_editor_shell_separator">Split</string>
@@ -262,6 +266,7 @@
     <string name="layout_action_voice">Voice input</string>
     <string name="layout_action_next_layout">Next layout</string>
     <string name="layout_action_globe">Switch input method</string>
+    <string name="layout_action_move_cursor">Move the cursor</string>
     <string name="layout_action_globe_hint">Shows only while \"%1$s\" is on.</string>
     <string name="layout_page_letters">Letters</string>
     <string name="layout_page_numeric">123</string>

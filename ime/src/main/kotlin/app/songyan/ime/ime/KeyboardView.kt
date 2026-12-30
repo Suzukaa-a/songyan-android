@@ -30,7 +30,6 @@ import app.songyan.ime.layout.LayoutActionKind
 import app.songyan.ime.layout.LayoutDefinition
 import app.songyan.ime.layout.LayoutKey
 import app.songyan.ime.layout.LayoutOption
-import app.songyan.ime.layout.LayoutPageTarget
 import app.songyan.ime.layout.LetterSwipeTracker
 
 /** What the key faces must reflect beyond the layout data itself. */
@@ -616,6 +615,10 @@ class KeyboardView(
         var cursorEntered: Boolean = false,
         // Closing an overlay must not let the same finger start or resume a caret drag.
         var cursorDragBlocked: Boolean = false,
+        /** A hold gave the finger to the cursor; it may slide on past the key. */
+        var holdsCursor: Boolean = false,
+        /** The finger rose from a key whose hold also moves the cursor, so it now picks from the popup. */
+        var choosing: Boolean = false,
         /** The caret drag's last speed sample: where and when, and whether it was fast. */
         var cursorSampleX: Float = 0f,
         var cursorSampleAt: Long = 0L,
@@ -1327,15 +1330,15 @@ class KeyboardView(
 
     private fun longAction(index: Int): LongAction? {
         val key = keys.getOrNull(index) ?: return null
+        val snapshot = keySnapshot(index)
         return when {
-            keySnapshot(index).holdsVoice -> LongAction.VOICE
+            key.action.type == LayoutActionKind.BACKSPACE -> LongAction.BACKSPACE_REPEAT
+            snapshot.holdsVoice -> LongAction.VOICE
+            snapshot.choices.isNotEmpty() -> LongAction.ALTERNATES
+            snapshot.movesCursor -> LongAction.CURSOR_MODE
             key.action.type == LayoutActionKind.LANGUAGE_SWITCH -> LongAction.LANGUAGE_MENU
             key.action.type == LayoutActionKind.GLOBE -> LongAction.PICK_INPUT_METHOD
-            !key.longPress.isNullOrEmpty() -> LongAction.ALTERNATES
-            key.action.type == LayoutActionKind.PAGE_SWITCH &&
-                key.action.pageSwitchTarget == LayoutPageTarget.SYMBOLS -> LongAction.SYMBOL_PANEL
-            key.action.type == LayoutActionKind.BACKSPACE -> LongAction.BACKSPACE_REPEAT
-            key.action.type == LayoutActionKind.SPACE -> LongAction.CURSOR_MODE
+            snapshot.isSymbolPanelKey -> LongAction.SYMBOL_PANEL
             else -> null
         }
     }
@@ -1364,7 +1367,8 @@ class KeyboardView(
 
     /** Opens the alternates popup for a virtual node; its options become custom actions. */
     private fun openAccessiblePopup(index: Int) {
-        val options = keys.getOrNull(index)?.longPress.orEmpty()
+        // Every option is a named action here, the cursor too: there is no finger to slide.
+        val options = keys.getOrNull(index)?.holdOptions.orEmpty()
         val slot = bounds.getOrNull(index) ?: return
         if (options.isEmpty()) return
         popupKey = index
@@ -1454,7 +1458,11 @@ class KeyboardView(
         val option = popupOptions.getOrNull(ordinal) ?: return false
         dismissPopup(animated = true)
         onFeedback(option.action, FeedbackKind.PRESS)
-        onAction(option.action)
+        if (option.action.type == LayoutActionKind.MOVE_CURSOR) {
+            setAccessibleCursorMode(true)
+        } else {
+            onAction(option.action)
+        }
         onReleaseFeedback()
         return true
     }

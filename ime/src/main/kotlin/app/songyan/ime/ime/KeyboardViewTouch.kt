@@ -405,12 +405,18 @@ internal fun KeyboardView.beginLongPress(press: Press) {
             repeatStep(press)
             scheduleRepeat(press, press.startedComposing)
         }
-        press.snapshot.isSpace -> {
-            // Holding the space bar enters caret mode; the cue appears before the first step.
+        press.snapshot.choices.isNotEmpty() && !press.snapshot.holdsVoice -> {
             press.held = true
-            press.cursorEntered = true
             feedback(press.snapshot, FeedbackKind.HOLD)
-            setCursorDragging(true)
+            openPopup(press)
+        }
+        press.snapshot.movesCursor -> {
+            // The cue appears before the first step.
+            press.held = true
+            popupLayer?.hidePreview(0)
+            endFlick(press.key)
+            feedback(press.snapshot, FeedbackKind.HOLD)
+            holdCursor(press)
         }
         press.snapshot.action.type == LayoutActionKind.LANGUAGE_SWITCH -> {
             press.held = true
@@ -431,12 +437,17 @@ internal fun KeyboardView.beginLongPress(press: Press) {
             feedback(press.snapshot, FeedbackKind.HOLD)
             onSymbolPanel()
         }
-        press.snapshot.longPress.isNotEmpty() && !press.snapshot.holdsVoice -> {
-            press.held = true
-            feedback(press.snapshot, FeedbackKind.HOLD)
-            openPopup(press)
-        }
     }
+}
+
+/** From here the finger moves the cursor, wherever it slides. */
+private fun KeyboardView.holdCursor(press: Press) {
+    takeBack(press)
+    // A merged key's sideways letter pick ended with the hold.
+    press.tracker = null
+    press.holdsCursor = true
+    press.cursorEntered = true
+    setCursorDragging(true)
 }
 
 /**
@@ -474,14 +485,17 @@ internal fun KeyboardView.scheduleRepeat(
 }
 
 internal fun KeyboardView.openPopup(press: Press) {
-    val options = press.snapshot.longPress
+    val options = press.snapshot.choices
     if (options.isEmpty()) return
     val slot = bounds.getOrNull(press.key) ?: return
     takeBack(press)
+    // From here a slide picks from the popup, not one of a merged key's letters.
+    press.tracker = null
     endFlick(press.key)
     popupKey = press.key
     popupOwner = press.pointerId
-    showPopup(slot, options)
+    showPopup(slot, options, press.snapshot.firstChoice)
+    if (press.snapshot.firstChoice < 0) setCursorDragging(true)
     onPopupChanged()
 }
 
@@ -493,13 +507,16 @@ internal fun KeyboardView.openPopup(press: Press) {
 internal fun KeyboardView.showPopup(
     slot: KeyBounds,
     options: List<LayoutOption>,
+    selected: Int = 0,
 ) {
     popupOptions = options
-    popupIndex = 0
+    popupIndex = selected
     updateLayerOffset()
     val layer = popupLayer
     val layerWidth = layer?.width?.toFloat()?.takeIf { it > 0f } ?: (width.toFloat() + layerOffset[0])
-    val singleBubble = if (options.size == 1) previewBubble(popupKey) else null
+    // A bubble as wide as the space bar would hide what it says; that key gets an ordinary cell.
+    val wide = keys.getOrNull(popupKey)?.action?.type == LayoutActionKind.SPACE
+    val singleBubble = if (options.size == 1 && !wide) previewBubble(popupKey) else null
     val geometry =
         if (singleBubble != null) {
             PopupGeometry.Alternates(singleBubble, false)
@@ -516,7 +533,7 @@ internal fun KeyboardView.showPopup(
         }
     popupBounds = fromLayer(geometry.bounds)
     popupMirrored = geometry.mirrored
-    layer?.open(options.map { it.label }, geometry, 0)
+    layer?.open(options.map { it.label }, geometry, selected)
     invalidateKey(popupKey)
 }
 
@@ -570,8 +587,13 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
         if (popupKey < 0 && !press.held && !press.cursorEntered) flickMove(press, y)
         if (press.flickArmed || press.flickVoid) press.cursorDragBlocked = true
         when {
+            popupKey >= 0 && popupOwner == press.pointerId && slidesCursor(press, x, y) -> {
+                dismissPopup(animated = true)
+                holdCursor(press)
+                dragCursor(press, x, y, event.eventTime)
+            }
             popupKey >= 0 && popupOwner == press.pointerId -> {
-                val next = popupSelection(press, x, y)
+                val next = popupPick(press, x, y)
                 if (next != popupIndex) {
                     // Moving onto another alternate ticks, so a thumb covering the popup can count cells.
                     if (next >= 0) feedback(press.snapshot, FeedbackKind.TICK)
@@ -581,7 +603,7 @@ internal fun KeyboardView.handleMove(event: MotionEvent) {
             }
             press.deleteSwipe || startsDeleteSwipe(press, x, y) -> dragDeleteSwipe(press, x, event.eventTime)
             startsDeleteClearUp(press, x, y) -> triggerDeleteClearUp(press)
-            press.snapshot.isSpace -> dragCursor(press, x, y, event.eventTime)
+            press.snapshot.isSpace || press.holdsCursor -> dragCursor(press, x, y, event.eventTime)
             press.cursorEntered -> {
                 if (!press.cursorDragBlocked) dragCursor(press, x, y, event.eventTime)
             }
@@ -1113,15 +1135,51 @@ internal fun KeyboardView.popupSelection(
         popupMirrored,
     )
 
+/**
+ * On a key whose hold also moves the cursor, a slide along the key is the cursor's and a rise towards
+ * the popup is a choice, whichever the finger does first; back at the key it may do either again.
+ */
+private fun KeyboardView.slidesCursor(
+    press: Press,
+    x: Float,
+    y: Float,
+): Boolean {
+    if (!press.snapshot.movesCursor) return false
+    val start = CURSOR_START_DP * density
+    val rise = press.startY - y
+    val sideways = abs(x - press.startX)
+    if (press.choosing) {
+        press.choosing = rise >= FLICK_RETURN_DP * density
+    } else if (rise >= start && rise > sideways) {
+        press.choosing = true
+    }
+    if (press.snapshot.firstChoice < 0) setCursorDragging(!press.choosing)
+    return !press.choosing && sideways >= start
+}
+
+/** The option under the finger; until it rises, a key that also moves the cursor keeps its first choice. */
+private fun KeyboardView.popupPick(
+    press: Press,
+    x: Float,
+    y: Float,
+): Int = if (press.snapshot.movesCursor && !press.choosing) press.snapshot.firstChoice else popupSelection(press, x, y)
+
 /** Commits the selected alternate; a release after a slide-out or a pull down cancels. */
 internal fun KeyboardView.finishPopup(
     press: Press,
     x: Float,
     y: Float,
 ) {
-    val option = popupOptions.getOrNull(popupSelection(press, x, y))
+    val pick = popupPick(press, x, y)
+    val option = popupOptions.getOrNull(pick)
     dismissPopup(animated = true)
-    if (option != null) onAction(option.action)
+    if (press.snapshot.movesCursor) setCursorDragging(false)
+    if (option != null) {
+        onAction(option.action)
+    } else if (press.snapshot.isSpace && pick < 0 && !press.choosing) {
+        // As without options: a hold that neither moved the cursor nor chose is still a space.
+        activate(press.snapshot)
+    }
     press.held = true
 }
 

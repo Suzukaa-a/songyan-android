@@ -130,6 +130,7 @@ enum class KeyActionChoice(
     VOICE(LayoutActionKind.VOICE),
     MODE_SWITCH(LayoutActionKind.MODE_SWITCH),
     GLOBE(LayoutActionKind.GLOBE),
+    MOVE_CURSOR(LayoutActionKind.MOVE_CURSOR),
     ;
 
     /** Whether the action carries a value the user types. */
@@ -155,38 +156,29 @@ enum class KeyActionChoice(
     companion object {
         /**
          * The kinds a key may take: pages never send engine codes, and only a page (never a main
-         * layout's letters) carries a key that jumps to another layout's page.
+         * layout's letters) carries a key that jumps to another layout's page. A long press takes the
+         * same kinds and may also move the cursor, which needs a finger that stays down.
          */
         fun allowed(
             allowCode: Boolean,
             allowJump: Boolean = false,
-        ): List<KeyActionChoice> = entries.filter { (allowCode || it != CODE) && (allowJump || it != JUMP) }
+            longPress: Boolean = false,
+        ): List<KeyActionChoice> =
+            entries.filter {
+                (allowCode || it != CODE) && (allowJump || it != JUMP) && (longPress || it != MOVE_CURSOR)
+            }
 
         fun of(action: LayoutAction): KeyActionChoice? = entries.firstOrNull { it.kind == action.type }
     }
 }
 
-/** Editing dictation keys and long-press options. */
+/** Editing dictation keys. */
 object VoiceKeyEditing {
-    /** The name stored in a layout is Simplified Chinese, as for its other keys. */
-    const val LABEL = "语音"
-
-    val option = LayoutOption(LABEL, LayoutAction(LayoutActionKind.VOICE))
-
     /** A key that starts to dictate takes the name of its new action. */
-    fun keyFor(key: LayoutKey): LayoutKey =
-        key.copy(label = LABEL, titleMode = LayoutKeyTitleMode.AUTOMATIC, action = LayoutAction(LayoutActionKind.VOICE))
-
-    /** Typing over an option renames it; only a text option also changes what it types. */
-    fun relabel(
-        option: LayoutOption,
-        text: String,
-    ): LayoutOption =
-        if (option.action.type == LayoutActionKind.VOICE) {
-            option.copy(label = text)
-        } else {
-            LayoutOption(text, LayoutAction.literal(text))
-        }
+    fun keyFor(key: LayoutKey): LayoutKey {
+        val voice = LayoutOption.of(LayoutAction(LayoutActionKind.VOICE))
+        return key.copy(label = voice.label, titleMode = LayoutKeyTitleMode.AUTOMATIC, action = voice.action)
+    }
 }
 
 /** Editing a key that jumps to another layout's page. */

@@ -98,9 +98,13 @@ class QuickContentRepository(
         withContext(io) {
             try {
                 val onError: (ContentException) -> Unit = { mutableError.value = it.code }
-                val stored = quickContent.recordCapturedClipboardText(text, isSensitive, onError)
-                if (stored) mutableState.value = quickContent.read()
-                stored
+                val updated = quickContent.recordCapturedClipboardTextReturningState(text, isSensitive, onError)
+                if (updated != null) {
+                    mutableState.value = updated
+                    true
+                } else {
+                    false
+                }
             } catch (error: ContentException) {
                 mutableError.value = error.code
                 false

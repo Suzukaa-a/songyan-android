@@ -135,7 +135,6 @@ abstract class QuickContentPanelView(
             override fun run() {
                 val bottom = repeatingBottomKey
                 if (bottom >= 0) {
-                    if (bottomBanner() != null) return
                     val item = pressedItem
                     val keys = bottomKeys()
                     if (item != bottom + bottomItemBase() || bottom !in keys.indices || !keys[bottom].repeatable) {
@@ -439,16 +438,10 @@ abstract class QuickContentPanelView(
     protected open fun itemsPerCell(): Int = 1
 
     /** Primary sub-box of a cell when [itemsPerCell] > 1; defaults to the whole cell. */
-    protected open fun cellPrimaryBox(
-        cell: PanelBox,
-        index: Int,
-    ): PanelBox = cell
+    protected open fun cellPrimaryBox(cell: PanelBox): PanelBox = cell
 
     /** Secondary action sub-box of a cell when [itemsPerCell] > 1; null when there is none. */
-    protected open fun cellSecondaryBox(
-        cell: PanelBox,
-        index: Int,
-    ): PanelBox? = null
+    protected open fun cellSecondaryBox(cell: PanelBox): PanelBox? = null
 
     /** TalkBack label of a cell's secondary action button when [itemsPerCell] > 1. */
     protected open fun cellSecondaryAccessibilityLabel(index: Int): String = ""
@@ -640,10 +633,15 @@ abstract class QuickContentPanelView(
     /** The box of one content cell, including the current scroll offset. */
     protected fun cellBoxAt(index: Int): PanelBox? = cellBoxes().getOrNull(index)
 
-    /** A refreshed list can be shorter than the offset that was kept; never scroll past its end. */
-    private fun clampScrollOffsets() {
+    /** A refreshed list or removed banner can leave scroll offsets past the end; never leave a blank gap. */
+    protected fun clampScrollOffsets() {
         railScrollDp = railScrollDp.coerceIn(0.0, maxRailScrollDp())
         contentScrollDp = contentScrollDp.coerceIn(0.0, maxContentScrollDp())
+    }
+
+    /** Notifies accessibility clients that the bottom banner appeared or updated. */
+    protected fun announceBottomBanner() {
+        if (bottomBanner() != null) announceItemChanged(bottomItemBase())
     }
 
     private fun maxContentScrollDp(): Double {
@@ -1300,9 +1298,9 @@ abstract class QuickContentPanelView(
         val cell = boxes[cellIndex]
         val target =
             if (isSecondaryCellItem(index)) {
-                cellSecondaryBox(cell, cellIndex) ?: return Rect()
+                cellSecondaryBox(cell) ?: return Rect()
             } else {
-                cellPrimaryBox(cell, cellIndex)
+                cellPrimaryBox(cell)
             }
         return boxToRect(target, clipToContent = true)
     }
@@ -1343,6 +1341,13 @@ abstract class QuickContentPanelView(
         return if (banner != null && index == bottomItemBase()) banner.message else super.itemText(index)
     }
 
+    override fun itemLiveRegion(index: Int): Int =
+        if (bottomBanner() != null && index == bottomItemBase()) {
+            ACCESSIBILITY_LIVE_REGION_POLITE
+        } else {
+            super.itemLiveRegion(index)
+        }
+
     override fun itemAt(
         x: Float,
         y: Float,
@@ -1374,8 +1379,8 @@ abstract class QuickContentPanelView(
         if (perCell == 1) return cellItemBase() + hit
         val cell = boxes[hit]
         return when {
-            cellSecondaryBox(cell, hit)?.contains(xDp, yDp) == true -> cellItemBase() + hit * perCell + 1
-            cellPrimaryBox(cell, hit).contains(xDp, yDp) -> cellItemBase() + hit * perCell
+            cellSecondaryBox(cell)?.contains(xDp, yDp) == true -> cellItemBase() + hit * perCell + 1
+            cellPrimaryBox(cell).contains(xDp, yDp) -> cellItemBase() + hit * perCell
             else -> -1
         }
     }

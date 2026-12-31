@@ -466,7 +466,6 @@ class QuickContentPanels(
         toolPanelView = null
         edit.initializedValue?.reset()
         emoji.initializedValue?.reset()
-        phrases.initializedValue?.dismissUndo()
         return true
     }
 

@@ -444,6 +444,6 @@ class LocalQuickContentStoreTest {
 
         // Restoring while history is disabled is a no-op and keeps clipboard empty.
         store.setClipboardEnabled(false)
-        assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored").clipboard)
+        assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored", emptyList(), emptyList()).clipboard)
     }
 }

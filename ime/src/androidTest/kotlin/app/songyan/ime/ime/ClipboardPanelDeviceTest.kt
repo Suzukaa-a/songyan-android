@@ -178,10 +178,13 @@ class ClipboardPanelDeviceTest {
             host.awaitIdle()
             assertEquals(listOf("first clip", "third clip"), host.clipboardEntries)
             assertEquals("", host.text())
-            assertTrue(
-                "undo action should be shown after deleting a clip",
-                host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type),
-            )
+            val undoLabels = host.labelsOf(type)
+            val undoIndex = undoLabels.indexOf(host.string(R.string.ime_panel_clipboard_undo))
+            assertTrue("undo action should be shown after deleting a clip", undoIndex >= 0)
+            host.main {
+                val undoNode = host.find(type).accessibilityNodeProvider.createAccessibilityNodeInfo(undoIndex)!!
+                assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, undoNode.liveRegion)
+            }
 
             // Tapping Undo restores the deleted clip at its original position in time.
             host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
@@ -268,6 +271,73 @@ class ClipboardPanelDeviceTest {
             host.tap(host.string(R.string.ime_panel_clipboard), type)
             assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
         }
+
+    @Test
+    fun usingLastUndoClampsScrollOffsetWhenListScrolledToEnd() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = (1..12).map { "clip $it" }
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "clip 1" in host.labelsOf(type) })
+
+            val firstDeleteIndex = host.labelsOf(type).indexOf("clip 1") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(firstDeleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // Drag the list to the end while the 48 dp undo bar is showing.
+            host.main {
+                val panel = host.find(type)
+                val x = panel.width * 0.6f
+                repeat(4) { dispatchDrag(panel, x, panel.height * 0.7f, panel.height * 0.2f) }
+            }
+            host.awaitIdle()
+
+            // Using the last undo removes the 48 dp bar; the scroll offset must clamp immediately so no blank gap remains.
+            val undoIndex = host.labelsOf(type).indexOf(host.string(R.string.ime_panel_clipboard_undo))
+            val lastIndex = host.labelsOf(type).indexOf("clip 12")
+            assertTrue(undoIndex >= 0 && lastIndex >= 0)
+            host.main {
+                val panel = host.find(type)
+                val provider = panel.accessibilityNodeProvider
+                assertTrue(provider.performAction(undoIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+                val bounds = Rect()
+                provider.createAccessibilityNodeInfo(lastIndex)!!.getBoundsInParent(bounds)
+                assertTrue(
+                    "last row should sit flush with the panel bottom (${bounds.bottom} vs ${panel.height})",
+                    bounds.bottom >= panel.height - 2,
+                )
+            }
+            host.awaitIdle()
+            assertEquals((1..12).map { "clip $it" }, host.clipboardEntries)
+        }
+
+    private fun dispatchDrag(
+        view: View,
+        x: Float,
+        fromY: Float,
+        toY: Float,
+    ) {
+        val down = SystemClock.uptimeMillis()
+        val steps = 8
+        val downEvent = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, fromY, 0)
+        view.dispatchTouchEvent(downEvent)
+        downEvent.recycle()
+        for (step in 1..steps) {
+            val y = fromY + (toY - fromY) * (step.toFloat() / steps)
+            val moveEvent = MotionEvent.obtain(down, down + step * 16L, MotionEvent.ACTION_MOVE, x, y, 0)
+            view.dispatchTouchEvent(moveEvent)
+            moveEvent.recycle()
+        }
+        val upEvent = MotionEvent.obtain(down, down + (steps + 1) * 16L, MotionEvent.ACTION_UP, x, toY, 0)
+        view.dispatchTouchEvent(upEvent)
+        upEvent.recycle()
+    }
 
     private fun dispatchTap(
         view: View,

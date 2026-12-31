@@ -399,12 +399,4 @@ class PanelGeometryTest {
         assertTrue(boxes.delete.contains(312.5, 72.0))
         assertFalse(boxes.paste.contains(312.5, 72.0))
     }
-
-    @Test
-    fun clipboardRowBoxesEnforce48dpMinimumEvenWhenSmallerWidthRequested() {
-        val row = PanelBox(left = 0.0, top = 0.0, right = 240.0, bottom = 52.0)
-        val boxes = PanelGeometry.clipboardRowBoxes(row, deleteWidthDp = 36.0, gapDp = 8.0)
-        assertTrue(boxes.delete.width >= 48.0)
-        assertEquals(8.0, boxes.delete.left - boxes.paste.right, 0.001)
-    }
 }

@@ -323,17 +323,15 @@ object PanelGeometry {
 
     /**
      * Splits a clipboard row [cell] into a left paste card and a distinct right-side delete button
-     * separated by [gapDp]. The delete button keeps at least [MIN_TOUCH_TARGET_DP] (48 dp) width.
+     * separated by [gapDp].
      */
     fun clipboardRowBoxes(
         cell: PanelBox,
-        deleteWidthDp: Double = MIN_TOUCH_TARGET_DP,
-        gapDp: Double = 8.0,
+        deleteWidthDp: Double,
+        gapDp: Double,
     ): ClipboardRowBoxes {
-        val safeDeleteWidth = maxOf(MIN_TOUCH_TARGET_DP, deleteWidthDp).coerceAtMost(cell.width.coerceAtLeast(0.0))
-        val safeGap = gapDp.coerceAtLeast(0.0)
-        val deleteLeft = (cell.right - safeDeleteWidth).coerceAtLeast(cell.left)
-        val pasteRight = (deleteLeft - safeGap).coerceAtLeast(cell.left)
+        val deleteLeft = (cell.right - deleteWidthDp).coerceAtLeast(cell.left)
+        val pasteRight = (deleteLeft - gapDp).coerceAtLeast(cell.left)
         return ClipboardRowBoxes(
             paste = PanelBox(left = cell.left, top = cell.top, right = pasteRight, bottom = cell.bottom),
             delete = PanelBox(left = deleteLeft, top = cell.top, right = cell.right, bottom = cell.bottom),

@@ -161,8 +161,8 @@ class LocalQuickContentStore(
      */
     fun restoreClipboardEntry(
         text: String,
-        newerEntries: List<String> = emptyList(),
-        olderEntries: List<String> = emptyList(),
+        newerEntries: List<String>,
+        olderEntries: List<String>,
     ): QuickContentState =
         mutate { state ->
             if (!state.clipboardEnabled || state.clipboard.contains(text)) {

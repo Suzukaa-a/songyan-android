@@ -41,8 +41,8 @@ interface QuickContentPanelDataSource {
 
     suspend fun restoreClipboardEntry(
         text: String,
-        newerEntries: List<String> = emptyList(),
-        olderEntries: List<String> = emptyList(),
+        newerEntries: List<String>,
+        olderEntries: List<String>,
     ) = Unit
 
     /** Turns clipboard history on from the panel, as the switch in settings would. */

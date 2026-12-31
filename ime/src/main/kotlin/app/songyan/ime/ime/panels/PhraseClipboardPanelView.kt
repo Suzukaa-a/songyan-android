@@ -138,7 +138,6 @@ class PhraseClipboardPanelView(
      */
     override fun releaseData() {
         super.releaseData()
-        dismissUndo()
         phrases = emptyList()
         clipboard = emptyList()
         quickRows = emptyList()
@@ -152,10 +151,11 @@ class PhraseClipboardPanelView(
     }
 
     /** Dismisses any active transient undo bar and cancels its auto-dismiss timer. */
-    fun dismissUndo() {
+    private fun dismissUndo() {
         ui.removeCallbacks(dismissUndoTask)
         if (pendingUndos.isEmpty()) return
         pendingUndos.clear()
+        clampScrollOffsets()
         invalidate()
         announceItemsChanged()
     }
@@ -248,15 +248,11 @@ class PhraseClipboardPanelView(
 
     override fun itemsPerCell(): Int = if (section() == Section.CLIPBOARD) 2 else 1
 
-    override fun cellPrimaryBox(
-        cell: PanelBox,
-        index: Int,
-    ): PanelBox = if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).paste else cell
+    override fun cellPrimaryBox(cell: PanelBox): PanelBox =
+        if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).paste else cell
 
-    override fun cellSecondaryBox(
-        cell: PanelBox,
-        index: Int,
-    ): PanelBox? = if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).delete else null
+    override fun cellSecondaryBox(cell: PanelBox): PanelBox? =
+        if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).delete else null
 
     override fun cellSecondaryAccessibilityLabel(index: Int): String =
         if (section() == Section.CLIPBOARD && index in clipboard.indices) {
@@ -296,7 +292,7 @@ class PhraseClipboardPanelView(
         pendingUndos.addLast(DeletedClip(text = text, newerEntries = newer, olderEntries = older))
         scheduleUndoDismiss()
         invalidate()
-        announceUndo()
+        announceBottomBanner()
         onDeleteClipboard(text)
     }
 
@@ -314,22 +310,17 @@ class PhraseClipboardPanelView(
         ui.postDelayed(dismissUndoTask, undoTimeoutMs())
     }
 
-    private fun announceUndo() {
-        val message = context.getString(R.string.ime_panel_clipboard_deleted)
-        val undoLabel = context.getString(R.string.ime_panel_clipboard_undo)
-        announceState("$message, $undoLabel")
-    }
-
     private fun performUndo() {
         val deleted = pendingUndos.removeLastOrNull() ?: return
         if (pendingUndos.isEmpty()) {
             ui.removeCallbacks(dismissUndoTask)
+            clampScrollOffsets()
             invalidate()
             announceItemsChanged()
         } else {
             scheduleUndoDismiss()
             invalidate()
-            announceUndo()
+            announceBottomBanner()
         }
         onRestoreClipboardEntry(deleted.text, deleted.newerEntries, deleted.olderEntries)
     }

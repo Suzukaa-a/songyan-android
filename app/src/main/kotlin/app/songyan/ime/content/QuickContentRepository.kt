@@ -88,8 +88,8 @@ class QuickContentRepository(
 
     suspend fun restoreClipboardEntry(
         text: String,
-        newerEntries: List<String> = emptyList(),
-        olderEntries: List<String> = emptyList(),
+        newerEntries: List<String>,
+        olderEntries: List<String>,
     ): QuickContentState = mutate { quickContent.restoreClipboardEntry(text, newerEntries, olderEntries) }
 
     /**

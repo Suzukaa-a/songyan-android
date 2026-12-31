@@ -133,8 +133,7 @@ shell pm grant "$ADDON_PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || s
 ensure_probe_ime() {
   shell ime enable "$HOST_IME" >/dev/null 2>&1 || true
   shell ime set "$HOST_IME" >/dev/null 2>&1 || true
-  local attempt
-  for attempt in $(seq 1 8); do
+  for _ in $(seq 1 8); do
     if [ "$(shell settings get secure default_input_method)" = "$HOST_IME" ] &&
       shell dumpsys input_method | grep -q "mCurId=$HOST_IME"; then
       return 0

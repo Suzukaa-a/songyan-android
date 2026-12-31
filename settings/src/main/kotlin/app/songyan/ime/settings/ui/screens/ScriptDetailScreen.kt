@@ -174,6 +174,7 @@ fun ScriptDetailScreen(
                             text = { Text(stringResource(R.string.scripts_edit)) },
                             onClick = {
                                 menuOpen = false
+                                viewModel.clearDialogSubmit()
                                 editorOpen = true
                             },
                         )

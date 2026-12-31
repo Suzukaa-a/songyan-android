@@ -77,6 +77,7 @@
 - 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 - 刚打开「常用语与剪贴板」就删除或修改常用语、剪贴板记录，列表可能又显示旧内容。
 - 给空格键、语言切换键和切换输入法键添加的「长按选项」不生效。
+- 粘贴、从链接导入或编辑脚本出错时，对话框会直接关闭并丢失已输入的内容。
 
 ### New
 
@@ -153,6 +154,7 @@
 - With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 - Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
 - Long-press choices added to the space bar, the language key or the keyboard switch key did nothing.
+- Pasting, importing from a link, or editing a script closed the dialog and lost what you typed when validation or download failed.
 
 ## 0.2.0 (2026-11-20)
 

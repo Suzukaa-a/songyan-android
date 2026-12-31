@@ -42,6 +42,9 @@ internal class FakeScriptRegistry : ScriptRegistry {
     /** Source bytes returned by [source] for the in-app editor. */
     var sourceBytes: ByteArray? = null
 
+    /** When set, [source] waits for it: a test can observe the editor before source loads. */
+    var sourceGate: CompletableDeferred<Unit>? = null
+
     val adds = mutableListOf<Pair<ByteArray, ScriptSourceOrigin>>()
     val links = mutableListOf<String>()
     val confirms = mutableListOf<Pair<String, Map<String, String>>>()
@@ -127,7 +130,10 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     override suspend fun reorder(orderedIds: List<String>) = Unit
 
-    override suspend fun source(id: String): ByteArray? = sourceBytes
+    override suspend fun source(id: String): ByteArray? {
+        sourceGate?.await()
+        return sourceBytes
+    }
 
     override suspend fun export(id: String): ByteArray? = sourceBytes
 

@@ -43,7 +43,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -62,7 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.script.ScriptEntry
 import app.songyan.ime.script.ScriptSourceOrigin
 import app.songyan.ime.settings.R
-import app.songyan.ime.settings.ui.ScriptFailure
+import app.songyan.ime.settings.ui.ScriptDialogSubmit
 import app.songyan.ime.settings.ui.ScriptsNotice
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.components.ImeDialog
@@ -218,6 +217,7 @@ fun ScriptsScreen(
                     // open would put the sheet back over the page this flow navigates to.
                     AddWayRow(Icons.Outlined.ContentPaste, stringResource(R.string.scripts_add_paste)) {
                         addOpen = false
+                        viewModel.clearDialogSubmit()
                         addWay = AddWay.PASTE
                     }
                     AddWayRow(Icons.Outlined.UploadFile, stringResource(R.string.scripts_add_file)) {
@@ -226,10 +226,12 @@ fun ScriptsScreen(
                     }
                     AddWayRow(Icons.Outlined.Link, stringResource(R.string.scripts_add_link)) {
                         addOpen = false
+                        viewModel.clearDialogSubmit()
                         addWay = AddWay.LINK
                     }
                     AddWayRow(Icons.Outlined.Edit, stringResource(R.string.scripts_add_editor)) {
                         addOpen = false
+                        viewModel.clearDialogSubmit()
                         editorOpen = true
                     }
                 }
@@ -245,26 +247,42 @@ fun ScriptsScreen(
             PasteScriptDialog(
                 text = pastedText,
                 busy = state.busy,
-                onTextChange = { pastedText = it },
-                onSubmit = { onResult -> viewModel.addFromPaste(pastedText, onResult) },
+                submitState = state.dialogSubmit,
+                onTextChange = {
+                    pastedText = it
+                    viewModel.clearDialogSubmit()
+                },
+                onSubmit = { viewModel.addFromPaste(pastedText, inDialog = true) },
                 onSuccess = {
                     pastedText = ""
                     addWay = null
+                    viewModel.clearDialogSubmit()
                 },
-                onDismiss = { addWay = null },
+                onDismiss = {
+                    viewModel.cancelDialogSubmit()
+                    addWay = null
+                },
             )
 
         AddWay.LINK ->
             LinkScriptDialog(
                 url = linkText,
                 busy = state.busy,
-                onUrlChange = { linkText = it },
-                onSubmit = { onResult -> viewModel.addFromLink(linkText, onResult) },
+                submitState = state.dialogSubmit,
+                onUrlChange = {
+                    linkText = it
+                    viewModel.clearDialogSubmit()
+                },
+                onSubmit = { viewModel.addFromLink(linkText, inDialog = true) },
                 onSuccess = {
                     linkText = ""
                     addWay = null
+                    viewModel.clearDialogSubmit()
                 },
-                onDismiss = { addWay = null },
+                onDismiss = {
+                    viewModel.cancelDialogSubmit()
+                    addWay = null
+                },
             )
 
         null -> {}
@@ -290,43 +308,32 @@ fun ScriptsScreen(
     }
 }
 
-private val ScriptFailureSaver =
-    listSaver<ScriptFailure?, Any>(
-        save = { failure -> if (failure == null) emptyList() else listOf(failure.code, failure.line) },
-        restore = { saved -> if (saved.size == 2) ScriptFailure(saved[0] as String, saved[1] as Int) else null },
-    )
-
 @Composable
 private fun PasteScriptDialog(
     text: String,
     busy: Boolean,
+    submitState: ScriptDialogSubmit,
     onTextChange: (String) -> Unit,
-    onSubmit: ((ScriptFailure?) -> Unit) -> Unit,
+    onSubmit: () -> Unit,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var saving by remember { mutableStateOf(false) }
-    var error by rememberSaveable(stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
+    val submitting = submitState is ScriptDialogSubmit.Submitting
+    val error = (submitState as? ScriptDialogSubmit.Failed)?.failure
+    LaunchedEffect(submitState) {
+        if (submitState is ScriptDialogSubmit.Succeeded) {
+            onSuccess()
+        }
+    }
     ImeDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = onDismiss,
         title = stringResource(R.string.scripts_add_paste_title),
         confirmButton = {
             TextButton(
-                onClick = {
-                    saving = true
-                    error = null
-                    onSubmit { failure ->
-                        saving = false
-                        if (failure == null) {
-                            onSuccess()
-                        } else {
-                            error = failure
-                        }
-                    }
-                },
-                enabled = text.isNotBlank() && !saving && !busy,
+                onClick = onSubmit,
+                enabled = text.isNotBlank() && !submitting && !busy,
             ) {
-                if (saving) {
+                if (submitting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = MaterialTheme.colorScheme.primary,
@@ -338,18 +345,15 @@ private fun PasteScriptDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(
             value = text,
-            onValueChange = {
-                onTextChange(it)
-                error = null
-            },
+            onValueChange = onTextChange,
             label = { Text(stringResource(R.string.scripts_add_paste_label)) },
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-            enabled = !saving,
+            enabled = !submitting,
             isError = error != null,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -363,33 +367,28 @@ private fun PasteScriptDialog(
 private fun LinkScriptDialog(
     url: String,
     busy: Boolean,
+    submitState: ScriptDialogSubmit,
     onUrlChange: (String) -> Unit,
-    onSubmit: ((ScriptFailure?) -> Unit) -> Unit,
+    onSubmit: () -> Unit,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var saving by remember { mutableStateOf(false) }
-    var error by rememberSaveable(stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
+    val submitting = submitState is ScriptDialogSubmit.Submitting
+    val error = (submitState as? ScriptDialogSubmit.Failed)?.failure
+    LaunchedEffect(submitState) {
+        if (submitState is ScriptDialogSubmit.Succeeded) {
+            onSuccess()
+        }
+    }
     ImeDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = onDismiss,
         title = stringResource(R.string.scripts_add_link_title),
         confirmButton = {
             TextButton(
-                onClick = {
-                    saving = true
-                    error = null
-                    onSubmit { failure ->
-                        saving = false
-                        if (failure == null) {
-                            onSuccess()
-                        } else {
-                            error = failure
-                        }
-                    }
-                },
-                enabled = url.isNotBlank() && !saving && !busy,
+                onClick = onSubmit,
+                enabled = url.isNotBlank() && !submitting && !busy,
             ) {
-                if (saving) {
+                if (submitting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = MaterialTheme.colorScheme.primary,
@@ -401,18 +400,15 @@ private fun LinkScriptDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(
             value = url,
-            onValueChange = {
-                onUrlChange(it)
-                error = null
-            },
+            onValueChange = onUrlChange,
             label = { Text(stringResource(R.string.scripts_add_link_label)) },
             singleLine = true,
-            enabled = !saving,
+            enabled = !submitting,
             isError = error != null,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -457,13 +453,16 @@ internal fun ScriptSourceEditorDialog(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val submitState = state.dialogSubmit
+    val submitting = submitState is ScriptDialogSubmit.Submitting
+    val error = (submitState as? ScriptDialogSubmit.Failed)?.failure
     var text by rememberSaveable(scriptId) { mutableStateOf("") }
     var loaded by rememberSaveable(scriptId) { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by rememberSaveable(scriptId, stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
-    // The stored source loads once; the field keeps whatever the user then types.
-    val stored by produceState<String?>(initialValue = null, scriptId) {
-        value =
+    // The stored source loads once; the field stays disabled until it arrives so typing early
+    // cannot overwrite the script with a fragment.
+    LaunchedEffect(scriptId) {
+        if (loaded) return@LaunchedEffect
+        val initialSource =
             withContext(Dispatchers.IO) {
                 if (scriptId.isEmpty()) {
                     try {
@@ -478,34 +477,28 @@ internal fun ScriptSourceEditorDialog(
                     viewModel.sourceOf(scriptId)?.toString(Charsets.UTF_8)
                 }
             }
+        text = initialSource ?: ""
+        loaded = true
     }
-    LaunchedEffect(stored) {
-        val initialSource = stored ?: return@LaunchedEffect
-        if (!loaded) {
-            text = initialSource
-            loaded = true
+    LaunchedEffect(submitState) {
+        if (submitState is ScriptDialogSubmit.Succeeded) {
+            viewModel.clearDialogSubmit()
+            onDismiss()
         }
     }
+    val cancelAndDismiss = {
+        viewModel.cancelDialogSubmit()
+        onDismiss()
+    }
     ImeDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = cancelAndDismiss,
         title = title,
         confirmButton = {
             TextButton(
-                onClick = {
-                    saving = true
-                    error = null
-                    viewModel.applyEdit(scriptId, text) { failure ->
-                        saving = false
-                        if (failure == null) {
-                            onDismiss()
-                        } else {
-                            error = failure
-                        }
-                    }
-                },
-                enabled = text.isNotBlank() && !saving && !state.busy,
+                onClick = { viewModel.applyEdit(scriptId, text, inDialog = true) },
+                enabled = loaded && text.isNotBlank() && !submitting && !state.busy,
             ) {
-                if (saving) {
+                if (submitting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         color = MaterialTheme.colorScheme.primary,
@@ -517,18 +510,17 @@ internal fun ScriptSourceEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = cancelAndDismiss) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(
             value = text,
             onValueChange = {
                 text = it
-                loaded = true
-                error = null
+                viewModel.clearDialogSubmit()
             },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            enabled = !saving,
+            enabled = loaded && !submitting,
             isError = error != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
         )

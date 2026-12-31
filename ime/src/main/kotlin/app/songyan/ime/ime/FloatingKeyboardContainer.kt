@@ -2,77 +2,80 @@ package app.songyan.ime.ime
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
-import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
-import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import app.songyan.ime.candidate.FloatingGeometry
 import app.songyan.ime.candidate.FloatingKeyboardPolicy
+import app.songyan.ime.candidate.FloatingPositions
 import app.songyan.ime.candidate.FloatingSafeArea
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Full-screen overlay wrapper for floating keyboard mode, mounted inside the IME service's root
- * container.
- *
- * When [floating] is false, this view passes through [LayoutParams.WRAP_CONTENT] height and hides
- * all floating chrome so the standard bottom-docked keyboard layout is untouched.
- *
- * When [floating] is true, this view expands to match the display window, wraps [keyboardView] and
- * a compact bottom handle strip inside an elevated rounded card, and supports screen-space
- * `rawX`/`rawY` dragging, continuous real-layout width/height resizing from both bottom corners,
- * and a bottom snap-to-dock zone.
+ * Full-screen overlay wrapper for floating keyboard mode. When docked it passes through
+ * [LayoutParams.WRAP_CONTENT] and hides all floating chrome; when floating it hosts [panelContainer]
+ * (keyboard + extension panels) and a bottom handle strip inside an elevated rounded card.
  */
 @SuppressLint("ViewConstructor")
 class FloatingKeyboardContainer(
     context: Context,
-    private val keyboardView: View,
+    keyboardView: View,
 ) : FrameLayout(context) {
     private val density get() = resources.displayMetrics.density
 
-    /** Called when the user taps the dock button or releases a drag inside the bottom snap zone. */
     var onDockRequested: () -> Unit = {}
-
-    /** Called during vertical corner resize or bucket restoration to apply key row height percent. */
-    var onHeightPercentChanged: (Int) -> Unit = {}
-
-    /** Called after a drag, resize, or accessibility step commits updated geometry for a width bucket. */
-    var onGeometryCommitted: (bucketDp: Int, geometry: FloatingGeometry) -> Unit = { _, _ -> }
-
-    /** Called when card bounds or popup touchable geometry may have changed so insets refresh. */
+    var onGeometryCommitted: (landscape: Boolean, geometry: FloatingGeometry) -> Unit = { _, _ -> }
     var onCardBoundsChanged: () -> Unit = {}
 
-    private var savedGeometries: Map<Int, FloatingGeometry> = emptyMap()
+    private var savedPositions = FloatingPositions()
     private var currentGeometry: FloatingGeometry? = null
-    private var currentBucketDp: Int = 0
+    private var currentLandscape: Boolean? = null
+    private var needsRestore = false
     private var safeArea = FloatingSafeArea()
     private var palette = KeyboardPalette.from(context)
     private val cardLocation = IntArray(2)
-    private var inSnapZone = false
+    private val dragStartCardRect = Rect()
+    private var gestureStart: FloatingGeometry? = null
     private var draggingCard = false
+    private var inSnapZone = false
 
-    private val cardBackground =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
+    private val cardBackground = KeyboardBackgroundDrawable(palette)
+    private val snapPreviewDrawable = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE }
+    private val snapPreview =
+        View(context).apply {
+            background = snapPreviewDrawable
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = GONE
         }
 
-    private val handleStrip = HandleStrip(context)
-    private val snapPreview = SnapDockPreview(context)
+    /** Hosts the keyboard view and any extension panel inside the card (docked or floating). */
+    val panelContainer: FrameLayout =
+        FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
 
+    private val dragGrip: GripView
+    private val resizeGrip: GripView
+    private val dockButton: ImageButton
+    private val handleStrip: FrameLayout
     private val card =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -84,11 +87,9 @@ class FloatingKeyboardContainer(
                         view: View,
                         outline: Outline,
                     ) {
-                        val radius = if (floating) CARD_CORNER_RADIUS_DP * density else 0f
-                        outline.setRoundRect(0, 0, view.width, view.height, radius)
+                        outline.setRoundRect(0, 0, view.width, view.height, if (floating) 24f * density else 0f)
                     }
                 }
-            // Keep clipToOutline = false so KeyPopupLayer bubbles above the top row are never clipped.
             clipToOutline = false
         }
 
@@ -102,139 +103,172 @@ class FloatingKeyboardContainer(
     init {
         clipChildren = false
         clipToPadding = false
-        handleStrip.visibility = GONE
-        snapPreview.visibility = GONE
+        val gripPx = dp(36f)
+        val dockPx = dp(34f)
+        val stripPx = dp(32f)
 
-        card.addView(
-            keyboardView,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-        card.addView(
-            handleStrip,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (HANDLE_STRIP_HEIGHT_DP * density).roundToInt(),
-            ),
-        )
+        val pillRect = RectF()
+        dragGrip =
+            GripView(
+                context,
+                context.getString(R.string.ime_floating_drag_handle),
+                ::beginDrag,
+                ::moveDrag,
+                ::endDrag,
+            ) {
+                canvas,
+                paint,
+                active,
+                ->
+                paint.style = Paint.Style.FILL
+                paint.color = if (active) palette.accent else palette.muted
+                paint.alpha = if (active) 220 else 115
+                val w = minOf(48f * density, width * 0.55f)
+                val h = 5f * density
+                if (w > 0f) {
+                    pillRect.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
+                    canvas.drawRoundRect(pillRect, h / 2f, h / 2f, paint)
+                }
+            }
+        addAction(dragGrip, R.string.ime_floating_action_move_up) { step(0f, -24f, 0f) }
+        addAction(dragGrip, R.string.ime_floating_action_move_down) { step(0f, 24f, 0f) }
+        addAction(dragGrip, R.string.ime_floating_action_move_left) { step(-24f, 0f, 0f) }
+        addAction(dragGrip, R.string.ime_floating_action_move_right) { step(24f, 0f, 0f) }
+        addAction(dragGrip, R.string.ime_floating_dock) { onDockRequested() }
 
+        val cornerPath = Path()
+        resizeGrip =
+            GripView(
+                context,
+                context.getString(R.string.ime_floating_resize),
+                { gestureStart = currentGeometry },
+                {
+                    dx,
+                    _,
+                    ->
+                    gestureStart?.let { applyGeometry(clamp(it.copy(widthDp = it.widthDp + dx / density)), true) }
+                },
+                ::endResize,
+            ) { canvas, paint, active ->
+                paint.style = Paint.Style.STROKE
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeJoin = Paint.Join.ROUND
+                paint.strokeWidth = 2f * density
+                paint.color = if (active) palette.accent else palette.muted
+                paint.alpha = if (active) 235 else 150
+                val x = width - 6f * density
+                val y = height - 6f * density
+                cornerPath.reset()
+                cornerPath.moveTo(x, y - 12f * density)
+                cornerPath.lineTo(x, y - 4f * density)
+                cornerPath.quadTo(x, y, x - 4f * density, y)
+                cornerPath.lineTo(x - 12f * density, y)
+                canvas.drawPath(cornerPath, paint)
+            }
+        addAction(resizeGrip, R.string.ime_floating_action_wider) { step(0f, 0f, 24f) }
+        addAction(resizeGrip, R.string.ime_floating_action_narrower) { step(0f, 0f, -24f) }
+
+        dockButton =
+            ImageButton(context).apply {
+                contentDescription = context.getString(R.string.ime_floating_dock)
+                setImageResource(R.drawable.ic_floating_dock)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                dp(6f).let { setPadding(it, it, it, it) }
+                val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
+                background = a.getDrawable(0)
+                a.recycle()
+                setOnClickListener { onDockRequested() }
+            }
+
+        handleStrip =
+            FrameLayout(context).apply {
+                visibility = GONE
+                addView(
+                    dragGrip,
+                    LayoutParams(LayoutParams.MATCH_PARENT, stripPx, Gravity.CENTER).apply {
+                        leftMargin = gripPx
+                        rightMargin = gripPx + dockPx
+                    },
+                )
+                addView(
+                    dockButton,
+                    LayoutParams(dockPx, stripPx, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                        rightMargin = gripPx
+                    },
+                )
+                addView(resizeGrip, LayoutParams(gripPx, stripPx, Gravity.END or Gravity.BOTTOM))
+            }
+
+        panelContainer.addView(keyboardView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(panelContainer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        card.addView(handleStrip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, stripPx))
         addView(
             snapPreview,
             LayoutParams(
                 LayoutParams.MATCH_PARENT,
-                (SNAP_PREVIEW_HEIGHT_DP * density).roundToInt(),
+                dp(24f),
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ),
         )
-        addView(
-            card,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START),
-        )
-
-        wireHandleCallbacks()
+        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         refreshAppearance(palette)
     }
 
-    private fun wireHandleCallbacks() {
-        handleStrip.onDock = { onDockRequested() }
-        handleStrip.onDragStart = { beginCardDrag() }
-        handleStrip.onDragMove = { deltaRawX, deltaRawY, rawY -> moveCardDrag(deltaRawX, deltaRawY, rawY) }
-        handleStrip.onDragEnd = { commitCardDrag() }
-        handleStrip.onDragStep = { dxDp, dyDp -> stepCardPosition(dxDp, dyDp) }
-        handleStrip.onResizeStart = { beginCornerResize() }
-        handleStrip.onResizeMove = { deltaRawX, deltaRawY, fromLeft ->
-            updateCornerResize(deltaRawX, deltaRawY, fromLeft)
-        }
-        handleStrip.onResizeEnd = { commitCornerResize() }
-        handleStrip.onResizeStep = { dWidthDp, dHeightPct, fromLeft ->
-            stepCornerResize(dWidthDp, dHeightPct, fromLeft)
-        }
+    fun updateSavedPositions(positions: FloatingPositions) {
+        savedPositions = positions
+        if (floating && !draggingCard && gestureStart == null && width > 0 && height > 0) restoreForOrientation()
     }
 
-    /** Updates saved per-width geometries from preferences and restores the current bucket if floating. */
-    fun updateSavedGeometries(geometries: Map<Int, FloatingGeometry>) {
-        savedGeometries = geometries
-        if (floating && !draggingCard && resizeStartGeometry == null) {
-            restoreForCurrentWidth(applyHeight = true)
-        }
-    }
-
-    /** Updates system bar and display cutout safe insets (px) and re-clamps the floating card. */
     fun updateSafeInsets(
         leftPx: Int,
         topPx: Int,
         rightPx: Int,
         bottomPx: Int,
     ) {
-        val next =
-            FloatingSafeArea(
-                leftDp = leftPx / density,
-                topDp = topPx / density,
-                rightDp = rightPx / density,
-                bottomDp = bottomPx / density,
-            )
+        val next = FloatingSafeArea(leftPx / density, topPx / density, rightPx / density, bottomPx / density)
         if (next == safeArea) return
         safeArea = next
         updateSnapPreviewMargins()
-        if (floating) {
-            clampAndApplyCurrent()
-        }
+        if (floating && !needsRestore) currentGeometry?.let { applyGeometry(clamp(it), !draggingCard) }
     }
 
-    /** Restores and clamps saved coordinates for the new display width bucket after rotation or fold/unfold. */
-    fun onDisplayConfigurationChanged() {
-        updateSnapPreviewMargins()
-        if (floating) {
-            restoreForCurrentWidth(applyHeight = true)
-        }
-    }
-
-    /** Re-reads theme palette colors for the floating card, handle strip, and snap-to-dock outline. */
     fun refreshAppearance(newPalette: KeyboardPalette) {
         palette = newPalette
-        val radius = CARD_CORNER_RADIUS_DP * density
-        cardBackground.cornerRadius = radius
-        cardBackground.setColor(palette.background)
-        val strokeColor = ColorUtils.setAlphaComponent(palette.text, 28)
-        cardBackground.setStroke((0.75f * density).roundToInt().coerceAtLeast(1), strokeColor)
-        if (floating) {
-            card.background = cardBackground
-        }
-        handleStrip.refreshAppearance(palette)
-        snapPreview.refreshAppearance(palette)
+        cardBackground.palette = palette
+        cardBackground.cornerRadiusPx = 24f * density
+        if (floating) card.background = cardBackground
+        dockButton.imageTintList = ColorStateList.valueOf(palette.muted)
+        dragGrip.invalidate()
+        resizeGrip.invalidate()
+        styleSnapPreview()
     }
 
-    /** Writes the floating card's current bounds in window coordinates into [out]. */
     fun cardBoundsInWindow(out: Rect): Boolean {
         if (!floating || !card.isShown || card.width <= 0 || card.height <= 0) return false
+        if (draggingCard && !dragStartCardRect.isEmpty) {
+            out.set(dragStartCardRect)
+            return true
+        }
         card.getLocationInWindow(cardLocation)
-        out.set(
-            cardLocation[0],
-            cardLocation[1],
-            cardLocation[0] + card.width,
-            cardLocation[1] + card.height,
-        )
+        out.set(cardLocation[0], cardLocation[1], cardLocation[0] + card.width, cardLocation[1] + card.height)
         return true
     }
 
     private fun applyFloatingMode() {
         draggingCard = false
         inSnapZone = false
-        resizeStartGeometry = null
+        gestureStart = null
         snapPreview.visibility = GONE
-        snapPreview.highlighted = false
+        currentGeometry = null
+        currentLandscape = null
+        needsRestore = floating
         if (floating) {
-            val padH = (CARD_PADDING_HORIZONTAL_DP * density).roundToInt()
-            val padTop = (CARD_PADDING_TOP_DP * density).roundToInt()
-            val padBottom = (CARD_PADDING_BOTTOM_DP * density).roundToInt()
-            card.setPadding(padH, padTop, padH, padBottom)
+            card.setPadding(dp(8f), dp(6f), dp(8f), dp(4f))
+            cardBackground.cornerRadiusPx = 24f * density
             card.background = cardBackground
-            card.elevation = CARD_ELEVATION_DP * density
+            card.elevation = 10f * density
             handleStrip.visibility = VISIBLE
             updateSnapPreviewMargins()
-            restoreForCurrentWidth(applyHeight = true)
         } else {
             card.setPadding(0, 0, 0, 0)
             card.background = null
@@ -242,27 +276,39 @@ class FloatingKeyboardContainer(
             card.translationX = 0f
             card.translationY = 0f
             handleStrip.visibility = GONE
-            val params = card.layoutParams as LayoutParams
-            params.width = LayoutParams.MATCH_PARENT
-            params.height = LayoutParams.WRAP_CONTENT
-            card.layoutParams = params
-            currentGeometry = null
+            (card.layoutParams as LayoutParams).apply {
+                width = LayoutParams.MATCH_PARENT
+                height = LayoutParams.WRAP_CONTENT
+                card.layoutParams = this
+            }
         }
         requestLayout()
         onCardBoundsChanged()
     }
 
+    private fun styleSnapPreview() {
+        snapPreviewDrawable.cornerRadius = 12f * density
+        val strokePx = dp(1.5f).coerceAtLeast(1)
+        val fill =
+            ColorUtils.setAlphaComponent(
+                if (inSnapZone) palette.accent else palette.background,
+                if (inSnapZone) 38 else 96,
+            )
+        val stroke =
+            ColorUtils.setAlphaComponent(
+                if (inSnapZone) palette.accent else palette.muted,
+                if (inSnapZone) 210 else 130,
+            )
+        snapPreviewDrawable.setColor(fill)
+        snapPreviewDrawable.setStroke(strokePx, stroke, 6f * density, 5f * density)
+    }
+
     private fun updateSnapPreviewMargins() {
         val params = snapPreview.layoutParams as LayoutParams
-        val sideMargin = (SNAP_PREVIEW_SIDE_MARGIN_DP * density).roundToInt()
-        val bottomMargin = (safeArea.bottomDp * density).roundToInt() + (6f * density).roundToInt()
-        if (params.leftMargin != sideMargin ||
-            params.rightMargin != sideMargin ||
-            params.bottomMargin != bottomMargin
-        ) {
-            params.leftMargin = sideMargin
-            params.rightMargin = sideMargin
-            params.bottomMargin = bottomMargin
+        val side = dp(24f)
+        val bottom = dp(safeArea.bottomDp + 6f)
+        if (params.leftMargin != side || params.rightMargin != side || params.bottomMargin != bottom) {
+            params.setMargins(side, 0, side, bottom)
             snapPreview.layoutParams = params
         }
     }
@@ -271,23 +317,26 @@ class FloatingKeyboardContainer(
         widthMeasureSpec: Int,
         heightMeasureSpec: Int,
     ) {
-        if (!floating) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            return
-        }
-        val targetWidth =
-            when (MeasureSpec.getMode(widthMeasureSpec)) {
-                MeasureSpec.EXACTLY, MeasureSpec.AT_MOST -> MeasureSpec.getSize(widthMeasureSpec)
-                else -> resources.displayMetrics.widthPixels
+        if (!floating) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val w =
+            if (MeasureSpec.getMode(widthMeasureSpec) ==
+                MeasureSpec.UNSPECIFIED
+            ) {
+                resources.displayMetrics.widthPixels
+            } else {
+                MeasureSpec.getSize(widthMeasureSpec)
             }
-        val targetHeight =
-            when (MeasureSpec.getMode(heightMeasureSpec)) {
-                MeasureSpec.EXACTLY, MeasureSpec.AT_MOST -> MeasureSpec.getSize(heightMeasureSpec)
-                else -> resources.displayMetrics.heightPixels
+        val h =
+            if (MeasureSpec.getMode(heightMeasureSpec) ==
+                MeasureSpec.UNSPECIFIED
+            ) {
+                resources.displayMetrics.heightPixels
+            } else {
+                MeasureSpec.getSize(heightMeasureSpec)
             }
         super.onMeasure(
-            MeasureSpec.makeMeasureSpec(targetWidth, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(targetHeight, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
         )
     }
 
@@ -299,65 +348,42 @@ class FloatingKeyboardContainer(
         bottom: Int,
     ) {
         super.onLayout(changed, left, top, right, bottom)
-        if (!floating) return
-        val displayW = ((right - left) / density).takeIf { it > 0f } ?: displayWidthDp()
-        val bucket = FloatingKeyboardPolicy.widthBucketDp(displayW.roundToInt())
-        if (currentGeometry == null || bucket != currentBucketDp) {
-            restoreForCurrentWidth(applyHeight = true)
+        if (!floating || right <= left || bottom <= top) return
+        val landscape = (right - left) > (bottom - top)
+        if (needsRestore || currentGeometry == null || currentLandscape != landscape) {
+            needsRestore = false
+            updateSnapPreviewMargins()
+            restoreForOrientation()
         } else {
-            clampAndApplyCurrent()
+            currentGeometry?.let { applyGeometry(clamp(it), !draggingCard) }
         }
-        onCardBoundsChanged()
+        if (!draggingCard) onCardBoundsChanged()
     }
 
-    private fun displayWidthDp(): Float {
-        val px = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        return px / density
-    }
+    private fun displayWDp() = (width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) / density
 
-    private fun displayHeightDp(): Float {
-        val px = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        return px / density
-    }
+    private fun displayHDp() = (height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) / density
 
-    private fun estimatedCardHeightDp(): Float {
-        val measured = card.height.takeIf { it > 0 } ?: card.measuredHeight
-        return if (measured > 0) measured / density else DEFAULT_ESTIMATED_CARD_HEIGHT_DP
-    }
+    private fun cardHDp() = (card.height.takeIf { it > 0 } ?: card.measuredHeight) / density
 
-    private fun restoreForCurrentWidth(applyHeight: Boolean) {
-        val displayW = displayWidthDp()
-        val displayH = displayHeightDp()
-        val cardH = estimatedCardHeightDp()
-        val bucket = FloatingKeyboardPolicy.widthBucketDp(displayW.roundToInt())
-        currentBucketDp = bucket
+    private fun clamp(g: FloatingGeometry) =
+        FloatingKeyboardPolicy.clampGeometry(g, displayWDp(), displayHDp(), cardHDp(), safeArea)
+
+    private fun restoreForOrientation() {
+        val landscape = displayWDp() > displayHDp()
+        currentLandscape = landscape
         val base =
-            savedGeometries[bucket]
-                ?: FloatingKeyboardPolicy.defaultGeometry(displayW, displayH, cardH, safeArea)
-        val clamped = FloatingKeyboardPolicy.clampGeometry(base, displayW, displayH, cardH, safeArea)
-        currentGeometry = clamped
-        if (applyHeight) {
-            onHeightPercentChanged(clamped.heightPercent)
-        }
-        applyGeometryToCard(clamped)
+            savedPositions.get(landscape)
+                ?: FloatingKeyboardPolicy.defaultGeometry(displayWDp(), displayHDp(), cardHDp(), safeArea)
+        applyGeometry(clamp(base), notifyBounds = true)
     }
 
-    private fun clampAndApplyCurrent() {
-        val geom = currentGeometry ?: return
-        val clamped =
-            FloatingKeyboardPolicy.clampGeometry(
-                geom,
-                displayWidthDp(),
-                displayHeightDp(),
-                estimatedCardHeightDp(),
-                safeArea,
-            )
-        currentGeometry = clamped
-        applyGeometryToCard(clamped)
-    }
-
-    private fun applyGeometryToCard(geometry: FloatingGeometry) {
-        val widthPx = (geometry.widthDp * density).roundToInt().coerceAtLeast(1)
+    private fun applyGeometry(
+        geometry: FloatingGeometry,
+        notifyBounds: Boolean,
+    ) {
+        currentGeometry = geometry
+        val widthPx = dp(geometry.widthDp).coerceAtLeast(1)
         val params = card.layoutParams as LayoutParams
         if (params.width != widthPx) {
             params.width = widthPx
@@ -365,647 +391,157 @@ class FloatingKeyboardContainer(
         }
         card.translationX = geometry.xDp * density
         card.translationY = geometry.yDp * density
-        onCardBoundsChanged()
+        if (notifyBounds) onCardBoundsChanged()
     }
 
-    // --- Drag handling -------------------------------------------------------------------------
-
-    private var dragStartGeometry: FloatingGeometry? = null
-
-    private fun beginCardDrag() {
-        dragStartGeometry = currentGeometry ?: return
+    private fun beginDrag() {
+        gestureStart = currentGeometry ?: return
+        card.getLocationInWindow(cardLocation)
+        dragStartCardRect.set(
+            cardLocation[0],
+            cardLocation[1],
+            cardLocation[0] + card.width,
+            cardLocation[1] + card.height,
+        )
         draggingCard = true
         inSnapZone = false
-        snapPreview.highlighted = false
+        styleSnapPreview()
         snapPreview.visibility = VISIBLE
     }
 
-    private fun moveCardDrag(
-        deltaRawX: Float,
-        deltaRawY: Float,
-        rawY: Float,
+    private fun moveDrag(
+        dx: Float,
+        dy: Float,
     ) {
-        val start = dragStartGeometry ?: return
-        val displayW = displayWidthDp()
-        val displayH = displayHeightDp()
-        val cardH = estimatedCardHeightDp()
-        val moved =
-            FloatingKeyboardPolicy.clampGeometry(
-                start.copy(
-                    xDp = start.xDp + deltaRawX / density,
-                    yDp = start.yDp + deltaRawY / density,
-                ),
-                displayW,
-                displayH,
-                cardH,
-                safeArea,
-            )
-        currentGeometry = moved
-        applyGeometryToCard(moved)
-
-        val windowLoc = IntArray(2)
-        getLocationOnScreen(windowLoc)
-        val pointerYDp = (rawY - windowLoc[1]) / density
-        val nextSnap = FloatingKeyboardPolicy.isInSnapDockZone(pointerYDp, displayH, safeArea.bottomDp)
+        val start = gestureStart ?: return
+        val unclampedY = start.yDp + dy / density
+        applyGeometry(clamp(start.copy(xDp = start.xDp + dx / density, yDp = unclampedY)), notifyBounds = false)
+        val nextSnap = FloatingKeyboardPolicy.shouldDock(unclampedY + cardHDp(), displayHDp(), safeArea.bottomDp)
         if (nextSnap != inSnapZone) {
             inSnapZone = nextSnap
-            snapPreview.highlighted = nextSnap
+            styleSnapPreview()
         }
     }
 
-    private fun commitCardDrag() {
-        val shouldDock = inSnapZone
+    private fun endDrag(cancelled: Boolean) {
+        val dock = !cancelled && inSnapZone
+        val start = gestureStart
         draggingCard = false
         inSnapZone = false
-        dragStartGeometry = null
-        snapPreview.highlighted = false
+        gestureStart = null
+        dragStartCardRect.setEmpty()
         snapPreview.visibility = GONE
-        if (shouldDock) {
-            onDockRequested()
-            return
+        when {
+            cancelled -> start?.let { applyGeometry(it, notifyBounds = true) }
+            dock -> onDockRequested()
+            else -> {
+                onCardBoundsChanged()
+                persistGeometry()
+            }
         }
-        persistCurrentGeometry()
     }
 
-    private fun stepCardPosition(
+    private fun endResize(cancelled: Boolean) {
+        val start = gestureStart
+        gestureStart = null
+        if (cancelled) start?.let { applyGeometry(it, notifyBounds = true) } else persistGeometry()
+    }
+
+    private fun step(
         dxDp: Float,
         dyDp: Float,
+        dwDp: Float,
     ) {
         val current = currentGeometry ?: return
-        val next =
-            FloatingKeyboardPolicy.clampGeometry(
-                current.copy(xDp = current.xDp + dxDp, yDp = current.yDp + dyDp),
-                displayWidthDp(),
-                displayHeightDp(),
-                estimatedCardHeightDp(),
-                safeArea,
-            )
-        currentGeometry = next
-        applyGeometryToCard(next)
-        persistCurrentGeometry()
+        applyGeometry(
+            clamp(FloatingGeometry(current.xDp + dxDp, current.yDp + dyDp, current.widthDp + dwDp)),
+            notifyBounds = true,
+        )
+        persistGeometry()
     }
 
-    // --- Corner resize handling ----------------------------------------------------------------
-
-    private var resizeStartGeometry: FloatingGeometry? = null
-
-    private fun beginCornerResize() {
-        resizeStartGeometry = currentGeometry
-    }
-
-    private fun updateCornerResize(
-        deltaRawX: Float,
-        deltaRawY: Float,
-        fromLeft: Boolean,
-    ) {
-        val start = resizeStartGeometry ?: return
-        val next =
-            FloatingKeyboardPolicy.applyCornerResize(
-                start = start,
-                deltaXDp = deltaRawX / density,
-                deltaYDp = deltaRawY / density,
-                fromLeft = fromLeft,
-                displayWidthDp = displayWidthDp(),
-                displayHeightDp = displayHeightDp(),
-                cardHeightDp = estimatedCardHeightDp(),
-                safeArea = safeArea,
-            )
-        val heightChanged = currentGeometry?.heightPercent != next.heightPercent
-        currentGeometry = next
-        if (heightChanged) {
-            onHeightPercentChanged(next.heightPercent)
-        }
-        applyGeometryToCard(next)
-    }
-
-    private fun commitCornerResize() {
-        resizeStartGeometry = null
-        persistCurrentGeometry()
-    }
-
-    private fun stepCornerResize(
-        dWidthDp: Float,
-        dHeightPct: Int,
-        fromLeft: Boolean,
-    ) {
-        val current = currentGeometry ?: return
-        val next =
-            FloatingKeyboardPolicy.applyCornerResize(
-                start = current,
-                deltaXDp = if (fromLeft) -dWidthDp else dWidthDp,
-                deltaYDp = dHeightPct * FloatingKeyboardPolicy.DP_PER_HEIGHT_PERCENT,
-                fromLeft = fromLeft,
-                displayWidthDp = displayWidthDp(),
-                displayHeightDp = displayHeightDp(),
-                cardHeightDp = estimatedCardHeightDp(),
-                safeArea = safeArea,
-            )
-        currentGeometry = next
-        onHeightPercentChanged(next.heightPercent)
-        applyGeometryToCard(next)
-        persistCurrentGeometry()
-    }
-
-    private fun persistCurrentGeometry() {
+    private fun persistGeometry() {
         val geom = currentGeometry ?: return
-        val bucket =
-            currentBucketDp.takeIf { it > 0 } ?: FloatingKeyboardPolicy.widthBucketDp(displayWidthDp().roundToInt())
-        currentBucketDp = bucket
-        val updated = savedGeometries.toMutableMap().apply { put(bucket, geom) }
-        savedGeometries = updated
-        onGeometryCommitted(bucket, geom)
+        val landscape = currentLandscape ?: (displayWDp() > displayHDp())
+        currentLandscape = landscape
+        savedPositions = savedPositions.with(landscape, geom)
+        onGeometryCommitted(landscape, geom)
     }
 
-    // --- Bottom Handle Strip -------------------------------------------------------------------
-
-    private class HandleStrip(
-        context: Context,
-    ) : FrameLayout(context) {
-        private val density = resources.displayMetrics.density
-        var onDock: () -> Unit = {}
-        var onDragStart: () -> Unit = {}
-        var onDragMove: (deltaRawX: Float, deltaRawY: Float, rawY: Float) -> Unit = { _, _, _ -> }
-        var onDragEnd: () -> Unit = {}
-        var onDragStep: (dxDp: Float, dyDp: Float) -> Unit = { _, _ -> }
-        var onResizeStart: () -> Unit = {}
-        var onResizeMove: (deltaRawX: Float, deltaRawY: Float, fromLeft: Boolean) -> Unit = { _, _, _ -> }
-        var onResizeEnd: () -> Unit = {}
-        var onResizeStep: (dWidthDp: Float, dHeightPct: Int, fromLeft: Boolean) -> Unit = { _, _, _ -> }
-
-        private val leftGrip = CornerResizeGrip(context, fromLeft = true)
-        private val dragPill = DragPillHandle(context)
-        private val dockButton = DockButton(context)
-        private val rightGrip = CornerResizeGrip(context, fromLeft = false)
-
-        init {
-            val gripSize = (CORNER_TARGET_DP * density).roundToInt()
-            val dockSize = (DOCK_TARGET_DP * density).roundToInt()
-            val stripHeight = (HANDLE_STRIP_HEIGHT_DP * density).roundToInt()
-
-            addView(
-                dragPill,
-                LayoutParams(LayoutParams.MATCH_PARENT, stripHeight, Gravity.CENTER).apply {
-                    leftMargin = gripSize
-                    rightMargin = gripSize + dockSize
-                },
-            )
-            addView(
-                leftGrip,
-                LayoutParams(gripSize, stripHeight, Gravity.START or Gravity.BOTTOM),
-            )
-            addView(
-                dockButton,
-                LayoutParams(dockSize, stripHeight, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                    rightMargin = gripSize
-                },
-            )
-            addView(
-                rightGrip,
-                LayoutParams(gripSize, stripHeight, Gravity.END or Gravity.BOTTOM),
-            )
-
-            dockButton.setOnClickListener { onDock() }
-            dragPill.onDragStart = { onDragStart() }
-            dragPill.onDragMove = { dx, dy, rawY -> onDragMove(dx, dy, rawY) }
-            dragPill.onDragEnd = { onDragEnd() }
-            dragPill.onStep = { dx, dy -> onDragStep(dx, dy) }
-            dragPill.onDock = { onDock() }
-
-            leftGrip.onResizeStart = { onResizeStart() }
-            leftGrip.onResizeMove = { dx, dy -> onResizeMove(dx, dy, true) }
-            leftGrip.onResizeEnd = { onResizeEnd() }
-            leftGrip.onStep = { dw, dh -> onResizeStep(dw, dh, true) }
-
-            rightGrip.onResizeStart = { onResizeStart() }
-            rightGrip.onResizeMove = { dx, dy -> onResizeMove(dx, dy, false) }
-            rightGrip.onResizeEnd = { onResizeEnd() }
-            rightGrip.onStep = { dw, dh -> onResizeStep(dw, dh, false) }
-        }
-
-        fun refreshAppearance(palette: KeyboardPalette) {
-            leftGrip.palette = palette
-            dragPill.palette = palette
-            dockButton.palette = palette
-            rightGrip.palette = palette
+    private fun addAction(
+        view: View,
+        labelRes: Int,
+        action: () -> Unit,
+    ) {
+        ViewCompat.addAccessibilityAction(view, context.getString(labelRes)) { _, _ ->
+            action()
+            true
         }
     }
 
-    /** Centered drag pill handle; drags the floating card smoothly along both axes. */
-    private class DragPillHandle(
+    private fun dp(value: Float): Int = (value * density).roundToInt()
+
+    private class GripView(
         context: Context,
+        description: String,
+        private val onStart: () -> Unit,
+        private val onMove: (dx: Float, dy: Float) -> Unit,
+        private val onEnd: (cancelled: Boolean) -> Unit,
+        private val drawGrip: View.(Canvas, Paint, Boolean) -> Unit,
     ) : View(context) {
-        var onDragStart: () -> Unit = {}
-        var onDragMove: (deltaRawX: Float, deltaRawY: Float, rawY: Float) -> Unit = { _, _, _ -> }
-        var onDragEnd: () -> Unit = {}
-        var onStep: (dxDp: Float, dyDp: Float) -> Unit = { _, _ -> }
-        var onDock: () -> Unit = {}
-
-        var palette: KeyboardPalette = KeyboardPalette.from(context)
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        private val density = resources.displayMetrics.density
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val pill = RectF()
-        private var startRawX = 0f
-        private var startRawY = 0f
-        private var active = false
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+        private var startX = 0f
+        private var startY = 0f
+        private var down = false
+        private var dragging = false
 
         init {
-            contentDescription = context.getString(R.string.ime_floating_drag_handle)
+            contentDescription = description
             isFocusable = true
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         }
 
-        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(info)
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_MOVE_UP,
-                    context.getString(R.string.ime_floating_action_move_up),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_MOVE_DOWN,
-                    context.getString(R.string.ime_floating_action_move_down),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_MOVE_LEFT,
-                    context.getString(R.string.ime_floating_action_move_left),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_MOVE_RIGHT,
-                    context.getString(R.string.ime_floating_action_move_right),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_DOCK,
-                    context.getString(R.string.ime_floating_dock),
-                ),
-            )
-        }
-
-        override fun performAccessibilityAction(
-            action: Int,
-            arguments: Bundle?,
-        ): Boolean =
-            when (action) {
-                ACTION_MOVE_UP -> {
-                    onStep(0f, -A11Y_MOVE_STEP_DP)
-                    true
-                }
-                ACTION_MOVE_DOWN -> {
-                    onStep(0f, A11Y_MOVE_STEP_DP)
-                    true
-                }
-                ACTION_MOVE_LEFT -> {
-                    onStep(-A11Y_MOVE_STEP_DP, 0f)
-                    true
-                }
-                ACTION_MOVE_RIGHT -> {
-                    onStep(A11Y_MOVE_STEP_DP, 0f)
-                    true
-                }
-                ACTION_DOCK -> {
-                    onDock()
-                    true
-                }
-                else -> super.performAccessibilityAction(action, arguments)
-            }
-
-        override fun onDraw(canvas: Canvas) {
-            paint.style = Paint.Style.FILL
-            paint.color = if (active) palette.accent else palette.muted
-            paint.alpha = if (active) 220 else 115
-            val w = minOf(48f * density, width * 0.55f)
-            val h = 5f * density
-            if (w <= 0f) return
-            val cx = width / 2f
-            val cy = height / 2f
-            pill.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
-            canvas.drawRoundRect(pill, h / 2f, h / 2f, paint)
-        }
+        override fun onDraw(canvas: Canvas) = drawGrip(canvas, paint, dragging)
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    startRawX = event.rawX
-                    startRawY = event.rawY
-                    active = true
+                    startX = event.rawX
+                    startY = event.rawY
+                    down = true
+                    dragging = false
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    onDragStart()
-                    invalidate()
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!active) return true
-                    onDragMove(event.rawX - startRawX, event.rawY - startRawY, event.rawY)
+                    if (!down) return true
+                    val dx = event.rawX - startX
+                    val dy = event.rawY - startY
+                    if (!dragging) {
+                        if (hypot(dx, dy) < touchSlop) return true
+                        dragging = true
+                        onStart()
+                        invalidate()
+                    }
+                    onMove(dx, dy)
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (active) {
-                        active = false
-                        onDragEnd()
-                        invalidate()
+                    if (down) {
+                        val wasDragging = dragging
+                        down = false
+                        dragging = false
+                        if (wasDragging) {
+                            onEnd(event.actionMasked == MotionEvent.ACTION_CANCEL)
+                            invalidate()
+                        }
                     }
                     return true
                 }
             }
             return super.onTouchEvent(event)
         }
-    }
-
-    /** Bottom-left or bottom-right L-shaped corner grip for continuous width + height resizing. */
-    private class CornerResizeGrip(
-        context: Context,
-        private val fromLeft: Boolean,
-    ) : View(context) {
-        var onResizeStart: () -> Unit = {}
-        var onResizeMove: (deltaRawX: Float, deltaRawY: Float) -> Unit = { _, _ -> }
-        var onResizeEnd: () -> Unit = {}
-        var onStep: (dWidthDp: Float, dHeightPct: Int) -> Unit = { _, _ -> }
-
-        var palette: KeyboardPalette = KeyboardPalette.from(context)
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        private val density = resources.displayMetrics.density
-        private val paint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-        private val path = Path()
-        private var startRawX = 0f
-        private var startRawY = 0f
-        private var active = false
-
-        init {
-            contentDescription =
-                context.getString(
-                    if (fromLeft) R.string.ime_floating_resize_left else R.string.ime_floating_resize_right,
-                )
-            isFocusable = true
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        }
-
-        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(info)
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_RESIZE_WIDER,
-                    context.getString(R.string.ime_floating_action_wider),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_RESIZE_NARROWER,
-                    context.getString(R.string.ime_floating_action_narrower),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_RESIZE_TALLER,
-                    context.getString(R.string.ime_floating_action_taller),
-                ),
-            )
-            info.addAction(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    ACTION_RESIZE_SHORTER,
-                    context.getString(R.string.ime_floating_action_shorter),
-                ),
-            )
-        }
-
-        override fun performAccessibilityAction(
-            action: Int,
-            arguments: Bundle?,
-        ): Boolean =
-            when (action) {
-                ACTION_RESIZE_WIDER -> {
-                    onStep(A11Y_RESIZE_WIDTH_STEP_DP, 0)
-                    true
-                }
-                ACTION_RESIZE_NARROWER -> {
-                    onStep(-A11Y_RESIZE_WIDTH_STEP_DP, 0)
-                    true
-                }
-                ACTION_RESIZE_TALLER -> {
-                    onStep(0f, A11Y_RESIZE_HEIGHT_STEP_PCT)
-                    true
-                }
-                ACTION_RESIZE_SHORTER -> {
-                    onStep(0f, -A11Y_RESIZE_HEIGHT_STEP_PCT)
-                    true
-                }
-                else -> super.performAccessibilityAction(action, arguments)
-            }
-
-        override fun onDraw(canvas: Canvas) {
-            paint.color = if (active) palette.accent else palette.muted
-            paint.alpha = if (active) 235 else 150
-            paint.strokeWidth = 2f * density
-            val arm = 12f * density
-            val corner = 4f * density
-            val padH = 6f * density
-            val padB = 6f * density
-            path.reset()
-            if (fromLeft) {
-                val x = padH
-                val y = height - padB
-                path.moveTo(x, y - arm)
-                path.lineTo(x, y - corner)
-                path.quadTo(x, y, x + corner, y)
-                path.lineTo(x + arm, y)
-            } else {
-                val x = width - padH
-                val y = height - padB
-                path.moveTo(x, y - arm)
-                path.lineTo(x, y - corner)
-                path.quadTo(x, y, x - corner, y)
-                path.lineTo(x - arm, y)
-            }
-            canvas.drawPath(path, paint)
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startRawX = event.rawX
-                    startRawY = event.rawY
-                    active = true
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    onResizeStart()
-                    invalidate()
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!active) return true
-                    onResizeMove(event.rawX - startRawX, event.rawY - startRawY)
-                    return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (active) {
-                        active = false
-                        onResizeEnd()
-                        invalidate()
-                    }
-                    return true
-                }
-            }
-            return super.onTouchEvent(event)
-        }
-    }
-
-    /** Dock-to-bottom button (`vertical_align_bottom` icon) in the floating handle strip. */
-    private class DockButton(
-        context: Context,
-    ) : View(context) {
-        var palette: KeyboardPalette = KeyboardPalette.from(context)
-            set(value) {
-                field = value
-                invalidate()
-            }
-
-        private val density = resources.displayMetrics.density
-        private val paint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-        private val path = Path()
-
-        init {
-            contentDescription = context.getString(R.string.ime_floating_dock)
-            isClickable = true
-            isFocusable = true
-            val attrs = intArrayOf(android.R.attr.selectableItemBackgroundBorderless)
-            val styled = context.obtainStyledAttributes(attrs)
-            try {
-                background = styled.getDrawable(0)
-            } finally {
-                styled.recycle()
-            }
-        }
-
-        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(info)
-            info.className = Button::class.java.name
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            paint.color = palette.muted
-            paint.strokeWidth = 1.8f * density
-            val cx = width / 2f
-            val cy = height / 2f
-            val topY = cy - 6.5f * density
-            val tipY = cy + 2.5f * density
-            val barY = cy + 6.5f * density
-            val wing = 4f * density
-            val halfBar = 6.5f * density
-
-            path.reset()
-            // Downward arrow stem + arrowhead
-            path.moveTo(cx, topY)
-            path.lineTo(cx, tipY)
-            path.moveTo(cx - wing, tipY - wing)
-            path.lineTo(cx, tipY)
-            path.lineTo(cx + wing, tipY - wing)
-            // Bottom dock bar
-            path.moveTo(cx - halfBar, barY)
-            path.lineTo(cx + halfBar, barY)
-            canvas.drawPath(path, paint)
-        }
-    }
-
-    /** Subtle dashed outline at the bottom of the screen previewing the snap-to-dock zone while dragging. */
-    private class SnapDockPreview(
-        context: Context,
-    ) : View(context) {
-        private val density = resources.displayMetrics.density
-        private var palette = KeyboardPalette.from(context)
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val strokePaint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f * density
-                pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
-            }
-        private val rect = RectF()
-
-        var highlighted: Boolean = false
-            set(value) {
-                if (field == value) return
-                field = value
-                invalidate()
-            }
-
-        init {
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            isClickable = false
-            isFocusable = false
-        }
-
-        fun refreshAppearance(newPalette: KeyboardPalette) {
-            palette = newPalette
-            invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val inset = strokePaint.strokeWidth
-            rect.set(inset, inset, width - inset, height - inset)
-            val radius = 12f * density
-            if (highlighted) {
-                fillPaint.color = ColorUtils.setAlphaComponent(palette.accent, 38)
-                strokePaint.color = ColorUtils.setAlphaComponent(palette.accent, 210)
-            } else {
-                fillPaint.color = ColorUtils.setAlphaComponent(palette.background, 96)
-                strokePaint.color = ColorUtils.setAlphaComponent(palette.muted, 130)
-            }
-            canvas.drawRoundRect(rect, radius, radius, fillPaint)
-            canvas.drawRoundRect(rect, radius, radius, strokePaint)
-        }
-    }
-
-    private companion object {
-        const val CARD_CORNER_RADIUS_DP = 24f
-        const val CARD_ELEVATION_DP = 10f
-        const val CARD_PADDING_HORIZONTAL_DP = 8f
-        const val CARD_PADDING_TOP_DP = 6f
-        const val CARD_PADDING_BOTTOM_DP = 4f
-        const val HANDLE_STRIP_HEIGHT_DP = 32f
-        const val CORNER_TARGET_DP = 36f
-        const val DOCK_TARGET_DP = 34f
-        const val SNAP_PREVIEW_HEIGHT_DP = 24f
-        const val SNAP_PREVIEW_SIDE_MARGIN_DP = 24f
-        const val DEFAULT_ESTIMATED_CARD_HEIGHT_DP = 310f
-
-        const val A11Y_MOVE_STEP_DP = 24f
-        const val A11Y_RESIZE_WIDTH_STEP_DP = 24f
-        const val A11Y_RESIZE_HEIGHT_STEP_PCT = 10
-
-        const val ACTION_MOVE_UP = 0x1001
-        const val ACTION_MOVE_DOWN = 0x1002
-        const val ACTION_MOVE_LEFT = 0x1003
-        const val ACTION_MOVE_RIGHT = 0x1004
-        const val ACTION_DOCK = 0x1005
-        const val ACTION_RESIZE_WIDER = 0x1006
-        const val ACTION_RESIZE_NARROWER = 0x1007
-        const val ACTION_RESIZE_TALLER = 0x1008
-        const val ACTION_RESIZE_SHORTER = 0x1009
     }
 }

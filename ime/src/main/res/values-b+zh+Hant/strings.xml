@@ -181,16 +181,13 @@
     <string name="ime_voice_review_deleted">已刪除</string>
     <string name="ime_voice_review_has_choices">有備選詞</string>
     <string name="ime_voice_review_use">改為「%1$s」</string>
-    <string name="ime_floating_drag_handle">拖動移動懸浮鍵盤</string>
+    <string name="ime_floating_drag_handle">移動懸浮鍵盤</string>
     <string name="ime_floating_dock">停靠到底部</string>
-    <string name="ime_floating_resize_left">拖動左下角調整大小</string>
-    <string name="ime_floating_resize_right">拖動右下角調整大小</string>
+    <string name="ime_floating_resize">調整大小</string>
     <string name="ime_floating_action_move_up">向上移動</string>
     <string name="ime_floating_action_move_down">向下移動</string>
     <string name="ime_floating_action_move_left">向左移動</string>
     <string name="ime_floating_action_move_right">向右移動</string>
     <string name="ime_floating_action_wider">加寬</string>
     <string name="ime_floating_action_narrower">變窄</string>
-    <string name="ime_floating_action_taller">加高</string>
-    <string name="ime_floating_action_shorter">變矮</string>
 </resources>

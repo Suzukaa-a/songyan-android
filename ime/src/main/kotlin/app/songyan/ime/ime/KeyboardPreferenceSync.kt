@@ -27,7 +27,6 @@ import kotlinx.coroutines.withContext
 /** Applies the stored key height; the views re-solve their rows only when it actually changed. */
 internal fun KeyboardController.applyKeyHeight(wire: String) {
     val height = KeyHeight.resolve(wire)
-    if (!floatingEnabled) dockedKeyHeight = height
     if (KeyboardGeometry.keyHeight == height) return
     KeyboardGeometry.keyHeight = height
     refreshAppearance()
@@ -69,14 +68,15 @@ internal fun KeyboardController.applyOneHand() {
 /** Switches between docked and floating presentation, disabling split and one-hand gutter while floating. */
 internal fun KeyboardController.applyFloating() {
     val active = floatingEnabled
+    if (active && oneHandMode != KeyboardOneHandMode.OFF) {
+        oneHandMode = KeyboardOneHandMode.OFF
+        applyOneHand()
+    }
     shell.floating = active
     keyboard.floating = active
     KeyboardGeometry.floating = active
     frame.clipChildren = !active
     frame.clipToPadding = !active
-    if (!active && KeyboardGeometry.keyHeight != dockedKeyHeight) {
-        KeyboardGeometry.keyHeight = dockedKeyHeight
-    }
     refreshAppearance()
     syncToolbar()
     onFloatingStateChanged?.invoke(active)
@@ -178,19 +178,15 @@ internal fun KeyboardController.observePreferences() {
         source.floating.collect { enabled ->
             if (floatingEnabled == enabled) return@collect
             floatingEnabled = enabled
-            if (enabled && oneHandMode != KeyboardOneHandMode.OFF) {
-                oneHandMode = KeyboardOneHandMode.OFF
-                applyOneHand()
-            }
             applyFloating()
         }
     }
     scope.launch {
         source.floatingGeometry.collect { wire ->
             val decoded = FloatingKeyboardPolicy.decode(wire)
-            if (floatingGeometries == decoded) return@collect
-            floatingGeometries = decoded
-            onFloatingGeometriesChanged?.invoke(decoded)
+            if (floatingPositions == decoded) return@collect
+            floatingPositions = decoded
+            onFloatingPositionsChanged?.invoke(decoded)
         }
     }
     scope.launch {
@@ -344,15 +340,17 @@ internal suspend fun KeyboardController.readPreferences() {
         applyOneHand()
     }
     runCatching { source.floatingGeometry.first() }.getOrNull()?.let { wire ->
-        floatingGeometries = FloatingKeyboardPolicy.decode(wire)
+        val decoded = FloatingKeyboardPolicy.decode(wire)
+        if (floatingPositions != decoded) {
+            floatingPositions = decoded
+            onFloatingPositionsChanged?.invoke(decoded)
+        }
     }
     runCatching { source.floating.first() }.getOrNull()?.let { enabled ->
-        floatingEnabled = enabled
-        if (enabled && oneHandMode != KeyboardOneHandMode.OFF) {
-            oneHandMode = KeyboardOneHandMode.OFF
-            applyOneHand()
+        if (floatingEnabled != enabled) {
+            floatingEnabled = enabled
+            applyFloating()
         }
-        applyFloating()
     }
     runCatching { source.widePosition.first() }.getOrNull()?.let { keyboard.dock = KeyboardContentDock.of(it) }
     runCatching { source.splitMode.first() }.getOrNull()?.let { keyboard.splitMode = SplitMode.resolve(it) }

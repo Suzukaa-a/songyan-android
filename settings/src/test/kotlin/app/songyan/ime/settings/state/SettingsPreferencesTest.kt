@@ -209,29 +209,4 @@ class SettingsPreferencesTest {
             assertEquals(true, preferences.cursorSwipeAnywhere.first())
             assertEquals(false, preferences.glideTyping.first())
         }
-
-    @Test
-    fun `floating mode and one-hand mode are mutually exclusive and geometry round-trips`() =
-        runTest {
-            val preferences = InMemorySettingsPreferences()
-            assertEquals(false, preferences.floating.first())
-            assertEquals("", preferences.floatingGeometry.first())
-
-            preferences.setOneHand("left")
-            assertEquals("left", preferences.oneHand.first())
-
-            preferences.setFloating(true)
-            assertEquals(true, preferences.floating.first())
-            assertEquals("off", preferences.oneHand.first())
-
-            preferences.setFloatingGeometry("411:20,300,320,100")
-            assertEquals("411:20,300,320,100", preferences.floatingGeometry.first())
-
-            preferences.setOneHand("right")
-            assertEquals("right", preferences.oneHand.first())
-            assertEquals(false, preferences.floating.first())
-
-            preferences.setFloatingGeometry("")
-            assertEquals("", preferences.floatingGeometry.first())
-        }
 }

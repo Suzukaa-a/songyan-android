@@ -39,8 +39,6 @@ class AppSettingsPreferences(
     override val releaseHaptic: Flow<Boolean> = preferences.releaseHaptic
     override val oneHand: Flow<String> = preferences.oneHand
     override val oneHandWidthPercent: Flow<Int> = preferences.oneHandWidthPercent
-    override val floating: Flow<Boolean> = preferences.floating
-    override val floatingGeometry: Flow<String> = preferences.floatingGeometry
     override val cursorSwipeAnywhere: Flow<Boolean> = preferences.cursorSwipeAnywhere
     override val glideTyping: Flow<Boolean> = preferences.glideTyping
     override val keyGapScaling: Flow<Boolean> = preferences.keyGapScaling
@@ -121,10 +119,6 @@ class AppSettingsPreferences(
     override suspend fun setOneHand(value: String) = preferences.setOneHand(value)
 
     override suspend fun setOneHandWidthPercent(value: Int) = preferences.setOneHandWidthPercent(value)
-
-    override suspend fun setFloating(value: Boolean) = preferences.setFloating(value)
-
-    override suspend fun setFloatingGeometry(wire: String) = preferences.setFloatingGeometry(wire)
 
     override suspend fun setCursorSwipeAnywhere(value: Boolean) = preferences.setCursorSwipeAnywhere(value)
 

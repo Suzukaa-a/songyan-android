@@ -52,18 +52,12 @@ internal fun KeyboardController.applyQuickSetting(change: QuickSettingChange) {
             if (change.mode != KeyboardOneHandMode.OFF && floatingEnabled) {
                 floatingEnabled = false
                 applyFloating()
-                scope.launch { preferences?.setFloating(false) }
             }
             oneHandMode = change.mode
             applyOneHand()
             scope.launch { preferences?.setOneHand(change.mode.wire) }
         }
         is QuickSettingChange.Floating -> {
-            if (change.on && oneHandMode != KeyboardOneHandMode.OFF) {
-                oneHandMode = KeyboardOneHandMode.OFF
-                applyOneHand()
-                scope.launch { preferences?.setOneHand(KeyboardOneHandMode.OFF.wire) }
-            }
             floatingEnabled = change.on
             applyFloating()
             scope.launch { preferences?.setFloating(change.on) }

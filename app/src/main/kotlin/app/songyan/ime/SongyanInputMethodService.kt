@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Region
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -147,7 +146,6 @@ class SongyanInputMethodService : InputMethodService() {
     /** Scratch for [onComputeInsets], which runs on every traversal of the keyboard window. */
     private val insetsLocation = IntArray(2)
     private val floatingCardRect = Rect()
-    private val floatingPopupRect = Rect()
     private var floatingContainer: FloatingKeyboardContainer? = null
     private var dockedBackground: KeyboardBackgroundDrawable? = null
     private val preferences: KeyboardPreferencesSource by lazy {
@@ -919,8 +917,7 @@ class SongyanInputMethodService : InputMethodService() {
         val floatingWrapper =
             FloatingKeyboardContainer(this, pad.view).apply {
                 onDockRequested = { pad.exitFloatingMode() }
-                onHeightPercentChanged = { percent -> pad.applyFloatingHeight(percent) }
-                onGeometryCommitted = { bucketDp, geometry -> pad.saveFloatingGeometry(bucketDp, geometry) }
+                onGeometryCommitted = { landscape, geometry -> pad.saveFloatingGeometry(landscape, geometry) }
                 onCardBoundsChanged = { root?.invalidate() }
             }
         floatingContainer = floatingWrapper
@@ -941,7 +938,7 @@ class SongyanInputMethodService : InputMethodService() {
         pad.onFloatingStateChanged = { isFloating ->
             floatingWrapper.floating = isFloating
             if (isFloating) {
-                floatingWrapper.updateSavedGeometries(pad.floatingGeometries)
+                floatingWrapper.updateSavedPositions(pad.floatingPositions)
             }
             container.background = if (isFloating) null else dockedBackground
             if (isFloating) container.setPadding(0, 0, 0, 0)
@@ -950,10 +947,10 @@ class SongyanInputMethodService : InputMethodService() {
             container.requestApplyInsets()
             container.requestLayout()
         }
-        pad.onFloatingGeometriesChanged = { geometries ->
-            floatingWrapper.updateSavedGeometries(geometries)
+        pad.onFloatingPositionsChanged = { positions ->
+            floatingWrapper.updateSavedPositions(positions)
         }
-        floatingWrapper.updateSavedGeometries(pad.floatingGeometries)
+        floatingWrapper.updateSavedPositions(pad.floatingPositions)
         floatingWrapper.floating = pad.floatingEnabled
         viewOwners.install(container)
         addonPanel?.destroy()
@@ -961,7 +958,7 @@ class SongyanInputMethodService : InputMethodService() {
             AddonRegistryHolder.current?.let { registry ->
                 AddonPanelController(
                     context = this,
-                    container = container,
+                    container = floatingWrapper.panelContainer,
                     keyboardView = pad.view,
                     editorAccess = addonEditorAccess(),
                     editorInfo = { currentInputEditorInfo },
@@ -1116,9 +1113,6 @@ class SongyanInputMethodService : InputMethodService() {
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
             if (floating.cardBoundsInWindow(floatingCardRect)) {
                 outInsets.touchableRegion.set(floatingCardRect)
-                if (pad.popupBoundsInWindow(floatingPopupRect)) {
-                    outInsets.touchableRegion.op(floatingPopupRect, Region.Op.UNION)
-                }
             } else {
                 outInsets.touchableRegion.setEmpty()
             }
@@ -1150,21 +1144,19 @@ class SongyanInputMethodService : InputMethodService() {
         surface?.palette = palette
         floatingContainer?.refreshAppearance(palette)
         val light = surface?.bottomIsLight ?: palette.isLight
+        val systemLight =
+            resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK !=
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val navLight = if (floating) systemLight else light
         window?.window?.apply {
-            if (floating) {
-                navigationBarColor = Color.TRANSPARENT
-                isNavigationBarContrastEnforced = false
-            } else {
-                // A gradient or picture runs on under the navigation bar, which the container paints too.
-                navigationBarColor = if (palette.surface == 0) Color.TRANSPARENT else palette.background
-                isNavigationBarContrastEnforced = palette.surface != 0
-                insetsController?.setSystemBarsAppearance(
-                    // The bar sits on the keyboard's own surface (or its picture): its icons follow that,
-                    // not the system theme.
-                    if (light) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-                )
-            }
+            // While floating, the bar is transparent over the host app and follows system light/dark.
+            // While docked, a gradient or picture runs under the bar and icons follow the keyboard surface.
+            navigationBarColor = if (floating || palette.surface == 0) Color.TRANSPARENT else palette.background
+            isNavigationBarContrastEnforced = !floating && palette.surface != 0
+            insetsController?.setSystemBarsAppearance(
+                if (navLight) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
         }
     }
 
@@ -1174,7 +1166,6 @@ class SongyanInputMethodService : InputMethodService() {
         // The keyboard is a live window: a day/night or font-scale switch must not leave the
         // already-built views with yesterday's palette.
         controller?.refreshAppearance()
-        floatingContainer?.onDisplayConfigurationChanged()
         applyWindowAppearance()
         addonPanel?.updatePanelContext()
         val attached =

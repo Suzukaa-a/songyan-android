@@ -185,7 +185,7 @@ class KeyboardPreferences(
             .map { it[KEY_FLOATING] ?: false }
             .distinctUntilChanged()
 
-    /** Encoded per-width-bucket floating geometry (`bucket:x,y,width,heightPercent;...`). */
+    /** Encoded portrait/landscape floating geometry (`p:x,y,w;l:x,y,w`). */
     val floatingGeometry: Flow<String> =
         appContext.keyboardDataStore.data
             .orDefaultsOnIoError()

@@ -1411,8 +1411,8 @@ abstract class QuickContentPanelView(
     override fun itemSelected(index: Int): Boolean {
         val railIndex = index - railItemBase()
         if (railIndex in railLabels.indices) return railIndex == selectedRail
-        val cellIndex = index - cellItemBase()
-        return cellIndex in 0 until cellCount() && cellSelected(cellIndex)
+        val cellIndex = cellIndexForItem(index)
+        return cellIndex >= 0 && cellSelected(cellIndex)
     }
 
     private fun shouldScrollRail(
@@ -1482,8 +1482,8 @@ abstract class QuickContentPanelView(
             }
             return
         }
-        val cellIndex = index - cellItemBase()
-        if (cellIndex in 0 until cellCount() && fixedCellBoxes() == null) {
+        val cellIndex = cellIndexForItem(index)
+        if (cellIndex >= 0 && fixedCellBoxes() == null) {
             val layout = layoutNow()
             val target =
                 PanelGeometry

@@ -160,6 +160,7 @@
     <string name="ime_menu_extensions_loading">正在加载扩展…</string>
     <string name="ime_height_resize_reset">恢复默认</string>
     <string name="ime_height_resize_done">完成</string>
+    <string name="ime_height_resize_label">键盘高度</string>
     <string name="ime_height_resize_hint">上下拖动调整键盘高度</string>
     <string name="ime_voice_hold">松开上屏，下滑取消，上滑保持。</string>
     <string name="ime_voice_tap_hint">长按说话，或上滑保持听写</string>

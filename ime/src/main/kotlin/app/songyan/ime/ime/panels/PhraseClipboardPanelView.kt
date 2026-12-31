@@ -429,34 +429,14 @@ class PhraseClipboardPanelView(
     ) {
         // Split each clipboard row into a left paste card and a distinct right-side 48 dp delete
         // button container separated by a clear gap so near-edge paste taps never delete clips.
-        val radius = metrics.keyRadiusDp * density
         val boxes = clipboardRowBoxes(cell)
-        paint.style = Paint.Style.FILL
-        paint.color = palette.key
         rect.set(
             px(boxes.paste.left) + CELL_INSET_DP * density,
             px(boxes.paste.top) + ROW_INSET_DP * density,
             px(boxes.paste.right),
             px(boxes.paste.bottom) - ROW_INSET_DP * density,
         )
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        if (palette.keyBorder != 0) {
-            paint.style = Paint.Style.STROKE
-            val stroke = metrics.keyBorderWidthDp * density
-            paint.strokeWidth = stroke
-            paint.color = palette.keyBorder
-            val half = stroke / 2f
-            canvas.drawRoundRect(
-                rect.left + half,
-                rect.top + half,
-                rect.right - half,
-                rect.bottom - half,
-                (radius - half).coerceAtLeast(0f),
-                (radius - half).coerceAtLeast(0f),
-                paint,
-            )
-            paint.style = Paint.Style.FILL
-        }
+        drawCard(canvas, palette.key, palette.keyBorder)
         paint.color = palette.text
         paint.textAlign = Paint.Align.LEFT
         paint.textSize = 14f * textScale
@@ -473,32 +453,13 @@ class PhraseClipboardPanelView(
             paint,
         )
 
-        paint.style = Paint.Style.FILL
-        paint.color = palette.control
         rect.set(
             px(boxes.delete.left),
             px(boxes.delete.top) + ROW_INSET_DP * density,
             px(boxes.delete.right) - CELL_INSET_DP * density,
             px(boxes.delete.bottom) - ROW_INSET_DP * density,
         )
-        canvas.drawRoundRect(rect, radius, radius, paint)
-        if (palette.controlBorder != 0) {
-            paint.style = Paint.Style.STROKE
-            val stroke = metrics.keyBorderWidthDp * density
-            paint.strokeWidth = stroke
-            paint.color = palette.controlBorder
-            val half = stroke / 2f
-            canvas.drawRoundRect(
-                rect.left + half,
-                rect.top + half,
-                rect.right - half,
-                rect.bottom - half,
-                (radius - half).coerceAtLeast(0f),
-                (radius - half).coerceAtLeast(0f),
-                paint,
-            )
-            paint.style = Paint.Style.FILL
-        }
+        drawCard(canvas, palette.control, palette.controlBorder)
         deleteIcon.draw(
             canvas,
             rect.centerX(),
@@ -506,6 +467,35 @@ class PhraseClipboardPanelView(
             DELETE_ICON_DP * density,
             palette.muted,
         )
+    }
+
+    /** Fills [rect] as a key-shaped card, with an inner border when the appearance has one. */
+    private fun drawCard(
+        canvas: Canvas,
+        fill: Int,
+        border: Int,
+    ) {
+        val radius = metrics.keyRadiusDp * density
+        paint.style = Paint.Style.FILL
+        paint.color = fill
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        if (border == 0) return
+        val stroke = metrics.keyBorderWidthDp * density
+        val half = stroke / 2f
+        val innerRadius = (radius - half).coerceAtLeast(0f)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = stroke
+        paint.color = border
+        canvas.drawRoundRect(
+            rect.left + half,
+            rect.top + half,
+            rect.right - half,
+            rect.bottom - half,
+            innerRadius,
+            innerRadius,
+            paint,
+        )
+        paint.style = Paint.Style.FILL
     }
 
     override fun emptyMessage(): String =

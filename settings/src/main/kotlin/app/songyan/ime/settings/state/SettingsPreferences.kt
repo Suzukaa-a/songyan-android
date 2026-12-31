@@ -101,6 +101,16 @@ interface SettingsPreferences {
 
     suspend fun setOneHandWidthPercent(value: Int)
 
+    /** Whether the keyboard floats as a draggable, resizable card instead of docking to the bottom. */
+    val floating: Flow<Boolean>
+
+    suspend fun setFloating(value: Boolean)
+
+    /** Saved floating card coordinates and size per display width bucket ([app.songyan.ime.candidate.FloatingKeyboardPolicy]). */
+    val floatingGeometry: Flow<String>
+
+    suspend fun setFloatingGeometry(wire: String)
+
     /** Sliding sideways over the keys moves the cursor while nothing is being typed (off by default). */
     val cursorSwipeAnywhere: Flow<Boolean>
 
@@ -366,6 +376,8 @@ class InMemorySettingsPreferences(
     private val switchKey = MutableStateFlow(false)
     private val hand = MutableStateFlow("off")
     private val handWidth = MutableStateFlow(KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT)
+    private val floatingState = MutableStateFlow(false)
+    private val floatingGeom = MutableStateFlow("")
     private val cursorSwipe = MutableStateFlow(false)
     private val glide = MutableStateFlow(false)
 
@@ -494,6 +506,8 @@ class InMemorySettingsPreferences(
     override val releaseHaptic: Flow<Boolean> = release.asStateFlow()
     override val oneHand: Flow<String> = hand.asStateFlow()
     override val oneHandWidthPercent: Flow<Int> = handWidth.asStateFlow()
+    override val floating: Flow<Boolean> = floatingState.asStateFlow()
+    override val floatingGeometry: Flow<String> = floatingGeom.asStateFlow()
     override val cursorSwipeAnywhere: Flow<Boolean> = cursorSwipe.asStateFlow()
     override val glideTyping: Flow<Boolean> = glide.asStateFlow()
     private val snapshotDays = MutableStateFlow(SettingsPreferences.LEARNING_SNAPSHOT_DEFAULT_DAYS)
@@ -512,6 +526,15 @@ class InMemorySettingsPreferences(
 
     override suspend fun setOneHandWidthPercent(value: Int) {
         handWidth.value = KeyboardOneHandLayoutPolicy.clampedWidthPercent(value)
+    }
+
+    override suspend fun setFloating(value: Boolean) {
+        floatingState.value = value
+        if (value) hand.value = "off"
+    }
+
+    override suspend fun setFloatingGeometry(wire: String) {
+        floatingGeom.value = wire
     }
 
     override suspend fun setCursorSwipeAnywhere(value: Boolean) {
@@ -605,6 +628,7 @@ class InMemorySettingsPreferences(
     override suspend fun setOneHand(value: String) {
         require(value in SettingsPreferences.ONE_HAND_MODES) { "unknown one-hand mode: $value" }
         hand.value = value
+        if (value != "off") floatingState.value = false
     }
 
     override val candidateTextSize: Flow<String> = textSize.asStateFlow()

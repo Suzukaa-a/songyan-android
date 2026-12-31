@@ -242,6 +242,10 @@ object KeyboardGeometry {
     @Volatile
     var systemBottomInsetDp: Float = -1f
 
+    /** True while the floating keyboard is active: omits the docked bottom chin and allows free row height scaling. */
+    @Volatile
+    var floating: Boolean = false
+
     /** [tokens] with the row pitch that fits [context]'s window and the user's key height. */
     fun applyTo(
         tokens: KeyboardDesignTokens,
@@ -250,10 +254,29 @@ object KeyboardGeometry {
         val screenHeightDp = context.resources.configuration.screenHeightDp
         val short = screenHeightDp in 1..SHORT_WINDOW_DP
         val base = if (short) tokens.forCompactWindow() else tokens
-        val pitch = rowPitchDp(keyHeight, screenHeightDp, base.candidateBarHeightDp, base.keyAreaBottomGapDp)
-        val requestedBottomGap = bottomGapDp ?: autoBottomGapDp(systemBottomInsetDp, screenHeightDp)
+        val pitch =
+            if (floating) {
+                val basePitch = if (short) keyHeight.pitchDp * SHORT_ROW_SHARE else keyHeight.pitchDp
+                basePitch.coerceIn(
+                    CUSTOM_AREA_MIN_DP / KeyboardDesignTokens.KEY_ROWS,
+                    CUSTOM_AREA_MAX_DP / KeyboardDesignTokens.KEY_ROWS,
+                )
+            } else {
+                rowPitchDp(keyHeight, screenHeightDp, base.candidateBarHeightDp, base.keyAreaBottomGapDp)
+            }
         val extra =
-            bottomExtraDp(requestedBottomGap, screenHeightDp, base.candidateBarHeightDp, pitch, base.keyAreaBottomGapDp)
+            if (floating) {
+                0f
+            } else {
+                val requestedBottomGap = bottomGapDp ?: autoBottomGapDp(systemBottomInsetDp, screenHeightDp)
+                bottomExtraDp(
+                    requestedBottomGap,
+                    screenHeightDp,
+                    base.candidateBarHeightDp,
+                    pitch,
+                    base.keyAreaBottomGapDp,
+                )
+            }
         return if (pitch == base.rowHeightDp && extra == base.keyAreaExtraBottomDp) {
             base
         } else {

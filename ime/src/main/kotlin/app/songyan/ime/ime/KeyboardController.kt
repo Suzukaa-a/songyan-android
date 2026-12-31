@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -13,6 +15,8 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.songyan.ime.candidate.AmbiguitySpellingPicker
+import app.songyan.ime.candidate.FloatingGeometry
+import app.songyan.ime.candidate.FloatingKeyboardPolicy
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.candidate.ToolbarLayout
 import app.songyan.ime.content.EmojiCatalog
@@ -624,6 +628,55 @@ class KeyboardController(
     internal var rowHeightDp = 56f
     internal var oneHandMode = KeyboardOneHandMode.OFF
     internal var lastOneHandSide = KeyboardOneHandMode.RIGHT
+
+    /** Whether floating keyboard mode is active. */
+    var floatingEnabled: Boolean = false
+        internal set
+
+    /** Saved floating card geometries keyed by display width bucket (dp). */
+    var floatingGeometries: Map<Int, FloatingGeometry> = emptyMap()
+        internal set
+
+    /** The user's docked key height preference, restored when exiting floating mode. */
+    internal var dockedKeyHeight: KeyHeight = KeyHeight.DEFAULT
+
+    /** Notified whenever [floatingEnabled] changes so the IME service can switch insets and window chrome. */
+    var onFloatingStateChanged: ((Boolean) -> Unit)? = null
+
+    /** Notified whenever saved per-width [floatingGeometries] change from preferences. */
+    var onFloatingGeometriesChanged: ((Map<Int, FloatingGeometry>) -> Unit)? = null
+
+    /** Writes active key popup bounds in window coordinates into [out]; true when any popup is visible. */
+    fun popupBoundsInWindow(out: Rect): Boolean = popupLayer.activeBoundsInWindow(out)
+
+    /** Applies a floating key height percentage live without overwriting the docked height preference. */
+    fun applyFloatingHeight(percent: Int) {
+        val height = KeyHeight.fromPercent(percent)
+        if (KeyboardGeometry.keyHeight == height) return
+        KeyboardGeometry.keyHeight = height
+        refreshAppearance()
+    }
+
+    /** Exits floating mode (from the dock button or snap-to-dock zone) and persists the change. */
+    fun exitFloatingMode() {
+        if (!floatingEnabled) return
+        floatingEnabled = false
+        applyFloating()
+        scope.launch { preferences?.setFloating(false) }
+    }
+
+    /** Persists updated floating geometry for [bucketDp]. */
+    fun saveFloatingGeometry(
+        bucketDp: Int,
+        geometry: FloatingGeometry,
+    ) {
+        val updated = floatingGeometries.toMutableMap().apply { put(bucketDp, geometry) }
+        if (updated == floatingGeometries) return
+        floatingGeometries = updated
+        val wire = FloatingKeyboardPolicy.encode(updated)
+        scope.launch { preferences?.setFloatingGeometry(wire) }
+    }
+
     internal var hideIdleToolbar = false
 
     /** The imported fonts last applied to the views; the system font until the first choice arrives. */
@@ -1566,10 +1619,10 @@ class KeyboardController(
         rowHeightDp = palette.tokens.rowHeightDp
         recomputeReadingRow()
         readingRow.refreshAppearance()
-        content.setBackgroundColor(palette.surface)
+        content.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         popupLayer.refreshAppearance()
         heightResizeOverlay.applyPalette(palette)
-        shell.setBackgroundColor(palette.surface)
+        shell.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         shell.refreshAppearance(palette)
         candidates.refreshAppearance()
         toolbar.refreshAppearance()

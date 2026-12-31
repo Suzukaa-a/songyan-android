@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -28,6 +29,7 @@ internal class KeyPopupLayer(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
     private val clip = Path()
+    private val windowLocation = IntArray(2)
 
     private var previewLabel: String? = null
     private var previewBounds = KeyBounds(0f, 0f, 0f, 0f)
@@ -63,6 +65,39 @@ internal class KeyPopupLayer(
 
     /** Whether any popup content is on screen, including one that is fading out. */
     val showing: Boolean get() = labels.isNotEmpty() || previewLabel != null || flick != null
+
+    /**
+     * Writes the union of any currently visible popup, preview, or flick bubble bounds in window
+     * coordinates into [out]. Returns true when at least one popup is active.
+     */
+    fun activeBoundsInWindow(out: Rect): Boolean {
+        if (!showing || !isShown) return false
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+
+        fun include(bounds: KeyBounds) {
+            if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) return
+            left = minOf(left, bounds.left)
+            top = minOf(top, bounds.top)
+            right = maxOf(right, bounds.right)
+            bottom = maxOf(bottom, bounds.bottom)
+        }
+        if (previewLabel != null) include(previewBounds)
+        if (flick != null) include(flickBounds)
+        if (labels.isNotEmpty()) include(popup)
+        if (!left.isFinite()) return false
+        val pad = (palette.tokens.popupElevationDp + 4f) * density
+        getLocationInWindow(windowLocation)
+        out.set(
+            (windowLocation[0] + left - pad).toInt(),
+            (windowLocation[1] + top - pad).toInt(),
+            (windowLocation[0] + right + pad).toInt() + 1,
+            (windowLocation[1] + bottom + pad).toInt() + 1,
+        )
+        return true
+    }
 
     /**
      * The layer only covers what the column beside it measured; it never asks for height of its own.

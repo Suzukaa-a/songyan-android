@@ -21,6 +21,7 @@
 
     <!-- 键盘设置面板 -->
     <string name="ime_qs_one_hand">单手模式</string>
+    <string name="ime_qs_floating">悬浮键盘</string>
     <string name="ime_qs_key_height">键盘高度</string>
     <string name="ime_qs_layout">键盘布局</string>
     <string name="ime_qs_appearance">深浅色</string>

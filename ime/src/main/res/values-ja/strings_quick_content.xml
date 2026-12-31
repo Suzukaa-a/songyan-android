@@ -20,6 +20,7 @@
 
     <!-- キーボード設定パネル -->
     <string name="ime_qs_one_hand">片手モード</string>
+    <string name="ime_qs_floating">フローティング</string>
     <string name="ime_qs_key_height">高さ</string>
     <string name="ime_qs_layout">キー配列</string>
     <string name="ime_qs_appearance">ライト／ダーク</string>

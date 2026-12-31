@@ -73,6 +73,12 @@ interface KeyboardPreferencesSource {
     /** The one-handed keyboard's width in percent of the panel. */
     val oneHandWidthPercent: Flow<Int> get() = flowOf(KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT)
 
+    /** Whether floating keyboard mode is enabled. */
+    val floating: Flow<Boolean> get() = flowOf(false)
+
+    /** Encoded per-width-bucket floating geometry ([app.songyan.ime.candidate.FloatingKeyboardPolicy]). */
+    val floatingGeometry: Flow<String> get() = flowOf("")
+
     /** Sliding sideways over the keys moves the cursor while nothing is being typed. */
     val cursorSwipeAnywhere: Flow<Boolean> get() = flowOf(false)
     val glideTyping: Flow<Boolean> get() = flowOf(false)
@@ -144,6 +150,10 @@ interface KeyboardPreferencesSource {
     suspend fun setOneHand(value: String) = Unit
 
     suspend fun setOneHandWidthPercent(value: Int) = Unit
+
+    suspend fun setFloating(value: Boolean) = Unit
+
+    suspend fun setFloatingGeometry(wire: String) = Unit
 
     suspend fun setNineKeyCandidateSide(value: String) = Unit
 

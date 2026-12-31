@@ -193,6 +193,14 @@ class KeyboardView(
             relayout()
         }
 
+    /** While floating, split-keyboard mode and wide-surface capping/margins are disabled. */
+    var floating: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            relayout()
+        }
+
     /** Wide boards grow the skin's gaps, labels and corners with their columns ([KeyGapScale]); on by default. */
     var keyGapScaling: Boolean = true
         set(value) {

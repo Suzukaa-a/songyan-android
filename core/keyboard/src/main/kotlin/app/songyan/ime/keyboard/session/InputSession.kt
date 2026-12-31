@@ -8,6 +8,7 @@ import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.keyboard.engine.EngineBackendError
 import app.songyan.ime.keyboard.engine.EngineOptionState
 import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.keyboard.engine.FilteredReadingScan
 import app.songyan.ime.keyboard.engine.InputLanguage
 import app.songyan.ime.keyboard.engine.InputLanguageProfile
 import app.songyan.ime.keyboard.engine.InputSchemeFamily
@@ -891,6 +892,15 @@ class InputSession(
         fromIndex: Int,
         count: Int,
     ): List<ReadingCandidate>? = readCandidatesWithReadingsImpl(fromIndex, count)
+
+    /** Single-pass filtered reading scan; null = not authorized or unsupported. */
+    suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean = false,
+    ): FilteredReadingScan? = scanFilteredReadingsImpl(fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
 
     /** The reading rail's spelling report and reading browses in one engine read. */
     suspend fun readReadingRail(request: ReadingRailRequest): ReadingRailRead = readReadingRailImpl(request)

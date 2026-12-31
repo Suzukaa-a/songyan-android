@@ -66,6 +66,9 @@ class RimeEngineBackendNativeWiringTest {
         var librimeDeleteCandidateCalls = 0
         var librimeSetPropertyCalls = 0
         var librimeReadCandidatesCalls = 0
+        var librimeScanFilteredReadingsCalls = 0
+        var librimeScanFilteredReadingsResult: RimeFilteredReadingScan? =
+            RimeFilteredReadingScan(candidates = emptyList(), hasMore = false)
         var librimeReadingRailCalls = 0
         var librimeAmbiguitySpellingsCalls = 0
         var librimeSelectCandidateCalls = 0
@@ -288,6 +291,17 @@ class RimeEngineBackendNativeWiringTest {
         ): List<RimeReadCandidate>? {
             librimeReadCandidatesCalls++
             return emptyList()
+        }
+
+        override suspend fun scanFilteredReadings(
+            fromIndex: Int,
+            maxScan: Int,
+            targetMatches: Int,
+            prefix: List<String>,
+            prefixEndsTyped: Boolean,
+        ): RimeFilteredReadingScan? {
+            librimeScanFilteredReadingsCalls++
+            return librimeScanFilteredReadingsResult
         }
 
         override suspend fun readingRail(
@@ -857,9 +871,70 @@ class RimeEngineBackendNativeWiringTest {
             assertEquals(2, rail.page?.getOrNull()?.size)
             assertNull(backend.ambiguitySpellings())
 
+            val scan =
+                backend.scanFilteredReadings(
+                    fromIndex = 0,
+                    maxScan = 192,
+                    targetMatches = 2,
+                    prefix = listOf("ni"),
+                    prefixEndsTyped = false,
+                )
+            assertNotNull(scan)
+            assertEquals(2, scan!!.entries.size)
+            assertTrue(scan.hasMore)
+
             assertEquals(0, port.librimeReadCandidatesCalls)
+            assertEquals(0, port.librimeScanFilteredReadingsCalls)
             assertEquals(0, port.librimeReadingRailCalls)
             assertEquals(0, port.librimeAmbiguitySpellingsCalls)
+        }
+
+    @Test
+    fun scanFilteredReadingsUsesSingleLibrimeCallForNonNativeSchema() =
+        runTest {
+            val port =
+                FakeRimeEnginePort(
+                    initialSchema = "custom_third_party",
+                    dictionaryBySchema = mapOf("custom_third_party" to "custom_dict"),
+                )
+            port.librimeScanFilteredReadingsResult =
+                RimeFilteredReadingScan(
+                    candidates =
+                        (0 until 192).map { index ->
+                            RimeReadCandidate(
+                                absoluteIndex = index,
+                                text = if (index >= 180) "罕$index" else "常$index",
+                                comment = "",
+                                readingPaths =
+                                    if (index >= 180) {
+                                        listOf(listOf("han"))
+                                    } else {
+                                        listOf(listOf("chang"))
+                                    },
+                                readingsComplete = true,
+                            )
+                        },
+                    hasMore = true,
+                )
+            val backend = RimeEngineBackend(port)
+            backend.setup("", "")
+            backend.useNativeImeMiddleware = false
+            backend.selectSchema("custom_third_party")
+            assertFalse(backend.isNativeImeActive)
+
+            val scan =
+                backend.scanFilteredReadings(
+                    fromIndex = 0,
+                    maxScan = 192,
+                    targetMatches = 16,
+                    prefix = listOf("han"),
+                    prefixEndsTyped = false,
+                )
+            assertNotNull(scan)
+            assertEquals(192, scan!!.entries.size)
+            assertTrue(scan.hasMore)
+            assertEquals(1, port.librimeScanFilteredReadingsCalls)
+            assertEquals(0, port.librimeReadCandidatesCalls)
         }
 
     @Test

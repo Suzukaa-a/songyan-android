@@ -5,6 +5,7 @@ import app.songyan.ime.keyboard.display.ReadingInputCoverage
 import app.songyan.ime.keyboard.engine.AmbiguityLeadingOption
 import app.songyan.ime.keyboard.engine.AmbiguityLockMode
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
+import app.songyan.ime.keyboard.engine.CandidateReadingFilter
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
@@ -290,22 +291,53 @@ private fun KeyboardController.appendReadings(
 
 /**
  * Reads real candidates with their proven readings. While nothing is chosen the first few are
- * enough to offer readings; a chosen reading keeps scanning (in bounded hops, so a key typed
- * meanwhile never waits long) until a row of matches exists or the list ends.
+ * enough to offer readings; a chosen reading runs one bounded single-pass scan up to
+ * [READING_SCAN_LIMIT] until [FILTERED_ROW_TARGET] matches exist or the list ends.
  */
 private suspend fun KeyboardController.loadReadings(
     active: InputSession,
     revision: Int,
 ) {
+    loadReadingsForFilter(active, readingFilter, revision)
+}
+
+internal suspend fun loadReadingsForFilter(
+    active: InputSession,
+    readingFilter: CandidateReadingFilter,
+    revision: Int,
+) {
+    if (readingFilter.isFiltering) {
+        if (!readingFilter.hasMore || readingFilter.readFailed) return
+        val from = readingFilter.nextIndex
+        val neededMatches = FILTERED_ROW_TARGET - readingFilter.matches.size
+        val remainingScan = READING_SCAN_LIMIT - from
+        if (neededMatches <= 0 || remainingScan <= 0 || active.compositionRevision != revision) return
+        val scan =
+            try {
+                active.scanFilteredReadings(
+                    fromIndex = from,
+                    maxScan = remainingScan,
+                    targetMatches = neededMatches,
+                    prefix = readingFilter.prefix,
+                    prefixEndsTyped = readingFilter.prefixEndsTyped,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                readingFilter.failed()
+                return
+            } ?: run {
+                // The engine cannot prove readings: there is nothing more to ask for.
+                readingFilter.append(emptyList(), hasMore = false, revision = revision)
+                return
+            }
+        if (active.compositionRevision != revision) return
+        readingFilter.append(scan.entries, hasMore = scan.hasMore, revision = revision)
+        return
+    }
     while (readingFilter.hasMore && !readingFilter.readFailed) {
         val from = readingFilter.nextIndex
-        val enough =
-            if (readingFilter.isFiltering) {
-                readingFilter.matches.size >= FILTERED_ROW_TARGET || from >= READING_SCAN_LIMIT
-            } else {
-                from >= READING_PREFETCH
-            }
-        if (enough || active.compositionRevision != revision) return
+        if (from >= READING_PREFETCH || active.compositionRevision != revision) return
         val page =
             try {
                 active.readCandidatesWithReadings(from, READING_QUANTUM)
@@ -326,42 +358,49 @@ private suspend fun KeyboardController.loadReadings(
 
 /**
  * Scans further engine candidates for an active reading filter when the user expands or scrolls
- * past the initial row of matches, bounded per burst so rare readings stay responsive.
+ * past the initial row of matches, in one bounded pass per burst so rare readings stay responsive.
  */
 internal suspend fun KeyboardController.loadMoreFilteredReadings(
     active: InputSession,
     revision: Int,
 ) {
-    if (!readingFilter.isFiltering || readingFilter.revision != revision) return
-    val startMatches = readingFilter.matches.size
-    val startIndex = readingFilter.nextIndex
-    val appended = mutableListOf<ReadingCandidate>()
-    while (readingFilter.hasMore && !readingFilter.readFailed) {
-        val from = readingFilter.nextIndex
-        val enough =
-            readingFilter.matches.size >= startMatches + FILTERED_ROW_TARGET ||
-                from - startIndex >= READING_SCAN_LIMIT
-        if (enough || active.compositionRevision != revision) break
-        val page =
-            try {
-                active.readCandidatesWithReadings(from, READING_QUANTUM)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                readingFilter.failed()
-                break
-            } ?: run {
-                readingFilter.append(emptyList(), READING_QUANTUM, revision)
-                break
-            }
-        if (active.compositionRevision != revision) return
-        readingFilter.append(page, READING_QUANTUM, revision)
-        appended += page
-    }
+    val appended = loadMoreFilteredReadingsForFilter(active, readingFilter, revision)
     if (appended.isNotEmpty() && active.compositionRevision == revision) {
         rememberReadings(appended)
         pageReadings = readingFilter.entries
     }
+}
+
+internal suspend fun loadMoreFilteredReadingsForFilter(
+    active: InputSession,
+    readingFilter: CandidateReadingFilter,
+    revision: Int,
+): List<ReadingCandidate> {
+    if (!readingFilter.isFiltering || readingFilter.revision != revision) return emptyList()
+    if (!readingFilter.hasMore || readingFilter.readFailed) return emptyList()
+    if (active.compositionRevision != revision) return emptyList()
+    val from = readingFilter.nextIndex
+    val scan =
+        try {
+            active.scanFilteredReadings(
+                fromIndex = from,
+                maxScan = READING_SCAN_LIMIT,
+                targetMatches = FILTERED_ROW_TARGET,
+                prefix = readingFilter.prefix,
+                prefixEndsTyped = readingFilter.prefixEndsTyped,
+            )
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            readingFilter.failed()
+            return emptyList()
+        } ?: run {
+            readingFilter.append(emptyList(), hasMore = false, revision = revision)
+            return emptyList()
+        }
+    if (active.compositionRevision != revision) return emptyList()
+    readingFilter.append(scan.entries, hasMore = scan.hasMore, revision = revision)
+    return scan.entries
 }
 
 /**

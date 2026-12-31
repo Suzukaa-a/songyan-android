@@ -141,6 +141,28 @@ char* rb_copy_candidate_syllables_json(uintptr_t session_id, int index);
  * (from_index < 0, count <= 0, count > 1024) or missing session/composition. Caller owns result. */
 char* rb_copy_candidate_syllables_range_json(uintptr_t session_id, int from_index, int count);
 
+/* Single-pass read-only filtered reading scan starting at `from_index`.
+ * Calls `api->candidate_list_from_index` once at `from_index` and walks the
+ * iterator linearly up to `max_scan` candidates while resolving `session`,
+ * `segment`, `reading_labels`, and schema select metadata once. Evaluates
+ * `prefix` (`prefix_count` syllables) and `prefix_ends_typed` on each
+ * candidate's proven reading paths using the exact `CandidateReadingFilter.continues`
+ * rule, stopping early as soon as `target_matches` matching candidates are found
+ * or the candidate list ends.
+ *
+ * Returns a malloc'd JSON object:
+ *   {"has_more":bool,
+ *    "metadata":{"page_size":N,"select_keys":[...]|null,"select_labels":[...]|null}|null,
+ *    "candidates":[{"text":"...","comment":"...","complete":bool,"paths":[[...]]|null},...]}
+ * NULL on invalid bounds or missing session/API. Caller owns result and frees with free(). */
+char* rb_copy_filtered_reading_scan_json(uintptr_t session_id,
+                                         int from_index,
+                                         int max_scan,
+                                         int target_matches,
+                                         const char* const* prefix,
+                                         int prefix_count,
+                                         int prefix_ends_typed);
+
 /* Runtime display context for the ACTIVE schema, as JSON:
  *   {"capability": { ...keyboard_adapter... } | null,
  *    "source": { source_schema, translator_namespace, dictionary, alphabet,

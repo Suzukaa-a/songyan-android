@@ -38,6 +38,7 @@
 #include "rime_bridge.h"
 #include "rime_source_identity.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstdio>
@@ -63,6 +64,7 @@
 #include <rime/schema.h>
 #include <rime/service.h>
 #include <rime/ticket.h>
+#include <rime_api.h>
 
 namespace {
 
@@ -1205,15 +1207,14 @@ extern "C" unsigned long long rb_spelling_decode_count(void) {
 //    "select_labels":["甲",...]|null}
 // NULL only when there is no live session/schema/config. An UNDECLARED list is
 // JSON null, never a synthesized default 1..9.
-extern "C" char* rb_copy_context_metadata_json(uintptr_t session_id) {
-  if (session_id == 0) return nullptr;
-  auto session =
-      rime::Service::instance().GetSession((rime::SessionId)session_id);
-  if (!session) return nullptr;
+namespace {
+
+bool encode_context_metadata_json(rime::Session* session, std::string* out_json) {
+  if (!session || !out_json) return false;
   rime::Schema* schema = session->schema();
-  if (!schema) return nullptr;
+  if (!schema) return false;
   rime::Config* config = schema->config();
-  if (!config) return nullptr;
+  if (!config) return false;
 
   const int page_size = schema->page_size();
 
@@ -1261,30 +1262,43 @@ extern "C" char* rb_copy_context_metadata_json(uintptr_t session_id) {
     }
   }
 
-  std::string json = "{\"page_size\":" + std::to_string(page_size);
-  json += ",\"select_keys\":";
+  out_json->clear();
+  *out_json += "{\"page_size\":" + std::to_string(page_size);
+  *out_json += ",\"select_keys\":";
   if (keys_present) {
-    json += "[";
+    *out_json += "[";
     for (size_t i = 0; i < keys.size(); ++i) {
-      if (i) json += ",";
-      json += "\"" + json_escape(keys[i]) + "\"";
+      if (i) *out_json += ",";
+      *out_json += "\"" + json_escape(keys[i]) + "\"";
     }
-    json += "]";
+    *out_json += "]";
   } else {
-    json += "null";
+    *out_json += "null";
   }
-  json += ",\"select_labels\":";
+  *out_json += ",\"select_labels\":";
   if (labels_present) {
-    json += "[";
+    *out_json += "[";
     for (size_t i = 0; i < labels.size(); ++i) {
-      if (i) json += ",";
-      json += "\"" + json_escape(labels[i]) + "\"";
+      if (i) *out_json += ",";
+      *out_json += "\"" + json_escape(labels[i]) + "\"";
     }
-    json += "]";
+    *out_json += "]";
   } else {
-    json += "null";
+    *out_json += "null";
   }
-  json += "}";
+  *out_json += "}";
+  return true;
+}
+
+}  // namespace
+
+extern "C" char* rb_copy_context_metadata_json(uintptr_t session_id) {
+  if (session_id == 0) return nullptr;
+  auto session =
+      rime::Service::instance().GetSession((rime::SessionId)session_id);
+  if (!session) return nullptr;
+  std::string json;
+  if (!encode_context_metadata_json(session.get(), &json)) return nullptr;
 
   char* result = static_cast<char*>(malloc(json.size() + 1));
   if (!result) return nullptr;
@@ -1296,16 +1310,17 @@ namespace {
 
 constexpr int kCandidateSyllablesRangeMaxCount = 1024;
 
-// Shared per-candidate pronunciation decoder used by both single-item and
-// batched range queries so provenance rules for ShadowCandidate,
+// Shared per-candidate pronunciation decoder used by single-item, batched range,
+// and single-pass filtered scan queries so provenance rules for ShadowCandidate,
 // UniquifiedCandidate, and completion duplicates stay identical.
-bool encode_candidate_syllables_json(rime::Session* session,
-                                     const rime::an<rime::Candidate>& root,
-                                     const TokenLabels& labels,
-                                     int index,
-                                     std::string* out_json) {
-  if (!session || !root || index < 0 || !out_json) return false;
-  std::vector<std::vector<std::string>> paths;
+bool decode_candidate_syllables(rime::Session* session,
+                                const rime::an<rime::Candidate>& root,
+                                const TokenLabels& labels,
+                                int index,
+                                std::vector<std::vector<std::string>>* out_paths,
+                                bool* out_complete) {
+  if (!session || !root || index < 0 || !out_paths || !out_complete) return false;
+  out_paths->clear();
   std::set<std::vector<std::string>> seen;
   bool complete = true;
   std::function<bool(rime::an<rime::Candidate>, const std::string&)> visit =
@@ -1360,13 +1375,18 @@ bool encode_candidate_syllables_json(rime::Session* session,
       return false;
     }
     for (auto& syllable : syllables) syllable = token_label(labels, syllable);
-    if (seen.insert(syllables).second) paths.push_back(syllables);
+    if (seen.insert(syllables).second) out_paths->push_back(syllables);
     return true;
   };
   visit(root, root->text());
-  if (paths.empty()) return false;
-  out_json->clear();
-  *out_json += std::string("{\"complete\":") + (complete ? "true" : "false") + ",\"paths\":[";
+  if (out_paths->empty()) return false;
+  *out_complete = complete;
+  return true;
+}
+
+void append_paths_json(const std::vector<std::vector<std::string>>& paths,
+                       std::string* out_json) {
+  *out_json += "[";
   for (size_t p = 0; p < paths.size(); ++p) {
     if (p) *out_json += ",";
     *out_json += "[";
@@ -1376,8 +1396,51 @@ bool encode_candidate_syllables_json(rime::Session* session,
     }
     *out_json += "]";
   }
-  *out_json += "]}";
+  *out_json += "]";
+}
+
+bool encode_candidate_syllables_json(rime::Session* session,
+                                     const rime::an<rime::Candidate>& root,
+                                     const TokenLabels& labels,
+                                     int index,
+                                     std::string* out_json) {
+  std::vector<std::vector<std::string>> paths;
+  bool complete = false;
+  if (!decode_candidate_syllables(session, root, labels, index, &paths, &complete)) {
+    return false;
+  }
+  out_json->clear();
+  *out_json += std::string("{\"complete\":") + (complete ? "true" : "false") + ",\"paths\":";
+  append_paths_json(paths, out_json);
+  *out_json += "}";
   return true;
+}
+
+// Mirrors Kotlin `CandidateReadingFilter.continues(path, prefix, endsTyped)` exactly:
+// `path` starts with `prefix` or is a non-empty leading part of it; with `ends_typed`,
+// the last prefix element only has to begin its syllable.
+bool reading_path_continues(const std::vector<std::string>& path,
+                            const std::vector<std::string>& prefix,
+                            bool ends_typed) {
+  if (path.empty()) return prefix.empty();
+  const size_t count = std::min(path.size(), prefix.size());
+  for (size_t i = 0; i < count; ++i) {
+    const bool same = (path[i] == prefix[i]);
+    const bool begun = ends_typed && (i + 1 == prefix.size()) &&
+                       path[i].size() >= prefix[i].size() &&
+                       path[i].compare(0, prefix[i].size(), prefix[i]) == 0;
+    if (!same && !begun) return false;
+  }
+  return true;
+}
+
+bool candidate_matches_reading_prefix(const std::vector<std::vector<std::string>>& paths,
+                                      const std::vector<std::string>& prefix,
+                                      bool ends_typed) {
+  for (const auto& path : paths) {
+    if (reading_path_continues(path, prefix, ends_typed)) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -1434,6 +1497,120 @@ extern "C" char* rb_copy_candidate_syllables_range_json(uintptr_t session_id,
     }
   }
   json += "]";
+  char* result = static_cast<char*>(malloc(json.size() + 1));
+  if (result) std::memcpy(result, json.c_str(), json.size() + 1);
+  return result;
+}
+
+// Single-pass read-only filtered reading scan starting at `from_index`.
+// Resolves session, active segment, reading labels, and schema metadata once,
+// calls `api->candidate_list_from_index` once, and walks linearly up to
+// `max_scan` candidates, stopping early once `target_matches` match `prefix`
+// (under `CandidateReadingFilter.continues`) or the candidate list ends.
+extern "C" char* rb_copy_filtered_reading_scan_json(uintptr_t session_id,
+                                                    int from_index,
+                                                    int max_scan,
+                                                    int target_matches,
+                                                    const char* const* prefix,
+                                                    int prefix_count,
+                                                    int prefix_ends_typed) {
+  if (!session_id || from_index < 0 || max_scan <= 0 ||
+      max_scan > kCandidateSyllablesRangeMaxCount || target_matches <= 0 ||
+      prefix_count < 0 ||
+      from_index > std::numeric_limits<int>::max() - max_scan) {
+    return nullptr;
+  }
+  if (prefix_count > 0 && prefix == nullptr) return nullptr;
+  RimeApi* api = rime_get_api();
+  if (!api || !api->candidate_list_from_index || !api->candidate_list_next ||
+      !api->candidate_list_end) {
+    return nullptr;
+  }
+  auto session = rime::Service::instance().GetSession((rime::SessionId)session_id);
+  if (!session) return nullptr;
+
+  std::vector<std::string> prefix_vec;
+  prefix_vec.reserve(static_cast<size_t>(prefix_count));
+  for (int i = 0; i < prefix_count; ++i) {
+    if (prefix[i] == nullptr) return nullptr;
+    prefix_vec.emplace_back(prefix[i]);
+  }
+  const bool ends_typed = prefix_ends_typed != 0;
+
+  auto* context = session->context();
+  rime::Segment* segment =
+      (context && !context->composition().empty()) ? &context->composition().back() : nullptr;
+  const TokenLabels labels = segment ? reading_labels(session.get()) : TokenLabels{};
+  std::string metadata_json;
+  const bool has_metadata = encode_context_metadata_json(session.get(), &metadata_json);
+
+  std::string candidates_json = "[";
+  bool has_more = false;
+  RimeCandidateListIterator iterator;
+  if (api->candidate_list_from_index(static_cast<RimeSessionId>(session_id), &iterator,
+                                     from_index) != 0) {
+    int scanned = 0;
+    int matched = 0;
+    bool exhausted = false;
+    std::vector<std::vector<std::string>> paths;
+    while (scanned < max_scan && matched < target_matches) {
+      if (api->candidate_list_next(&iterator) == 0) {
+        exhausted = true;
+        break;
+      }
+      const int absolute = from_index + scanned;
+      const char* text = iterator.candidate.text != nullptr ? iterator.candidate.text : "";
+      const char* comment =
+          iterator.candidate.comment != nullptr ? iterator.candidate.comment : "";
+      bool complete = false;
+      bool decoded = false;
+      paths.clear();
+      if (segment != nullptr) {
+        auto root = segment->GetCandidateAt(absolute);
+        if (root) {
+          decoded = decode_candidate_syllables(session.get(), root, labels, absolute, &paths,
+                                               &complete);
+        }
+      }
+      const bool readings_complete = decoded && complete && !paths.empty();
+      const bool is_match =
+          prefix_vec.empty() ||
+          (readings_complete &&
+           candidate_matches_reading_prefix(paths, prefix_vec, ends_typed));
+      if (is_match) {
+        ++matched;
+      }
+      if (scanned > 0) candidates_json += ",";
+      candidates_json += "{\"text\":\"";
+      candidates_json += json_escape(text);
+      candidates_json += "\",\"comment\":\"";
+      candidates_json += json_escape(comment);
+      candidates_json += "\",\"complete\":";
+      candidates_json += (readings_complete ? "true" : "false");
+      candidates_json += ",\"paths\":";
+      if (decoded) {
+        append_paths_json(paths, &candidates_json);
+      } else {
+        candidates_json += "null";
+      }
+      candidates_json += "}";
+      ++scanned;
+    }
+    api->candidate_list_end(&iterator);
+    has_more = !exhausted;
+  }
+  candidates_json += "]";
+
+  std::string json;
+  json.reserve(candidates_json.size() + metadata_json.size() + 64);
+  json += "{\"has_more\":";
+  json += (has_more ? "true" : "false");
+  json += ",\"metadata\":";
+  json += (has_metadata ? metadata_json : "null");
+  json += ",\"candidates\":";
+  json += candidates_json;
+  json += "}";
+
   char* result = static_cast<char*>(malloc(json.size() + 1));
   if (result) std::memcpy(result, json.c_str(), json.size() + 1);
   return result;

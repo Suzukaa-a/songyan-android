@@ -712,6 +712,42 @@ ENTRY jstring JNI_FN(nativeCandidateSyllablesRangeJson)(JNIEnv* env, jclass, jlo
   SONGYAN_JNI_CATCH(nullptr)
 }
 
+ENTRY jstring JNI_FN(nativeScanFilteredReadingsJson)(JNIEnv* env, jclass, jlong session,
+                                                     jint from_index, jint max_scan,
+                                                     jint target_matches, jobjectArray prefix,
+                                                     jboolean prefix_ends_typed) {
+  SONGYAN_JNI_TRY
+  if (SESSION_ID(session) == 0 || from_index < 0 || max_scan <= 0 || max_scan > 1024 ||
+      target_matches <= 0 || prefix == nullptr) {
+    return nullptr;
+  }
+  const jsize prefix_count = env->GetArrayLength(prefix);
+  if (prefix_count < 0) return nullptr;
+  std::vector<std::string> prefix_storage;
+  prefix_storage.reserve(static_cast<size_t>(prefix_count));
+  for (jsize i = 0; i < prefix_count; ++i) {
+    auto element = static_cast<jstring>(env->GetObjectArrayElement(prefix, i));
+    if (element == nullptr) return nullptr;
+    ScopedString token(env, element);
+    env->DeleteLocalRef(element);
+    if (token.c_str() == nullptr) return nullptr;
+    prefix_storage.emplace_back(token.c_str());
+  }
+  std::vector<const char*> prefix_ptrs;
+  prefix_ptrs.reserve(prefix_storage.size());
+  for (const auto& token : prefix_storage) {
+    prefix_ptrs.push_back(token.c_str());
+  }
+  return NewStringOwning(
+      env,
+      rb_copy_filtered_reading_scan_json(
+          SESSION_ID(session), from_index, max_scan, target_matches,
+          prefix_ptrs.empty() ? nullptr : prefix_ptrs.data(),
+          static_cast<int>(prefix_ptrs.size()), prefix_ends_typed == JNI_TRUE ? 1 : 0),
+      [](char* text) { free(text); });
+  SONGYAN_JNI_CATCH(nullptr)
+}
+
 ENTRY jstring JNI_FN(nativeAmbiguitySpellingsJson)(JNIEnv* env, jclass, jlong session,
                                                    jint max_items) {
   SONGYAN_JNI_TRY

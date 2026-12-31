@@ -10,6 +10,32 @@ class RimeReadingRail(
     val page: Result<List<RimeReadCandidate>?>?,
 )
 
+/** Result of a single-pass native filtered reading scan (`rb_copy_filtered_reading_scan_json`). */
+data class RimeFilteredReadingScan(
+    val candidates: List<RimeReadCandidate>,
+    val hasMore: Boolean,
+)
+
+internal fun scanFilteredReadingsOnEngine(
+    session: Long,
+    fromIndex: Int,
+    maxScan: Int,
+    targetMatches: Int,
+    prefix: List<String>,
+    prefixEndsTyped: Boolean,
+): RimeFilteredReadingScan? {
+    val json =
+        RimeNative.nativeScanFilteredReadingsJson(
+            session = session,
+            fromIndex = fromIndex,
+            maxScan = maxScan,
+            targetMatches = targetMatches,
+            prefix = prefix.toTypedArray(),
+            prefixEndsTyped = prefixEndsTyped,
+        ) ?: return null
+    return RimeFilteredReadingScanCodec.fromJson(json, fromIndex)
+}
+
 internal fun readCandidatesOnEngine(
     session: Long,
     fromIndex: Int,

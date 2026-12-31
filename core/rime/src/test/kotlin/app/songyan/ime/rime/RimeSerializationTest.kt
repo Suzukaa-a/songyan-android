@@ -372,3 +372,69 @@ class RimeRewriteVerificationTest {
         assertEquals(RimeRewriteVerification.Unavailable, RimeRewriteVerification.fromJson("{}"))
     }
 }
+
+class RimeFilteredReadingScanCodecTest {
+    @Test
+    fun decodesContiguousCandidatesMetadataAndHasMore() {
+        val json =
+            """
+            {
+              "has_more": true,
+              "metadata": {"page_size": 2, "select_keys": ["a", "s"], "select_labels": ["甲", "乙"]},
+              "candidates": [
+                {"text": "你", "comment": "ni", "complete": true, "paths": [["ni"]]},
+                {"text": "部分", "comment": "", "complete": false, "paths": [["mi"]]},
+                {"text": "外来", "comment": "", "complete": false, "paths": null}
+              ]
+            }
+            """.trimIndent()
+        val scan = RimeFilteredReadingScanCodec.fromJson(json, fromIndex = 10)
+        assertEquals(true, scan?.hasMore)
+        assertEquals(3, scan?.candidates?.size)
+        assertEquals(
+            RimeReadCandidate(
+                absoluteIndex = 10,
+                text = "你",
+                comment = "ni",
+                readingPaths = listOf(listOf("ni")),
+                readingsComplete = true,
+                selectKey = "a",
+                selectLabel = "甲",
+            ),
+            scan?.candidates?.get(0),
+        )
+        assertEquals(
+            RimeReadCandidate(
+                absoluteIndex = 11,
+                text = "部分",
+                comment = "",
+                readingPaths = listOf(listOf("mi")),
+                readingsComplete = false,
+                selectKey = "s",
+                selectLabel = "乙",
+            ),
+            scan?.candidates?.get(1),
+        )
+        assertEquals(
+            RimeReadCandidate(
+                absoluteIndex = 12,
+                text = "外来",
+                comment = "",
+                readingPaths = null,
+                readingsComplete = false,
+                selectKey = "a",
+                selectLabel = "甲",
+            ),
+            scan?.candidates?.get(2),
+        )
+    }
+
+    @Test
+    fun rejectsMalformedPayloadsAndNegativeFromIndex() {
+        assertNull(RimeFilteredReadingScanCodec.fromJson("not json", 0))
+        assertNull(RimeFilteredReadingScanCodec.fromJson("""{"has_more":false,"candidates":[]}""", -1))
+        assertNull(RimeFilteredReadingScanCodec.fromJson("""{"candidates":[]}""", 0))
+        assertNull(RimeFilteredReadingScanCodec.fromJson("""{"has_more":false}""", 0))
+        assertNull(RimeFilteredReadingScanCodec.fromJson("""{"has_more":false,"candidates":[123]}""", 0))
+    }
+}

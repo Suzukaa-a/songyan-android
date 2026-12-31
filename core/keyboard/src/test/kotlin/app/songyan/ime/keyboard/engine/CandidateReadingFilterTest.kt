@@ -412,4 +412,123 @@ class CandidateReadingFilterTest {
         assertEquals("wrisfjxb".toSet(), CompactFold.MERGED18.exactTokens.keys)
         assertTrue(CompactFold.PHONE9.exactTokens.isEmpty())
     }
+
+    @Test
+    fun appendWithExplicitHasMorePreservesContiguousEntriesAndUndo() {
+        val state = CandidateReadingFilter()
+        state.reset(1)
+        state.append(
+            listOf(
+                candidate(0, "米", listOf("mi")),
+                candidate(1, "你", listOf("ni")),
+            ),
+            requested = 2,
+            revision = 1,
+        )
+        state.select("ni")
+        // Early-stopped filtered scan returns fewer than 192 entries yet still has more.
+        state.append(
+            listOf(
+                candidate(2, "密", listOf("mi")),
+                candidate(3, "你好", listOf("ni", "hao")),
+            ),
+            hasMore = true,
+            revision = 1,
+        )
+        assertTrue(state.hasMore)
+        assertEquals(4, state.nextIndex)
+        assertEquals(listOf(1, 3), state.matches.map { it.index })
+
+        // Non-contiguous scan is ignored.
+        state.append(listOf(candidate(9, "坏", listOf("ni"))), hasMore = false, revision = 1)
+        assertEquals(4, state.nextIndex)
+        assertTrue(state.hasMore)
+
+        // Undoing restores all contiguous entries without re-querying.
+        state.undoSelection()
+        assertEquals(listOf(0, 1, 2, 3), state.matches.map { it.index })
+    }
+
+    @Test
+    fun defaultBackendScanFilteredReadingsMatchesContinuesSemanticsAndStopsEarly() =
+        kotlinx.coroutines.test.runTest {
+            val all =
+                listOf(
+                    candidate(0, "部分可信", listOf("ni", "hao"), complete = false),
+                    candidate(1, "重重", listOf("chong", "chong"), listOf("zhong", "zhong")),
+                    candidate(2, "你", listOf("ni")),
+                    candidate(3, "你好", listOf("ni", "hao")),
+                    candidate(4, "你会", listOf("ni", "hui")),
+                    candidate(5, "米", listOf("mi")),
+                    candidate(6, "你好吗", listOf("ni", "hao", "ma")),
+                )
+            var readCalls = 0
+            val backend =
+                object : EngineBackend {
+                    override val kind: EngineBackendKind = EngineBackendKind.DEMO_SIMULATOR
+                    override val inputUnavailableReason: String? = null
+                    override val availableSchemas: List<KeyboardSchemaDescriptor> = emptyList()
+                    override val statusSummary: String = "test"
+                    override var spellingDemand: (() -> Boolean)? = null
+
+                    override suspend fun setup(
+                        sharedDirectory: String,
+                        userDirectory: String,
+                    ) = Unit
+
+                    override suspend fun selectSchema(schemaID: String) = Unit
+
+                    override suspend fun processKey(keyValue: String): EngineSnapshot = EngineSnapshot()
+
+                    override suspend fun selectCandidate(index: Int): EngineSnapshot = EngineSnapshot()
+
+                    override suspend fun nextPage(): EngineSnapshot = EngineSnapshot()
+
+                    override suspend fun previousPage(): EngineSnapshot = EngineSnapshot()
+
+                    override fun currentSnapshot(): EngineSnapshot = EngineSnapshot()
+
+                    override suspend fun shutdown() = Unit
+
+                    override suspend fun readCandidatesWithReadings(
+                        fromIndex: Int,
+                        count: Int,
+                    ): List<ReadingCandidate> {
+                        readCalls += 1
+                        return all.drop(fromIndex).take(count)
+                    }
+                }
+
+            // prefixEndsTyped = true: matches shorter leading syllable "ni" (index 2) and "ni" + "h*" (index 3, 4),
+            // skips incomplete candidate 0 and unrelated candidate 1; stops early at targetMatches = 2 (index 3).
+            val early =
+                backend.scanFilteredReadings(
+                    fromIndex = 0,
+                    maxScan = 192,
+                    targetMatches = 2,
+                    prefix = listOf("ni", "h"),
+                    prefixEndsTyped = true,
+                )!!
+            assertEquals(1, readCalls)
+            assertTrue(early.hasMore)
+            assertEquals(listOf(0, 1, 2, 3), early.entries.map { it.index })
+
+            // Multi-path must not mix syllables across paths ("zhong" + "chong" does not match index 1).
+            val noMix =
+                backend.scanFilteredReadings(
+                    fromIndex = 0,
+                    maxScan = 192,
+                    targetMatches = 16,
+                    prefix = listOf("zhong", "chong"),
+                    prefixEndsTyped = false,
+                )!!
+            assertFalse(noMix.hasMore)
+            assertEquals(all.size, noMix.entries.size)
+            val filter = CandidateReadingFilter()
+            filter.reset(1)
+            filter.append(noMix.entries, hasMore = noMix.hasMore, revision = 1)
+            filter.select("zhong")
+            assertEquals(listOf(1), filter.matches.map { it.index })
+            assertEquals(listOf("zhong"), filter.options)
+        }
 }

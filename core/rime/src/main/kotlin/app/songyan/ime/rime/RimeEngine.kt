@@ -375,6 +375,24 @@ class RimeEngine private constructor(
         }
 
     /**
+     * Scans up to [maxScan] candidates starting at [fromIndex] in a single engine turn and a single
+     * native iterator pass, stopping early once [targetMatches] candidates match [prefix] /
+     * [prefixEndsTyped] or the candidate list ends. Returns all contiguous scanned candidates plus
+     * whether more may follow; null when the engine could not answer.
+     */
+    suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean = false,
+    ): RimeFilteredReadingScan? =
+        dispatcher.onEngine {
+            if (!canAct() || fromIndex < 0 || maxScan <= 0 || targetMatches <= 0) return@onEngine null
+            scanFilteredReadingsOnEngine(session, fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
+        }
+
+    /**
      * Candidate texts for [prefix] looked up on [schemaId] in a second, read-only session (at most
      * [limit]). Null means the schema cannot be selected or the engine is not running.
      *

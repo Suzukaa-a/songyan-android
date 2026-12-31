@@ -80,6 +80,14 @@ internal interface RimeEnginePort {
         includeReadings: Boolean = false,
     ): List<RimeReadCandidate>?
 
+    suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean = false,
+    ): RimeFilteredReadingScan?
+
     suspend fun readingRail(
         spellings: Boolean,
         readFrom: Int,
@@ -269,6 +277,15 @@ internal class RimeEnginePortAdapter(
         count: Int,
         includeReadings: Boolean,
     ): List<RimeReadCandidate>? = engine.readCandidates(fromIndex, count, includeReadings)
+
+    override suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean,
+    ): RimeFilteredReadingScan? =
+        engine.scanFilteredReadings(fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
 
     override suspend fun readingRail(
         spellings: Boolean,

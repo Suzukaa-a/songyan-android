@@ -173,6 +173,51 @@ interface EngineBackend {
         count: Int,
     ): List<ReadingCandidate>? = null
 
+    /**
+     * Scans up to [maxScan] candidates starting at [fromIndex] in a single engine pass, stopping
+     * early once [targetMatches] candidates match [prefix] / [prefixEndsTyped] (matching
+     * [CandidateReadingFilter.continues] exactly) or the candidate list ends.
+     *
+     * Returns all contiguous scanned candidates up to the stop point plus [FilteredReadingScan.hasMore],
+     * or null when this engine cannot prove candidate readings.
+     *
+     * Default fallback delegates to [readCandidatesWithReadings] so fake engines and native
+     * middleware backends keep existing behavior.
+     */
+    suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean = false,
+    ): FilteredReadingScan? {
+        if (fromIndex < 0 || maxScan <= 0 || targetMatches <= 0) return null
+        val page = readCandidatesWithReadings(fromIndex, maxScan) ?: return null
+        val scanned = ArrayList<ReadingCandidate>(page.size)
+        var matched = 0
+        var stoppedEarly = false
+        for (entry in page) {
+            scanned.add(entry)
+            val isMatch =
+                prefix.isEmpty() ||
+                    (
+                        entry.readingsComplete &&
+                            entry.readingPaths.orEmpty().any { path ->
+                                CandidateReadingFilter.continues(path, prefix, prefixEndsTyped)
+                            }
+                    )
+            if (isMatch) {
+                matched += 1
+                if (matched >= targetMatches) {
+                    stoppedEarly = true
+                    break
+                }
+            }
+        }
+        val hasMore = (stoppedEarly && scanned.size < page.size) || page.size == maxScan
+        return FilteredReadingScan(entries = scanned, hasMore = hasMore)
+    }
+
     /** In engine order, without changing the typing context, composition or learning state. */
     suspend fun voiceChoices(
         text: String,

@@ -245,6 +245,15 @@ internal object RimeNative {
         count: Int,
     ): String?
 
+    external fun nativeScanFilteredReadingsJson(
+        session: Long,
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: Array<String>,
+        prefixEndsTyped: Boolean,
+    ): String?
+
     external fun nativeAmbiguitySpellingsJson(
         session: Long,
         maxItems: Int,

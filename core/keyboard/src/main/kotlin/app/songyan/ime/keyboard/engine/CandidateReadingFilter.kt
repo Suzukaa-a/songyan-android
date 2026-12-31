@@ -178,9 +178,19 @@ class CandidateReadingFilter {
         revision: Int,
     ) {
         if (this.revision != revision || requested <= 0) return
+        append(page, hasMore = page.size == requested, revision = revision)
+    }
+
+    /** Appends a contiguous filtered scan with its explicit [hasMore] flag. */
+    fun append(
+        page: List<ReadingCandidate>,
+        hasMore: Boolean,
+        revision: Int,
+    ) {
+        if (this.revision != revision) return
         if (!page.withIndex().all { (offset, entry) -> entry.index == entries.size + offset }) return
         entries = entries + page
-        hasMore = page.size == requested
+        this.hasMore = hasMore
         readFailed = false
     }
 

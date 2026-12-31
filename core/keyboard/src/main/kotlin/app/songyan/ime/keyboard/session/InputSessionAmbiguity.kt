@@ -3,6 +3,7 @@ package app.songyan.ime.keyboard.session
 import app.songyan.ime.keyboard.engine.AmbiguityApplyOutcome
 import app.songyan.ime.keyboard.engine.AmbiguitySpellingsReport
 import app.songyan.ime.keyboard.engine.Candidate
+import app.songyan.ime.keyboard.engine.FilteredReadingScan
 import app.songyan.ime.keyboard.engine.ReadingCandidate
 import app.songyan.ime.keyboard.engine.ReadingRailRead
 import app.songyan.ime.keyboard.engine.ReadingRailRequest
@@ -35,6 +36,17 @@ internal suspend fun InputSession.readCandidatesWithReadingsImpl(
 ): List<ReadingCandidate>? {
     if (!compactSpellingLayout) return null
     return engine.readCandidatesWithReadings(fromIndex, count)
+}
+
+internal suspend fun InputSession.scanFilteredReadingsImpl(
+    fromIndex: Int,
+    maxScan: Int,
+    targetMatches: Int,
+    prefix: List<String>,
+    prefixEndsTyped: Boolean,
+): FilteredReadingScan? {
+    if (!compactSpellingLayout) return null
+    return engine.scanFilteredReadings(fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
 }
 
 /**

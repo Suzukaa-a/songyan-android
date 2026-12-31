@@ -15,6 +15,7 @@ import app.songyan.ime.keyboard.engine.EngineBackendKind
 import app.songyan.ime.keyboard.engine.EngineOptionDescriptor
 import app.songyan.ime.keyboard.engine.EngineOptionState
 import app.songyan.ime.keyboard.engine.EngineSnapshot
+import app.songyan.ime.keyboard.engine.FilteredReadingScan
 import app.songyan.ime.keyboard.engine.InputLayoutPolicy
 import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.keyboard.engine.KeyboardResourceSet
@@ -598,6 +599,28 @@ class RimeEngineBackend internal constructor(
                 throw e.asBackendError()
             } ?: return null
         return read.asReadingCandidates()
+    }
+
+    override suspend fun scanFilteredReadings(
+        fromIndex: Int,
+        maxScan: Int,
+        targetMatches: Int,
+        prefix: List<String>,
+        prefixEndsTyped: Boolean,
+    ): FilteredReadingScan? {
+        if (isNativeImeHandlingComposition) {
+            return super.scanFilteredReadings(fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
+        }
+        val scan =
+            try {
+                engine.scanFilteredReadings(fromIndex, maxScan, targetMatches, prefix, prefixEndsTyped)
+            } catch (e: RimeException) {
+                throw e.asBackendError()
+            } ?: return null
+        return FilteredReadingScan(
+            entries = scan.candidates.asReadingCandidates(),
+            hasMore = scan.hasMore,
+        )
     }
 
     override suspend fun readReadingRail(request: ReadingRailRequest): ReadingRailRead {

@@ -342,6 +342,10 @@ data class RimePageSelectMetadata(
          */
         fun fromJson(json: String): RimePageSelectMetadata? {
             val root = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
+            return fromJsonObject(root)
+        }
+
+        internal fun fromJsonObject(root: JsonObject): RimePageSelectMetadata? {
             val pageSize = runCatching { root["page_size"]?.jsonPrimitive?.intOrNull }.getOrNull() ?: return null
             if (pageSize < 0) return null
             val keys = readList(root, "select_keys")
@@ -359,6 +363,62 @@ data class RimePageSelectMetadata(
             val array = runCatching { element.jsonArray }.getOrNull() ?: return null
             return array.mapNotNull { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
         }
+    }
+}
+
+/** Strict decoder for `rb_copy_filtered_reading_scan_json` payloads. */
+internal object RimeFilteredReadingScanCodec {
+    fun fromJson(
+        json: String,
+        fromIndex: Int,
+    ): RimeFilteredReadingScan? {
+        if (fromIndex < 0) return null
+        val root = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return null
+        val hasMore = runCatching { root["has_more"]?.jsonPrimitive?.booleanOrNull }.getOrNull() ?: return null
+        val metadataElement = root["metadata"]
+        val metadata =
+            if (metadataElement == null || metadataElement is JsonNull) {
+                null
+            } else {
+                runCatching { metadataElement.jsonObject }.getOrNull()?.let {
+                    RimePageSelectMetadata.fromJsonObject(it)
+                }
+            }
+        val array = runCatching { root["candidates"]?.jsonArray }.getOrNull() ?: return null
+        val candidates = ArrayList<RimeReadCandidate>(array.size)
+        for ((offset, element) in array.withIndex()) {
+            val obj = runCatching { element.jsonObject }.getOrNull() ?: return null
+            val text = runCatching { obj["text"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: ""
+            val comment = runCatching { obj["comment"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: ""
+            val pathsElement = obj["paths"]
+            val paths =
+                if (pathsElement == null || pathsElement is JsonNull) {
+                    null
+                } else {
+                    runCatching {
+                        pathsElement.jsonArray.map { path ->
+                            path.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        }
+                    }.getOrNull()
+                }
+            val complete =
+                (runCatching { obj["complete"]?.jsonPrimitive?.booleanOrNull }.getOrNull() ?: false) &&
+                    !paths.isNullOrEmpty()
+            val absolute = fromIndex + offset
+            val slot = if (metadata != null && metadata.pageSize > 0) absolute % metadata.pageSize else -1
+            candidates.add(
+                RimeReadCandidate(
+                    absoluteIndex = absolute,
+                    text = text,
+                    comment = comment,
+                    readingPaths = paths,
+                    readingsComplete = complete,
+                    selectKey = if (slot >= 0) metadata?.selectKey(slot) else null,
+                    selectLabel = if (slot >= 0) metadata?.selectLabel(slot) else null,
+                ),
+            )
+        }
+        return RimeFilteredReadingScan(candidates = candidates, hasMore = hasMore)
     }
 }
 

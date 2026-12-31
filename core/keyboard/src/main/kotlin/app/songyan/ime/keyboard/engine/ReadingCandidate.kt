@@ -48,3 +48,17 @@ data class ReadingCandidate(
         }
     }
 }
+
+/**
+ * Result of a single-pass filtered reading scan starting at `fromIndex`.
+ *
+ * [entries] carries every contiguous candidate scanned up to the stop point (including
+ * non-matching and unproven candidates) so [CandidateReadingFilter.entries],
+ * [CandidateReadingFilter.nextIndex], and undo/clear state remain intact.
+ * [hasMore] is true when the scan stopped early (at `targetMatches` or `maxScan`) before the
+ * engine's candidate list ended.
+ */
+data class FilteredReadingScan(
+    val entries: List<ReadingCandidate>,
+    val hasMore: Boolean,
+)

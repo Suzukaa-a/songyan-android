@@ -11,7 +11,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -85,7 +84,6 @@ private const val MAX_GRADIENT_STOPS = 4
  * fill, keycap shape, spacing and typography for both light and dark variants with a live preview,
  * saving through [AppearanceViewModel.saveSkin] (built-in themes duplicate into a user copy).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceEditorScreen(
     onBack: () -> Unit,
@@ -773,7 +771,6 @@ private fun EditorSliderRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorPickerDialog(
     title: String,

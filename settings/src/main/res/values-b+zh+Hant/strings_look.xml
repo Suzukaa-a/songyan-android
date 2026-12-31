@@ -170,6 +170,8 @@
     <string name="layouts_action_copy">複製一份</string>
     <string name="layouts_action_export">匯出</string>
     <string name="layouts_action_restore">恢復內建佈局</string>
+    <string name="layouts_restore_title">恢復內建佈局？</string>
+    <string name="layouts_restore_body">你在「%1$s」裡的修改會丟失，並恢復為內建佈局。</string>
     <string name="layouts_action_delete">刪除</string>
     <string name="layouts_delete_title">刪除這個佈局？</string>
     <string name="layouts_delete_body">「%1$s」會從這臺手機上移除，已匯出的檔案不受影響。</string>

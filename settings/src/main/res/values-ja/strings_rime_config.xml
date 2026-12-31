@@ -18,6 +18,8 @@
     <string name="rime_config_no_editor">テキストを編集できるアプリがありません。テキストエディタをインストールしてからやり直してください。</string>
     <string name="rime_config_changed_files">変更したファイル</string>
     <string name="rime_config_restore">元の状態に戻す</string>
+    <string name="rime_config_restore_title">元の状態に戻しますか？</string>
+    <string name="rime_config_restore_body">「%1$s」への変更は完全に削除され、元のファイルに戻ります。</string>
     <string name="rime_config_file_updated">%1$s には新しいバージョンがあります。変更したバージョンを引き続き使います。</string>
     <string name="rime_config_override_notice">次のファイルは変更したバージョンに置き換わりました。入力パックを更新してもこれらのファイルは更新されません。ほかのファイルは通常どおり更新されます。</string>
     <string name="rime_config_override_ok">了解</string>

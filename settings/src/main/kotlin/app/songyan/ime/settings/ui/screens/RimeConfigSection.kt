@@ -145,12 +145,13 @@ internal fun LazyListScope.rimeConfigRows(
             }
         }
     }
-    changedFileRows(state.info?.overrides.orEmpty(), onRestore)
+    changedFileRows(state.info?.overrides.orEmpty(), busy = busy || state.applying, onRestore = onRestore)
 }
 
 /** Files the user changed (each with its way back) and the notices about them; one list item per file. */
 private fun LazyListScope.changedFileRows(
     files: List<RimeOverrideFile>,
+    busy: Boolean,
     onRestore: (String) -> Unit,
 ) {
     if (files.isEmpty()) return
@@ -165,7 +166,9 @@ private fun LazyListScope.changedFileRows(
                     null
                 },
             trailingContent = {
-                TextButton(onClick = { onRestore(file.path) }) { Text(stringResource(R.string.rime_config_restore)) }
+                TextButton(onClick = { onRestore(file.path) }, enabled = !busy) {
+                    Text(stringResource(R.string.rime_config_restore))
+                }
             },
         )
     }
@@ -283,6 +286,27 @@ internal fun RimeOverrideNoticeDialog(
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.rime_config_override_ok)) } },
+    )
+}
+
+/** Confirms before deleting a user Rime override file and restoring the bundled original. */
+@Composable
+internal fun RimeRestoreConfirmDialog(
+    path: String,
+    busy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.rime_config_restore_title)) },
+        text = { Text(stringResource(R.string.rime_config_restore_body, path)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !busy) {
+                Text(stringResource(R.string.rime_config_restore))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

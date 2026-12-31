@@ -91,8 +91,12 @@ build() { # src manifest res assets apk
     "$JAVA_HOME/bin/javac" --release 8 -nowarn -classpath "$AJAR" -d "$work/classes" \
       @"$work/sources.txt"
   fi
+  local classes=() class_file
+  while IFS= read -r -d '' class_file; do
+    classes+=("$class_file")
+  done < <(find "$work/classes" -name '*.class' -print0)
   "$BT/d8" --release --min-api 30 --lib "$AJAR" --output "$work/dex" \
-    $(find "$work/classes" -name '*.class')
+    "${classes[@]}"
   cp "$work/unsigned.apk" "$apk"
   ( cd "$work/dex" && zip -q "$apk" classes.dex )
   "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \

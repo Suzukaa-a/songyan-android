@@ -233,8 +233,16 @@ def main():
     for path in sorted(glob.glob(os.path.join(reports, "*.json"))):
         name = os.path.basename(path)[:-5]
         partial = name.endswith(".partial")
-        last_second = None
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except Exception as error:
+            if partial:
+                partials.append((name[:-len(".partial")], None))
+            invalid.append("%s: unreadable: %s" % (name, error))
+            continue
         if partial:
+            last_second = None
             try:
                 seconds = (data.get("recording") or {}).get("perSecond") or []
                 if seconds:
@@ -242,11 +250,6 @@ def main():
             except Exception:
                 last_second = None
             partials.append((name[:-len(".partial")], last_second))
-        try:
-            data = json.load(open(path))
-        except Exception as error:
-            invalid.append("%s: unreadable: %s" % (name, error))
-            continue
         problems = []
         NOTES.clear()
         if data.get("error"):

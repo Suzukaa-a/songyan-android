@@ -62,7 +62,7 @@ OUT=$ROOT/.local/s0-probe/selftest-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$OUT"
 
 restore() {
-  local rc=$? trash
+  local rc=$?
   set +e
   if [ -n "$ORIG_IME" ] && [ "$ORIG_IME" != "$IME" ]; then shell ime set "$ORIG_IME" >/dev/null; fi
   shell ime disable "$IME" >/dev/null
@@ -111,7 +111,7 @@ fi
 
 adb -s "$SERIAL" install -t "$APK" >/dev/null && INSTALLED_BY_TEST=1
 adb -s "$SERIAL" install -t "$OTHER_APK" >/dev/null && INSTALLED_OTHER=1
-for i in $(seq 1 30); do shell ime list -a -s | grep -q "ProbeIme" && break; sleep 1; done
+for _ in $(seq 1 30); do shell ime list -a -s | grep -q "ProbeIme" && break; sleep 1; done
 shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null || true
 shell ime enable "$IME" >/dev/null
 shell ime set "$IME" >/dev/null
@@ -120,7 +120,7 @@ shell ime set "$IME" >/dev/null
 adb -s "$SERIAL" shell am start -n "$PKG/.ControlActivity" --es run clear-confirm --ez measure true \
   --es editor "$PKG" >/dev/null 2>&1
 armed=0
-for i in $(seq 1 10); do
+for _ in $(seq 1 10); do
   armed_prefs=$(shell run-as "$PKG" cat shared_prefs/control.xml 2>/dev/null || true)
   case $armed_prefs in
     *'name="measure" value="true"'*) armed=1; break ;;
@@ -150,7 +150,7 @@ echo "--- 0c read-back failure ---" >/dev/null
 adb -s "$SERIAL" shell am start -n "$PKG/.ControlActivity" --es run clear-readback --ez measure true \
   --es editor "$PKG" >/dev/null 2>&1
 armed=0
-for i in $(seq 1 10); do
+for _ in $(seq 1 10); do
   armed_prefs=$(shell run-as "$PKG" cat shared_prefs/control.xml 2>/dev/null || true)
   case $armed_prefs in
     *'name="measure" value="true"'*) armed=1; break ;;
@@ -182,11 +182,11 @@ else
 fi
 
 reset_probe() {
-  local i current
+  local current
   shell am force-stop "$PKG" >/dev/null 2>&1
   sleep 1
   # force-stop makes the system fall back to another keyboard; re-selecting it can take a moment.
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     shell ime enable "$IME" >/dev/null 2>&1
     shell ime set "$IME" >/dev/null 2>&1
     current=$(shell settings get secure default_input_method)
@@ -218,16 +218,16 @@ launch_host() { # editor kind
 }
 log_has() { adb -s "$SERIAL" logcat -d -s S0Probe:I | grep -q "$1"; }
 wait_reports_stay() { # expected listing, seconds
-  local expected=$1 i
-  for i in $(seq 1 "$2"); do
+  local expected=$1
+  for _ in $(seq 1 "$2"); do
     if [ "$(reports)" != "$expected" ]; then return 1; fi
     sleep 1
   done
   return 0
 }
 wait_prefs_finished() { # seconds
-  local i prefs
-  for i in $(seq 1 "$2"); do
+  local prefs
+  for _ in $(seq 1 "$2"); do
     prefs=$(shell run-as "$PKG" cat shared_prefs/control.xml 2>/dev/null || true)
     case $prefs in
       *'finished" value="true"'*) return 0 ;;
@@ -239,13 +239,13 @@ wait_prefs_finished() { # seconds
 
 # 1. A manual step reads only the report of its own run.
 run_manual_record() { # label; prints the report name and run directory this run produced
-  local label=$1 pid i name run_dir
+  local label=$1 pid name run_dir
   reset_probe
   adb -s "$SERIAL" logcat -c
   "$DIR/manual.sh" -s "$SERIAL" record --package "$PKG" --seconds 4 >"$OUT/$label.out" 2>"$OUT/$label.err" &
   pid=$!
   armed=0
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     if log_has "CONTROL run=manual-ime-"; then armed=1; break; fi
     sleep 1
   done
@@ -254,7 +254,7 @@ run_manual_record() { # label; prints the report name and run directory this run
   else
     say "the scenario never armed for $label"
   fi
-  for i in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     kill -0 "$pid" 2>/dev/null || break
     sleep 1
   done
@@ -302,7 +302,7 @@ for kind in password nolearn null; do
   launch_host "$kind"
   # Poll for what the keyboard actually did instead of sleeping a fixed time.
   seen=""
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     if log_has "$expect"; then seen=skip; break; fi
     if log_has "IME-SHOW"; then seen=show; fi
     sleep 1
@@ -333,7 +333,7 @@ before=$(reports)
 "$DIR/manual.sh" -s "$SERIAL" record --package "$PKG" --seconds 6 >"$OUT/interrupt.out" 2>"$OUT/interrupt.err" &
 pid=$!
 armed=0
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
   if log_has "CONTROL run=manual-ime-"; then armed=1; break; fi
   sleep 1
 done
@@ -362,7 +362,7 @@ fi
 adb -s "$SERIAL" logcat -c
 adb -s "$SERIAL" shell am start -n "$OTHER_ACT" >/dev/null 2>&1
 refusal=""
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
   refusal=$(adb -s "$SERIAL" logcat -d -s S0Other:I | grep "REFUSAL" | tail -1 || true)
   [ -n "$refusal" ] && break
   sleep 1
@@ -401,14 +401,14 @@ lock_err=$OUT/lock-partial.err
 "$DIR/manual.sh" -s "$SERIAL" lock --package "$PKG" --seconds 5 >"$OUT/lock-partial.out" 2>"$lock_err" &
 lock_pid=$!
 lock_armed=0
-for i in $(seq 1 20); do
+for _ in $(seq 1 20); do
   if log_has "CONTROL run=manual-lock-"; then lock_armed=1; break; fi
   sleep 1
 done
 partial_seen=0
 if [ "$lock_armed" = 1 ]; then
   launch_host edittext
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     if shell run-as "$PKG" ls files/reports 2>/dev/null | grep -q "\.partial\.json"; then
       partial_seen=1
       break

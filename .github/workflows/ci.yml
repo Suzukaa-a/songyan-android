@@ -79,10 +79,21 @@ jobs:
       - name: Shell script checks
         if: matrix.part == 'lint-test'
         run: |
-          for script in scripts/*.sh native/scripts/*.sh; do
+          mapfile -t scripts < <(find scripts native/scripts -name '*.sh' | sort)
+          for script in "${scripts[@]}"; do
             bash -n "$script"
           done
-          shellcheck -S warning scripts/*.sh native/scripts/*.sh
+          shellcheck -S warning "${scripts[@]}"
+      - name: Python script checks
+        if: matrix.part == 'lint-test'
+        run: |
+          mapfile -t py_files < <(find . -path './.git' -prune -o -path './.local' -prune -o -name '*.py' -print | sort)
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile "${py_files[@]}"
+          python3 -m venv "$RUNNER_TEMP/ruff-venv"
+          "$RUNNER_TEMP/ruff-venv/bin/pip" install --quiet --disable-pip-version-check ruff==0.17.6
+          "$RUNNER_TEMP/ruff-venv/bin/ruff" --version
+          "$RUNNER_TEMP/ruff-venv/bin/ruff" check --select F,E9 \
+            scripts native/scripts core/rime/src/androidTest/assets/engine-fixtures/builtin
       - name: Restore pinned OpenCC 1.1.9
         id: opencc
         if: matrix.part == 'lint-test'

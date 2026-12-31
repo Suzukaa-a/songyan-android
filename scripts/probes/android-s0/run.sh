@@ -203,7 +203,7 @@ fi
 INSTALLED_BY_RUN=1
 MUTATED=1
 # Incremental installs register the package a moment after adb returns.
-for i in $(seq 1 30); do
+for _ in $(seq 1 30); do
   shell ime list -a -s | grep -qx "$IME" && break
   sleep 1
 done
@@ -233,8 +233,8 @@ wait_report() {
   local name=$1
   local tries=30
   [ $# -ge 2 ] && tries=$2
-  local i out found=0
-  for i in $(seq 1 "$tries"); do
+  local out found=0
+  for _ in $(seq 1 "$tries"); do
     sleep 2
     out=$(shell run-as "$PKG" cat "files/reports/$name.json" || true)
     case "$out" in

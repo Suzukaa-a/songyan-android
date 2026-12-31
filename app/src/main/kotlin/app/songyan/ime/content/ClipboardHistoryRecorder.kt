@@ -87,8 +87,6 @@ class ClipboardHistoryRecorder(
         // feature off. The coroutine stays on the main thread except for the repository hop, so the
         // capture policy is still only touched from one thread.
         scope.launch {
-            val enabled = runCatching { repository.refresh() }.getOrNull()?.clipboardEnabled == true
-            policy.setHistoryEnabled(enabled)
             if (!restored) {
                 restored = true
                 val stored =
@@ -99,6 +97,9 @@ class ClipboardHistoryRecorder(
                     }.getOrDefault(ClipboardCapturePolicy.NO_TIMESTAMP)
                 policy.restoreHandled(stored)
             }
+            if (policy.decideIgnoringEnabled(observation) != ClipboardDecision.READ) return@launch
+            val enabled = runCatching { repository.refresh() }.getOrNull()?.clipboardEnabled == true
+            policy.setHistoryEnabled(enabled)
             if (policy.decide(observation) != ClipboardDecision.READ) return@launch
             val text = readText() ?: return@launch
             policy.markHandled(observation)

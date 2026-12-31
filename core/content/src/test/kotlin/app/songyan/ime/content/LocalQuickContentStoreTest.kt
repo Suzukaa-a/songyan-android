@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.util.Collections
 
 /** Ported from LocalQuickContentTests: phrases, opt-in clipboard history and the file budget. */
@@ -445,5 +446,34 @@ class LocalQuickContentStoreTest {
         // Restoring while history is disabled is a no-op and keeps clipboard empty.
         store.setClipboardEnabled(false)
         assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored", emptyList(), emptyList()).clipboard)
+    }
+
+    @Test
+    fun recordingClipLeavesContentFileUntouchedUnlessMigratingLegacyHistory() {
+        val url = directory()
+        val store = LocalQuickContentStore(url)
+        store.savePhrase(CommonPhrase(text = "稍后回复你", shortcut = "sh"))
+        store.setClipboardEnabled(true)
+
+        val fixedTime = FileTime.fromMillis(1_700_000_000_000L)
+        Files.setLastModifiedTime(store.contentFile, fixedTime)
+
+        assertTrue(store.recordExplicitPaste("first"))
+        assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
+        assertEquals(listOf("first"), store.read().clipboard)
+
+        store.deleteClipboard("first")
+        assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
+        assertEquals(emptyList<String>(), store.read().clipboard)
+
+        // Legacy inline clipboard entries are still migrated out of content.json on the first write.
+        val legacyDir = directory("legacy")
+        Files.createDirectories(legacyDir)
+        val legacyStore = LocalQuickContentStore(legacyDir)
+        val legacyJson = "{\"version\":1,\"phrases\":[],\"clipboardEnabled\":true,\"clipboard\":[\"old\"]}"
+        Files.write(legacyStore.contentFile, legacyJson.toByteArray())
+        assertTrue(legacyStore.recordExplicitPaste("new"))
+        assertFalse(Files.readString(legacyStore.contentFile).contains("old"))
+        assertEquals(listOf("new", "old"), legacyStore.read().clipboard)
     }
 }

@@ -75,16 +75,26 @@ class ClipboardCapturePolicy {
         if (lastHandledTimestamp == NO_TIMESTAMP) lastHandledTimestamp = timestamp
     }
 
-    /** Orders the checks so the cheapest and most private one wins: never read a sensitive clip. */
-    fun decide(observation: ClipboardObservation): ClipboardDecision =
+    /**
+     * Evaluates the cheap, non-preference gates in the same privacy-first order as [decide], so the
+     * recorder can skip disallowed, empty, sensitive, non-text, and already-handled clips without
+     * touching disk to re-read `clipboardEnabled`.
+     */
+    fun decideIgnoringEnabled(observation: ClipboardObservation): ClipboardDecision =
         when {
-            !enabled -> ClipboardDecision.DISABLED
             !captureAllowed -> ClipboardDecision.NOT_ALLOWED
             !observation.available -> ClipboardDecision.UNAVAILABLE
             observation.sensitive -> ClipboardDecision.SENSITIVE
             !observation.textMimeType -> ClipboardDecision.NOT_TEXT
             observation.timestamp == lastHandledTimestamp -> ClipboardDecision.ALREADY_HANDLED
             else -> ClipboardDecision.READ
+        }
+
+    /** Orders the checks so the cheapest and most private one wins: never read a sensitive clip. */
+    fun decide(observation: ClipboardObservation): ClipboardDecision =
+        when {
+            !enabled -> ClipboardDecision.DISABLED
+            else -> decideIgnoringEnabled(observation)
         }
 
     /** Called once the clip of an observation has been read, so a repeat notification is skipped. */

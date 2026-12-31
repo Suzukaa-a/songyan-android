@@ -8,10 +8,8 @@ import app.songyan.ime.R
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
-import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.packages.EngineFeatureReport
 import app.songyan.ime.packages.EngineFeatureSettings
-import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.rime.SongyanModelValidator
@@ -26,20 +24,14 @@ import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.DigestOutputStream
-import java.security.MessageDigest
 
 /**
  * The settings side of the engine features: what the active build reports, and changes that
@@ -356,51 +348,26 @@ internal class EngineFeaturesGatewayImpl(
             val request = DeployRequest(DeployContract.newRequestId(), DeployMode.DOWNLOAD_FILE, url = url)
             val file = storage.downloadFile(request.requestId)
             try {
-                when (val outcome = client.await(request, progress)) {
-                    is DeployWait.Finished ->
-                        if (outcome.status.state == RequestState.SUCCEEDED) {
-                            // The download is complete; what follows is the install.
-                            val size = withContext(Dispatchers.IO) { file.length() }
-                            progress(TransferProgress(size, size))
-                            importFile(
-                                { FileInputStream(file) },
-                                url.substringAfterLast('/').substringBefore('?'),
-                                directory,
-                                name,
-                                kind,
-                            )
-                        } else {
-                            val problem =
-                                DictionaryImportProblems.kindNamed(outcome.status.problem)
-                                    ?: DictionaryImportProblemKind.DOWNLOAD_FAILED
-                            Imported.Refused(downloadFailure(problem, outcome.status.paths))
-                        }
-
-                    DeployWait.TimedOut ->
-                        Imported.Refused(downloadFailure(DictionaryImportProblemKind.DEPLOY_TIMEOUT, emptyList()))
-
-                    DeployWait.Unavailable ->
-                        Imported.Refused(downloadFailure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE, emptyList()))
+                val outcome = client.await(request, progress)
+                val failure = ModelAssetInstallPipeline.downloadWaitFailure(appContext, outcome)
+                if (failure != null) {
+                    Imported.Refused(failure)
+                } else {
+                    // The download is complete; what follows is the install.
+                    val size = withContext(Dispatchers.IO) { file.length() }
+                    progress(TransferProgress(size, size))
+                    importFile(
+                        { FileInputStream(file) },
+                        url.substringAfterLast('/').substringBefore('?'),
+                        directory,
+                        name,
+                        kind,
+                    )
                 }
             } finally {
                 file.delete()
             }
         }
-
-    private fun downloadFailure(
-        problem: DictionaryImportProblemKind,
-        paths: List<String>,
-    ): FeatureChangeResult.Failure =
-        FeatureChangeResult.Failure(
-            // The dictionary size limit is not this file's limit, so a too-large file has its own words.
-            message =
-                if (problem == DictionaryImportProblemKind.FILE_TOO_LARGE) {
-                    appContext.getString(R.string.features_error_too_large)
-                } else {
-                    DictionaryImportMessages.format(appContext, problem, paths)
-                },
-            retryable = DictionaryImportProblems.retryable(problem),
-        )
 
     private sealed interface Imported {
         data class Stored(
@@ -421,48 +388,26 @@ internal class EngineFeaturesGatewayImpl(
         kind: FileKind,
     ): Imported =
         client.detached {
-            withContext(Dispatchers.IO) {
-                directory.mkdirs()
-                val temp = File(directory, ".import-" + System.nanoTime() + ".tmp")
-                try {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val size =
-                        open().use { stream ->
-                            DigestOutputStream(FileOutputStream(temp), digest).use { output ->
-                                DictionaryImportFiles.copyCapped(
-                                    stream,
-                                    output,
-                                    RecipeResourceBudget.MODEL_FILE.toLong(),
-                                )
-                            }
-                        }
-                    try {
-                        kind.validate(temp)
-                    } catch (e: Exception) {
-                        Log.i(TAG, "rejected feature file: " + e.message)
-                        return@withContext refused(kind.invalidMessage)
-                    }
-                    val sha = digest.digest().toHexString()
-                    val stored = EngineFeatureSettings.StoredFile(name(sha, temp), size, sha, displayName)
-                    // Under the feature lock: a deployment never sees a half-moved file.
-                    store.lock {
-                        Files.move(
-                            temp.toPath(),
-                            File(directory, stored.name).toPath(),
-                            StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING,
-                        )
-                    }
-                    Imported.Stored(stored)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: DictionaryImportProblemException) {
-                    refused(R.string.features_error_too_large)
-                } catch (e: Exception) {
-                    Log.w(TAG, "cannot read the feature file", e)
+            when (
+                val result =
+                    ModelAssetInstallPipeline.stageModelFile(
+                        open = open,
+                        displayName = displayName,
+                        directory = directory,
+                        store = store,
+                        validate = kind.validate,
+                        buildFileName = name,
+                    )
+            ) {
+                is ModelStageResult.Stored -> Imported.Stored(result.file)
+                is ModelStageResult.TooLarge -> refused(R.string.features_error_too_large)
+                is ModelStageResult.Invalid -> {
+                    Log.i(TAG, "rejected feature file: " + result.cause.message)
+                    refused(kind.invalidMessage)
+                }
+                is ModelStageResult.ReadFailed -> {
+                    Log.w(TAG, "cannot read the feature file", result.cause)
                     refused(R.string.features_error_read)
-                } finally {
-                    temp.delete()
                 }
             }
         }
@@ -525,24 +470,7 @@ internal class EngineFeaturesGatewayImpl(
                         )
                     }
                 }
-                val outcome =
-                    client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
-                val succeeded = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
-                withContext(Dispatchers.IO) {
-                    store.lock {
-                        // Undo only our own change: a later write would have moved on from [next].
-                        if (!succeeded && store.read() == next) store.write(previous)
-                        store.deleteUnnamed(store.read())
-                    }
-                }
-                when {
-                    succeeded -> FeatureChangeResult.Success
-                    outcome is DeployWait.Unavailable ->
-                        FeatureChangeResult.Failure(
-                            appContext.getString(R.string.scheme_import_error_deploy_unavailable),
-                        )
-                    else -> FeatureChangeResult.Failure(appContext.getString(R.string.features_error_save))
-                }
+                ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
             }
         }
 

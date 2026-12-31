@@ -6,11 +6,9 @@ import app.songyan.ime.R
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
-import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.packages.EngineFeatureSettings
 import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.ModelRuntimeReceipt
-import app.songyan.ime.packages.RecipeResourceBudget
 import app.songyan.ime.packages.SongyanPinyinPatch
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinScheme
@@ -27,18 +25,12 @@ import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.storage.EngineFeatureStore
 import app.songyan.ime.storage.GenerationPublisher
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.DigestOutputStream
-import java.security.MessageDigest
 
 /**
  * Persists dedicated `songyan-pinyin` preferences into [EngineFeatureStore], checks for
@@ -128,7 +120,7 @@ internal class SongyanPinyinGatewayImpl(
                 // Only trigger a live redeploy when this scheme package is currently active; otherwise
                 // the stored settings take effect automatically the next time this package is activated.
                 if (activeSourceId != sourceId) return@withLock FeatureChangeResult.Success
-                redeployOrRollback(previous, next)
+                ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
             }
         }
 
@@ -223,7 +215,7 @@ internal class SongyanPinyinGatewayImpl(
                                 )
                             }
                         }
-                        redeployOrRollback(previous, next)
+                        ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {
                     SettingsAppStateHolder.current.refresh()
@@ -306,7 +298,7 @@ internal class SongyanPinyinGatewayImpl(
                                 )
                             }
                         }
-                        redeployOrRollback(previous, next)
+                        ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {
                     SettingsAppStateHolder.current.refresh()
@@ -343,16 +335,7 @@ internal class SongyanPinyinGatewayImpl(
                     } else {
                         val outcome =
                             client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
-                        val succeeded =
-                            outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
-                        when {
-                            succeeded -> FeatureChangeResult.Success
-                            outcome is DeployWait.Unavailable ->
-                                FeatureChangeResult.Failure(
-                                    appContext.getString(R.string.scheme_import_error_deploy_unavailable),
-                                )
-                            else -> FeatureChangeResult.Failure(appContext.getString(R.string.features_error_save))
-                        }
+                        ModelAssetInstallPipeline.redeployActiveResult(appContext, outcome)
                     }
                 if (result is FeatureChangeResult.Success) {
                     SettingsAppStateHolder.current.refresh()
@@ -394,7 +377,7 @@ internal class SongyanPinyinGatewayImpl(
                                 store.reconcileRuntimeReceipt(next)
                             }
                         }
-                        redeployOrRollback(previous, next)
+                        ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {
                     SettingsAppStateHolder.current.refresh()
@@ -427,7 +410,7 @@ internal class SongyanPinyinGatewayImpl(
                     if (activeSourceId != sourceId) {
                         FeatureChangeResult.Success
                     } else {
-                        redeployOrRollback(previous, next)
+                        ModelAssetInstallPipeline.redeployOrRollback(appContext, client, store, previous, next)
                     }
                 if (result is FeatureChangeResult.Success) {
                     SettingsAppStateHolder.current.refresh()
@@ -465,62 +448,45 @@ internal class SongyanPinyinGatewayImpl(
                         val expectedTotal = maxOf(totalApprox, completedBytes + stepTotal)
                         progress(TransferProgress(completedBytes + part.bytes, expectedTotal))
                     }
-                when (outcome) {
-                    is DeployWait.Finished -> {
-                        if (outcome.status.state != RequestState.SUCCEEDED) {
-                            val problem =
-                                DictionaryImportProblems.kindNamed(outcome.status.problem)
-                                    ?: DictionaryImportProblemKind.DOWNLOAD_FAILED
-                            return DownloadOutcome.Failed(downloadFailure(problem, outcome.status.paths))
-                        }
-                        val stored =
-                            installDownloadedModel(downloadedFile, spec)
-                                ?: return DownloadOutcome.Failed(
-                                    FeatureChangeResult.Failure(
-                                        appContext.getString(
-                                            if (spec.isGrammar) {
-                                                R.string.features_error_grammar_file
-                                            } else {
-                                                R.string.features_error_neural_file
-                                            },
-                                        ),
-                                    ),
-                                )
-                        // Persist each validated file immediately so a later failure never discards
-                        // an already-downloaded grammar model.
-                        withContext(Dispatchers.IO) {
-                            store.lock {
-                                val current = store.read()
-                                val updated =
-                                    when (spec.kind) {
-                                        ModelFileKind.GRAMMAR ->
-                                            current.copy(
-                                                grammarModels =
-                                                    current.grammarModels.filter { it.name != stored.name } + stored,
-                                            )
-                                        ModelFileKind.LANGUAGE_MODEL ->
-                                            current.copy(
-                                                neuralModels =
-                                                    current.neuralModels.filter { it.name != stored.name } + stored,
-                                            )
-                                    }
-                                store.write(updated)
-                            }
-                        }
-                        storedBySpec[spec] = stored
-                        completedBytes += stored.size
-                    }
-
-                    DeployWait.TimedOut ->
-                        return DownloadOutcome.Failed(
-                            downloadFailure(DictionaryImportProblemKind.DEPLOY_TIMEOUT, emptyList()),
-                        )
-
-                    DeployWait.Unavailable ->
-                        return DownloadOutcome.Failed(
-                            downloadFailure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE, emptyList()),
-                        )
+                ModelAssetInstallPipeline.downloadWaitFailure(appContext, outcome)?.let { failure ->
+                    return DownloadOutcome.Failed(failure)
                 }
+                val stored =
+                    installDownloadedModel(downloadedFile, spec)
+                        ?: return DownloadOutcome.Failed(
+                            FeatureChangeResult.Failure(
+                                appContext.getString(
+                                    if (spec.isGrammar) {
+                                        R.string.features_error_grammar_file
+                                    } else {
+                                        R.string.features_error_neural_file
+                                    },
+                                ),
+                            ),
+                        )
+                // Persist each validated file immediately so a later failure never discards
+                // an already-downloaded grammar model.
+                withContext(Dispatchers.IO) {
+                    store.lock {
+                        val current = store.read()
+                        val updated =
+                            when (spec.kind) {
+                                ModelFileKind.GRAMMAR ->
+                                    current.copy(
+                                        grammarModels =
+                                            current.grammarModels.filter { it.name != stored.name } + stored,
+                                    )
+                                ModelFileKind.LANGUAGE_MODEL ->
+                                    current.copy(
+                                        neuralModels =
+                                            current.neuralModels.filter { it.name != stored.name } + stored,
+                                    )
+                            }
+                        store.write(updated)
+                    }
+                }
+                storedBySpec[spec] = stored
+                completedBytes += stored.size
             } finally {
                 downloadedFile.delete()
             }
@@ -532,54 +498,46 @@ internal class SongyanPinyinGatewayImpl(
     private suspend fun installDownloadedModel(
         source: File,
         spec: ModelFileSpec,
-    ): EngineFeatureSettings.StoredFile? =
-        withContext(Dispatchers.IO) {
-            val directory = if (spec.isGrammar) storage.grammarModelsDir else storage.neuralModelsDir
-            directory.mkdirs()
-            val temp = File(directory, ".import-" + System.nanoTime() + ".tmp")
-            try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                val size =
-                    FileInputStream(source).use { stream ->
-                        DigestOutputStream(FileOutputStream(temp), digest).use { output ->
-                            DictionaryImportFiles.copyCapped(
-                                stream,
-                                output,
-                                RecipeResourceBudget.MODEL_FILE.toLong(),
-                            )
+    ): EngineFeatureSettings.StoredFile? {
+        val directory = if (spec.isGrammar) storage.grammarModelsDir else storage.neuralModelsDir
+        return when (
+            val result =
+                ModelAssetInstallPipeline.stageModelFile(
+                    open = { FileInputStream(source) },
+                    displayName = spec.fileName,
+                    directory = directory,
+                    store = store,
+                    validate = { file ->
+                        if (spec.isGrammar) {
+                            EngineFeaturesGatewayImpl.validateGrammarFile(file)
+                        } else {
+                            EngineFeaturesGatewayImpl.validateNeuralFile(file)
                         }
-                    }
-                if (spec.isGrammar) {
-                    EngineFeaturesGatewayImpl.validateGrammarFile(temp)
-                } else {
-                    EngineFeaturesGatewayImpl.validateNeuralFile(temp)
-                }
-                val sha = digest.digest().toHexString()
-                val storedName =
-                    if (spec.isGrammar) {
-                        EngineFeaturesGatewayImpl.grammarFileName(sha, temp)
-                    } else {
-                        EngineFeaturesGatewayImpl.neuralFileName(sha)
-                    }
-                val stored = EngineFeatureSettings.StoredFile(storedName, size, sha, spec.fileName)
-                store.lock {
-                    Files.move(
-                        temp.toPath(),
-                        File(directory, stored.name).toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                }
-                stored
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "rejected model download ${spec.fileName}", e)
+                    },
+                    buildFileName = { sha, file ->
+                        if (spec.isGrammar) {
+                            EngineFeaturesGatewayImpl.grammarFileName(sha, file)
+                        } else {
+                            EngineFeaturesGatewayImpl.neuralFileName(sha)
+                        }
+                    },
+                )
+        ) {
+            is ModelStageResult.Stored -> result.file
+            is ModelStageResult.TooLarge -> {
+                Log.w(TAG, "rejected model download ${spec.fileName}", result.cause)
                 null
-            } finally {
-                temp.delete()
+            }
+            is ModelStageResult.Invalid -> {
+                Log.w(TAG, "rejected model download ${spec.fileName}", result.cause)
+                null
+            }
+            is ModelStageResult.ReadFailed -> {
+                Log.w(TAG, "rejected model download ${spec.fileName}", result.cause)
+                null
             }
         }
+    }
 
     private fun isStoredInstalled(
         settings: EngineFeatureSettings,
@@ -605,43 +563,6 @@ internal class SongyanPinyinGatewayImpl(
             label.equals(spec.fileName, ignoreCase = true) && isStoredInstalled(settings, spec.kind, stored.name)
         }
     }
-
-    private suspend fun redeployOrRollback(
-        previous: EngineFeatureSettings,
-        next: EngineFeatureSettings,
-    ): FeatureChangeResult {
-        val outcome =
-            client.await(DeployRequest(DeployContract.newRequestId(), DeployMode.REDEPLOY_ACTIVE))
-        val succeeded = outcome is DeployWait.Finished && outcome.status.state == RequestState.SUCCEEDED
-        withContext(Dispatchers.IO) {
-            store.lock {
-                if (!succeeded && store.read() == next) store.write(previous)
-                store.deleteUnnamed(store.read())
-            }
-        }
-        return when {
-            succeeded -> FeatureChangeResult.Success
-            outcome is DeployWait.Unavailable ->
-                FeatureChangeResult.Failure(
-                    appContext.getString(R.string.scheme_import_error_deploy_unavailable),
-                )
-            else -> FeatureChangeResult.Failure(appContext.getString(R.string.features_error_save))
-        }
-    }
-
-    private fun downloadFailure(
-        problem: DictionaryImportProblemKind,
-        paths: List<String>,
-    ): FeatureChangeResult.Failure =
-        FeatureChangeResult.Failure(
-            message =
-                if (problem == DictionaryImportProblemKind.FILE_TOO_LARGE) {
-                    appContext.getString(R.string.features_error_too_large)
-                } else {
-                    DictionaryImportMessages.format(appContext, problem, paths)
-                },
-            retryable = DictionaryImportProblems.retryable(problem),
-        )
 
     private fun detectUserOwnedFeatures(
         sourceId: String,

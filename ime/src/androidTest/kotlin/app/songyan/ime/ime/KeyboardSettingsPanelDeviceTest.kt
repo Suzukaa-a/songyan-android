@@ -194,6 +194,76 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
+    fun heightResizeOverlayA11yAdjustCancelAndFocusIsolationWork() =
+        withHost { host ->
+            host.start()
+            host.openPanel()
+            host.tile(R.string.ime_qs_key_height)
+            assertTrue(
+                "expected live height resize overlay visible",
+                host.await {
+                    host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.VISIBLE }
+                },
+            )
+            host.main {
+                assertEquals(
+                    android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                    host.controller.content.importantForAccessibility,
+                )
+                assertEquals(
+                    android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                    host.controller.popupLayer.importantForAccessibility,
+                )
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected +5% height after scroll forward action",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+            )
+            host.main {
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected default height after scroll backward action",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT },
+            )
+            host.main {
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected +5% height before Back cancel",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+            )
+            host.main {
+                assertTrue(host.controller.closePanels())
+            }
+            assertTrue(
+                "expected Back to revert to initial height",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT },
+            )
+            host.main {
+                assertEquals(
+                    android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,
+                    host.controller.content.importantForAccessibility,
+                )
+                assertEquals(
+                    android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO,
+                    host.controller.popupLayer.importantForAccessibility,
+                )
+            }
+            KeyboardGeometry.keyHeight = KeyHeight.DEFAULT
+        }
+
+    @Test
     fun theLowestKeyboardStillShowsWholeTiles() =
         withHost { host ->
             host.keyHeightFlow.value = KeyHeight.MIN_PERCENT.toString()

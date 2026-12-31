@@ -276,7 +276,7 @@ class KeyboardController(
             setBackgroundColor(KeyboardPalette.from(context).surface)
         }
     internal val popupLayer = KeyPopupLayer(context)
-    internal val heightResizeOverlay =
+    internal val heightResizeOverlay: KeyboardHeightResizeOverlay =
         KeyboardHeightResizeOverlay(
             context = context,
             onLivePercent = { percent -> applyKeyHeight(KeyHeight.fromPercent(percent).wire) },
@@ -285,7 +285,22 @@ class KeyboardController(
                 applyKeyHeight(height.wire)
                 scope.launch { preferences?.setKeyHeight(height.wire) }
             },
-            onShownChanged = { syncBackOwnership() },
+            onShownChanged = {
+                val resizing = heightResizeOverlay.visibility == View.VISIBLE
+                content.importantForAccessibility =
+                    if (resizing) {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    } else {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    }
+                popupLayer.importantForAccessibility =
+                    if (resizing) {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    } else {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                syncBackOwnership()
+            },
         )
 
     /** The column and the popup layer above it: a popup may rise over the candidate bar. */
@@ -1925,7 +1940,7 @@ class KeyboardController(
             return true
         }
         if (heightResizeOverlay.visibility == View.VISIBLE) {
-            heightResizeOverlay.finish()
+            heightResizeOverlay.cancel()
             return true
         }
         val popupClosed = keyboard.closePopup()

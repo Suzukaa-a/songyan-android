@@ -7,12 +7,17 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -21,7 +26,8 @@ import kotlin.math.roundToInt
  *
  * Dragging the top handle bar (or anywhere on the dimmed key overlay) vertically resizes the real
  * keyboard in place. Deltas are computed from screen-space [MotionEvent.getRawY] so window resizing
- * under the user's finger never causes feedback jitter.
+ * under the user's finger never causes feedback jitter. Adjustable accessibility actions on the
+ * height readout let TalkBack and Switch Access users resize in 5% steps without dragging.
  */
 @SuppressLint("ViewConstructor")
 internal class KeyboardHeightResizeOverlay(
@@ -32,6 +38,7 @@ internal class KeyboardHeightResizeOverlay(
     private val onShownChanged: () -> Unit,
 ) : FrameLayout(context) {
     private val density = context.resources.displayMetrics.density
+    private var initialPercent: Int = KeyHeight.DEFAULT_PERCENT
     private var currentPercent: Int = KeyHeight.DEFAULT_PERCENT
     private var dragStartRawY: Float = 0f
     private var dragStartPercent: Int = KeyHeight.DEFAULT_PERCENT
@@ -60,6 +67,7 @@ internal class KeyboardHeightResizeOverlay(
             val padH = (10 * density).roundToInt()
             val padV = (6 * density).roundToInt()
             setPadding(padH, padV, padH, padV)
+            accessibilityDelegate = buttonRoleDelegate()
             setOnClickListener {
                 updatePercent(KeyHeight.DEFAULT_PERCENT, notify = true)
             }
@@ -67,6 +75,7 @@ internal class KeyboardHeightResizeOverlay(
 
     private val handlePill =
         View(context).apply {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             background =
                 GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -78,7 +87,55 @@ internal class KeyboardHeightResizeOverlay(
         TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
+            fontFeatureSettings = "tnum"
             gravity = Gravity.CENTER
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+    internal val heightReadout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isFocusable = true
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+            contentDescription = context.getString(R.string.ime_height_resize_label)
+            accessibilityDelegate =
+                object : AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfo,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = SeekBar::class.java.name
+                        info.contentDescription = context.getString(R.string.ime_height_resize_label)
+                        info.stateDescription = "$currentPercent%"
+                        info.isScrollable = true
+                        if (currentPercent < KeyHeight.MAX_PERCENT) {
+                            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                        }
+                        if (currentPercent > KeyHeight.MIN_PERCENT) {
+                            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                        }
+                    }
+
+                    override fun performAccessibilityAction(
+                        host: View,
+                        action: Int,
+                        args: Bundle?,
+                    ): Boolean =
+                        when (action) {
+                            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> {
+                                stepPercent(STEP_PERCENT)
+                                true
+                            }
+                            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> {
+                                stepPercent(-STEP_PERCENT)
+                                true
+                            }
+                            else -> super.performAccessibilityAction(host, action, args)
+                        }
+                }
         }
 
     private val doneButton =
@@ -89,6 +146,7 @@ internal class KeyboardHeightResizeOverlay(
             val padH = (12 * density).roundToInt()
             val padV = (6 * density).roundToInt()
             setPadding(padH, padV, padH, padV)
+            accessibilityDelegate = buttonRoleDelegate()
             setOnClickListener {
                 finish()
             }
@@ -109,26 +167,21 @@ internal class KeyboardHeightResizeOverlay(
         visibility = GONE
         setWillNotDraw(false)
         isClickable = true
-        isFocusable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
 
-        val centerColumn =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                addView(
-                    handlePill,
-                    LinearLayout.LayoutParams((36 * density).roundToInt(), (4 * density).roundToInt()).apply {
-                        bottomMargin = (3 * density).roundToInt()
-                    },
-                )
-                addView(
-                    percentLabel,
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-            }
+        heightReadout.addView(
+            handlePill,
+            LinearLayout.LayoutParams((36 * density).roundToInt(), (4 * density).roundToInt()).apply {
+                bottomMargin = (3 * density).roundToInt()
+            },
+        )
+        heightReadout.addView(
+            percentLabel,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         topBar.addView(
             resetButton,
@@ -138,7 +191,7 @@ internal class KeyboardHeightResizeOverlay(
             ),
         )
         topBar.addView(
-            centerColumn,
+            heightReadout,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
         )
         topBar.addView(
@@ -186,10 +239,15 @@ internal class KeyboardHeightResizeOverlay(
 
     fun show(initialPercent: Int) {
         dragging = false
-        updatePercent(initialPercent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT), notify = false)
+        val clamped = initialPercent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT)
+        this.initialPercent = clamped
+        updatePercent(clamped, notify = false)
         visibility = VISIBLE
         bringToFront()
         onShownChanged()
+        post {
+            heightReadout.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        }
     }
 
     fun finish() {
@@ -200,14 +258,36 @@ internal class KeyboardHeightResizeOverlay(
         onShownChanged()
     }
 
+    fun cancel() {
+        if (visibility != VISIBLE) return
+        dragging = false
+        visibility = GONE
+        if (currentPercent != initialPercent) {
+            updatePercent(initialPercent, notify = true)
+        }
+        onShownChanged()
+    }
+
+    internal fun stepPercent(delta: Int) {
+        val next = (currentPercent + delta).coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT)
+        if (next != currentPercent) {
+            updatePercent(next, notify = true)
+        }
+    }
+
     private fun updatePercent(
         percent: Int,
         notify: Boolean,
     ) {
         val clamped = percent.coerceIn(KeyHeight.MIN_PERCENT, KeyHeight.MAX_PERCENT)
         currentPercent = clamped
-        percentLabel.text = "$clamped%"
-        if (notify) onLivePercent(clamped)
+        val label = "$clamped%"
+        percentLabel.text = label
+        heightReadout.stateDescription = label
+        if (notify) {
+            onLivePercent(clamped)
+            heightReadout.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -272,7 +352,19 @@ internal class KeyboardHeightResizeOverlay(
         return x >= 0f && x <= target.width && y >= 0f && y <= target.height
     }
 
-    private companion object {
+    private fun buttonRoleDelegate(): AccessibilityDelegate =
+        object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(
+                host: View,
+                info: AccessibilityNodeInfo,
+            ) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = Button::class.java.name
+            }
+        }
+
+    internal companion object {
         const val DP_PER_PERCENT = 2.4f
+        const val STEP_PERCENT = 5
     }
 }

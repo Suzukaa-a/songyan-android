@@ -6,8 +6,10 @@ import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.ColorUtils
@@ -37,16 +39,36 @@ class KeyboardBackgroundDrawable(
     var bottomIsLight: Boolean = palette.isLight
         private set
 
+    /** Rounded corner radius in pixels; 0 draws a plain rectangle. */
+    var cornerRadiusPx: Float = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            updateClipPath()
+            invalidateSelf()
+        }
+
     /** Called on the main thread when [bottomIsLight] changes, such as when a picture finishes decoding. */
     var onBottomToneChanged: (() -> Unit)? = null
 
     private val fillPaint = Paint()
     private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val imageMatrix = Matrix()
+    private val clipPath = Path()
+    private val clipRect = RectF()
     private var image: Bitmap? = null
 
     override fun onBoundsChange(bounds: Rect) {
+        updateClipPath()
         rebuild()
+    }
+
+    private fun updateClipPath() {
+        clipPath.reset()
+        if (cornerRadiusPx > 0f && !bounds.isEmpty) {
+            clipRect.set(bounds)
+            clipPath.addRoundRect(clipRect, cornerRadiusPx, cornerRadiusPx, Path.Direction.CW)
+        }
     }
 
     private fun rebuild() {
@@ -157,12 +179,18 @@ class KeyboardBackgroundDrawable(
     private fun luminance(color: Int): Double = ColorUtils.calculateLuminance(color)
 
     override fun draw(canvas: Canvas) {
+        val clipped = cornerRadiusPx > 0f && !clipPath.isEmpty
+        if (clipped) {
+            canvas.save()
+            canvas.clipPath(clipPath)
+        }
         canvas.drawColor(palette.background)
         when (palette.tokens.backgroundFill) {
             null -> Unit
             is BackgroundFill.Image -> image?.let { canvas.drawBitmap(it, imageMatrix, imagePaint) }
             else -> canvas.drawRect(bounds, fillPaint)
         }
+        if (clipped) canvas.restore()
     }
 
     override fun setAlpha(alpha: Int) = Unit

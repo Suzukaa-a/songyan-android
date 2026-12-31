@@ -23,6 +23,7 @@
 - 复制图片、动图或视频后，工具栏会显示快捷粘贴。
 - 剪贴板历史可以设置保留条数。
 - 英文模式会记住你打过的单词，拼错时给出建议。
+- 悬浮键盘：在「键盘设置」里打开，可以拖动位置和调整宽度。
 
 ### 改进
 
@@ -105,6 +106,7 @@
 - Paste a copied image, GIF or video from the toolbar.
 - Set how many clipboard items to keep.
 - English mode remembers the words you type and suggests corrections.
+- Floating keyboard: turn it on in Keyboard settings, then move it and change its width.
 
 ### Improved
 

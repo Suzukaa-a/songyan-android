@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Bundle
@@ -64,6 +65,7 @@ import app.songyan.ime.ime.EditorPolicy
 import app.songyan.ime.ime.EditorToolGatewayBridge
 import app.songyan.ime.ime.EngineNoticeAction
 import app.songyan.ime.ime.FieldKind
+import app.songyan.ime.ime.FloatingKeyboardContainer
 import app.songyan.ime.ime.ImePerf
 import app.songyan.ime.ime.ImeViewOwners
 import app.songyan.ime.ime.InlineAutofill
@@ -143,6 +145,9 @@ class SongyanInputMethodService : InputMethodService() {
 
     /** Scratch for [onComputeInsets], which runs on every traversal of the keyboard window. */
     private val insetsLocation = IntArray(2)
+    private val floatingCardRect = Rect()
+    private var floatingContainer: FloatingKeyboardContainer? = null
+    private var dockedBackground: KeyboardBackgroundDrawable? = null
     private val preferences: KeyboardPreferencesSource by lazy {
         val store = (application as SongyanApplication).keyboardPreferences
         val appearance = (application as SongyanApplication).appearanceRepository
@@ -168,6 +173,8 @@ class SongyanInputMethodService : InputMethodService() {
             override val oneHand = store.oneHand
             override val nineKeyCandidateSide = store.nineKeyCandidateSide
             override val oneHandWidthPercent = store.oneHandWidthPercent
+            override val floating = store.floating
+            override val floatingGeometry = store.floatingGeometry
             override val cursorSwipeAnywhere = store.cursorSwipeAnywhere
             override val glideTyping = store.glideTyping
             override val keyGapScaling = store.keyGapScaling
@@ -186,6 +193,10 @@ class SongyanInputMethodService : InputMethodService() {
             override suspend fun setOneHand(value: String) = store.setOneHand(value)
 
             override suspend fun setOneHandWidthPercent(value: Int) = store.setOneHandWidthPercent(value)
+
+            override suspend fun setFloating(value: Boolean) = store.setFloating(value)
+
+            override suspend fun setFloatingGeometry(wire: String) = store.setFloatingGeometry(wire)
 
             override suspend fun setNineKeyCandidateSide(value: String) = store.setNineKeyCandidateSide(value)
 
@@ -898,28 +909,56 @@ class SongyanInputMethodService : InputMethodService() {
         pad.setOtherInputMethods(otherInputMethods)
         controllerInput = NO_INPUT
         val palette = KeyboardPalette.from(this)
+        val surface =
+            KeyboardBackgroundDrawable(palette).also {
+                it.onBottomToneChanged = { applyWindowAppearance() }
+            }
+        dockedBackground = surface
+        val floatingWrapper =
+            FloatingKeyboardContainer(this, pad.view).apply {
+                onDockRequested = { pad.exitFloatingMode() }
+                onGeometryCommitted = { landscape, geometry -> pad.saveFloatingGeometry(landscape, geometry) }
+                onCardBoundsChanged = { root?.invalidate() }
+            }
+        floatingContainer = floatingWrapper
         // A FrameLayout, not a column: the extension panel's SurfaceView and its loading/error chip
         // are drawn over the keyboard instead of beside it, so the IME window keeps its height while
         // the panel binds and the keyboard stays visible underneath (no blank window).
         val container =
             FrameLayout(this).apply {
-                background =
-                    KeyboardBackgroundDrawable(palette).also { surface ->
-                        surface.onBottomToneChanged = { applyWindowAppearance() }
-                    }
+                clipChildren = false
+                clipToPadding = false
+                background = if (pad.floatingEnabled) null else surface
             }
         container.addView(
-            pad.view,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT),
+            floatingWrapper,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
         )
         root = container
+        pad.onFloatingStateChanged = { isFloating ->
+            floatingWrapper.floating = isFloating
+            if (isFloating) {
+                floatingWrapper.updateSavedPositions(pad.floatingPositions)
+            }
+            container.background = if (isFloating) null else dockedBackground
+            if (isFloating) container.setPadding(0, 0, 0, 0)
+            applyWindowAppearance()
+            updateFullscreenMode()
+            container.requestApplyInsets()
+            container.requestLayout()
+        }
+        pad.onFloatingPositionsChanged = { positions ->
+            floatingWrapper.updateSavedPositions(positions)
+        }
+        floatingWrapper.updateSavedPositions(pad.floatingPositions)
+        floatingWrapper.floating = pad.floatingEnabled
         viewOwners.install(container)
         addonPanel?.destroy()
         addonPanel =
             AddonRegistryHolder.current?.let { registry ->
                 AddonPanelController(
                     context = this,
-                    container = container,
+                    container = floatingWrapper.panelContainer,
                     keyboardView = pad.view,
                     editorAccess = addonEditorAccess(),
                     editorInfo = { currentInputEditorInfo },
@@ -944,10 +983,31 @@ class SongyanInputMethodService : InputMethodService() {
                         WindowInsets.Type.captionBar() or
                         WindowInsets.Type.displayCutout(),
                 )
-            // The first bars can arrive after the window took its height, and that layout pass only squeezes
-            // the keys into it. A pass requested afterwards lets the wrap-content window grow.
-            if (view.paddingBottom != bars.bottom) view.post { view.requestLayout() }
-            view.setPadding(bars.left, 0, bars.right, bars.bottom)
+            val safeFloatingBars =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout(),
+                )
+            floatingWrapper.updateSafeInsets(
+                safeFloatingBars.left,
+                safeFloatingBars.top,
+                safeFloatingBars.right,
+                safeFloatingBars.bottom,
+            )
+            if (pad.floatingEnabled) {
+                if (view.paddingLeft != 0 ||
+                    view.paddingTop != 0 ||
+                    view.paddingRight != 0 ||
+                    view.paddingBottom != 0
+                ) {
+                    view.setPadding(0, 0, 0, 0)
+                }
+            } else {
+                // The first bars can arrive after the window took its height, and that layout pass only squeezes
+                // the keys into it. A pass requested afterwards lets the wrap-content window grow.
+                if (view.paddingBottom != bars.bottom) view.post { view.requestLayout() }
+                view.setPadding(bars.left, 0, bars.right, bars.bottom)
+            }
             val bottomPx = bars.bottom
             val bottomDp = bottomPx / resources.displayMetrics.density
             val prevBottomDp = KeyboardGeometry.systemBottomInsetDp
@@ -971,9 +1031,10 @@ class SongyanInputMethodService : InputMethodService() {
         return container
     }
 
-    // No extract editor for a bar that stands alone.
+    // No extract editor for a bar that stands alone or while floating mode is active.
     override fun onEvaluateFullscreenMode(): Boolean =
-        softKeys &&
+        controller?.floatingEnabled != true &&
+            softKeys &&
             KeyboardGeometry.fullscreenEditor(super.onEvaluateFullscreenMode(), resources.configuration.screenHeightDp)
 
     /**
@@ -1038,6 +1099,25 @@ class SongyanInputMethodService : InputMethodService() {
         super.onComputeInsets(outInsets)
         val keyboard = root ?: return
         if (isFullscreenMode || !keyboard.isShown || keyboard.height == 0) return
+        val pad = controller
+        val floating = floatingContainer
+        if (pad?.floatingEnabled == true && floating != null) {
+            val windowHeight =
+                window
+                    ?.window
+                    ?.decorView
+                    ?.height
+                    ?.takeIf { it > 0 } ?: keyboard.height
+            outInsets.contentTopInsets = windowHeight
+            outInsets.visibleTopInsets = windowHeight
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+            if (floating.cardBoundsInWindow(floatingCardRect)) {
+                outInsets.touchableRegion.set(floatingCardRect)
+            } else {
+                outInsets.touchableRegion.setEmpty()
+            }
+            return
+        }
         val location = insetsLocation
         keyboard.getLocationInWindow(location)
         val top = location[1]
@@ -1059,17 +1139,22 @@ class SongyanInputMethodService : InputMethodService() {
     /** Keeps the window bars in step with the keyboard palette in both themes. */
     private fun applyWindowAppearance() {
         val palette = KeyboardPalette.from(this)
-        val surface = root?.background as? KeyboardBackgroundDrawable
+        val floating = controller?.floatingEnabled == true
+        val surface = dockedBackground
         surface?.palette = palette
+        floatingContainer?.refreshAppearance(palette)
         val light = surface?.bottomIsLight ?: palette.isLight
+        val systemLight =
+            resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK !=
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val navLight = if (floating) systemLight else light
         window?.window?.apply {
-            // A gradient or picture runs on under the navigation bar, which the container paints too.
-            navigationBarColor = if (palette.surface == 0) Color.TRANSPARENT else palette.background
-            isNavigationBarContrastEnforced = palette.surface != 0
+            // While floating, the bar is transparent over the host app and follows system light/dark.
+            // While docked, a gradient or picture runs under the bar and icons follow the keyboard surface.
+            navigationBarColor = if (floating || palette.surface == 0) Color.TRANSPARENT else palette.background
+            isNavigationBarContrastEnforced = !floating && palette.surface != 0
             insetsController?.setSystemBarsAppearance(
-                // The bar sits on the keyboard's own surface (or its picture): its icons follow that,
-                // not the system theme.
-                if (light) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
+                if (navLight) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
             )
         }

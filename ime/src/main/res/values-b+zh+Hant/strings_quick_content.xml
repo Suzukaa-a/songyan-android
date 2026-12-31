@@ -23,6 +23,7 @@
 
     <!-- 鍵盤設定面板 -->
     <string name="ime_qs_one_hand">單手模式</string>
+    <string name="ime_qs_floating">懸浮鍵盤</string>
     <string name="ime_qs_key_height">鍵盤高度</string>
     <string name="ime_qs_layout">鍵盤配置</string>
     <string name="ime_qs_appearance">深淺色</string>

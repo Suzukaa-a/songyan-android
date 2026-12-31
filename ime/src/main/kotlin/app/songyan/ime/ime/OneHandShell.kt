@@ -44,6 +44,16 @@ internal class OneHandShell(
             requestLayout()
         }
 
+    /** While floating, the one-handed gutter and wide side margins are disabled. */
+    var floating: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            clipChildren = !value
+            clipToPadding = !value
+            requestLayout()
+        }
+
     /** The narrowed keyboard's width in percent of the panel, as the user chose it. */
     var widthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
         set(value) {
@@ -149,7 +159,7 @@ internal class OneHandShell(
         heightSpec: Int,
     ) {
         val totalWidthPx = MeasureSpec.getSize(widthSpec)
-        val plan = planFor(totalWidthPx)
+        val plan = if (floating) planFor(totalWidthPx, KeyboardOneHandMode.OFF) else planFor(totalWidthPx)
         if (plan.active) {
             val params = gutter.layoutParams as LayoutParams
             params.width = (plan.gutterWidth * density).toInt()
@@ -176,7 +186,12 @@ internal class OneHandShell(
             onNarrowScaleChanged(narrowScale)
         }
         val columnWidthDp = if (plan.active) plan.contentWidth else totalWidthDp
-        val marginDp = WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
+        val marginDp =
+            if (floating) {
+                0.0
+            } else {
+                WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
+            }
         val marginPx = (marginDp * density).roundToInt()
         val contentParams = content.layoutParams as LayoutParams
         if (contentParams.leftMargin != marginPx || contentParams.rightMargin != marginPx) {

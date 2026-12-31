@@ -93,6 +93,7 @@ class QuickSettingsModelTest {
         assertEquals(
             listOf(
                 QuickSetting.ONE_HAND,
+                QuickSetting.FLOATING,
                 QuickSetting.KEY_HEIGHT,
                 QuickSetting.LAYOUT,
                 QuickSetting.APPEARANCE,
@@ -136,6 +137,28 @@ class QuickSettingsModelTest {
     fun oneHandIsUnavailableWhereTheKeyboardNeverNarrows() {
         assertFalse(tile(QuickSettingsState(oneHandAvailable = false), QuickSetting.ONE_HAND).enabled)
         assertTrue(tile(QuickSettingsState(), QuickSetting.ONE_HAND).enabled)
+        assertTrue(tile(QuickSettingsState(oneHandAvailable = false), QuickSetting.FLOATING).enabled)
+    }
+
+    @Test
+    fun floatingTogglesAndIsMutuallyExclusiveWithOneHand() {
+        val initial = QuickSettingsState(oneHand = KeyboardOneHandMode.LEFT)
+        val floatingTile = tile(initial, QuickSetting.FLOATING)
+        assertEquals(QuickTile.Kind.TOGGLE, floatingTile.kind)
+        assertFalse(floatingTile.on)
+        assertEquals(QuickSettingChange.Floating(true), QuickSettingsModel.toggled(floatingTile))
+
+        val floatingOn = initial.apply(QuickSettingChange.Floating(true))
+        assertTrue(tile(floatingOn, QuickSetting.FLOATING).on)
+        assertEquals(KeyboardOneHandMode.OFF, floatingOn.oneHand)
+        assertEquals(
+            QuickSettingChange.Floating(false),
+            QuickSettingsModel.toggled(tile(floatingOn, QuickSetting.FLOATING)),
+        )
+
+        val backToOneHand = floatingOn.apply(QuickSettingChange.OneHand(KeyboardOneHandMode.RIGHT))
+        assertFalse(backToOneHand.floating)
+        assertEquals(KeyboardOneHandMode.RIGHT, backToOneHand.oneHand)
     }
 
     @Test
@@ -252,6 +275,6 @@ class QuickSettingsModelTest {
 
     @Test
     fun anInputMethodWithoutSwitchesAddsNoTiles() {
-        assertEquals(8, QuickSettingsModel.tiles(QuickSettingsState()).size)
+        assertEquals(9, QuickSettingsModel.tiles(QuickSettingsState()).size)
     }
 }

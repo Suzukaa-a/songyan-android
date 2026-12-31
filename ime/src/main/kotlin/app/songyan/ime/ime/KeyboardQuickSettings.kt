@@ -1,5 +1,6 @@
 package app.songyan.ime.ime
 
+import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.ime.panels.EngineOptionTile
 import app.songyan.ime.ime.panels.QuickSettingChange
 import app.songyan.ime.ime.panels.QuickSettingsState
@@ -12,6 +13,7 @@ internal fun KeyboardController.quickSettingsState(): QuickSettingsState =
     QuickSettingsState(
         oneHand = oneHandMode,
         oneHandAvailable = shell.isAvailable(),
+        floating = floatingEnabled,
         keyHeight = KeyboardGeometry.keyHeight,
         layout = layoutKind,
         layoutName = layoutName(context, mainDefinition(), layoutKind),
@@ -47,9 +49,18 @@ internal fun KeyboardController.quickSettingsState(): QuickSettingsState =
 internal fun KeyboardController.applyQuickSetting(change: QuickSettingChange) {
     when (change) {
         is QuickSettingChange.OneHand -> {
+            if (change.mode != KeyboardOneHandMode.OFF && floatingEnabled) {
+                floatingEnabled = false
+                applyFloating()
+            }
             oneHandMode = change.mode
             applyOneHand()
             scope.launch { preferences?.setOneHand(change.mode.wire) }
+        }
+        is QuickSettingChange.Floating -> {
+            floatingEnabled = change.on
+            applyFloating()
+            scope.launch { preferences?.setFloating(change.on) }
         }
         is QuickSettingChange.Height -> {
             applyKeyHeight(change.height.wire)

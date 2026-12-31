@@ -182,4 +182,13 @@
     <string name="ime_voice_review_deleted">削除済み</string>
     <string name="ime_voice_review_has_choices">他の候補あり</string>
     <string name="ime_voice_review_use">「%1$s」に変更</string>
+    <string name="ime_floating_drag_handle">フローティングキーボードを移動</string>
+    <string name="ime_floating_dock">下部に固定</string>
+    <string name="ime_floating_resize">サイズを変更</string>
+    <string name="ime_floating_action_move_up">上に移動</string>
+    <string name="ime_floating_action_move_down">下に移動</string>
+    <string name="ime_floating_action_move_left">左に移動</string>
+    <string name="ime_floating_action_move_right">右に移動</string>
+    <string name="ime_floating_action_wider">幅を広げる</string>
+    <string name="ime_floating_action_narrower">幅を狭める</string>
 </resources>

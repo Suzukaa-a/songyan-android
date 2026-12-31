@@ -23,6 +23,7 @@
 
     <!-- Keyboard settings panel -->
     <string name="ime_qs_one_hand">One-handed</string>
+    <string name="ime_qs_floating">Floating</string>
     <string name="ime_qs_key_height">Height</string>
     <string name="ime_qs_layout">Layout</string>
     <string name="ime_qs_appearance">Light or dark</string>

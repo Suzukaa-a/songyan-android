@@ -10,6 +10,7 @@ import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
 /** The settings the keyboard settings panel offers, in the order of its grid. */
 enum class QuickSetting {
     ONE_HAND,
+    FLOATING,
     KEY_HEIGHT,
     LAYOUT,
     APPEARANCE,
@@ -29,6 +30,10 @@ enum class QuickSetting {
 sealed interface QuickSettingChange {
     data class OneHand(
         val mode: KeyboardOneHandMode,
+    ) : QuickSettingChange
+
+    data class Floating(
+        val on: Boolean,
     ) : QuickSettingChange
 
     data class Height(
@@ -81,6 +86,7 @@ data class QuickSettingsState(
     val oneHand: KeyboardOneHandMode = KeyboardOneHandMode.OFF,
     /** False where the keyboard never narrows (tablets, landscape, narrow panes): the setting would do nothing. */
     val oneHandAvailable: Boolean = true,
+    val floating: Boolean = false,
     val keyHeight: KeyHeight = KeyHeight.DEFAULT,
     val layout: KeyboardLayoutKind = KeyboardLayoutKind.QWERTY26,
     /** The name the keyboard's main layout shows; null keeps the shape's own name. */
@@ -100,7 +106,16 @@ data class QuickSettingsState(
 ) {
     fun apply(change: QuickSettingChange): QuickSettingsState =
         when (change) {
-            is QuickSettingChange.OneHand -> copy(oneHand = change.mode)
+            is QuickSettingChange.OneHand ->
+                copy(
+                    oneHand = change.mode,
+                    floating = if (change.mode != KeyboardOneHandMode.OFF) false else floating,
+                )
+            is QuickSettingChange.Floating ->
+                copy(
+                    floating = change.on,
+                    oneHand = if (change.on) KeyboardOneHandMode.OFF else oneHand,
+                )
             is QuickSettingChange.Height -> copy(keyHeight = change.height)
             is QuickSettingChange.Appearance -> copy(colorMode = change.mode)
             is QuickSettingChange.Sound -> copy(soundOn = change.on)
@@ -171,6 +186,12 @@ object QuickSettingsModel {
                         QuickOption(it.wire, it == state.oneHand, QuickSettingChange.OneHand(it))
                     },
                 enabled = state.oneHandAvailable,
+            ),
+            QuickTile(
+                setting = QuickSetting.FLOATING,
+                kind = QuickTile.Kind.TOGGLE,
+                on = state.floating,
+                enabled = true,
             ),
             QuickTile(
                 setting = QuickSetting.KEY_HEIGHT,
@@ -252,6 +273,7 @@ object QuickSettingsModel {
     fun toggled(tile: QuickTile): QuickSettingChange? {
         if (!tile.enabled || tile.kind != QuickTile.Kind.TOGGLE) return null
         return when (tile.setting) {
+            QuickSetting.FLOATING -> QuickSettingChange.Floating(!tile.on)
             QuickSetting.KEY_SOUND -> QuickSettingChange.Sound(!tile.on)
             QuickSetting.KEY_HAPTICS -> QuickSettingChange.Haptics(!tile.on)
             QuickSetting.KEY_PREVIEW -> QuickSettingChange.Preview(!tile.on)

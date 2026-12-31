@@ -1,22 +1,38 @@
 package app.songyan.ime.settings
 
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import app.songyan.ime.appearance.AppearancePresets
 import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.settings.state.AppearanceOption
 import app.songyan.ime.settings.state.AppearanceSettingsSource
 import app.songyan.ime.settings.state.AppearanceSettingsState
-import app.songyan.ime.settings.ui.AppearanceViewModel
+import app.songyan.ime.settings.ui.AppearanceEditorViewModel
+import app.songyan.ime.settings.ui.EditorNavigationConfirmation
+import app.songyan.ime.settings.ui.EditorNavigationController
+import app.songyan.ime.settings.ui.LocalEditorNavigationGuard
 import app.songyan.ime.settings.ui.screens.AppearanceEditorScreen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,18 +40,43 @@ import org.junit.Test
 
 class AppearanceEditorScreenTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun str(id: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
+    private fun builtInState(): AppearanceSettingsState =
+        AppearanceSettingsState(
+            appearances =
+                listOf(
+                    AppearanceOption(
+                        id = AppearancePresets.SONGYAN_ID,
+                        name = null,
+                        builtIn = true,
+                        skin = AppearancePresets.androidDefault.skin,
+                    ),
+                ),
+            inUseId = AppearancePresets.SONGYAN_ID,
+            skin = AppearancePresets.androidDefault.skin,
+            inUseName = AppearancePresets.androidDefault.name,
+            available = true,
+        )
+
     private class FakeSource(
         initial: AppearanceSettingsState,
+        private val saveGate: CompletableDeferred<Boolean>? = null,
     ) : AppearanceSettingsSource {
-        override val state: StateFlow<AppearanceSettingsState> = MutableStateFlow(initial)
+        private val mutable = MutableStateFlow(initial)
+        override val state: StateFlow<AppearanceSettingsState> = mutable
+        var refreshCalls = 0
+        var saveCalls = 0
         var savedSkin: SkinDefinition? = null
         var savedName: String? = null
 
-        override fun refresh() = Unit
+        override fun refresh() {
+            refreshCalls++
+            // Emit a fresh state copy as a real repository reload after recreation would.
+            mutable.value = mutable.value.copy()
+        }
 
         override suspend fun select(id: String): Boolean = true
 
@@ -45,33 +86,17 @@ class AppearanceEditorScreenTest {
             skin: SkinDefinition,
             nameOverride: String?,
         ): Boolean {
+            saveCalls++
             savedSkin = skin
             savedName = nameOverride
-            return true
+            return saveGate?.await() ?: true
         }
     }
 
     @Test
     fun editsGradientKeyShapeFontStyleAndSavesCleanly() {
-        val source =
-            FakeSource(
-                AppearanceSettingsState(
-                    appearances =
-                        listOf(
-                            AppearanceOption(
-                                id = AppearancePresets.SONGYAN_ID,
-                                name = null,
-                                builtIn = true,
-                                skin = AppearancePresets.androidDefault.skin,
-                            ),
-                        ),
-                    inUseId = AppearancePresets.SONGYAN_ID,
-                    skin = AppearancePresets.androidDefault.skin,
-                    inUseName = AppearancePresets.androidDefault.name,
-                    available = true,
-                ),
-            )
-        val model = AppearanceViewModel(source)
+        val source = FakeSource(builtInState())
+        val model = AppearanceEditorViewModel(source)
         var backCalls = 0
         compose.setContent {
             MaterialTheme {
@@ -109,6 +134,159 @@ class AppearanceEditorScreenTest {
             "expected localized built-in copy name, got ${source.savedName}",
             source.savedName?.contains(str(R.string.appearance_name_songyan)) == true,
         )
+        assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun unsavedEditsSurviveConfigurationChangeAndRefresh() {
+        val source = FakeSource(builtInState())
+        val model = AppearanceEditorViewModel(source)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MaterialTheme {
+                AppearanceEditorScreen(
+                    onBack = {},
+                    viewModel = model,
+                )
+            }
+        }
+
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("Forest Dusk")
+        compose.onNodeWithText(str(R.string.appearance_editor_tab_keycap)).performClick()
+        compose.onNodeWithText(str(R.string.appearance_editor_shadow_subtle)).performClick()
+
+        // Emulate configuration change (recreation) while ViewModel survives.
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        assertTrue("expected refresh() to run again on recreation", source.refreshCalls >= 2)
+        assertEquals("Forest Dusk", model.uiState.value.draftName)
+        assertEquals("subtle", model.uiState.value.draftSkin.keycap.shadow)
+        compose.onNodeWithText(str(R.string.appearance_editor_reset)).assertIsDisplayed()
+
+        // Switch back to Colors tab and confirm the edited name is still displayed.
+        compose.onNodeWithText(str(R.string.appearance_editor_tab_colors)).performClick()
+        compose.onNode(hasSetTextAction() and hasText("Forest Dusk")).assertIsDisplayed()
+    }
+
+    @Test
+    fun twoPaneNavigationGuardPromptsBeforeDiscardingUnsavedEdits() {
+        val source = FakeSource(builtInState())
+        val model = AppearanceEditorViewModel(source)
+        val controller = EditorNavigationController()
+        var navigated = 0
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalEditorNavigationGuard provides controller) {
+                    AppearanceEditorScreen(
+                        onBack = {},
+                        viewModel = model,
+                    )
+                    EditorNavigationConfirmation(controller)
+                }
+            }
+        }
+
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("Unsaved Theme")
+        compose.waitForIdle()
+
+        // Simulate tapping another section in the two-pane navigation rail.
+        compose.runOnIdle { controller.request { navigated++ } }
+        compose.waitForIdle()
+
+        compose.onNodeWithText(str(R.string.layout_editor_discard_title)).assertIsDisplayed()
+        assertEquals(0, navigated)
+
+        // Keeping edits dismisses the dialog and retains draft state.
+        compose.onNodeWithText(str(R.string.layout_editor_keep_editing)).performClick()
+        compose.waitForIdle()
+        assertEquals(0, navigated)
+        assertEquals("Unsaved Theme", model.uiState.value.draftName)
+
+        // Confirming discard resets editor state and runs the pending navigation.
+        compose.runOnIdle { controller.request { navigated++ } }
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.layout_editor_discard)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, navigated)
+        assertFalse(model.uiState.value.hasChanges)
+    }
+
+    @Test
+    fun resetRequiresConfirmationBeforeRevertingDraft() {
+        val source = FakeSource(builtInState())
+        val model = AppearanceEditorViewModel(source)
+        compose.setContent {
+            MaterialTheme {
+                AppearanceEditorScreen(
+                    onBack = {},
+                    viewModel = model,
+                )
+            }
+        }
+
+        val initialName = model.uiState.value.initialName
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("Accidental Reset Test")
+        compose.waitForIdle()
+
+        // Tapping Reset opens confirmation dialog; canceling preserves edits.
+        compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
+        compose.onNodeWithText(str(R.string.appearance_editor_reset_title)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+
+        assertEquals("Accidental Reset Test", model.uiState.value.draftName)
+        assertTrue(model.uiState.value.hasChanges)
+
+        // Confirming Reset reverts draftName and draftSkin and hides the Reset button.
+        compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
+        compose
+            .onNode(hasText(str(R.string.appearance_editor_reset_confirm)) and hasAnyAncestor(isDialog()))
+            .performClick()
+        compose.waitForIdle()
+
+        assertEquals(initialName, model.uiState.value.draftName)
+        assertFalse(model.uiState.value.hasChanges)
+        compose.onNodeWithText(str(R.string.appearance_editor_reset)).assertDoesNotExist()
+    }
+
+    @Test
+    fun savingBlocksBackNavigationAndDuplicateSaveTaps() {
+        val gate = CompletableDeferred<Boolean>()
+        val source = FakeSource(builtInState(), saveGate = gate)
+        val model = AppearanceEditorViewModel(source)
+        var backCalls = 0
+        compose.setContent {
+            MaterialTheme {
+                AppearanceEditorScreen(
+                    onBack = { backCalls++ },
+                    viewModel = model,
+                )
+            }
+        }
+
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("In Flight Save")
+        compose.onNodeWithText(str(R.string.layout_editor_save)).performClick()
+        compose.waitForIdle()
+
+        // Save button is disabled while saving, and back navigation is blocked.
+        compose.onNodeWithText(str(R.string.layout_editor_save)).assertIsNotEnabled()
+        compose.onNode(hasContentDescription(str(R.string.action_back))).performClick()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+
+        assertEquals(1, source.saveCalls)
+        assertEquals(0, backCalls)
+        compose.onNodeWithText(str(R.string.appearance_editor_discard_title)).assertDoesNotExist()
+
+        gate.complete(true)
+        compose.waitForIdle()
+
         assertEquals(1, backCalls)
     }
 }

@@ -71,7 +71,8 @@ import app.songyan.ime.appearance.KeyboardPalette
 import app.songyan.ime.appearance.SkinColor
 import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.settings.R
-import app.songyan.ime.settings.ui.AppearanceViewModel
+import app.songyan.ime.settings.ui.AppearanceEditorViewModel
+import app.songyan.ime.settings.ui.EditorNavigationGuard
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import kotlinx.coroutines.launch
@@ -83,15 +84,16 @@ private const val MAX_GRADIENT_STOPS = 4
 /**
  * Native in-app editor for the active appearance's [SkinDefinition]: edits colours, background
  * fill, keycap shape, spacing and typography for both light and dark variants with a live preview,
- * saving through [AppearanceViewModel.saveSkin] (built-in themes duplicate into a user copy).
+ * saving through [AppearanceEditorViewModel.save] (built-in themes duplicate into a user copy).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceEditorScreen(
     onBack: () -> Unit,
-    viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory()),
+    viewModel: AppearanceEditorViewModel = viewModel(factory = AppearanceEditorViewModel.Factory()),
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.sourceState.collectAsStateWithLifecycle()
+    val editorState by viewModel.uiState.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -107,59 +109,60 @@ fun AppearanceEditorScreen(
             viewModel.consumeFailure()
         }
     }
+    LaunchedEffect(editorState.saved) {
+        if (editorState.saved) {
+            viewModel.consumeSaved()
+            onBack()
+        }
+    }
 
     val localizedBaseName = state.inUse?.let { appearanceName(it) } ?: state.inUseName
     val initialName =
         remember(state.inUseId, localizedBaseName, state.inUse?.builtIn, copySuffix) {
             if (state.inUse?.builtIn == true) localizedBaseName + copySuffix else localizedBaseName
         }
-    val initialSkin = remember(state.inUseId, state.available) { state.skin.normalized() }
-    var draftName by remember(state.inUseId, state.available) { mutableStateOf(initialName) }
-    var draftSkin by remember(state.inUseId, state.available) { mutableStateOf(initialSkin) }
+    LaunchedEffect(state.inUseId, state.available, initialName, state.skin) {
+        viewModel.initializeIfNeeded(
+            themeId = state.inUseId,
+            available = state.available,
+            baselineName = initialName,
+            baselineSkin = state.skin,
+        )
+    }
+
+    val draftName = editorState.draftName
+    val draftSkin = editorState.draftSkin
+    val hasChanges = editorState.hasChanges
+    val saving = editorState.saving
     val systemDark = isSystemInDarkTheme()
     var editingDark by rememberSaveable { mutableStateOf(systemDark) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var editingColorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var editingGradientStop by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
 
-    val hasChanges = draftSkin != initialSkin || draftName.trim() != initialName.trim()
+    EditorNavigationGuard(hasChanges = hasChanges, onDiscard = viewModel::discard, saving = saving)
     val requestBack: () -> Unit = {
-        if (hasChanges) confirmDiscard = true else onBack()
+        if (!saving) {
+            if (hasChanges) confirmDiscard = true else onBack()
+        }
     }
-    BackHandler(enabled = hasChanges) { confirmDiscard = true }
+    BackHandler(enabled = hasChanges || saving, onBack = requestBack)
 
     val previewPalette = remember(draftSkin, editingDark) { KeyboardPalette.of(draftSkin, dark = editingDark) }
     val variant = if (editingDark) draftSkin.variants.dark else draftSkin.variants.light
     val resolvedColors = remember(draftSkin, editingDark) { draftSkin.resolvedColors(dark = editingDark) }
 
     fun updateVariant(transform: (SkinDefinition.Variant) -> SkinDefinition.Variant) {
-        val current =
-            (if (editingDark) draftSkin.variants.dark else draftSkin.variants.light) ?: SkinDefinition.Variant()
-        val next = transform(current)
-        draftSkin =
-            if (editingDark) {
-                draftSkin.copy(variants = draftSkin.variants.copy(dark = next))
-            } else {
-                draftSkin.copy(variants = draftSkin.variants.copy(light = next))
-            }
+        viewModel.updateVariant(editingDark, transform)
     }
 
     fun updateColor(
         key: String,
         hex: String,
     ) {
-        updateVariant { v ->
-            val map = v.colors.orEmpty().toMutableMap()
-            map[key] = hex
-            val nextBg =
-                if (key == "panel" && (v.background == null || v.background?.type == "solid")) {
-                    SkinDefinition.Background(type = "solid", color = hex)
-                } else {
-                    v.background
-                }
-            v.copy(colors = map, background = nextBg)
-        }
+        viewModel.updateColor(editingDark, key, hex)
     }
 
     val imagePicker =
@@ -185,23 +188,15 @@ fun AppearanceEditorScreen(
         actions = {
             if (hasChanges) {
                 TextButton(
-                    onClick = {
-                        draftSkin = initialSkin
-                        draftName = initialName
-                    },
+                    onClick = { confirmReset = true },
+                    enabled = !saving,
                 ) {
                     Text(stringResource(R.string.appearance_editor_reset))
                 }
             }
             TextButton(
-                onClick = {
-                    val normalized = draftSkin.normalized()
-                    viewModel.saveSkin(
-                        skin = normalized,
-                        nameOverride = draftName.trim().takeIf { it.isNotEmpty() },
-                        onSaved = onBack,
-                    )
-                },
+                onClick = viewModel::save,
+                enabled = !saving,
             ) {
                 Text(stringResource(R.string.layout_editor_save))
             }
@@ -267,7 +262,7 @@ fun AppearanceEditorScreen(
                     0 -> {
                         OutlinedTextField(
                             value = draftName,
-                            onValueChange = { draftName = it },
+                            onValueChange = viewModel::updateName,
                             label = { Text(stringResource(R.string.appearance_editor_name)) },
                             singleLine = true,
                             modifier =
@@ -474,10 +469,11 @@ fun AppearanceEditorScreen(
                             unit = "dp",
                             stepDecimals = 0,
                             onValueChange = { value ->
-                                draftSkin =
-                                    draftSkin.copy(
-                                        keycap = draftSkin.keycap.copy(cornerRadius = value.roundToInt().toDouble()),
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(
+                                        keycap = skin.keycap.copy(cornerRadius = value.roundToInt().toDouble()),
                                     )
+                                }
                             },
                         )
                         EditorSliderRow(
@@ -491,7 +487,9 @@ fun AppearanceEditorScreen(
                             stepDecimals = 1,
                             onValueChange = { value ->
                                 val rounded = (value * 2f).roundToInt() / 2.0
-                                draftSkin = draftSkin.copy(keycap = draftSkin.keycap.copy(borderWidth = rounded))
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(keycap = skin.keycap.copy(borderWidth = rounded))
+                                }
                             },
                         )
                         FlowRow(
@@ -505,7 +503,9 @@ fun AppearanceEditorScreen(
                                 FilterChip(
                                     selected = draftSkin.keycap.shadow == shadow,
                                     onClick = {
-                                        draftSkin = draftSkin.copy(keycap = draftSkin.keycap.copy(shadow = shadow))
+                                        viewModel.updateSkin { skin ->
+                                            skin.copy(keycap = skin.keycap.copy(shadow = shadow))
+                                        }
                                     },
                                     label = { Text(stringResource(labelRes)) },
                                 )
@@ -526,7 +526,9 @@ fun AppearanceEditorScreen(
                             stepDecimals = 1,
                             onValueChange = { value ->
                                 val rounded = (value * 2f).roundToInt() / 2.0
-                                draftSkin = draftSkin.copy(spacing = draftSkin.spacing.copy(visualInsetX = rounded))
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(spacing = skin.spacing.copy(visualInsetX = rounded))
+                                }
                             },
                         )
                         EditorSliderRow(
@@ -540,7 +542,9 @@ fun AppearanceEditorScreen(
                             stepDecimals = 1,
                             onValueChange = { value ->
                                 val rounded = (value * 2f).roundToInt() / 2.0
-                                draftSkin = draftSkin.copy(spacing = draftSkin.spacing.copy(visualInsetY = rounded))
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(spacing = skin.spacing.copy(visualInsetY = rounded))
+                                }
                             },
                         )
                         EditorSliderRow(
@@ -553,10 +557,11 @@ fun AppearanceEditorScreen(
                             unit = "sp",
                             stepDecimals = 0,
                             onValueChange = { value ->
-                                draftSkin =
-                                    draftSkin.copy(
-                                        typography = draftSkin.typography.copy(keySize = value.roundToInt().toDouble()),
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(
+                                        typography = skin.typography.copy(keySize = value.roundToInt().toDouble()),
                                     )
+                                }
                             },
                         )
                         EditorSliderRow(
@@ -569,13 +574,14 @@ fun AppearanceEditorScreen(
                             unit = "sp",
                             stepDecimals = 0,
                             onValueChange = { value ->
-                                draftSkin =
-                                    draftSkin.copy(
+                                viewModel.updateSkin { skin ->
+                                    skin.copy(
                                         typography =
-                                            draftSkin.typography.copy(
+                                            skin.typography.copy(
                                                 candidateSize = value.roundToInt().toDouble(),
                                             ),
                                     )
+                                }
                             },
                         )
                         FlowRow(
@@ -590,8 +596,9 @@ fun AppearanceEditorScreen(
                                 FilterChip(
                                     selected = draftSkin.typography.weight == weight,
                                     onClick = {
-                                        draftSkin =
-                                            draftSkin.copy(typography = draftSkin.typography.copy(weight = weight))
+                                        viewModel.updateSkin { skin ->
+                                            skin.copy(typography = skin.typography.copy(weight = weight))
+                                        }
                                     },
                                     label = { Text(stringResource(labelRes)) },
                                 )
@@ -611,8 +618,9 @@ fun AppearanceEditorScreen(
                                 FilterChip(
                                     selected = draftSkin.typography.family == family,
                                     onClick = {
-                                        draftSkin =
-                                            draftSkin.copy(typography = draftSkin.typography.copy(family = family))
+                                        viewModel.updateSkin { skin ->
+                                            skin.copy(typography = skin.typography.copy(family = family))
+                                        }
                                     },
                                     label = { Text(stringResource(labelRes)) },
                                 )
@@ -633,8 +641,10 @@ fun AppearanceEditorScreen(
                 TextButton(
                     onClick = {
                         confirmDiscard = false
+                        viewModel.discard()
                         onBack()
                     },
+                    enabled = !saving,
                 ) {
                     Text(stringResource(R.string.appearance_editor_discard_confirm))
                 }
@@ -642,6 +652,30 @@ fun AppearanceEditorScreen(
             dismissButton = {
                 TextButton(onClick = { confirmDiscard = false }) {
                     Text(stringResource(R.string.appearance_editor_keep_editing))
+                }
+            },
+        )
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.appearance_editor_reset_title)) },
+            text = { Text(stringResource(R.string.appearance_editor_reset_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmReset = false
+                        viewModel.reset()
+                    },
+                    enabled = !saving,
+                ) {
+                    Text(stringResource(R.string.appearance_editor_reset_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )

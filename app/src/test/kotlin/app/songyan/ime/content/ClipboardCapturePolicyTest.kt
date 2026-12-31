@@ -102,4 +102,13 @@ class ClipboardCapturePolicyTest {
         policy.setHistoryEnabled(true)
         assertEquals(ClipboardDecision.READ, policy.decide(observation(timestamp = 7L)))
     }
+
+    @Test
+    fun notAllowedOrAlreadyHandledSkipsBeforeCheckingEnabled() {
+        policy.restoreHandled(7L)
+        assertEquals(ClipboardDecision.NOT_ALLOWED, policy.decideIgnoringEnabled(observation(timestamp = 8L)))
+        policy.setCaptureAllowed(true)
+        assertEquals(ClipboardDecision.ALREADY_HANDLED, policy.decideIgnoringEnabled(observation(timestamp = 7L)))
+        assertEquals(ClipboardDecision.READ, policy.decideIgnoringEnabled(observation(timestamp = 8L)))
+    }
 }

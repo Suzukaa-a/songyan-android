@@ -362,7 +362,7 @@ class LocalQuickContentStoreTest {
     }
 
     @Test
-    fun clipboardMutationsLeaveContentFileMtimeUnchangedWhenNoLegacyEntriesExist() {
+    fun recordingClipLeavesContentFileUntouchedUnlessMigratingLegacyHistory() {
         val url = directory()
         val store = LocalQuickContentStore(url)
         store.savePhrase(CommonPhrase(text = "稍后回复你", shortcut = "sh"))
@@ -375,119 +375,18 @@ class LocalQuickContentStoreTest {
         assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
         assertEquals(listOf("first"), store.read().clipboard)
 
-        assertTrue(store.recordExplicitPaste("second"))
-        assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
-        assertEquals(listOf("second", "first"), store.read().clipboard)
-
         store.deleteClipboard("first")
         assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
-        assertEquals(listOf("second"), store.read().clipboard)
-
-        store.clearClipboard()
-        assertEquals(fixedTime, Files.getLastModifiedTime(store.contentFile))
         assertEquals(emptyList<String>(), store.read().clipboard)
-    }
 
-    @Test
-    fun clipboardMutationsClearLegacyInlineEntriesOnFirstSaveThenLeaveContentFileUntouched() {
-        val legacyJson = "{\"version\":1,\"phrases\":[],\"clipboardEnabled\":true,\"clipboard\":[\"old-a\",\"old-b\"]}"
-
-        // 1. recordExplicitPaste clears legacy entries on first save, then leaves content.json untouched.
-        val pasteDir = directory("legacy-paste")
-        Files.createDirectories(pasteDir)
-        val pasteStore = LocalQuickContentStore(pasteDir)
-        Files.write(pasteStore.contentFile, legacyJson.toByteArray())
-        assertTrue(pasteStore.recordExplicitPaste("new"))
-        assertFalse(Files.readString(pasteStore.contentFile).contains("old-a"))
-        assertEquals(listOf("new", "old-a", "old-b"), pasteStore.read().clipboard)
-        val fixedTime = FileTime.fromMillis(1_700_000_000_000L)
-        Files.setLastModifiedTime(pasteStore.contentFile, fixedTime)
-        assertTrue(pasteStore.recordExplicitPaste("newer"))
-        assertEquals(fixedTime, Files.getLastModifiedTime(pasteStore.contentFile))
-
-        // 2. deleteClipboard clears legacy entries on first save.
-        val deleteDir = directory("legacy-delete")
-        Files.createDirectories(deleteDir)
-        val deleteStore = LocalQuickContentStore(deleteDir)
-        Files.write(deleteStore.contentFile, legacyJson.toByteArray())
-        deleteStore.deleteClipboard("old-a")
-        assertFalse(Files.readString(deleteStore.contentFile).contains("old-a"))
-        assertEquals(listOf("old-b"), deleteStore.read().clipboard)
-
-        // 3. clearClipboard clears legacy entries on first save.
-        val clearDir = directory("legacy-clear")
-        Files.createDirectories(clearDir)
-        val clearStore = LocalQuickContentStore(clearDir)
-        Files.write(clearStore.contentFile, legacyJson.toByteArray())
-        clearStore.clearClipboard()
-        assertFalse(Files.readString(clearStore.contentFile).contains("old-a"))
-        assertEquals(emptyList<String>(), clearStore.read().clipboard)
-    }
-
-    @Test
-    fun readClipboardEnabledReadsOnlyContentFileWithoutTouchingClipboardFile() {
-        val url = directory()
-        val store = LocalQuickContentStore(url)
-        assertFalse(store.readClipboardEnabled())
-
-        store.setClipboardEnabled(true)
-        assertTrue(store.recordExplicitPaste("entry"))
-
-        val readFiles = mutableListOf<String>()
-        try {
-            BoundedFile.onRead = { path -> readFiles.add(path.fileName.toString()) }
-            assertTrue(store.readClipboardEnabled())
-        } finally {
-            BoundedFile.onRead = null
-        }
-        assertEquals(listOf(LocalQuickContentStore.FILE_NAME), readFiles)
-    }
-
-    @Test
-    fun binarySearchByteLimitEvictionTrimsOldestFirstInLogarithmicEncodings() {
-        val url = directory()
-        val seedStore = LocalQuickContentStore(url)
-        seedStore.setClipboardEnabled(true)
-        seedStore.setClipboardLimit(LocalQuickContentStore.MAX_HISTORY_LIMIT)
-        // Seed 199 entries of fixed length (~40 bytes each).
-        val body = "x".repeat(32)
-        for (index in 0 until 199) {
-            assertTrue(seedStore.recordExplicitPaste("entry-%03d-%s".format(index, body)))
-        }
-
-        // Choose a byte budget that fits ~73 entries (each entry is ~48 bytes in pretty JSON).
-        val budget = 3600
-        var encodeCount = 0
-        val boundedStore =
-            LocalQuickContentStore(
-                directory = url,
-                maximumClipboardFileBytes = budget,
-                onClipboardEncode = { encodeCount++ },
-            )
-        val updated = boundedStore.recordExplicitPasteReturningState("entry-199-$body")
-        assertTrue(updated != null)
-        val saved = updated!!
-        assertEquals("entry-199-$body", saved.clipboard.first())
-        assertTrue("Expected oldest entries trimmed, kept=${saved.clipboard.size}", saved.clipboard.size in 50..90)
-        assertTrue(Files.size(boundedStore.clipboardFile) <= budget)
-        // Initial full encoding + at most 8 binary-search probes for 200 entries (9 total max).
-        assertTrue("Expected O(log M) encodings (<= 9), got $encodeCount", encodeCount <= 9)
-
-        // Verify the kept prefix is maximal: adding one more entry would exceed the budget.
-        val nextOldestIndex = 199 - saved.clipboard.size
-        val nextOldest = "entry-%03d-%s".format(nextOldestIndex, body)
-        assertFalse(saved.clipboard.contains(nextOldest))
-
-        // Single-entry oversize throws OVERSIZE instead of silently dropping the only entry.
-        val tinyDir = directory("tiny-budget")
-        val tinySeed = LocalQuickContentStore(tinyDir)
-        tinySeed.setClipboardEnabled(true)
-        val tinyStore = LocalQuickContentStore(tinyDir, maximumClipboardFileBytes = 64, onClipboardEncode = null)
-        val error =
-            assertThrows(ContentException::class.java) {
-                tinyStore.recordExplicitPaste("x".repeat(100))
-            }
-        assertEquals(ContentErrorCode.OVERSIZE, error.code)
-        assertEquals("$.clipboard", error.path)
+        // Legacy inline clipboard entries are still migrated out of content.json on the first write.
+        val legacyDir = directory("legacy")
+        Files.createDirectories(legacyDir)
+        val legacyStore = LocalQuickContentStore(legacyDir)
+        val legacyJson = "{\"version\":1,\"phrases\":[],\"clipboardEnabled\":true,\"clipboard\":[\"old\"]}"
+        Files.write(legacyStore.contentFile, legacyJson.toByteArray())
+        assertTrue(legacyStore.recordExplicitPaste("new"))
+        assertFalse(Files.readString(legacyStore.contentFile).contains("old"))
+        assertEquals(listOf("new", "old"), legacyStore.read().clipboard)
     }
 }

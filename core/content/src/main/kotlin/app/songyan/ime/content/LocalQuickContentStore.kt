@@ -69,13 +69,9 @@ data class QuickContentState(
  * Failures are [ContentException]s; the UI maps the code to copy. A failed write leaves the
  * previous file intact and every write is atomic.
  */
-class LocalQuickContentStore internal constructor(
+class LocalQuickContentStore(
     val directory: Path,
-    private val maximumClipboardFileBytes: Int,
-    private val onClipboardEncode: (() -> Unit)?,
 ) {
-    constructor(directory: Path) : this(directory, MAXIMUM_CLIPBOARD_FILE_BYTES, null)
-
     val contentFile: Path
         get() = directory.resolve(FILE_NAME)
 
@@ -113,19 +109,6 @@ class LocalQuickContentStore internal constructor(
     }
 
     /**
-     * Reads only whether clipboard history is enabled from `content.json` without loading
-     * `clipboard.json` or creating `.lock`. Missing storage is disabled.
-     */
-    fun readClipboardEnabled(): Boolean {
-        if (!Files.exists(contentFile)) return false
-        val bytes = BoundedFile.read(contentFile, MAXIMUM_FILE_BYTES)
-        val source = ContentJson.parseObject(ContentJson.parse(ContentJson.decodeText(bytes)))
-        val version = ContentJson.requireInt(source, "version", "$")
-        requireField(version == 1, "$.version")
-        return ContentJson.requireBoolean(source, "clipboardEnabled", "$")
-    }
-
-    /**
      * Records an explicit user paste. Returns false when history is disabled; oversized text is
      * rejected whole instead of truncated, so the caller should consult [canRecord] first and not
      * report a successful paste as a failure.
@@ -137,7 +120,8 @@ class LocalQuickContentStore internal constructor(
      * null when history is disabled.
      */
     fun recordExplicitPasteReturningState(text: String): QuickContentState? {
-        if (!readClipboardEnabled()) return null
+        if (!Files.exists(contentFile)) return null
+        if (!Files.exists(lockFile) && !read().clipboardEnabled) return null
         return locked {
             val loaded = loadWithMetadata()
             if (!loaded.state.clipboardEnabled) return@locked null
@@ -330,32 +314,14 @@ class LocalQuickContentStore internal constructor(
     ): QuickContentState {
         validate(state)
         // History first: a crash in between leaves the phrases as they were and an at worst newer history.
-        var clipboardToSave = state.clipboard
+        val clipboardToSave = state.clipboard.toMutableList()
         var historyBytes = encodeClipboardBytes(state.version, clipboardToSave)
-        if (historyBytes.size > maximumClipboardFileBytes) {
-            if (clipboardToSave.size <= 1) {
-                throw ContentException(ContentErrorCode.OVERSIZE, "$.clipboard")
-            }
-            var low = 1
-            var high = clipboardToSave.size - 1
-            var bestCount = 0
-            var bestBytes: ByteArray? = null
-            while (low <= high) {
-                val mid = (low + high) ushr 1
-                val candidateBytes = encodeClipboardBytes(state.version, clipboardToSave.subList(0, mid))
-                if (candidateBytes.size <= maximumClipboardFileBytes) {
-                    bestCount = mid
-                    bestBytes = candidateBytes
-                    low = mid + 1
-                } else {
-                    high = mid - 1
-                }
-            }
-            if (bestBytes == null) {
-                throw ContentException(ContentErrorCode.OVERSIZE, "$.clipboard")
-            }
-            clipboardToSave = clipboardToSave.take(bestCount)
-            historyBytes = bestBytes
+        while (historyBytes.size > MAXIMUM_CLIPBOARD_FILE_BYTES && clipboardToSave.size > 1) {
+            clipboardToSave.removeAt(clipboardToSave.lastIndex)
+            historyBytes = encodeClipboardBytes(state.version, clipboardToSave)
+        }
+        if (historyBytes.size > MAXIMUM_CLIPBOARD_FILE_BYTES) {
+            throw ContentException(ContentErrorCode.OVERSIZE, "$.clipboard")
         }
         if (clipboardToSave.isNotEmpty()) {
             BoundedFile.writeAtomically(clipboardFile, historyBytes)
@@ -368,11 +334,7 @@ class LocalQuickContentStore internal constructor(
             }
         }
         val savedState =
-            if (clipboardToSave.size == state.clipboard.size) {
-                state
-            } else {
-                state.copy(clipboard = clipboardToSave)
-            }
+            if (clipboardToSave.size == state.clipboard.size) state else state.copy(clipboard = clipboardToSave)
         if (writeContent) {
             val element = encodeState(savedState)
             val bytes = ContentJson.pretty.encodeToString(JsonElement.serializer(), element).toByteArray(Charsets.UTF_8)
@@ -386,9 +348,8 @@ class LocalQuickContentStore internal constructor(
     private fun encodeClipboardBytes(
         version: Int,
         entries: List<String>,
-    ): ByteArray {
-        onClipboardEncode?.invoke()
-        return ContentJson.pretty
+    ): ByteArray =
+        ContentJson.pretty
             .encodeToString(
                 JsonElement.serializer(),
                 buildJsonObject {
@@ -396,7 +357,6 @@ class LocalQuickContentStore internal constructor(
                     put("clipboard", buildJsonArray { entries.forEach { add(JsonPrimitive(it)) } })
                 },
             ).toByteArray(Charsets.UTF_8)
-    }
 
     private fun encodeState(state: QuickContentState): JsonObject =
         buildJsonObject {

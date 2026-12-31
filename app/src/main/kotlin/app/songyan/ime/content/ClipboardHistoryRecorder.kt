@@ -29,62 +29,18 @@ import kotlinx.coroutines.withContext
  * visible/private state changes. Attaching the listener itself is cheap and does not read the
  * clipboard; only a change notification does.
  */
-class ClipboardHistoryRecorder internal constructor(
+class ClipboardHistoryRecorder(
+    context: Context,
+    private val repository: QuickContentRepository,
     private val scope: CoroutineScope,
-    private val observeClipboard: () -> ClipboardObservation?,
-    private val readClipboardText: () -> String?,
-    private val loadHandledTimestamp: suspend () -> Long,
-    private val saveHandledTimestamp: suspend (Long) -> Unit,
-    private val isHistoryEnabled: suspend () -> Boolean,
-    private val recordCapturedText: suspend (String) -> Boolean,
-    private val registerListener: ((ClipboardManager.OnPrimaryClipChangedListener) -> Unit)? = null,
-    private val unregisterListener: ((ClipboardManager.OnPrimaryClipChangedListener) -> Unit)? = null,
+    private val clipboard: ClipboardManager? = context.getSystemService(ClipboardManager::class.java),
 ) : ClipboardManager.OnPrimaryClipChangedListener {
-    constructor(
-        context: Context,
-        repository: QuickContentRepository,
-        scope: CoroutineScope,
-        clipboard: ClipboardManager? = context.getSystemService(ClipboardManager::class.java),
-    ) : this(
-        scope = scope,
-        observeClipboard = {
-            runCatching { clipboard?.primaryClipDescription }.getOrNull()?.let { observe(it) }
-        },
-        readClipboardText = {
-            runCatching {
-                // A locked or denied clipboard throws instead of returning null; never let that reach
-                // the IME's process as a crash.
-                val clip = clipboard?.primaryClip
-                if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).text?.toString()
-            }.getOrNull()
-        },
-        loadHandledTimestamp = {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.applicationContext
-                        .getSharedPreferences(HANDLED_PREFS, Context.MODE_PRIVATE)
-                        .getLong(KEY_HANDLED, ClipboardCapturePolicy.NO_TIMESTAMP)
-                }
-            }.getOrDefault(ClipboardCapturePolicy.NO_TIMESTAMP)
-        },
-        saveHandledTimestamp = { timestamp ->
-            withContext(Dispatchers.IO) {
-                context.applicationContext
-                    .getSharedPreferences(HANDLED_PREFS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_HANDLED, timestamp)
-                    .apply()
-            }
-        },
-        isHistoryEnabled = { runCatching { repository.readClipboardEnabled() }.getOrDefault(false) },
-        recordCapturedText = { text -> repository.recordCapturedClipboardText(text) },
-        registerListener = { listener -> clipboard?.addPrimaryClipChangedListener(listener) },
-        unregisterListener = { listener -> clipboard?.removePrimaryClipChangedListener(listener) },
-    )
-
     private val policy = ClipboardCapturePolicy()
     private var listening = false
     private var restored = false
+    private val handledStore by lazy {
+        context.applicationContext.getSharedPreferences(HANDLED_PREFS, Context.MODE_PRIVATE)
+    }
 
     /** Whether a clipboard change may be captured right now: keyboard visible and field not private. */
     fun setCaptureAllowed(allowed: Boolean) {
@@ -101,13 +57,13 @@ class ClipboardHistoryRecorder internal constructor(
 
     fun start() {
         if (listening) return
-        registerListener?.invoke(this)
+        clipboard?.addPrimaryClipChangedListener(this)
         listening = true
     }
 
     fun stop() {
         if (!listening) return
-        unregisterListener?.invoke(this)
+        clipboard?.removePrimaryClipChangedListener(this)
         listening = false
         policy.setCaptureAllowed(false)
     }
@@ -122,29 +78,61 @@ class ClipboardHistoryRecorder internal constructor(
     }
 
     override fun onPrimaryClipChanged() {
-        val observation = observeClipboard() ?: return
-        // Reject cheap policy gates (disallowed, empty, sensitive, non-text, already handled)
-        // before touching any quick-content JSON file. Only when a new, allowed, non-sensitive
-        // text clip passes those gates do we verify `clipboardEnabled` from `content.json`
-        // (without loading `clipboard.json`) and only then touch `primaryClip`: reading a clip
-        // makes Android announce a paste, so a stale "history is on" would keep announcing pastes
-        // after the user turned the feature off. The coroutine stays on the main thread except for
-        // the IO hops, so the capture policy is still only touched from one thread.
+        val description = runCatching { clipboard?.primaryClipDescription }.getOrNull() ?: return
+        val observation = observe(description)
+        // The opt-in flag lives in content.json and the settings screen writes it through its own
+        // store instance, so the value cached in this process at start can be stale. Re-read it
+        // before deciding, and only then touch the clip: reading a clip makes Android announce a
+        // paste, so a stale "history is on" would keep announcing pastes after the user turned the
+        // feature off. The coroutine stays on the main thread except for the repository hop, so the
+        // capture policy is still only touched from one thread.
         scope.launch {
             if (!restored) {
                 restored = true
-                policy.restoreHandled(loadHandledTimestamp())
+                val stored =
+                    runCatching {
+                        withContext(
+                            Dispatchers.IO,
+                        ) { handledStore.getLong(KEY_HANDLED, ClipboardCapturePolicy.NO_TIMESTAMP) }
+                    }.getOrDefault(ClipboardCapturePolicy.NO_TIMESTAMP)
+                policy.restoreHandled(stored)
             }
             if (policy.decideIgnoringEnabled(observation) != ClipboardDecision.READ) return@launch
-            val enabled = isHistoryEnabled()
+            val enabled = runCatching { repository.refresh() }.getOrNull()?.clipboardEnabled == true
             policy.setHistoryEnabled(enabled)
             if (policy.decide(observation) != ClipboardDecision.READ) return@launch
-            val text = readClipboardText() ?: return@launch
+            val text = readText() ?: return@launch
             policy.markHandled(observation)
-            saveHandledTimestamp(observation.timestamp)
-            recordCapturedText(text)
+            withContext(Dispatchers.IO) { handledStore.edit().putLong(KEY_HANDLED, observation.timestamp).apply() }
+            repository.recordCapturedClipboardText(text)
         }
     }
+
+    private fun observe(description: ClipDescription): ClipboardObservation =
+        ClipboardObservation(
+            available = true,
+            textMimeType =
+                description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
+                    description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML),
+            sensitive = isSensitive(description),
+            timestamp = description.timestamp,
+        )
+
+    /** The clip is never read before this returns false. */
+    private fun isSensitive(description: ClipDescription): Boolean {
+        val extras = description.extras ?: return false
+        return extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) ||
+            extras.getBoolean(LEGACY_SENSITIVE_EXTRA, false)
+    }
+
+    /** Only item text: resolving a URI here would read another app and block the callback. */
+    private fun readText(): String? =
+        runCatching {
+            // A locked or denied clipboard throws instead of returning null; never let that reach
+            // the IME's process as a crash.
+            val clip = clipboard?.primaryClip
+            if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).text?.toString()
+        }.getOrNull()
 
     private companion object {
         /** Pre-API 33 spelling of [ClipDescription.EXTRA_IS_SENSITIVE]. */
@@ -153,22 +141,5 @@ class ClipboardHistoryRecorder internal constructor(
         /** Holds only a boot-relative clip timestamp, never clip content. */
         const val HANDLED_PREFS = "clipboard_capture"
         const val KEY_HANDLED = "handled_timestamp"
-
-        fun observe(description: ClipDescription): ClipboardObservation =
-            ClipboardObservation(
-                available = true,
-                textMimeType =
-                    description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
-                        description.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML),
-                sensitive = isSensitive(description),
-                timestamp = description.timestamp,
-            )
-
-        /** The clip is never read before this returns false. */
-        fun isSensitive(description: ClipDescription): Boolean {
-            val extras = description.extras ?: return false
-            return extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) ||
-                extras.getBoolean(LEGACY_SENSITIVE_EXTRA, false)
-        }
     }
 }

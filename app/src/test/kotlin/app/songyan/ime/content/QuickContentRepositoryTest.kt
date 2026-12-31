@@ -116,17 +116,4 @@ class QuickContentRepositoryTest {
             repository.clearRecentSymbols()
             assertEquals(emptyList<String>(), repository.loadSymbols().recents)
         }
-
-    @Test
-    fun recordCapturedClipboardTextUpdatesStateWithoutPostWriteRead() =
-        runBlocking {
-            val repository = repository()
-            repository.refresh()
-            repository.setClipboardEnabled(true)
-            val readsBefore = repository.fullReadCount
-            assertTrue(repository.recordCapturedClipboardText("alpha"))
-            assertTrue(repository.recordCapturedClipboardText("beta"))
-            assertEquals(listOf("beta", "alpha"), repository.state.value.clipboard)
-            assertEquals(readsBefore, repository.fullReadCount)
-        }
 }

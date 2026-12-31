@@ -79,21 +79,16 @@ class ImeWindowInsetsDeviceTest {
     @Test
     fun insetsAndTouchableRegionStartAtTheKeyboardsTop() {
         raiseKeyboardInTryOutField()
-        val keys = awaitKeyboardNodes()
+        val activity = requireNotNull(host)
+        val keys = awaitKeysAtImeInset(activity)
         val keyboardTop = keys.minOf { it.top }
         val keyboardBottom = keys.maxOf { it.bottom }
 
-        val activity = requireNotNull(host)
-        var imeTop = 0
-        var screenBottom = 0
+        val imeTop = imeTop(activity)
+        val screenBottom = screenBottom(activity)
         var navigationBottom = 0
         instrumentation.runOnMainSync {
-            val decor = activity.window.decorView
-            val insets = requireNotNull(decor.rootWindowInsets)
-            val location = IntArray(2)
-            decor.getLocationOnScreen(location)
-            screenBottom = location[1] + decor.height
-            imeTop = screenBottom - insets.getInsets(WindowInsets.Type.ime()).bottom
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
             navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         }
         val slack = (16 * density).toInt()
@@ -144,18 +139,13 @@ class ImeWindowInsetsDeviceTest {
             Thread.sleep(250)
             keys = imeLeaves()
         }
-        val keyboardTop = awaitKeyboardNodes().minOf { it.top }
+        val keyboardTop = awaitKeysAtImeInset(activity).minOf { it.top }
         assertTrue(
             "the keyboard's top did not rise: ${baseline.minOf { it.top }} to $keyboardTop",
             baseline.minOf { it.top } - keyboardTop >= ((gap - 2) * density).toInt(),
         )
 
-        var imeTop = 0
-        instrumentation.runOnMainSync {
-            val decor = activity.window.decorView
-            val insets = requireNotNull(decor.rootWindowInsets)
-            imeTop = screenBottom - insets.getInsets(WindowInsets.Type.ime()).bottom
-        }
+        val imeTop = imeTop(activity)
         assertTrue(
             "the app's ime inset does not start at the keyboard: $imeTop vs $keyboardTop",
             abs(imeTop - keyboardTop) <= 1,
@@ -365,6 +355,28 @@ class ImeWindowInsetsDeviceTest {
             findNodeByDescription(child, description)?.let { return it }
         }
         return null
+    }
+
+    /**
+     * The keys once their top is where the app's ime inset starts, or as last read when the time is up.
+     * The navigation bar's inset can arrive after the keys look settled and move both.
+     */
+    private fun awaitKeysAtImeInset(activity: Activity): List<Rect> {
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS
+        var keys = awaitKeyboardNodes()
+        while (abs(keys.minOf { it.top } - imeTop(activity)) > 1 && SystemClock.elapsedRealtime() < deadline) {
+            keys = awaitKeyboardNodes()
+        }
+        return keys
+    }
+
+    private fun imeTop(activity: Activity): Int {
+        var imeBottom = 0
+        instrumentation.runOnMainSync {
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
+            imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+        }
+        return screenBottom(activity) - imeBottom
     }
 
     private fun screenBottom(activity: Activity): Int {

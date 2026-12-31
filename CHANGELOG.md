@@ -4,7 +4,6 @@
 
 ### 新增
 
-- 键盘高度调整浮层和单手模式宽度支持无障碍按 5% 步进调节、焦点隔离与返回取消恢复原高度。
 - 「松烟拼音」：支持全拼、双拼（小鹤、自然码、微软）和粤拼，在「添加输入方案」里点按即可下载。
 - 「松烟拼音设置」：调整智能模型、上屏联想预测、简繁、表情和标点，也可以打开「粤语词库」。
 - 「语音输入」支持离线听写。打开「离线识别」下载模型（约 694 MB），再按住工具栏的麦克风说话；松开结束，上滑保持听写，下滑取消。
@@ -32,6 +31,8 @@
 - 「键盘布局」的「长按选项」可以选择和点按相同的动作，也可以设为「移动光标」；空格键加了其他选项后，仍能长按移动光标。
 - 离线听写时轻点麦克风，会提示「长按说话，或上滑保持听写」；还没允许使用麦克风时，在键盘上就能允许。
 - 单手模式可以拖动侧边空白调整宽度。
+- 可以用 TalkBack 调整键盘高度和单手模式宽度。
+- 可以用 TalkBack 滚动表情、符号和常用语面板。
 - 「底部留白」默认自动调整，上限提高到 96 dp。
 - 「左滑删除键选择文字」滑得越快，选得越多。
 - 「添加键盘」可以一次添加多个键盘。
@@ -110,6 +111,8 @@
 - In Keyboard layouts, Long-press choices offer the same actions as a tap, plus Move the cursor. The space bar still moves the cursor when held after you add other choices.
 - Tapping the microphone for offline dictation shows “Hold to speak, or slide up to lock”, and you can allow the microphone right from the keyboard.
 - Drag the empty side area to resize the one-handed keyboard.
+- Adjust the keyboard height and one-handed width with TalkBack.
+- Scroll the emoji, symbol and phrase panels with TalkBack.
 - Bottom gap adjusts automatically by default and can go up to 96 dp.
 - Swipe left on Delete to select picks up more text the faster you swipe.
 - Add several keyboards at once in Add keyboard.

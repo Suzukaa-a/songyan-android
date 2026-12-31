@@ -158,9 +158,13 @@
     <string name="ime_toolbar_voice_undo">撤銷語音輸入</string>
     <string name="ime_menu_extensions">擴充功能</string>
     <string name="ime_menu_extensions_loading">正在載入擴充功能…</string>
+    <string name="ime_height_resize_cancel">取消</string>
     <string name="ime_height_resize_reset">恢復預設</string>
     <string name="ime_height_resize_done">完成</string>
-    <string name="ime_height_resize_hint">上下拖動調整鍵盤高度</string>
+    <string name="ime_height_resize_decrease">減小鍵盤高度</string>
+    <string name="ime_height_resize_increase">增大鍵盤高度</string>
+    <string name="ime_height_resize_label">鍵盤高度</string>
+    <string name="ime_height_resize_hint">上下拖動或輕觸 - / + 調整高度</string>
     <string name="ime_voice_hold">鬆開上屏，下滑取消，上滑保持。</string>
     <string name="ime_voice_tap_hint">長按說話，或上滑保持聽寫</string>
     <string name="ime_voice_prepare_gestures">下滑取消，上滑保持</string>

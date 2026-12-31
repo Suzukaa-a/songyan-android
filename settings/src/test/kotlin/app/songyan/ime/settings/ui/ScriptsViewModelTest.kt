@@ -217,7 +217,11 @@ class ScriptsViewModelTest {
             viewModel.addFromLink("https://example.com/missing.js")
             advanceUntilIdle()
 
-            assertEquals(ScriptFailure("downloadFailed", 0), viewModel.uiState.value.importFailure)
+            assertEquals(
+                ScriptDialogSubmit.Failed(ScriptFailure("downloadFailed", 0)),
+                viewModel.uiState.value.dialogSubmit,
+            )
+            assertNull(viewModel.uiState.value.importFailure)
             assertNull(viewModel.uiState.value.pendingConfirmation)
             assertEquals(false, viewModel.uiState.value.busy)
         }
@@ -312,7 +316,11 @@ class ScriptsViewModelTest {
             viewModel.applyEdit("old-1", "not a script")
             advanceUntilIdle()
 
-            assertEquals(ScriptFailure("failed", 0), viewModel.uiState.value.importFailure)
+            assertEquals(
+                ScriptDialogSubmit.Failed(ScriptFailure("failed", 0)),
+                viewModel.uiState.value.dialogSubmit,
+            )
+            assertNull(viewModel.uiState.value.importFailure)
             assertEquals(emptyList<String>(), registry.deletes)
             assertEquals(
                 listOf("old-1"),
@@ -329,7 +337,7 @@ class ScriptsViewModelTest {
             advanceUntilIdle()
             registry.failure = ScriptRefusedException("badHeader", 4, "bad header")
 
-            viewModel.applyEdit("old-1", "broken", inDialog = true)
+            viewModel.applyEdit("old-1", "broken")
             advanceUntilIdle()
 
             assertEquals(ScriptDialogSubmit.Failed(ScriptFailure("badHeader", 4)), viewModel.uiState.value.dialogSubmit)
@@ -340,7 +348,7 @@ class ScriptsViewModelTest {
             assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
 
             registry.failure = null
-            viewModel.applyEdit("old-1", "// @api 1\nconsole.log(1)", inDialog = true)
+            viewModel.applyEdit("old-1", "// @api 1\nconsole.log(1)")
             advanceUntilIdle()
 
             assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
@@ -391,7 +399,7 @@ class ScriptsViewModelTest {
             advanceUntilIdle()
             registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 404")
 
-            viewModel.addFromLink("https://example.com/missing.js", inDialog = true)
+            viewModel.addFromLink("https://example.com/missing.js")
             advanceUntilIdle()
 
             assertEquals(
@@ -402,7 +410,7 @@ class ScriptsViewModelTest {
             assertNull(viewModel.uiState.value.pendingConfirmation)
 
             registry.failure = null
-            viewModel.addFromLink("https://example.com/ok.js", inDialog = true)
+            viewModel.addFromLink("https://example.com/ok.js")
             advanceUntilIdle()
 
             assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
@@ -423,7 +431,7 @@ class ScriptsViewModelTest {
             registry.addGate = gate
             registry.ignoreCancellation = true
 
-            viewModel.addFromLink("https://example.com/slow.js", inDialog = true)
+            viewModel.addFromLink("https://example.com/slow.js")
             advanceUntilIdle()
 
             assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
@@ -455,7 +463,7 @@ class ScriptsViewModelTest {
             registry.ignoreCancellation = true
             registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 500")
 
-            viewModel.addFromLink("https://example.com/slow.js", inDialog = true)
+            viewModel.addFromLink("https://example.com/slow.js")
             advanceUntilIdle()
 
             viewModel.cancelDialogSubmit()
@@ -475,7 +483,7 @@ class ScriptsViewModelTest {
             val gate = CompletableDeferred<Unit>()
             registry.addGate = gate
 
-            viewModel.addFromLink("https://example.com/ok.js", inDialog = true)
+            viewModel.addFromLink("https://example.com/ok.js")
             advanceUntilIdle()
             viewModel.clearDialogSubmit()
 

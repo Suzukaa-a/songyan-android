@@ -15,7 +15,6 @@ internal object ScriptFetcher {
         onConnection: (HttpURLConnection?) -> Unit = {},
         cancelled: () -> Boolean = { false },
     ): ByteArray {
-        require(!cancelled()) { "the download was cancelled" }
         require(url.startsWith("https://")) { "script links must be HTTPS: " + url }
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000

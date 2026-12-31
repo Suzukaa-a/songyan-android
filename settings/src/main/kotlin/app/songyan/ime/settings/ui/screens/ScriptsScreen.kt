@@ -269,7 +269,7 @@ fun ScriptsScreen(
                     linkText = it
                     viewModel.clearDialogSubmit()
                 },
-                onSubmit = { viewModel.addFromLink(linkText, inDialog = true) },
+                onSubmit = { viewModel.addFromLink(linkText) },
                 onSuccess = {
                     linkText = ""
                     addWay = null
@@ -458,7 +458,7 @@ internal fun ScriptSourceEditorDialog(
                 }
             }
         text = initialSource ?: ""
-        loaded = true
+        loaded = scriptId.isEmpty() || initialSource != null
     }
     LaunchedEffect(submitState) {
         if (submitState is ScriptDialogSubmit.Succeeded) {
@@ -475,7 +475,7 @@ internal fun ScriptSourceEditorDialog(
         title = title,
         confirmButton = {
             TextButton(
-                onClick = { viewModel.applyEdit(scriptId, text, inDialog = true) },
+                onClick = { viewModel.applyEdit(scriptId, text) },
                 enabled = loaded && text.isNotBlank() && !submitting && !state.busy,
             ) {
                 Text(confirmLabel)

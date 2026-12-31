@@ -1,152 +1,78 @@
 package app.songyan.ime.script
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
-import javax.crypto.SecretKey
-import javax.crypto.spec.SecretKeySpec
+import java.net.HttpURLConnection
+import java.net.URL
 
-/**
- * Verifies [LinkImportCoordinator] against a real [ScriptStore]: cancelling a link import before,
- * during, or right after download must stop it from calling `store.add`, even when the download
- * still returns valid script bytes.
- */
+/** Verifies [LinkImportCoordinator] token cancellation and active connection disconnect. */
 class ScriptLinkImportCancelTest {
-    @get:Rule
-    val folder = TemporaryFolder()
+    private class StubConnection : HttpURLConnection(URL("https://example.com/slow.js")) {
+        var disconnected = false
 
-    private lateinit var store: ScriptStore
+        override fun connect() = Unit
 
-    private val plainWrap =
-        object : ScriptStore.KeyWrap {
-            override fun wrap(key: SecretKey): ByteArray = key.encoded
-
-            override fun unwrap(bytes: ByteArray): SecretKey = SecretKeySpec(bytes, "AES")
+        override fun disconnect() {
+            disconnected = true
         }
 
-    private val validSource =
-        "// @api 1\n// @name Link Script\nexport default async () => \"ok\";\n".toByteArray(Charsets.UTF_8)
-
-    private val parsedHeader =
-        ScriptHeader.Parsed(
-            apiVersion = 1,
-            name = "Link Script",
-            description = null,
-            connects = emptyList(),
-            settings = emptyList(),
-            needsAudio = false,
-        )
-
-    private val linkOrigin =
-        ScriptSourceOrigin.Link("https://example.com/slow.js", "https://example.com/slow.js")
-
-    @Before
-    fun setUp() {
-        store = ScriptStore(folder.newFolder("scripts-root"), plainWrap)
+        override fun usingProxy(): Boolean = false
     }
 
     @Test
-    fun cancellingDuringDownloadSkipsStoreAddEvenWhenDownloadReturnsBytes() {
+    fun cancellingActiveTokenDisconnectsAndMarksCancelled() {
         val coordinator = LinkImportCoordinator()
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val sawCancelled = AtomicBoolean(false)
-        val reply = AtomicReference<String>()
+        val connection = StubConnection()
 
-        val worker =
-            Thread {
-                reply.set(
-                    coordinator.run(
-                        token = "req-1",
-                        download = { active ->
-                            started.countDown()
-                            assertTrue(release.await(5, TimeUnit.SECONDS))
-                            sawCancelled.set(active.cancelled)
-                            validSource
-                        },
-                        parse = { parsedHeader },
-                        findExisting = { null },
-                        addToStore = { bytes, header -> store.add(bytes, header, linkOrigin) },
-                    ),
-                )
-            }
-        worker.start()
-        assertTrue(started.await(5, TimeUnit.SECONDS))
+        coordinator.begin("req-1")
+        coordinator.setConnection(connection)
+        assertFalse(coordinator.isCancelled("req-1"))
 
         coordinator.cancel("req-1")
-        release.countDown()
-        worker.join(5_000)
-        assertFalse(worker.isAlive)
 
-        assertTrue("cancel must mark the active download cancelled", sawCancelled.get())
-        assertEquals("cancelled", ScriptProxyProto.parseError(reply.get()))
-        assertTrue("a cancelled download must never be stored", store.list().isEmpty())
+        assertTrue(connection.disconnected)
+        assertTrue(coordinator.isCancelled("req-1"))
+
+        coordinator.finish("req-1")
+        assertFalse(coordinator.isCancelled("req-1"))
     }
 
     @Test
-    fun cancellingBeforeDownloadStartsSkipsDownloadAndStoreAdd() {
+    fun cancellingBeforeBeginMarksTokenCancelledUntilFinish() {
         val coordinator = LinkImportCoordinator()
-        val downloadCalled = AtomicBoolean(false)
 
         coordinator.cancel("req-early")
-        val reply =
-            coordinator.run(
-                token = "req-early",
-                download = {
-                    downloadCalled.set(true)
-                    validSource
-                },
-                parse = { parsedHeader },
-                findExisting = { null },
-                addToStore = { bytes, header -> store.add(bytes, header, linkOrigin) },
-            )
+        coordinator.begin("req-early")
 
-        assertFalse("pre-cancelled import must not download", downloadCalled.get())
-        assertEquals("cancelled", ScriptProxyProto.parseError(reply))
-        assertTrue(store.list().isEmpty())
+        assertTrue(coordinator.isCancelled("req-early"))
+        coordinator.finish("req-early")
+        assertFalse(coordinator.isCancelled("req-early"))
     }
 
     @Test
-    fun cancellingDuringHeaderParseSkipsStoreAdd() {
+    fun cancellingAnotherTokenLeavesActiveConnectionAlone() {
         val coordinator = LinkImportCoordinator()
-        val reply =
-            coordinator.run(
-                token = "req-parse",
-                download = { validSource },
-                parse = {
-                    coordinator.cancel("req-parse")
-                    parsedHeader
-                },
-                findExisting = { null },
-                addToStore = { bytes, header -> store.add(bytes, header, linkOrigin) },
-            )
+        val connection = StubConnection()
 
-        assertEquals("cancelled", ScriptProxyProto.parseError(reply))
-        assertTrue("cancel during header parse must still skip store.add", store.list().isEmpty())
+        coordinator.begin("req-1")
+        coordinator.setConnection(connection)
+        coordinator.cancel("req-other")
+
+        assertFalse(connection.disconnected)
+        assertFalse(coordinator.isCancelled("req-1"))
     }
 
     @Test
-    fun uncancelledDownloadStoresScript() {
+    fun cancelAllDisconnectsActiveConnection() {
         val coordinator = LinkImportCoordinator()
-        val reply =
-            coordinator.run(
-                token = "req-ok",
-                download = { validSource },
-                parse = { parsedHeader },
-                findExisting = { null },
-                addToStore = { bytes, header -> store.add(bytes, header, linkOrigin) },
-            )
+        val connection = StubConnection()
 
-        val entry = ScriptProxyProto.parseEntry(reply)
-        assertEquals("Link Script", entry.name)
-        assertEquals(listOf(entry.id), store.list().map { it.id })
+        coordinator.begin("req-1")
+        coordinator.setConnection(connection)
+        coordinator.cancelAll()
+
+        assertTrue(connection.disconnected)
+        assertTrue(coordinator.isCancelled("req-1"))
     }
 }

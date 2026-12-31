@@ -156,7 +156,7 @@
 - Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
 - Long-press choices added to the space bar, the language key or the keyboard switch key did nothing.
 - Rotating the screen or switching between light and dark mode lost unsaved edits in the appearance editor.
-- Pasting, importing from a link, or editing a script closed the dialog and lost what you typed when validation or download failed.
+- A failed paste, link import or script edit closed the dialog and lost what you typed.
 
 ## 0.2.0 (2026-11-20)
 

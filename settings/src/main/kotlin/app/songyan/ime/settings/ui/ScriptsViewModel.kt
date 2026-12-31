@@ -290,45 +290,35 @@ class ScriptsViewModel(
     }
 
     /** Downloads an HTTPS link once and stores what came back. */
-    fun addFromLink(
-        url: String,
-        inDialog: Boolean = false,
-    ) {
+    fun addFromLink(url: String) {
         if (url.isBlank()) return
-        if (inDialog) {
-            dialogSubmitJob?.cancel()
-            mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
-        } else {
-            mutable.update { it.copy(busy = true, importFailure = null) }
-        }
-        val job =
+        dialogSubmitJob?.cancel()
+        mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
+        dialogSubmitJob =
             viewModelScope.launch {
                 try {
                     val entry = registry.addFromLink(url.trim())
-                    if (inDialog) ensureActive()
+                    ensureActive()
                     mutable.update {
                         it.copy(
                             busy = false,
                             pendingConfirmation = entry,
                             entries = registry.entries,
-                            dialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
                         )
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (inDialog) ensureActive()
-                    val failure = failureOf(e)
+                    ensureActive()
                     mutable.update {
                         it.copy(
                             busy = false,
-                            dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
-                            importFailure = if (inDialog) it.importFailure else failure,
+                            dialogSubmit = ScriptDialogSubmit.Failed(failureOf(e)),
                         )
                     }
                 }
             }
-        if (inDialog) dialogSubmitJob = job
     }
 
     /** Stores what [read] returns under [origin]; the paste and file imports share it, and the
@@ -567,15 +557,8 @@ class ScriptsViewModel(
     fun applyEdit(
         id: String,
         text: String,
-        inDialog: Boolean = false,
     ) {
-        mutable.update {
-            if (inDialog) {
-                it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting)
-            } else {
-                it.copy(busy = true, importFailure = null)
-            }
-        }
+        mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
         viewModelScope.launch {
             val bytes = text.toByteArray(Charsets.UTF_8)
             try {
@@ -589,32 +572,29 @@ class ScriptsViewModel(
                         registry.replaceSource(id, bytes)
                     }
                 mutable.update {
-                    val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
                     if (id.isEmpty() || entry.confirmationPending) {
                         it.copy(
                             busy = false,
                             pendingConfirmation = entry,
                             entries = registry.entries,
-                            dialogSubmit = nextDialogSubmit,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
                         )
                     } else {
                         it.copy(
                             busy = false,
                             entries = registry.entries,
                             notice = ScriptsNotice.Saved,
-                            dialogSubmit = nextDialogSubmit,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
                         )
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val failure = failureOf(e)
                 mutable.update {
                     it.copy(
                         busy = false,
-                        dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
-                        importFailure = if (inDialog) it.importFailure else failure,
+                        dialogSubmit = ScriptDialogSubmit.Failed(failureOf(e)),
                     )
                 }
             }

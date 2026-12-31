@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.net.HttpURLConnection
 import java.security.KeyStore
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
@@ -108,29 +109,35 @@ class ScriptProxyService : Service() {
                         }
                     // An empty source with a link origin means "download it in the proxy": the bytes
                     // never travel through the calling process.
-                    if (source.isEmpty() && origin is ScriptSourceOrigin.Link) {
-                        val cancelToken = originNode["cancelToken"]?.jsonPrimitive?.contentOrNull
-                        return@reply linkImports.run(
-                            token = cancelToken,
-                            download = { active -> download(origin.url, active) },
-                            parse = { bytes -> HeaderParser.parse(this@ScriptProxyService, bytes) },
-                            findExisting = { bytes ->
-                                store.idWithSource(bytes)?.let { existing ->
-                                    store.entry(existing, hostCapabilities)!!
-                                }
-                            },
-                            addToStore = { bytes, header -> store.add(bytes, header, origin, hostCapabilities) },
-                        )
-                    }
-                    store.idWithSource(source)?.let { existing ->
-                        return@reply ScriptProxyProto.entry(store.entry(existing, hostCapabilities)!!)
-                    }
-                    val header =
-                        when (val parsed = HeaderParser.parse(this@ScriptProxyService, source)) {
-                            is ScriptHeader.Parsed -> parsed
-                            is ScriptHeader.Refused -> return@reply ScriptProxyProto.refused(parsed)
+                    val linkOrigin = if (source.isEmpty()) origin as? ScriptSourceOrigin.Link else null
+                    val cancelToken =
+                        linkOrigin?.let {
+                            originNode["cancelToken"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
                         }
-                    ScriptProxyProto.entry(store.add(source, header, origin, hostCapabilities))
+                    if (linkOrigin != null) linkImports.begin(cancelToken)
+                    try {
+                        val bytes =
+                            if (linkOrigin != null) {
+                                if (linkImports.isCancelled(cancelToken)) return@reply downloadCancelled()
+                                val downloaded = download(linkOrigin.url, cancelToken)
+                                if (linkImports.isCancelled(cancelToken)) return@reply downloadCancelled()
+                                downloaded ?: return@reply downloadFailed()
+                            } else {
+                                source
+                            }
+                        store.idWithSource(bytes)?.let { existing ->
+                            return@reply ScriptProxyProto.entry(store.entry(existing, hostCapabilities)!!)
+                        }
+                        val header =
+                            when (val parsed = HeaderParser.parse(this@ScriptProxyService, bytes)) {
+                                is ScriptHeader.Parsed -> parsed
+                                is ScriptHeader.Refused -> return@reply ScriptProxyProto.refused(parsed)
+                            }
+                        if (linkOrigin != null && linkImports.isCancelled(cancelToken)) return@reply downloadCancelled()
+                        ScriptProxyProto.entry(store.add(bytes, header, origin, hostCapabilities))
+                    } finally {
+                        if (linkOrigin != null) linkImports.finish(cancelToken)
+                    }
                 }
             }
 
@@ -324,13 +331,13 @@ class ScriptProxyService : Service() {
     /** The link's bytes, or null with the reason in logcat when the download failed. */
     private fun download(
         url: String,
-        active: LinkImportCoordinator.Active? = null,
+        cancelToken: String? = null,
     ): ByteArray? =
         try {
             ScriptFetcher.download(
                 url = url,
-                onConnection = { connection -> active?.connection = connection },
-                cancelled = { active?.cancelled == true },
+                onConnection = { connection -> linkImports.setConnection(connection) },
+                cancelled = { linkImports.isCancelled(cancelToken) },
             )
         } catch (error: Exception) {
             Log.w(TAG, "script download failed", error)
@@ -339,6 +346,8 @@ class ScriptProxyService : Service() {
 
     private fun downloadFailed(): String =
         ScriptProxyProto.refused("downloadFailed", "the link could not be downloaded")
+
+    private fun downloadCancelled(): String = ScriptProxyProto.refused("cancelled", "the download was cancelled")
 
     private companion object {
         const val TAG = "SongyanScript"
@@ -355,105 +364,45 @@ class ScriptProxyService : Service() {
 }
 
 /**
- * Coordinates cancellation for link imports running on [ScriptProxyService]'s single executor.
- * `cancel(token)` runs on the Binder thread while `run(...)` is downloading or parsing; it marks
- * the import cancelled, disconnects any active [HttpURLConnection], and guarantees `addToStore`
- * is skipped if cancellation arrived before, during, or right after the download.
+ * Tracks the single in-flight link import on [ScriptProxyService]'s executor so `cancelImport`
+ * from a Binder thread can disconnect the active socket and stop `add` before `store.add`.
  */
 internal class LinkImportCoordinator {
-    class Active(
-        val token: String?,
-    ) {
-        @Volatile var cancelled = false
+    private val cancelledTokens = ConcurrentHashMap.newKeySet<String>()
 
-        @Volatile var connection: HttpURLConnection? = null
+    @Volatile private var activeToken: String? = null
 
-        fun cancel() {
-            cancelled = true
-            runCatching { connection?.disconnect() }
-        }
+    @Volatile private var activeConnection: HttpURLConnection? = null
+
+    @Volatile private var allCancelled = false
+
+    fun begin(token: String?) {
+        activeToken = token
     }
 
-    private val lock = Any()
+    fun setConnection(connection: HttpURLConnection?) {
+        activeConnection = connection
+    }
 
-    @Volatile private var active: Active? = null
-
-    /** Tokens cancelled before their `add` call started executing; bounded so abandoned tokens cannot grow. */
-    private val cancelledTokens = LinkedHashSet<String>()
+    fun isCancelled(token: String?): Boolean = allCancelled || (token != null && token in cancelledTokens)
 
     fun cancel(token: String) {
         if (token.isEmpty()) return
-        val toCancel =
-            synchronized(lock) {
-                if (cancelledTokens.size >= MAX_PENDING_CANCELS) {
-                    cancelledTokens.iterator().let {
-                        if (it.hasNext()) {
-                            it.next()
-                            it.remove()
-                        }
-                    }
-                }
-                cancelledTokens.add(token)
-                active?.takeIf { it.token == token }
-            }
-        toCancel?.cancel()
+        cancelledTokens.add(token)
+        if (activeToken == token) {
+            runCatching { activeConnection?.disconnect() }
+        }
     }
 
     fun cancelAll() {
-        val current = synchronized(lock) { active }
-        current?.cancel()
+        allCancelled = true
+        runCatching { activeConnection?.disconnect() }
     }
 
-    fun run(
-        token: String?,
-        download: (Active) -> ByteArray?,
-        parse: (ByteArray) -> ScriptHeader,
-        findExisting: (ByteArray) -> ScriptEntry?,
-        addToStore: (ByteArray, ScriptHeader.Parsed) -> ScriptEntry,
-    ): String {
-        val cleanToken = token?.takeIf { it.isNotEmpty() }
-        val current = Active(cleanToken)
-        synchronized(lock) {
-            if (cleanToken != null && cancelledTokens.remove(cleanToken)) {
-                return cancelledReply()
-            }
-            active = current
-        }
-        try {
-            val bytes = download(current)
-            if (isCancelled(current, cleanToken)) return cancelledReply()
-            if (bytes == null) return ScriptProxyProto.refused("downloadFailed", "the link could not be downloaded")
-            findExisting(bytes)?.let { existing ->
-                return ScriptProxyProto.entry(existing)
-            }
-            val header =
-                when (val parsed = parse(bytes)) {
-                    is ScriptHeader.Parsed -> parsed
-                    is ScriptHeader.Refused -> return ScriptProxyProto.refused(parsed)
-                }
-            if (isCancelled(current, cleanToken)) return cancelledReply()
-            return ScriptProxyProto.entry(addToStore(bytes, header))
-        } finally {
-            synchronized(lock) {
-                if (active === current) active = null
-                if (cleanToken != null) cancelledTokens.remove(cleanToken)
-            }
-        }
-    }
-
-    private fun isCancelled(
-        current: Active,
-        token: String?,
-    ): Boolean =
-        current.cancelled ||
-            synchronized(lock) {
-                token != null && cancelledTokens.remove(token)
-            }
-
-    private fun cancelledReply(): String = ScriptProxyProto.refused("cancelled", "the download was cancelled")
-
-    private companion object {
-        const val MAX_PENDING_CANCELS = 64
+    fun finish(token: String?) {
+        activeConnection = null
+        activeToken = null
+        if (token != null) cancelledTokens.remove(token)
     }
 }
 

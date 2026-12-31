@@ -92,7 +92,8 @@ class ScriptsScreenTest {
 
     private fun addSheet(): SemanticsMatcher = hasAnyAncestor(isDialog())
 
-    private fun dialogTextField(): SemanticsMatcher = hasSetTextAction() and addSheet()
+    private fun dialogTextField(): SemanticsMatcher =
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and addSheet()
 
     /** The add sheet's own "Add script" is not in a dialog body with a click action; the import
      *  dialogs' confirm button is. */
@@ -514,6 +515,31 @@ class ScriptsScreenTest {
 
         waitForOne(dialogTextField() and isEnabled())
         compose.onNode(dialogTextField()).assert(hasText(SCRIPT_SOURCE))
+    }
+
+    @Test
+    fun scriptEditorStaysDisabledWhenStoredSourceCannotBeRead() {
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = null
+            }
+        showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+        compose.waitForIdle()
+
+        compose.onNode(dialogTextField()).assertIsNotEnabled()
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
     }
 
     @Test

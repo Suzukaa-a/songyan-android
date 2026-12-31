@@ -2,11 +2,20 @@ package app.songyan.ime.script
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /** The S2 flow against the real processes: the proxy owns storage and secrets, the isolated
  *  process runs the engine, and the public registry drives both over Binder. */
@@ -122,5 +131,45 @@ class ScriptProxyFlowTest {
                 java.io.File(context.filesDir, "script/scripts/" + entry.id + "/secret.bin").isFile,
             )
             registry.delete(entry.id)
+        }
+
+    @Test
+    fun cancellingAnInFlightLinkImportDoesNotStoreTheScript() =
+        runBlocking {
+            val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+            val accepted = CountDownLatch(1)
+            val eof = CountDownLatch(1)
+            val clientSocket = AtomicReference<Socket?>(null)
+            val url = "https://127.0.0.1:" + server.localPort + "/slow.js"
+            val serverThread =
+                Thread {
+                    runCatching {
+                        server.accept().use { socket ->
+                            clientSocket.set(socket)
+                            socket.soTimeout = 10_000
+                            accepted.countDown()
+                            val buffer = ByteArray(1024)
+                            val input = socket.getInputStream()
+                            while (input.read(buffer) >= 0) {
+                                // Drain the TLS ClientHello so the read blocks until the proxy disconnects.
+                            }
+                            eof.countDown()
+                        }
+                    }
+                }
+            serverThread.start()
+            try {
+                val job = launch(Dispatchers.IO) { runCatching { registry.addFromLink(url) } }
+                assertTrue("the proxy reached the server", accepted.await(10, TimeUnit.SECONDS))
+                job.cancelAndJoin()
+                assertTrue(
+                    "the proxy disconnected the in-flight download soon after cancel",
+                    eof.await(5, TimeUnit.SECONDS),
+                )
+            } finally {
+                runCatching { clientSocket.get()?.close() }
+                runCatching { server.close() }
+                serverThread.join(5_000)
+            }
         }
 }

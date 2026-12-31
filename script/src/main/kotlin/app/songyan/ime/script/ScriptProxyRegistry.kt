@@ -14,6 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.util.UUID
 
 /**
  * The [ScriptRegistry] the app installs: every call is one Binder round-trip into the proxy
@@ -66,14 +67,16 @@ class ScriptProxyRegistry(
 
     override suspend fun addFromLink(url: String): ScriptEntry {
         // The proxy downloads; the bytes never pass through the calling process.
+        val token = UUID.randomUUID().toString()
         val payload =
-            call { proxy, callback ->
+            call(abort = { it.cancelImport(token) }) { proxy, callback ->
                 proxy.add(
                     ByteArray(0),
                     buildJsonObject {
                         put("kind", "link")
                         put("url", url)
                         put("update", url)
+                        put("cancelToken", token)
                     }.toString(),
                     callback,
                 )
@@ -291,6 +294,7 @@ class ScriptProxyRegistry(
                             negotiation,
                         )
                         check(negotiation.await(30L)) { "the script proxy did not answer hello" }
+                        if (continuation.isCancelled) return@Thread
                         val result = block(proxy) { listener -> disconnectListener.set(listener) }
                         continuation.resumeWith(Result.success(result))
                     } catch (error: Throwable) {

@@ -194,7 +194,7 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
-    fun heightResizeOverlayStepButtonsCancelAndA11yFocusIsolationWork() =
+    fun heightResizeOverlayA11yAdjustCancelAndFocusIsolationWork() =
         withHost { host ->
             host.start()
             host.openPanel()
@@ -206,8 +206,6 @@ class KeyboardSettingsPanelDeviceTest {
                 },
             )
             host.main {
-                val overlay = host.controller.heightResizeOverlay
-                val density = overlay.resources.displayMetrics.density
                 assertEquals(
                     android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
                     host.controller.content.importantForAccessibility,
@@ -216,51 +214,50 @@ class KeyboardSettingsPanelDeviceTest {
                     android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
                     host.controller.popupLayer.importantForAccessibility,
                 )
-                for (button in listOf(
-                    overlay.cancelButton,
-                    overlay.resetButton,
-                    overlay.doneButton,
-                    overlay.decreaseButton,
-                    overlay.increaseButton,
-                )) {
-                    assertTrue(
-                        "expected >= 48dp width, got ${button.width / density}",
-                        button.width / density >= 48f - 0.5f,
-                    )
-                    assertTrue(
-                        "expected >= 48dp height, got ${button.height / density}",
-                        button.height / density >= 48f - 0.5f,
-                    )
-                }
-                overlay.increaseButton.performClick()
-            }
-            assertTrue(
-                "expected +5% height after increase tap",
-                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
-            )
-            host.main {
-                val overlay = host.controller.heightResizeOverlay
-                overlay.stepperReadout.performAccessibilityAction(
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
                     android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
                     null,
                 )
             }
             assertTrue(
-                "expected +10% height after scroll forward action",
-                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 10 },
+                "expected +5% height after scroll forward action",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
             )
             host.main {
-                host.controller.heightResizeOverlay.cancelButton
-                    .performClick()
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
+                    null,
+                )
             }
             assertTrue(
-                "expected Cancel to revert to initial height",
+                "expected default height after scroll backward action",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT },
+            )
+            host.main {
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected +5% height before Back cancel",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+            )
+            host.main {
+                assertTrue(host.controller.closePanels())
+            }
+            assertTrue(
+                "expected Back to revert to initial height",
                 host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT },
             )
             host.main {
                 assertEquals(
                     android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,
                     host.controller.content.importantForAccessibility,
+                )
+                assertEquals(
+                    android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO,
+                    host.controller.popupLayer.importantForAccessibility,
                 )
             }
             KeyboardGeometry.keyHeight = KeyHeight.DEFAULT

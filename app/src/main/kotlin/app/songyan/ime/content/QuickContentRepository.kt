@@ -59,6 +59,11 @@ class QuickContentRepository(
 
     private val mutableError = MutableStateFlow<ContentErrorCode?>(null)
 
+    /** Number of full `quickContent.read()` passes performed by this repository; exposed for unit tests. */
+    @Volatile
+    internal var fullReadCount: Int = 0
+        private set
+
     /** Why the last operation failed, or null. The UI maps the code to copy and calls [clearError]. */
     val error: StateFlow<ContentErrorCode?> = mutableError.asStateFlow()
 
@@ -70,10 +75,21 @@ class QuickContentRepository(
     suspend fun refresh(): QuickContentState =
         withContext(io) {
             try {
-                quickContent.read().also { mutableState.value = it }
+                readFullState().also { mutableState.value = it }
             } catch (error: ContentException) {
                 mutableError.value = error.code
                 mutableState.value
+            }
+        }
+
+    /** Reads only the opt-in flag from `content.json` without loading `clipboard.json`. */
+    suspend fun readClipboardEnabled(): Boolean =
+        withContext(io) {
+            try {
+                quickContent.readClipboardEnabled()
+            } catch (error: ContentException) {
+                mutableError.value = error.code
+                false
             }
         }
 
@@ -98,9 +114,13 @@ class QuickContentRepository(
         withContext(io) {
             try {
                 val onError: (ContentException) -> Unit = { mutableError.value = it.code }
-                val stored = quickContent.recordCapturedClipboardText(text, isSensitive, onError)
-                if (stored) mutableState.value = quickContent.read()
-                stored
+                val updated = quickContent.recordCapturedClipboardTextReturningState(text, isSensitive, onError)
+                if (updated != null) {
+                    mutableState.value = updated
+                    true
+                } else {
+                    false
+                }
             } catch (error: ContentException) {
                 mutableError.value = error.code
                 false
@@ -131,7 +151,7 @@ class QuickContentRepository(
         withContext(io) {
             val content =
                 try {
-                    quickContent.read().also { mutableState.value = it }
+                    readFullState().also { mutableState.value = it }
                 } catch (error: ContentException) {
                     mutableError.value = error.code
                     mutableState.value
@@ -170,6 +190,11 @@ class QuickContentRepository(
                 mutableError.value = error.code
             }
         }
+    }
+
+    private fun readFullState(): QuickContentState {
+        fullReadCount++
+        return quickContent.read()
     }
 
     private suspend fun mutate(body: () -> QuickContentState): QuickContentState =

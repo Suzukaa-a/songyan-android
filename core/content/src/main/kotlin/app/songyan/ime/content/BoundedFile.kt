@@ -18,6 +18,12 @@ import java.util.stream.Collectors
  * main thread.
  */
 internal object BoundedFile {
+    @Volatile
+    internal var onRead: ((Path) -> Unit)? = null
+
+    @Volatile
+    internal var onWrite: ((Path) -> Unit)? = null
+
     /** The file name reported by an error; the full path is deliberately not part of the format. */
     fun displayName(path: Path): String = path.fileName?.toString() ?: "$"
 
@@ -32,6 +38,7 @@ internal object BoundedFile {
         path: Path,
         maximumBytes: Int,
     ): ByteArray {
+        onRead?.invoke(path)
         val name = displayName(path)
         val resolved =
             try {
@@ -71,6 +78,7 @@ internal object BoundedFile {
         target: Path,
         bytes: ByteArray,
     ) {
+        onWrite?.invoke(target)
         val name = displayName(target)
         val parent = target.parent ?: throw ContentException(ContentErrorCode.STORAGE_UNAVAILABLE, name)
         var temporary: Path? = null

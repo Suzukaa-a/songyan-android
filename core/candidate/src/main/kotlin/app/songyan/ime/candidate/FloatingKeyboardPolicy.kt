@@ -96,22 +96,6 @@ object FloatingKeyboardPolicy {
         )
     }
 
-    fun resizeWidth(
-        start: FloatingGeometry,
-        deltaXDp: Float,
-        displayWidthDp: Float,
-        displayHeightDp: Float,
-        cardHeightDp: Float,
-        safeArea: FloatingSafeArea = FloatingSafeArea(),
-    ): FloatingGeometry =
-        clampGeometry(
-            start.copy(widthDp = start.widthDp + deltaXDp),
-            displayWidthDp,
-            displayHeightDp,
-            cardHeightDp,
-            safeArea,
-        )
-
     fun shouldDock(
         unclampedBottomDp: Float,
         displayHeightDp: Float,

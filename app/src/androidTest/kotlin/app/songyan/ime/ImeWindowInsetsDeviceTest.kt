@@ -200,11 +200,17 @@ class ImeWindowInsetsDeviceTest {
         )
 
         var appImeBottom = -1
+        var navigationBottom = 0
         instrumentation.runOnMainSync {
             val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
             appImeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         }
-        assertEquals("floating keyboard must not push the app up", 0, appImeBottom)
+        // With three-button navigation the system never reports less than the bar itself.
+        assertTrue(
+            "floating keyboard must not push the app up: ime=$appImeBottom, bar=$navigationBottom",
+            appImeBottom <= navigationBottom,
+        )
 
         val region = parseTouchableRegion()
         assertTrue("touchable region left should match card, not screen edge: $region", region[0] > 0)

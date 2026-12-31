@@ -59,9 +59,8 @@ class FloatingKeyboardPolicyTest {
     fun `resize width anchors left edge and clamps to bounds`() {
         val start = FloatingGeometry(xDp = 40f, yDp = 300f, widthDp = 320f)
         val wider =
-            FloatingKeyboardPolicy.resizeWidth(
-                start = start,
-                deltaXDp = 60f,
+            FloatingKeyboardPolicy.clampGeometry(
+                start.copy(widthDp = 380f),
                 displayWidthDp = 800f,
                 displayHeightDp = 1200f,
                 cardHeightDp = 300f,
@@ -70,9 +69,8 @@ class FloatingKeyboardPolicyTest {
         assertEquals(380f, wider.widthDp, 0.01f)
 
         val narrower =
-            FloatingKeyboardPolicy.resizeWidth(
-                start = start,
-                deltaXDp = -100f,
+            FloatingKeyboardPolicy.clampGeometry(
+                start.copy(widthDp = 220f),
                 displayWidthDp = 800f,
                 displayHeightDp = 1200f,
                 cardHeightDp = 300f,

@@ -76,7 +76,7 @@ interface KeyboardPreferencesSource {
     /** Whether floating keyboard mode is enabled. */
     val floating: Flow<Boolean> get() = flowOf(false)
 
-    /** Encoded per-width-bucket floating geometry ([app.songyan.ime.candidate.FloatingKeyboardPolicy]). */
+    /** Encoded portrait and landscape floating geometry ([app.songyan.ime.candidate.FloatingKeyboardPolicy]). */
     val floatingGeometry: Flow<String> get() = flowOf("")
 
     /** Sliding sideways over the keys moves the cursor while nothing is being typed. */

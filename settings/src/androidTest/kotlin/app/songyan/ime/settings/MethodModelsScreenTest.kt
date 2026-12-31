@@ -1,10 +1,14 @@
 package app.songyan.ime.settings
 
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModel
@@ -16,12 +20,14 @@ import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
 import app.songyan.ime.settings.state.FeatureChangeResult
 import app.songyan.ime.settings.state.GrammarSelection
+import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.StoredFeatureFile
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.ui.EngineFeaturesViewModel
 import app.songyan.ime.settings.ui.screens.EngineFeaturesScreen
 import app.songyan.ime.settings.ui.screens.MethodModelsScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -38,6 +44,7 @@ class MethodModelsScreenTest {
         var neural: String? = NEURAL
         val grammarModels = mutableListOf(StoredFeatureFile(GRAMMAR, "songyan_gram_2m.sygr", 30_000_000))
         val neuralModels = mutableListOf(StoredFeatureFile(NEURAL, "songyan_lm_18m_q4.sylm", 11_000_000))
+        var holdChange: CompletableDeferred<Unit>? = null
         override val available = true
 
         override suspend fun load(schemaId: String) =
@@ -76,6 +83,7 @@ class MethodModelsScreenTest {
             schemaId: String,
             name: String?,
         ): FeatureChangeResult {
+            holdChange?.await()
             calls += "neural $schemaId $name"
             neural = name
             return FeatureChangeResult.Success
@@ -105,7 +113,11 @@ class MethodModelsScreenTest {
             ): T = EngineFeaturesViewModel(gateway) as T
         }
 
-    private fun show(gateway: Gateway) {
+    private fun show(
+        gateway: Gateway,
+        schemeName: String? = null,
+        schemeMethods: List<InstalledScheme> = emptyList(),
+    ) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
                 MethodModelsScreen(
@@ -113,6 +125,8 @@ class MethodModelsScreenTest {
                     methodName = "全拼",
                     onBack = {},
                     viewModel = viewModel(factory = factory(gateway)),
+                    schemeName = schemeName,
+                    schemeMethods = schemeMethods,
                 )
             }
         }
@@ -207,6 +221,39 @@ class MethodModelsScreenTest {
         // Non-songyan-pinyin recipes must not expose one-click Songyan model download rows.
         assertTrue(compose.onAllNodes(hasText("Download Songyan", substring = true)).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodes(hasText("下载松烟", substring = true)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun modelActionRowsExposeDisabledSemanticsWhileSaving() {
+        val gate = CompletableDeferred<Unit>()
+        val gateway = Gateway().apply { holdChange = gate }
+        val methods =
+            listOf(
+                InstalledScheme("quanpin", "全拼"),
+                InstalledScheme("shuangpin", "双拼"),
+            )
+        show(gateway, schemeName = "雾凇拼音", schemeMethods = methods)
+        try {
+            compose.waitUntil(5_000) { has(str(R.string.models_apply_all)) }
+            tap(str(R.string.features_neural_off))
+            val disabled = SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasText(str(R.string.models_apply_all)) and disabled)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            compose.onNodeWithText(str(R.string.models_apply_all)).performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithText(str(R.string.features_grammar_import)).performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithText(str(R.string.features_neural_import)).performScrollTo().assertIsNotEnabled()
+            val linkRows = compose.onAllNodes(hasText(str(R.string.features_link_import)))
+            assertEquals(2, linkRows.fetchSemanticsNodes().size)
+            linkRows[0].performScrollTo().assertIsNotEnabled()
+            linkRows[1].performScrollTo().assertIsNotEnabled()
+        } finally {
+            gate.complete(Unit)
+        }
     }
 
     private companion object {

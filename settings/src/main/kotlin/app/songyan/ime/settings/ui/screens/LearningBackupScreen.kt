@@ -145,26 +145,30 @@ fun LearningBackupScreen(
                 title = stringResource(R.string.learning_export_title),
                 subtitle = stringResource(R.string.learning_export_subtitle),
                 icon = Icons.Outlined.FileUpload,
-                onClick = { if (enabled) viewModel.exportBackup() },
+                enabled = enabled,
+                onClick = { viewModel.exportBackup() },
             )
             SettingsRow(
                 title = stringResource(R.string.learning_import_title),
                 subtitle = stringResource(R.string.learning_import_subtitle),
                 icon = Icons.Outlined.FileDownload,
-                onClick = { if (enabled) opener.launch(BACKUP_TYPES) },
+                enabled = enabled,
+                onClick = { opener.launch(BACKUP_TYPES) },
             )
             SettingsRow(
                 title = stringResource(R.string.learning_import_folder_title),
                 subtitle = stringResource(R.string.learning_import_folder_subtitle),
                 icon = Icons.Outlined.FolderOpen,
-                onClick = { if (enabled) folderOpener.launch(null) },
+                enabled = enabled,
+                onClick = { folderOpener.launch(null) },
             )
             state.safetyBackup?.let { safety ->
                 SettingsRow(
                     title = stringResource(R.string.learning_safety_title),
                     subtitle = describe(safety),
                     icon = Icons.Outlined.History,
-                    onClick = { if (state.available && !state.busy) viewModel.exportSafetyBackup() },
+                    enabled = state.available && !state.busy,
+                    onClick = { viewModel.exportSafetyBackup() },
                 )
             }
             SectionHeader(stringResource(R.string.learning_snapshots_section))
@@ -189,7 +193,8 @@ fun LearningBackupScreen(
                         title = stringResource(R.string.learning_snapshot_title),
                         subtitle = describe(snapshot.summary),
                         icon = Icons.Outlined.History,
-                        onClick = { if (enabled) viewModel.onSnapshotPicked(snapshot.id) },
+                        enabled = enabled,
+                        onClick = { viewModel.onSnapshotPicked(snapshot.id) },
                     )
                 }
             }

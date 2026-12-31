@@ -235,6 +235,66 @@ class PanelGeometryTest {
     }
 
     @Test
+    fun scrollStepAdvancesAndClampsWithinScrollRange() {
+        // 100 dp viewport * 0.8 = 80 dp step, maxScroll = 150 dp.
+        assertEquals(80.0, PanelGeometry.scrollStep(0.0, 100.0, 150.0, forward = true), 0.001)
+        assertEquals(150.0, PanelGeometry.scrollStep(80.0, 100.0, 150.0, forward = true), 0.001)
+        assertEquals(70.0, PanelGeometry.scrollStep(150.0, 100.0, 150.0, forward = false), 0.001)
+        assertEquals(0.0, PanelGeometry.scrollStep(70.0, 100.0, 150.0, forward = false), 0.001)
+        assertEquals(0.0, PanelGeometry.scrollStep(0.0, 100.0, 0.0, forward = true), 0.001)
+        assertEquals(40.0, PanelGeometry.scrollStep(40.0, 0.0, 150.0, forward = true), 0.001)
+    }
+
+    @Test
+    fun contentScrollRevealsOffScreenCellsAndRespectsSections() {
+        // 12 cells in 3 columns = 4 rows * 50 dp = 200 dp, viewport = 100 dp, maxScroll = 100 dp.
+        assertEquals(0.0, PanelGeometry.contentScrollRevealing(0, 12, 3, 50.0, 0.0, 100.0), 0.001)
+        assertEquals(0.0, PanelGeometry.contentScrollRevealing(5, 12, 3, 50.0, 0.0, 100.0), 0.001)
+        // Row 2 (indices 6..8) is [100, 150]: scrolling down reveals it at scroll = 50.
+        assertEquals(50.0, PanelGeometry.contentScrollRevealing(6, 12, 3, 50.0, 0.0, 100.0), 0.001)
+        // Row 3 (indices 9..11) is [150, 200]: scrolling down reveals it at scroll = 100.
+        assertEquals(100.0, PanelGeometry.contentScrollRevealing(11, 12, 3, 50.0, 0.0, 100.0), 0.001)
+        // Scrolling back up to row 0 (indices 0..2) from scroll = 100 returns 0.
+        assertEquals(0.0, PanelGeometry.contentScrollRevealing(1, 12, 3, 50.0, 100.0, 100.0), 0.001)
+        // Already visible row 2 at scroll = 100 stays at 100.
+        assertEquals(100.0, PanelGeometry.contentScrollRevealing(7, 12, 3, 50.0, 100.0, 100.0), 0.001)
+        // Out-of-range index leaves scroll unchanged.
+        assertEquals(50.0, PanelGeometry.contentScrollRevealing(-1, 12, 3, 50.0, 50.0, 100.0), 0.001)
+        assertEquals(50.0, PanelGeometry.contentScrollRevealing(12, 12, 3, 50.0, 50.0, 100.0), 0.001)
+
+        // Section starting at cell 4 adds a new row + 28 dp heading: cell 4 sits at [128, 178].
+        // Viewport = 100 dp -> scroll needed to reveal cell 4 is 78 dp.
+        assertEquals(
+            78.0,
+            PanelGeometry.contentScrollRevealing(
+                index = 4,
+                itemCount = 5,
+                columns = 3,
+                cellHeightDp = 50.0,
+                scrollDp = 0.0,
+                viewportDp = 100.0,
+                sectionStart = 4,
+                sectionTitleDp = 28.0,
+            ),
+            0.001,
+        )
+
+        // Cell taller than a short viewport aligns to its top instead of oscillating.
+        assertEquals(
+            72.0,
+            PanelGeometry.contentScrollRevealing(
+                index = 2,
+                itemCount = 4,
+                columns = 2,
+                cellHeightDp = 72.0,
+                scrollDp = 0.0,
+                viewportDp = 40.0,
+            ),
+            0.001,
+        )
+    }
+
+    @Test
     fun aSectionHeadingIsDrawnOnlyWhileItsFirstCellShows() {
         assertTrue(PanelGeometry.sectionTitleVisible(firstCellTopDp = 120.0, contentBottomDp = 200.0))
         // The first cell starts at the bottom edge: only the gap above it is in view.

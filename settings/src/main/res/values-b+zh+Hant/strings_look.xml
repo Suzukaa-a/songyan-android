@@ -232,8 +232,8 @@
     <string name="layout_editor_long_press_remove">刪除這個選項</string>
     <string name="layout_editor_long_press_action">選中後</string>
     <string name="layout_editor_long_press_cursor">長按後左右滑動移動游標，上滑選擇其他選項。</string>
-    <string name="layout_editor_long_press_language">長按只彈出這些選項，不再選擇輸入方式。</string>
-    <string name="layout_editor_long_press_globe">長按只彈出這些選項，不再選擇輸入法。</string>
+    <string name="layout_editor_long_press_language">長按只彈這些選項，不再選擇輸入方式。</string>
+    <string name="layout_editor_long_press_globe">長按只彈這些選項，不再選擇輸入法。</string>
     <string name="layout_editor_bottom_section">底部一行</string>
     <string name="layout_editor_split_section">大螢幕拆分</string>
     <string name="layout_editor_shell_separator">分詞</string>

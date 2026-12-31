@@ -20,6 +20,8 @@
     <string name="rime_config_no_editor">No app can edit text. Install a text editor, then try again.</string>
     <string name="rime_config_changed_files">Files you changed</string>
     <string name="rime_config_restore">Restore original</string>
+    <string name="rime_config_restore_title">Restore original file?</string>
+    <string name="rime_config_restore_body">Your edits to \"%1$s\" will be permanently deleted and the original file will be restored.</string>
     <string name="rime_config_file_updated">%1$s has a newer version. Your version is still in use.</string>
     <string name="rime_config_override_notice">These files are now your own versions. They won\'t change when the input scheme is updated; all other files are updated as usual.</string>
     <string name="rime_config_override_ok">Got it</string>

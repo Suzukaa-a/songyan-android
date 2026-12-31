@@ -114,6 +114,7 @@ fun LayoutsScreen(
     val snackbar = remember { SnackbarHostState() }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<LayoutDefinition?>(null) }
+    var restoring by remember { mutableStateOf<LayoutDefinition?>(null) }
     val copySuffix = stringResource(R.string.layout_copy_suffix)
     val importer =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -184,7 +185,7 @@ fun LayoutsScreen(
                                 exporter.launch(viewModel.exportFileName(layout.id))
                             },
                             onDelete = { deleting = layout },
-                            onRestore = { viewModel.restorePreset(layout.id) },
+                            onRestore = { restoring = layout },
                         )
                     },
                 )
@@ -226,6 +227,27 @@ fun LayoutsScreen(
             dismissButton = {
                 TextButton(
                     onClick = { deleting = null },
+                ) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+    restoring?.let { layout ->
+        val name = layoutDisplayName(layout, KeyboardLayoutOption.fromId(layout.id)).text()
+        AlertDialog(
+            onDismissRequest = { restoring = null },
+            title = { Text(stringResource(R.string.layouts_restore_title)) },
+            text = { Text(stringResource(R.string.layouts_restore_body, name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.restorePreset(layout.id)
+                        restoring = null
+                    },
+                ) { Text(stringResource(R.string.layouts_action_restore)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { restoring = null },
                 ) { Text(stringResource(R.string.action_cancel)) }
             },
         )

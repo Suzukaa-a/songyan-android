@@ -169,6 +169,8 @@
     <string name="layouts_action_copy">コピーを作成</string>
     <string name="layouts_action_export">エクスポート</string>
     <string name="layouts_action_restore">内蔵のキー配列に戻す</string>
+    <string name="layouts_restore_title">内蔵のキー配列に戻しますか？</string>
+    <string name="layouts_restore_body">「%1$s」への変更は失われ、内蔵のキー配列に戻ります。</string>
     <string name="layouts_action_delete">削除</string>
     <string name="layouts_delete_title">このキー配列を削除しますか？</string>
     <string name="layouts_delete_body">「%1$s」をこの端末から削除します。エクスポートしたファイルはそのまま残ります。</string>

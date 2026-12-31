@@ -55,6 +55,11 @@ fun RimeConfigScreen(
         }
     var showRimeEditPicker by rememberSaveable { mutableStateOf(false) }
     var showNewScript by rememberSaveable { mutableStateOf(false) }
+    var restoringPath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(busy, rimeConfig.applying) {
+        if (busy || rimeConfig.applying) restoringPath = null
+    }
 
     LaunchedEffect(rimeConfig.openEditor) {
         val key = rimeConfig.openEditor ?: return@LaunchedEffect
@@ -98,7 +103,9 @@ fun RimeConfigScreen(
                 onApply = onApplyRimeConfig,
                 onEdit = { showRimeEditPicker = true },
                 onNewScript = { showNewScript = true },
-                onRestore = onRestoreRimeFile,
+                onRestore = { path ->
+                    if (!busy && !rimeConfig.applying) restoringPath = path
+                },
             )
         }
     }
@@ -120,6 +127,17 @@ fun RimeConfigScreen(
                 onCreateRimeScript(it)
             },
             onDismiss = { showNewScript = false },
+        )
+    }
+    restoringPath?.let { path ->
+        RimeRestoreConfirmDialog(
+            path = path,
+            busy = busy || rimeConfig.applying,
+            onConfirm = {
+                restoringPath = null
+                onRestoreRimeFile(path)
+            },
+            onDismiss = { restoringPath = null },
         )
     }
     rimeConfig.scriptConfirmation?.let { RimeScriptConfirmDialog(it, onUseRimeScripts, onCancelRimeScripts) }

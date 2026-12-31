@@ -8,6 +8,8 @@ import app.songyan.ime.script.ScriptSettingField
 import app.songyan.ime.script.ScriptSettingKind
 import app.songyan.ime.script.ScriptSourceOrigin
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * The 脚本 registry without the proxy process: no engine, no network, no storage. It records what
@@ -35,6 +37,18 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     /** When set, [add] waits for it: a test can finish an import after its dialog has gone. */
     var addGate: CompletableDeferred<Unit>? = null
+
+    /** When true, [addFromLink] ignores coroutine cancellation while awaiting [addGate]. */
+    var ignoreCancellation: Boolean = false
+
+    /** When set, [add], [addFromLink], and [replaceSource] throw it to exercise inline error UI. */
+    var failure: Throwable? = null
+
+    /** Source bytes returned by [source] for the in-app editor. */
+    var sourceBytes: ByteArray? = null
+
+    /** When set, [source] waits for it: a test can observe the editor before source loads. */
+    var sourceGate: CompletableDeferred<Unit>? = null
 
     val adds = mutableListOf<Pair<ByteArray, ScriptSourceOrigin>>()
     val links = mutableListOf<String>()
@@ -68,6 +82,7 @@ internal class FakeScriptRegistry : ScriptRegistry {
     ): ScriptEntry {
         adds += source to origin
         addGate?.await()
+        failure?.let { throw it }
         val entry =
             imported.copy(
                 id = "script-" + (stored.size + 1),
@@ -82,6 +97,21 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     override suspend fun addFromLink(url: String): ScriptEntry {
         links += url
+        val gate = addGate
+        if (gate != null && ignoreCancellation) {
+            withContext(NonCancellable) { gate.await() }
+            failure?.let { throw it }
+            val entry =
+                imported.copy(
+                    id = "script-" + (stored.size + 1),
+                    order = stored.size,
+                    sourceOrigin = ScriptSourceOrigin.Link(url, url),
+                    enabled = false,
+                )
+            stored += entry
+            entries = stored.toList()
+            return entry
+        }
         return add(ByteArray(0), ScriptSourceOrigin.Link(url, url))
     }
 
@@ -120,9 +150,12 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     override suspend fun reorder(orderedIds: List<String>) = Unit
 
-    override suspend fun source(id: String): ByteArray? = null
+    override suspend fun source(id: String): ByteArray? {
+        sourceGate?.await()
+        return sourceBytes
+    }
 
-    override suspend fun export(id: String): ByteArray? = null
+    override suspend fun export(id: String): ByteArray? = sourceBytes
 
     override suspend fun checkUpdate(id: String): ScriptEntry {
         updates += id
@@ -138,6 +171,8 @@ internal class FakeScriptRegistry : ScriptRegistry {
         source: ByteArray,
     ): ScriptEntry {
         replaces += id
+        addGate?.await()
+        failure?.let { throw it }
         return replace(id) { it }
     }
 

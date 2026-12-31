@@ -337,8 +337,8 @@ internal class ReadingRowView(
 
     private companion object {
         /**
-         * The text sits below the row's centre, toward the candidate row it filters, leaving a clear gap
-         * above so a reading is not taken for a candidate comment (iOS `CandidateReadingRowPolicy.textDrop`).
+         * The text sits 4 dp below the row's centre, toward the candidate row it filters, leaving a clear
+         * gap above so a reading is not taken for a candidate comment.
          */
         const val TEXT_DROP_DP = 4f
     }

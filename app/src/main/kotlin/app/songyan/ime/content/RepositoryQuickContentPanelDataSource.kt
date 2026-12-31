@@ -33,6 +33,14 @@ class RepositoryQuickContentPanelDataSource(
         repository.deleteClipboardEntry(text)
     }
 
+    override suspend fun restoreClipboardEntry(
+        text: String,
+        newerEntries: List<String>,
+        olderEntries: List<String>,
+    ) {
+        repository.restoreClipboardEntry(text, newerEntries, olderEntries)
+    }
+
     override suspend fun setClipboardEnabled(enabled: Boolean) {
         onClipboardEnabledChanged(repository.setClipboardEnabled(enabled).clipboardEnabled)
     }

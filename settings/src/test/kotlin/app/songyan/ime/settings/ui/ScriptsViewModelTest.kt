@@ -10,11 +10,13 @@ import app.songyan.ime.script.ScriptSourceOrigin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -215,7 +217,11 @@ class ScriptsViewModelTest {
             viewModel.addFromLink("https://example.com/missing.js")
             advanceUntilIdle()
 
-            assertEquals(ScriptFailure("downloadFailed", 0), viewModel.uiState.value.importFailure)
+            assertEquals(
+                ScriptDialogSubmit.Failed(ScriptFailure("downloadFailed", 0)),
+                viewModel.uiState.value.dialogSubmit,
+            )
+            assertNull(viewModel.uiState.value.importFailure)
             assertNull(viewModel.uiState.value.pendingConfirmation)
             assertEquals(false, viewModel.uiState.value.busy)
         }
@@ -310,13 +316,183 @@ class ScriptsViewModelTest {
             viewModel.applyEdit("old-1", "not a script")
             advanceUntilIdle()
 
-            assertEquals(ScriptFailure("failed", 0), viewModel.uiState.value.importFailure)
+            assertEquals(
+                ScriptDialogSubmit.Failed(ScriptFailure("failed", 0)),
+                viewModel.uiState.value.dialogSubmit,
+            )
+            assertNull(viewModel.uiState.value.importFailure)
             assertEquals(emptyList<String>(), registry.deletes)
             assertEquals(
                 listOf("old-1"),
                 viewModel.uiState.value.entries
                     .map { it.id },
             )
+        }
+
+    @Test
+    fun applyEditInDialogReportsFailureAndSuccessThroughUiState() =
+        runTest(dispatcher) {
+            registry.store(entry("old-1"))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            registry.failure = ScriptRefusedException("badHeader", 4, "bad header")
+
+            viewModel.applyEdit("old-1", "broken")
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Failed(ScriptFailure("badHeader", 4)), viewModel.uiState.value.dialogSubmit)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(false, viewModel.uiState.value.busy)
+
+            viewModel.clearDialogSubmit()
+            assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+
+            registry.failure = null
+            viewModel.applyEdit("old-1", "// @api 1\nconsole.log(1)")
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(ScriptsNotice.Saved, viewModel.uiState.value.notice)
+        }
+
+    @Test
+    fun addFromPasteInDialogReportsFailureAndSuccessThroughUiState() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            registry.addGate = gate
+            registry.failure = ScriptRefusedException("badHeader", 2, "missing @api")
+
+            viewModel.addFromPaste("bad code", inDialog = true)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+            assertEquals(true, viewModel.uiState.value.busy)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Failed(ScriptFailure("badHeader", 2)), viewModel.uiState.value.dialogSubmit)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+
+            registry.addGate = null
+            registry.failure = null
+            viewModel.addFromPaste("// @api 1", inDialog = true)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(
+                "script-1",
+                viewModel.uiState.value.pendingConfirmation
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun addFromLinkInDialogReportsFailureAndSuccessThroughUiState() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 404")
+
+            viewModel.addFromLink("https://example.com/missing.js")
+            advanceUntilIdle()
+
+            assertEquals(
+                ScriptDialogSubmit.Failed(ScriptFailure("downloadFailed", 0)),
+                viewModel.uiState.value.dialogSubmit,
+            )
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+
+            registry.failure = null
+            viewModel.addFromLink("https://example.com/ok.js")
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(
+                "script-1",
+                viewModel.uiState.value.pendingConfirmation
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun cancelDialogSubmitCancelsInFlightLinkDownload() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            registry.addGate = gate
+            registry.ignoreCancellation = true
+
+            viewModel.addFromLink("https://example.com/slow.js")
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+            assertEquals(true, viewModel.uiState.value.busy)
+
+            viewModel.cancelDialogSubmit()
+
+            assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+            assertEquals(false, viewModel.uiState.value.busy)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+            assertEquals(false, viewModel.uiState.value.busy)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+        }
+
+    @Test
+    fun cancelDialogSubmitIgnoresLateErrorWhenRegistryIgnoresCancellation() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            registry.addGate = gate
+            registry.ignoreCancellation = true
+            registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 500")
+
+            viewModel.addFromLink("https://example.com/slow.js")
+            advanceUntilIdle()
+
+            viewModel.cancelDialogSubmit()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+            assertEquals(false, viewModel.uiState.value.busy)
+            assertNull(viewModel.uiState.value.importFailure)
+        }
+
+    @Test
+    fun clearDialogSubmitLeavesInFlightSubmissionRunning() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            registry.addGate = gate
+
+            viewModel.addFromLink("https://example.com/ok.js")
+            advanceUntilIdle()
+            viewModel.clearDialogSubmit()
+
+            assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Succeeded, viewModel.uiState.value.dialogSubmit)
         }
 
     // --- confirmation ---
@@ -696,6 +872,7 @@ class ScriptsViewModelTest {
         var sourceBytes: ByteArray? = null
         var checkUpdateEntry: ScriptEntry? = null
         var addGate: CompletableDeferred<Unit>? = null
+        var ignoreCancellation = false
         var runResult: ScriptRunOutcome? = null
 
         val adds = mutableListOf<Pair<ByteArray, ScriptSourceOrigin>>()
@@ -744,6 +921,14 @@ class ScriptsViewModelTest {
 
         override suspend fun addFromLink(url: String): ScriptEntry {
             links += url
+            val gate = addGate
+            if (gate != null) {
+                if (ignoreCancellation) {
+                    withContext(NonCancellable) { gate.await() }
+                } else {
+                    gate.await()
+                }
+            }
             failIfAsked()
             val entry =
                 entry(

@@ -64,9 +64,7 @@ import app.songyan.ime.settings.ui.components.LoadingScreen
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.StateMessage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * One script's own page: the trial run (type text, see what comes back, the console and the error
@@ -176,6 +174,7 @@ fun ScriptDetailScreen(
                             text = { Text(stringResource(R.string.scripts_edit)) },
                             onClick = {
                                 menuOpen = false
+                                viewModel.clearDialogSubmit()
                                 editorOpen = true
                             },
                         )
@@ -545,64 +544,17 @@ private fun ScriptEditorDialog(
     viewModel: ScriptsViewModel,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    // The stored source loads once; the field keeps whatever the user then types.
-    val stored by produceState<String?>(initialValue = null, scriptId) {
-        value =
-            withContext(Dispatchers.IO) {
-                if (scriptId.isEmpty()) {
-                    readExample(context)
-                } else {
-                    viewModel.sourceOf(scriptId)?.toString(Charsets.UTF_8)
-                }
-            }
-    }
-    var text by rememberSaveable(stored) { mutableStateOf(stored ?: "") }
-    app.songyan.ime.settings.ui.components.ImeDialog(
-        onDismissRequest = onDismiss,
+    ScriptSourceEditorDialog(
+        scriptId = scriptId,
         title =
             stringResource(
                 if (scriptId.isEmpty()) R.string.scripts_editor_new_title else R.string.scripts_editor_title,
             ),
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    viewModel.applyEdit(scriptId, text)
-                    onDismiss()
-                },
-                enabled = text.isNotBlank() && !state.busy,
-            ) { Text(stringResource(R.string.scripts_editor_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scripts_cancel)) }
-        },
-    ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
-        )
-        Text(
-            text = stringResource(R.string.scripts_editor_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+        confirmLabel = stringResource(R.string.scripts_editor_save),
+        viewModel = viewModel,
+        onDismiss = onDismiss,
+    )
 }
-
-private suspend fun readExample(context: android.content.Context): String? =
-    withContext(Dispatchers.IO) {
-        try {
-            context.assets
-                .open("script/examples/minimal.js")
-                .bufferedReader()
-                .use { it.readText() }
-        } catch (e: java.io.IOException) {
-            null
-        }
-    }
 
 /** The editable settings form of an already confirmed script: saved non-secret values are
  *  prefilled, a blank secret keeps the stored one, and the clearance checkbox is the explicit

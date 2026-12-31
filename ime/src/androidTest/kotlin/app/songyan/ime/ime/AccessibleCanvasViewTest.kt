@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,13 +23,19 @@ import org.junit.runner.RunWith
 class AccessibleCanvasViewTest {
     private class FakeView(
         context: Context,
+        private val emptyIndices: Set<Int> = emptySet(),
     ) : AccessibleCanvasView(context) {
         var clicked = -1
         private val labels = listOf("q", "空格", "换行")
 
         override val itemCount: Int get() = labels.size
 
-        override fun itemBounds(index: Int): Rect = Rect(index * 100, 0, (index + 1) * 100, 100)
+        override fun itemBounds(index: Int): Rect =
+            if (index in emptyIndices) {
+                Rect(index * 100, 0, (index + 1) * 100, 0)
+            } else {
+                Rect(index * 100, 0, (index + 1) * 100, 100)
+            }
 
         override fun itemLabel(index: Int): String = labels[index]
 
@@ -69,5 +76,22 @@ class AccessibleCanvasViewTest {
 
         assertTrue(provider.performAction(1, AccessibilityNodeInfo.ACTION_CLICK, null))
         assertEquals(1, view.clicked)
+    }
+
+    @Test
+    fun emptyBoundsNodeIsMarkedNotVisibleToUser() {
+        val view = FakeView(ApplicationProvider.getApplicationContext(), emptyIndices = setOf(2))
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, 300, 100)
+
+        val provider = requireNotNull(view.accessibilityNodeProvider)
+        val clipped = requireNotNull(provider.createAccessibilityNodeInfo(2))
+        val bounds = Rect()
+        clipped.getBoundsInParent(bounds)
+        assertTrue("clipped node has empty bounds: $bounds", bounds.isEmpty)
+        assertFalse("clipped node must not report isVisibleToUser", clipped.isVisibleToUser)
     }
 }

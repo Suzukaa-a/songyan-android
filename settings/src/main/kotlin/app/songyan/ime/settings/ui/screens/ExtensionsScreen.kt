@@ -2,12 +2,12 @@
 package app.songyan.ime.settings.ui.screens
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,13 +56,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -195,7 +195,6 @@ fun ExtensionsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExtensionCard(
     addon: AddonInfo,
@@ -214,7 +213,8 @@ private fun ExtensionCard(
             ExtensionsUiModel.visibleTools(addon.tools, releaseHost)
         }
     var expanded by rememberSaveable(addon.packageName) { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -329,8 +329,10 @@ private fun ExtensionCard(
                         value = stringResource(R.string.extensions_signer, shortSigner(signer)),
                         copyDescription = stringResource(R.string.extensions_copy_signer),
                         onCopy = {
-                            clipboard.setText(AnnotatedString(signer))
-                            copied = true
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("signer", signer)))
+                                copied = true
+                            }
                         },
                     )
                 }

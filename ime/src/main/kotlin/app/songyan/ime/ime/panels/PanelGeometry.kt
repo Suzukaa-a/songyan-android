@@ -56,6 +56,24 @@ object PanelGeometry {
         return columnCount(contentWidthDp, cellWidth).coerceIn(phoneColumns, maxOf(phoneColumns, MAX_SYMBOL_COLUMNS))
     }
 
+    /** Fraction of the viewport advanced by one accessibility scroll action, matching [CandidateBarView]. */
+    const val ACCESSIBILITY_SCROLL_FRACTION = 0.8
+
+    /** Scroll offset after one accessibility scroll step, clamped to `[0.0, maxScrollDp]`. */
+    fun scrollStep(
+        scrollDp: Double,
+        viewportDp: Double,
+        maxScrollDp: Double,
+        forward: Boolean,
+        pageFraction: Double = ACCESSIBILITY_SCROLL_FRACTION,
+    ): Double {
+        val ceiling = maxScrollDp.coerceAtLeast(0.0)
+        if (ceiling <= 0.0 || viewportDp <= 0.0 || pageFraction <= 0.0) return scrollDp.coerceIn(0.0, ceiling)
+        val step = viewportDp * pageFraction
+        val target = if (forward) scrollDp + step else scrollDp - step
+        return target.coerceIn(0.0, ceiling)
+    }
+
     /** Scroll offset that keeps rail slot [index] inside the viewport, moving only when it is not. */
     fun railScrollRevealing(
         index: Int,
@@ -71,6 +89,39 @@ object PanelGeometry {
             bottom > scrollDp + viewportDp -> bottom - viewportDp
             else -> scrollDp
         }
+    }
+
+    /**
+     * Scroll offset that brings content cell [index] into the viewport, moving only when it is
+     * clipped or off-screen, and clamped to `[0.0, contentScrollRange(...)]`.
+     */
+    fun contentScrollRevealing(
+        index: Int,
+        itemCount: Int,
+        columns: Int,
+        cellHeightDp: Double,
+        scrollDp: Double,
+        viewportDp: Double,
+        sectionStart: Int = -1,
+        sectionTitleDp: Double = 0.0,
+    ): Double {
+        if (index !in 0 until itemCount || viewportDp <= 0.0 || cellHeightDp <= 0.0) return scrollDp
+        val cols = maxOf(1, columns)
+        val section = sectionStart.takeIf { it in 1 until itemCount }
+        val sectionRow = section?.let { gridRows(it, cols) } ?: 0
+        val inSection = section != null && index >= section
+        val offset = if (inSection) index - section else index
+        val row = offset / cols + if (inSection) sectionRow else 0
+        val top = row * cellHeightDp + if (inSection) sectionTitleDp else 0.0
+        val bottom = top + cellHeightDp
+        val maxScroll = contentScrollRange(itemCount, cols, cellHeightDp, viewportDp, sectionStart, sectionTitleDp)
+        val target =
+            when {
+                top < scrollDp -> top
+                bottom > scrollDp + viewportDp -> minOf(top, bottom - viewportDp)
+                else -> scrollDp
+            }
+        return target.coerceIn(0.0, maxScroll)
     }
 
     /** Width of a typical phone, the size the symbol page's cells are designed for. */
@@ -320,7 +371,30 @@ object PanelGeometry {
             actionBox = actionBox,
         )
     }
+
+    /**
+     * Splits a clipboard row [cell] into a left paste card and a distinct right-side delete button
+     * separated by [gapDp].
+     */
+    fun clipboardRowBoxes(
+        cell: PanelBox,
+        deleteWidthDp: Double,
+        gapDp: Double,
+    ): ClipboardRowBoxes {
+        val deleteLeft = (cell.right - deleteWidthDp).coerceAtLeast(cell.left)
+        val pasteRight = (deleteLeft - gapDp).coerceAtLeast(cell.left)
+        return ClipboardRowBoxes(
+            paste = PanelBox(left = cell.left, top = cell.top, right = pasteRight, bottom = cell.bottom),
+            delete = PanelBox(left = deleteLeft, top = cell.top, right = cell.right, bottom = cell.bottom),
+        )
+    }
 }
+
+/** Hit and layout boxes of one clipboard row: left paste card and right delete button container. */
+data class ClipboardRowBoxes(
+    val paste: PanelBox,
+    val delete: PanelBox,
+)
 
 /** Pixel bounds of the optional empty-state action button. */
 data class EmptyActionBox(

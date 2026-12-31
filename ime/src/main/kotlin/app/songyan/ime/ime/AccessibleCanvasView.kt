@@ -63,6 +63,10 @@ abstract class AccessibleCanvasView(
     protected open fun itemOrder(): List<Int> = (0 until itemCount).toList()
 
     private var focused = -1
+
+    /** The virtual item currently holding accessibility focus, or -1. */
+    protected val accessibilityFocusedItem: Int get() = focused
+
     private var hovered = -1
     private val manager = context.getSystemService(AccessibilityManager::class.java)
 
@@ -98,13 +102,15 @@ abstract class AccessibleCanvasView(
                     val longClickable = itemLongClickable(id)
                     isLongClickable = longClickable
                     isFocusable = true
-                    isVisibleToUser = isShown
+                    val parentBounds = itemBounds(id)
+                    isVisibleToUser = isShown && !parentBounds.isEmpty
                     isSelected = itemSelected(id)
+                    liveRegion = itemLiveRegion(id)
                     isAccessibilityFocused = focused == id
-                    setBoundsInParent(itemBounds(id))
+                    setBoundsInParent(parentBounds)
                     val screen = IntArray(2)
                     getLocationOnScreen(screen)
-                    val bounds = Rect(itemBounds(id))
+                    val bounds = Rect(parentBounds)
                     bounds.offset(screen[0], screen[1])
                     setBoundsInScreen(bounds)
                     if (itemEnabled(id)) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
@@ -181,6 +187,20 @@ abstract class AccessibleCanvasView(
         event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
         sendAccessibilityEventUnchecked(event)
     }
+
+    /** Tells accessibility clients that virtual item [id] changed (e.g. a polite live region). */
+    protected fun announceItemChanged(id: Int) {
+        if (!manager.isEnabled || id !in 0 until itemCount) return
+        val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+        event.setSource(this, id)
+        event.packageName = context.packageName
+        event.className = "android.widget.Button"
+        parent?.requestSendAccessibilityEvent(this, event)
+    }
+
+    /** Live-region mode of item [index]; [View.ACCESSIBILITY_LIVE_REGION_NONE] by default. */
+    protected open fun itemLiveRegion(index: Int): Int = ACCESSIBILITY_LIVE_REGION_NONE
 
     /** Whether item [index] is the selected one; announced to accessibility clients. */
     protected open fun itemSelected(index: Int): Boolean = false

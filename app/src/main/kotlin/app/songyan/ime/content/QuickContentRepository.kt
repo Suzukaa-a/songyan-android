@@ -86,6 +86,12 @@ class QuickContentRepository(
 
     suspend fun deleteClipboardEntry(text: String): QuickContentState = mutate { quickContent.deleteClipboard(text) }
 
+    suspend fun restoreClipboardEntry(
+        text: String,
+        newerEntries: List<String>,
+        olderEntries: List<String>,
+    ): QuickContentState = mutate { quickContent.restoreClipboardEntry(text, newerEntries, olderEntries) }
+
     /**
      * Stores one captured clipboard text. Returns false when history is off, the text is
      * sensitive, or the store refuses it; a rejection is never surfaced as an error, because the
@@ -98,9 +104,13 @@ class QuickContentRepository(
         withContext(io) {
             try {
                 val onError: (ContentException) -> Unit = { mutableError.value = it.code }
-                val stored = quickContent.recordCapturedClipboardText(text, isSensitive, onError)
-                if (stored) mutableState.value = quickContent.read()
-                stored
+                val updated = quickContent.recordCapturedClipboardTextReturningState(text, isSensitive, onError)
+                if (updated != null) {
+                    mutableState.value = updated
+                    true
+                } else {
+                    false
+                }
             } catch (error: ContentException) {
                 mutableError.value = error.code
                 false

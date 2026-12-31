@@ -54,4 +54,8 @@ oneway interface ScriptProxy {
     // An edit made in the app: the script keeps its id, settings, secrets, order and switch, and is
     // asked to be confirmed again only when its declarations changed.
     void replaceSource(String id, in byte[] source, app.songyan.ime.script.ScriptProxyCallback reply);
+
+    // Cancels an in-flight link import identified by its request token so the download stops and
+    // never reaches the store.
+    void cancelImport(String token);
 }

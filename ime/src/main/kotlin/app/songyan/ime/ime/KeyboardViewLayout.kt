@@ -197,6 +197,7 @@ internal fun KeyboardView.fullSurfaceWidthDp(): Double = width / density.toDoubl
  * pre-margin width while this view skips applying a second margin.
  */
 internal fun KeyboardView.contentFrame(split: LayoutSplitConfiguration?): ContentFrame {
+    if (floating) return ContentFrame(0f, width.toFloat())
     val surfaceDp = width / density.toDouble()
     val fullSurfaceDp = fullSurfaceWidthDp()
     val tablet = resources.configuration.smallestScreenWidthDp >= WideSurface.PHONE_MAXIMUM_DP
@@ -239,6 +240,7 @@ internal fun KeyboardView.scaledKeyGapVertical(split: LayoutSplitConfiguration?)
  * a second time.
  */
 internal fun KeyboardView.activeSplit(): LayoutSplitConfiguration? {
+    if (floating) return null
     val surfaceDp = fullSurfaceWidthDp()
     return WideSurface
         .effectiveSplit(layout?.split, splitMode)

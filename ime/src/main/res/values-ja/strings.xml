@@ -160,6 +160,7 @@
     <string name="ime_menu_extensions_loading">拡張機能を読み込み中…</string>
     <string name="ime_height_resize_reset">標準に戻す</string>
     <string name="ime_height_resize_done">完了</string>
+    <string name="ime_height_resize_label">キーボードの高さ</string>
     <string name="ime_height_resize_hint">上下にドラッグして高さを調整</string>
     <string name="ime_voice_hold">離して入力、下でキャンセル、上で録音を固定。</string>
     <string name="ime_voice_tap_hint">長押しして話す、または上にスライドで固定</string>
@@ -181,4 +182,13 @@
     <string name="ime_voice_review_deleted">削除済み</string>
     <string name="ime_voice_review_has_choices">他の候補あり</string>
     <string name="ime_voice_review_use">「%1$s」に変更</string>
+    <string name="ime_floating_drag_handle">フローティングキーボードを移動</string>
+    <string name="ime_floating_dock">下部に固定</string>
+    <string name="ime_floating_resize">サイズを変更</string>
+    <string name="ime_floating_action_move_up">上に移動</string>
+    <string name="ime_floating_action_move_down">下に移動</string>
+    <string name="ime_floating_action_move_left">左に移動</string>
+    <string name="ime_floating_action_move_right">右に移動</string>
+    <string name="ime_floating_action_wider">幅を広げる</string>
+    <string name="ime_floating_action_narrower">幅を狭める</string>
 </resources>

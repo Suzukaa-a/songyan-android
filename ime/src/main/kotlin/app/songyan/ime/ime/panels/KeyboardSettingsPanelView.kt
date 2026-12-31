@@ -141,7 +141,7 @@ class KeyboardSettingsPanelView(
         announceItemsChanged()
     }
 
-    override fun itemSelected(index: Int): Boolean = cells.getOrNull(index - cellItemBase())?.checked ?: false
+    override fun cellSelected(index: Int): Boolean = cells.getOrNull(index)?.checked ?: false
 
     private fun apply(change: QuickSettingChange) {
         state = state.apply(change)
@@ -259,7 +259,7 @@ class KeyboardSettingsPanelView(
                 } else {
                     context.getString(if (tile.on) R.string.ime_qs_on else R.string.ime_qs_off)
                 }
-            QuickSetting.KEY_HAPTICS, QuickSetting.KEY_PREVIEW, QuickSetting.KANA12_FLICK_ONLY ->
+            QuickSetting.FLOATING, QuickSetting.KEY_HAPTICS, QuickSetting.KEY_PREVIEW, QuickSetting.KANA12_FLICK_ONLY ->
                 context.getString(if (tile.on) R.string.ime_qs_on else R.string.ime_qs_off)
             QuickSetting.PHRASES -> context.getString(R.string.ime_qs_phrases_more)
         }
@@ -268,6 +268,7 @@ class KeyboardSettingsPanelView(
     private fun labelOf(setting: QuickSetting): Int =
         when (setting) {
             QuickSetting.ONE_HAND -> R.string.ime_qs_one_hand
+            QuickSetting.FLOATING -> R.string.ime_qs_floating
             QuickSetting.KEY_HEIGHT -> R.string.ime_qs_key_height
             QuickSetting.LAYOUT -> R.string.ime_qs_layout
             QuickSetting.APPEARANCE -> R.string.ime_qs_appearance
@@ -348,6 +349,7 @@ class KeyboardSettingsPanelView(
     private fun tileIcon(tile: QuickTile): Int =
         when (tile.setting) {
             QuickSetting.ONE_HAND -> optionIcon(tile.setting, if (tile.enabled) tile.valueKey else null)
+            QuickSetting.FLOATING -> R.drawable.ic_qs_floating
             QuickSetting.KEY_HEIGHT -> R.drawable.ic_qs_height
             QuickSetting.LAYOUT -> R.drawable.ic_toolbar_keyboard
             QuickSetting.APPEARANCE -> optionIcon(tile.setting, tile.valueKey)

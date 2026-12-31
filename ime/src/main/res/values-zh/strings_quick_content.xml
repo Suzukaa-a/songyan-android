@@ -11,6 +11,8 @@
     <string name="ime_panel_phrases_empty">还没有常用语。</string>
     <string name="ime_panel_clipboard_disabled">剪贴板历史已关闭。</string>
     <string name="ime_panel_clipboard_empty">还没有记录。</string>
+    <string name="ime_panel_clipboard_deleted">已删除剪贴内容</string>
+    <string name="ime_panel_clipboard_undo">撤销</string>
     <string name="ime_panel_add_phrase">添加常用语</string>
     <string name="ime_panel_symbols_empty">符号库是空的。</string>
     <string name="ime_panel_quick_content">常用语与剪贴板</string>
@@ -21,6 +23,7 @@
 
     <!-- 键盘设置面板 -->
     <string name="ime_qs_one_hand">单手模式</string>
+    <string name="ime_qs_floating">悬浮键盘</string>
     <string name="ime_qs_key_height">键盘高度</string>
     <string name="ime_qs_layout">键盘布局</string>
     <string name="ime_qs_appearance">深浅色</string>

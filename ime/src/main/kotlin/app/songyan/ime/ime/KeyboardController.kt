@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -13,6 +14,9 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.songyan.ime.candidate.AmbiguitySpellingPicker
+import app.songyan.ime.candidate.FloatingGeometry
+import app.songyan.ime.candidate.FloatingKeyboardPolicy
+import app.songyan.ime.candidate.FloatingPositions
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.candidate.ToolbarLayout
 import app.songyan.ime.content.EmojiCatalog
@@ -276,7 +280,7 @@ class KeyboardController(
             setBackgroundColor(KeyboardPalette.from(context).surface)
         }
     internal val popupLayer = KeyPopupLayer(context)
-    internal val heightResizeOverlay =
+    internal val heightResizeOverlay: KeyboardHeightResizeOverlay =
         KeyboardHeightResizeOverlay(
             context = context,
             onLivePercent = { percent -> applyKeyHeight(KeyHeight.fromPercent(percent).wire) },
@@ -285,7 +289,22 @@ class KeyboardController(
                 applyKeyHeight(height.wire)
                 scope.launch { preferences?.setKeyHeight(height.wire) }
             },
-            onShownChanged = { syncBackOwnership() },
+            onShownChanged = {
+                val resizing = heightResizeOverlay.visibility == View.VISIBLE
+                content.importantForAccessibility =
+                    if (resizing) {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    } else {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                    }
+                popupLayer.importantForAccessibility =
+                    if (resizing) {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    } else {
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                syncBackOwnership()
+            },
         )
 
     /** The column and the popup layer above it: a popup may rise over the candidate bar. */
@@ -624,6 +643,41 @@ class KeyboardController(
     internal var rowHeightDp = 56f
     internal var oneHandMode = KeyboardOneHandMode.OFF
     internal var lastOneHandSide = KeyboardOneHandMode.RIGHT
+
+    /** Whether floating keyboard mode is active. */
+    var floatingEnabled: Boolean = false
+        internal set
+
+    /** Saved floating card geometries for portrait and landscape orientations. */
+    var floatingPositions: FloatingPositions = FloatingPositions()
+        internal set
+
+    /** Notified whenever [floatingEnabled] changes so the IME service can switch insets and window chrome. */
+    var onFloatingStateChanged: ((Boolean) -> Unit)? = null
+
+    /** Notified whenever saved [floatingPositions] change from preferences. */
+    var onFloatingPositionsChanged: ((FloatingPositions) -> Unit)? = null
+
+    /** Exits floating mode (from the dock button or snap-to-dock zone) and persists the change. */
+    fun exitFloatingMode() {
+        if (!floatingEnabled) return
+        floatingEnabled = false
+        applyFloating()
+        scope.launch { preferences?.setFloating(false) }
+    }
+
+    /** Persists updated floating geometry for [landscape] orientation. */
+    fun saveFloatingGeometry(
+        landscape: Boolean,
+        geometry: FloatingGeometry,
+    ) {
+        val updated = floatingPositions.with(landscape, geometry)
+        if (updated == floatingPositions) return
+        floatingPositions = updated
+        val wire = FloatingKeyboardPolicy.encode(updated)
+        scope.launch { preferences?.setFloatingGeometry(wire) }
+    }
+
     internal var hideIdleToolbar = false
 
     /** The imported fonts last applied to the views; the system font until the first choice arrives. */
@@ -1566,10 +1620,10 @@ class KeyboardController(
         rowHeightDp = palette.tokens.rowHeightDp
         recomputeReadingRow()
         readingRow.refreshAppearance()
-        content.setBackgroundColor(palette.surface)
+        content.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         popupLayer.refreshAppearance()
         heightResizeOverlay.applyPalette(palette)
-        shell.setBackgroundColor(palette.surface)
+        shell.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         shell.refreshAppearance(palette)
         candidates.refreshAppearance()
         toolbar.refreshAppearance()
@@ -1925,7 +1979,7 @@ class KeyboardController(
             return true
         }
         if (heightResizeOverlay.visibility == View.VISIBLE) {
-            heightResizeOverlay.finish()
+            heightResizeOverlay.cancel()
             return true
         }
         val popupClosed = keyboard.closePopup()

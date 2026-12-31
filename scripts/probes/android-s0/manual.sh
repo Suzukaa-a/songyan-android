@@ -146,12 +146,12 @@ scenario_cleared() { # 0 explicitly cleared, 1 still armed, 2 cannot read or con
 }
 
 clear_flags() { # starts the clear and confirms it took effect; non-zero means unconfirmed or armed
-  local i state last=1
+  local state last=1
   if ! control cleared false false "" 3 0; then
     say "ERROR: could not start the probe's clear step; a pending scenario may still be armed"
     return 1
   fi
-  for i in $(seq 1 10); do
+  for _ in $(seq 1 10); do
     state=0
     scenario_cleared || state=$?
     last=$state

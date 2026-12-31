@@ -202,8 +202,18 @@ class QuickContentPanels(
                 }
                 onDeleteClipboard = { text ->
                     scope.launch {
-                        dataSource.deleteClipboardEntry(text)
-                        refreshContent()
+                        contentMutex.withLock {
+                            dataSource.deleteClipboardEntry(text)
+                            refreshContentLocked()
+                        }
+                    }
+                }
+                onRestoreClipboardEntry = { text, newerEntries, olderEntries ->
+                    scope.launch {
+                        contentMutex.withLock {
+                            dataSource.restoreClipboardEntry(text, newerEntries, olderEntries)
+                            refreshContentLocked()
+                        }
                     }
                 }
                 onEnableClipboard = {
@@ -464,14 +474,15 @@ class QuickContentPanels(
         host.show(panel)
     }
 
-    private suspend fun refreshContent() =
-        contentMutex.withLock {
-            val loaded = dataSource.loadContent()
-            // Closed while loading: the panel is gone, so neither it nor the owner keeps the result.
-            if (visiblePanel == null) return@withLock
-            content = loaded
-            applyContent(loaded)
-        }
+    private suspend fun refreshContent() = contentMutex.withLock { refreshContentLocked() }
+
+    private suspend fun refreshContentLocked() {
+        val loaded = dataSource.loadContent()
+        // Closed while loading: the panel is gone, so neither it nor the owner keeps the result.
+        if (visiblePanel == null) return
+        content = loaded
+        applyContent(loaded)
+    }
 
     /**
      * Records an inserted symbol and shows it in the open panel's recent row.

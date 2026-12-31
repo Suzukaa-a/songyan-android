@@ -1,6 +1,7 @@
 package app.songyan.ime.settings
 
 import android.app.Application
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -92,6 +93,7 @@ class SchemeDetailScreenTest {
         sourceAction: StoredSourceUiState = StoredSourceUiState.Idle,
         grammarModel: app.songyan.ime.settings.ui.screens.GrammarModelCardInput? = null,
         methodModels: Map<String, EngineFeaturesSnapshot>? = null,
+        onOpenSongyanPinyin: (() -> Unit)? = null,
     ) {
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
@@ -114,6 +116,7 @@ class SchemeDetailScreenTest {
                     grammarModel = grammarModel,
                     methodModels = methodModels,
                     onOpenModels = { openedModels += it },
+                    onOpenSongyanPinyin = onOpenSongyanPinyin,
                 )
             }
         }
@@ -375,6 +378,49 @@ class SchemeDetailScreenTest {
         show("scheme-2", listOf(builtin, other), sourceAction = StoredSourceUiState.Running("scheme-1"))
         compose.onNodeWithText(str(R.string.schemes_source_use)).performClick()
         assertTrue(used.isEmpty())
+    }
+
+    @Test
+    fun modelsEntryRowExposesDisabledSemanticsWhileBusy() {
+        val models =
+            mapOf(
+                "rime_ice" to EngineFeaturesSnapshot("rime_ice"),
+                "double_pinyin" to EngineFeaturesSnapshot("double_pinyin", grammar = Availability.AVAILABLE),
+            )
+        show(
+            "scheme-1",
+            listOf(ice),
+            sourceAction = StoredSourceUiState.Running("scheme-1"),
+            methodModels = models,
+        )
+        val modelsTitle = str(R.string.models_title)
+        scrollTo(modelsTitle)
+        compose.onNodeWithText(modelsTitle).assertIsNotEnabled().performClick()
+        assertTrue(openedModels.isEmpty())
+    }
+
+    @Test
+    fun songyanPinyinEntryRowExposesDisabledSemanticsWhileBusy() {
+        var openedSongyan = 0
+        val songyan =
+            StoredSourceInfo(
+                id = "songyan-pinyin",
+                name = "松烟拼音",
+                kind = StoredSourceKind.SCHEME,
+                inUse = true,
+                schemes = listOf(InstalledScheme("songyan_pinyin", "松烟拼音")),
+                inUseSchemeId = "songyan_pinyin",
+            )
+        show(
+            "songyan-pinyin",
+            listOf(songyan),
+            sourceAction = StoredSourceUiState.Running("songyan-pinyin"),
+            onOpenSongyanPinyin = { openedSongyan++ },
+        )
+        val title = str(R.string.songyan_pinyin_title)
+        scrollTo(title)
+        compose.onNodeWithText(title).assertIsNotEnabled().performClick()
+        assertEquals(0, openedSongyan)
     }
 
     @Test

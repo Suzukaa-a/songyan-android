@@ -1,5 +1,6 @@
 package app.songyan.ime.ime
 
+import app.songyan.ime.candidate.FloatingKeyboardPolicy
 import app.songyan.ime.candidate.KeyboardContentDock
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.candidate.ToolbarLayout
@@ -62,6 +63,23 @@ internal fun KeyboardController.applyOneHand() {
     if (oneHandMode != KeyboardOneHandMode.OFF) lastOneHandSide = oneHandMode
     // The menu's one-handed row names the state.
     syncToolbar()
+}
+
+/** Switches between docked and floating presentation, disabling split and one-hand gutter while floating. */
+internal fun KeyboardController.applyFloating() {
+    val active = floatingEnabled
+    if (active && oneHandMode != KeyboardOneHandMode.OFF) {
+        oneHandMode = KeyboardOneHandMode.OFF
+        applyOneHand()
+    }
+    shell.floating = active
+    keyboard.floating = active
+    KeyboardGeometry.floating = active
+    frame.clipChildren = !active
+    frame.clipToPadding = !active
+    refreshAppearance()
+    syncToolbar()
+    onFloatingStateChanged?.invoke(active)
 }
 
 internal fun KeyboardController.applyHideIdleToolbar(hide: Boolean) {
@@ -154,6 +172,21 @@ internal fun KeyboardController.observePreferences() {
             if (oneHandMode == mode) return@collect
             oneHandMode = mode
             applyOneHand()
+        }
+    }
+    scope.launch {
+        source.floating.collect { enabled ->
+            if (floatingEnabled == enabled) return@collect
+            floatingEnabled = enabled
+            applyFloating()
+        }
+    }
+    scope.launch {
+        source.floatingGeometry.collect { wire ->
+            val decoded = FloatingKeyboardPolicy.decode(wire)
+            if (floatingPositions == decoded) return@collect
+            floatingPositions = decoded
+            onFloatingPositionsChanged?.invoke(decoded)
         }
     }
     scope.launch {
@@ -305,6 +338,19 @@ internal suspend fun KeyboardController.readPreferences() {
     runCatching { source.oneHand.first() }.getOrNull()?.let {
         oneHandMode = KeyboardOneHandMode.resolve(it)
         applyOneHand()
+    }
+    runCatching { source.floatingGeometry.first() }.getOrNull()?.let { wire ->
+        val decoded = FloatingKeyboardPolicy.decode(wire)
+        if (floatingPositions != decoded) {
+            floatingPositions = decoded
+            onFloatingPositionsChanged?.invoke(decoded)
+        }
+    }
+    runCatching { source.floating.first() }.getOrNull()?.let { enabled ->
+        if (floatingEnabled != enabled) {
+            floatingEnabled = enabled
+            applyFloating()
+        }
     }
     runCatching { source.widePosition.first() }.getOrNull()?.let { keyboard.dock = KeyboardContentDock.of(it) }
     runCatching { source.splitMode.first() }.getOrNull()?.let { keyboard.splitMode = SplitMode.resolve(it) }

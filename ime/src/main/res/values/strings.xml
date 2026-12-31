@@ -197,6 +197,7 @@
     <string name="ime_menu_extensions_loading">Loading extensions…</string>
     <string name="ime_height_resize_reset">Reset</string>
     <string name="ime_height_resize_done">Done</string>
+    <string name="ime_height_resize_label">Keyboard height</string>
     <string name="ime_height_resize_hint">Drag up or down to resize</string>
     <string name="ime_voice_hold">Release to insert. Slide down to cancel or up to lock.</string>
     <string name="ime_voice_tap_hint">Hold to speak, or slide up to lock</string>
@@ -219,4 +220,13 @@
     <string name="ime_voice_review_has_choices">Alternatives available</string>
     <string name="ime_voice_review_use">Replace with “%1$s”</string>
     <string name="ime_voice_review_phrase" translatable="false">%1$s → %2$s</string>
+    <string name="ime_floating_drag_handle">Move floating keyboard</string>
+    <string name="ime_floating_dock">Dock to bottom</string>
+    <string name="ime_floating_resize">Resize</string>
+    <string name="ime_floating_action_move_up">Move up</string>
+    <string name="ime_floating_action_move_down">Move down</string>
+    <string name="ime_floating_action_move_left">Move left</string>
+    <string name="ime_floating_action_move_right">Move right</string>
+    <string name="ime_floating_action_wider">Make wider</string>
+    <string name="ime_floating_action_narrower">Make narrower</string>
 </resources>

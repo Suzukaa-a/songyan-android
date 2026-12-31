@@ -7,10 +7,15 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.layout.KeyboardSurfaceWidth
@@ -39,11 +44,23 @@ internal class OneHandShell(
             requestLayout()
         }
 
-    /** The narrowed keyboard's width in percent of the panel, as the user chose it. */
-    var widthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
+    /** While floating, the one-handed gutter and wide side margins are disabled. */
+    var floating: Boolean = false
         set(value) {
             if (field == value) return
             field = value
+            clipChildren = !value
+            clipToPadding = !value
+            requestLayout()
+        }
+
+    /** The narrowed keyboard's width in percent of the panel, as the user chose it. */
+    var widthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
+        set(value) {
+            val clamped = KeyboardOneHandLayoutPolicy.clampedWidthPercent(value)
+            if (field == clamped) return
+            field = clamped
+            gutter.widthPercent = clamped
             requestLayout()
         }
 
@@ -92,9 +109,11 @@ internal class OneHandShell(
     init {
         orientation = HORIZONTAL
         gutter.visibility = GONE
+        gutter.widthPercent = widthPercent
         gutter.onSwap = { onSwapSide() }
         gutter.onRestore = { onRestore() }
         gutter.onDragWidth = { deltaPx, commit -> handleWidthDrag(deltaPx, commit) }
+        gutter.onStepWidth = { deltaPercent -> stepWidthPercent(deltaPercent) }
         addView(content, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(gutter, LayoutParams(0, LayoutParams.MATCH_PARENT))
     }
@@ -120,6 +139,15 @@ internal class OneHandShell(
         }
     }
 
+    internal fun stepWidthPercent(deltaPercent: Int) {
+        val next = KeyboardOneHandLayoutPolicy.clampedWidthPercent(widthPercent + deltaPercent)
+        if (next != widthPercent) {
+            widthPercent = next
+            onWidthPercentCommit(next)
+            gutter.announceWidthPercent()
+        }
+    }
+
     /** Re-reads the colours after a theme change. */
     fun refreshAppearance(palette: KeyboardPalette) {
         gutter.palette = palette
@@ -131,7 +159,7 @@ internal class OneHandShell(
         heightSpec: Int,
     ) {
         val totalWidthPx = MeasureSpec.getSize(widthSpec)
-        val plan = planFor(totalWidthPx)
+        val plan = if (floating) planFor(totalWidthPx, KeyboardOneHandMode.OFF) else planFor(totalWidthPx)
         if (plan.active) {
             val params = gutter.layoutParams as LayoutParams
             params.width = (plan.gutterWidth * density).toInt()
@@ -158,7 +186,12 @@ internal class OneHandShell(
             onNarrowScaleChanged(narrowScale)
         }
         val columnWidthDp = if (plan.active) plan.contentWidth else totalWidthDp
-        val marginDp = WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
+        val marginDp =
+            if (floating) {
+                0.0
+            } else {
+                WideSurface.sideMargin(columnWidthDp, sideMarginPerMille, marginWidthDp.toDouble())
+            }
         val marginPx = (marginDp * density).roundToInt()
         val contentParams = content.layoutParams as LayoutParams
         if (contentParams.leftMargin != marginPx || contentParams.rightMargin != marginPx) {
@@ -209,6 +242,12 @@ internal class OneHandShell(
         var onSwap: () -> Unit = {}
         var onRestore: () -> Unit = {}
         var onDragWidth: (deltaPx: Float, commit: Boolean) -> Unit = { _, _ -> }
+        var onStepWidth: (deltaPercent: Int) -> Unit = {}
+        var widthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
+            set(value) {
+                field = value
+                grip.widthPercent = value
+            }
         var palette: KeyboardPalette = KeyboardPalette.from(context)
             set(value) {
                 field = value
@@ -227,19 +266,30 @@ internal class OneHandShell(
             setBackgroundColor(palette.surface)
             val target = (TARGET_DP * resources.displayMetrics.density).toInt()
             grip.onDrag = { delta, commit -> onDragWidth(delta, commit) }
+            grip.onStep = { deltaPercent -> onStepWidth(deltaPercent) }
             addView(grip, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             addView(swap, LayoutParams(LayoutParams.MATCH_PARENT, target))
             addView(restore, LayoutParams(LayoutParams.MATCH_PARENT, target))
             swap.setOnClickListener { onSwap() }
             restore.setOnClickListener { onRestore() }
         }
+
+        fun announceWidthPercent() {
+            grip.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
     }
 
-    /** Vertical grip pill in the upper gutter area: drag horizontally to resize one-handed width. */
+    /** Vertical grip pill in the upper gutter area: drag horizontally or use a11y scroll to resize one-handed width. */
     private class ResizeGrip(
         context: Context,
     ) : View(context) {
         var onDrag: (deltaPx: Float, commit: Boolean) -> Unit = { _, _ -> }
+        var onStep: (deltaPercent: Int) -> Unit = {}
+        var widthPercent: Int = KeyboardOneHandLayoutPolicy.DEFAULT_WIDTH_PERCENT
+            set(value) {
+                field = value
+                stateDescription = "$value%"
+            }
         var palette: KeyboardPalette = KeyboardPalette.from(context)
             set(value) {
                 field = value
@@ -253,6 +303,46 @@ internal class OneHandShell(
 
         init {
             contentDescription = context.getString(R.string.ime_one_hand_width_drag)
+            stateDescription = "$widthPercent%"
+            isFocusable = true
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+            accessibilityDelegate =
+                object : AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfo,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = SeekBar::class.java.name
+                        info.contentDescription = context.getString(R.string.ime_one_hand_width_drag)
+                        info.stateDescription = "$widthPercent%"
+                        info.isScrollable = true
+                        if (widthPercent < KeyboardOneHandLayoutPolicy.MAXIMUM_WIDTH_PERCENT) {
+                            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                        }
+                        if (widthPercent > KeyboardOneHandLayoutPolicy.MINIMUM_WIDTH_PERCENT) {
+                            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                        }
+                    }
+
+                    override fun performAccessibilityAction(
+                        host: View,
+                        action: Int,
+                        args: Bundle?,
+                    ): Boolean =
+                        when (action) {
+                            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> {
+                                onStep(WIDTH_STEP_PERCENT)
+                                true
+                            }
+                            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> {
+                                onStep(-WIDTH_STEP_PERCENT)
+                                true
+                            }
+                            else -> super.performAccessibilityAction(host, action, args)
+                        }
+                }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -316,6 +406,17 @@ internal class OneHandShell(
         init {
             contentDescription = context.getString(label)
             isClickable = true
+            isFocusable = true
+            accessibilityDelegate =
+                object : AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(
+                        host: View,
+                        info: AccessibilityNodeInfo,
+                    ) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = Button::class.java.name
+                    }
+                }
             // A platform ripple keeps the touch feedback Android users expect from a button.
             val attrs = intArrayOf(android.R.attr.selectableItemBackgroundBorderless)
             val styled = context.obtainStyledAttributes(attrs)
@@ -368,5 +469,6 @@ internal class OneHandShell(
     private companion object {
         const val TABLET_DP = KeyboardSurfaceWidth.PHONE_MAXIMUM_DP.toInt()
         const val TARGET_DP = 48f
+        const val WIDTH_STEP_PERCENT = 5
     }
 }

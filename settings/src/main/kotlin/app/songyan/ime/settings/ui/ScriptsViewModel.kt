@@ -20,8 +20,11 @@ import app.songyan.ime.script.ScriptRegistryUnavailable
 import app.songyan.ime.script.ScriptRunOutcome
 import app.songyan.ime.script.ScriptSourceOrigin
 import app.songyan.ime.settings.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,9 +48,24 @@ data class ScriptsUiState(
     val pendingConfirmation: ScriptEntry? = null,
     /** What an import attempt refused, shown as the import dialog's error. */
     val importFailure: ScriptFailure? = null,
+    /** Lifecycle of an active dialog submission (paste, link, or in-app editor). */
+    val dialogSubmit: ScriptDialogSubmit = ScriptDialogSubmit.Idle,
     /** A one-off outcome of a list action, shown once as a snackbar. */
     val notice: ScriptsNotice? = null,
 )
+
+/** State of an in-dialog script submission so it survives activity recreation. */
+sealed interface ScriptDialogSubmit {
+    data object Idle : ScriptDialogSubmit
+
+    data object Submitting : ScriptDialogSubmit
+
+    data class Failed(
+        val failure: ScriptFailure,
+    ) : ScriptDialogSubmit
+
+    data object Succeeded : ScriptDialogSubmit
+}
 
 /**
  * What a failed store call means for the user. A refusal the host classified keeps its code and
@@ -174,6 +192,8 @@ class ScriptsViewModel(
     private val mutableTest = MutableStateFlow<ScriptTestState?>(null)
     val test: StateFlow<ScriptTestState?> = mutableTest.asStateFlow()
 
+    private var dialogSubmitJob: Job? = null
+
     init {
         refresh()
     }
@@ -192,6 +212,29 @@ class ScriptsViewModel(
     fun consumeGuideFailed() = mutable.update { it.copy(guideFailed = false) }
 
     fun consumeImportFailure() = mutable.update { it.copy(importFailure = null) }
+
+    /** Cancels any in-flight link dialog download and resets dialog submit state to [ScriptDialogSubmit.Idle]. */
+    fun cancelDialogSubmit() {
+        dialogSubmitJob?.cancel()
+        dialogSubmitJob = null
+        mutable.update { state ->
+            state.copy(
+                busy = if (state.dialogSubmit is ScriptDialogSubmit.Submitting) false else state.busy,
+                dialogSubmit = ScriptDialogSubmit.Idle,
+            )
+        }
+    }
+
+    /** Clears a dialog's failed or completed submission state without cancelling an in-flight job. */
+    fun clearDialogSubmit() {
+        mutable.update { state ->
+            if (state.dialogSubmit is ScriptDialogSubmit.Submitting) {
+                state
+            } else {
+                state.copy(dialogSubmit = ScriptDialogSubmit.Idle)
+            }
+        }
+    }
 
     fun consumeNotice() = mutable.update { it.copy(notice = null) }
 
@@ -218,9 +261,12 @@ class ScriptsViewModel(
     }
 
     /** Stores pasted text; the confirm page opens when the header parses. */
-    fun addFromPaste(text: String) {
+    fun addFromPaste(
+        text: String,
+        inDialog: Boolean = false,
+    ) {
         if (text.isEmpty()) return
-        importSource(ScriptSourceOrigin.Pasted) { text.toByteArray(Charsets.UTF_8) }
+        importSource(ScriptSourceOrigin.Pasted, inDialog) { text.toByteArray(Charsets.UTF_8) }
     }
 
     /** Stores the picked file's bytes; the picker's display name names the origin. */
@@ -246,45 +292,84 @@ class ScriptsViewModel(
     /** Downloads an HTTPS link once and stores what came back. */
     fun addFromLink(url: String) {
         if (url.isBlank()) return
-        viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
-            val entry =
+        dialogSubmitJob?.cancel()
+        mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
+        dialogSubmitJob =
+            viewModelScope.launch {
                 try {
-                    registry.addFromLink(url.trim())
+                    val entry = registry.addFromLink(url.trim())
+                    ensureActive()
+                    mutable.update {
+                        it.copy(
+                            busy = false,
+                            pendingConfirmation = entry,
+                            entries = registry.entries,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
-                    return@launch
+                    ensureActive()
+                    mutable.update {
+                        it.copy(
+                            busy = false,
+                            dialogSubmit = ScriptDialogSubmit.Failed(failureOf(e)),
+                        )
+                    }
                 }
-            mutable.update {
-                it.copy(busy = false, pendingConfirmation = entry, entries = registry.entries)
             }
-        }
     }
 
     /** Stores what [read] returns under [origin]; the paste and file imports share it, and the
      *  test hands in bytes directly instead of a picked file. */
     internal fun importSource(
         origin: ScriptSourceOrigin,
+        inDialog: Boolean = false,
         read: suspend () -> ByteArray,
     ) {
+        mutable.update {
+            if (inDialog) {
+                it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting)
+            } else {
+                it.copy(busy = true, importFailure = null)
+            }
+        }
         viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
             val known = registry.entries.map { it.id }.toSet()
-            val entry =
-                try {
-                    val bytes = withContext(ioDispatcher) { read() }
-                    registry.add(bytes, origin)
-                } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
-                    return@launch
+            try {
+                val bytes = withContext(ioDispatcher) { read() }
+                val entry = registry.add(bytes, origin)
+                mutable.update {
+                    // The same file again opens the existing script's confirmation if it still needs one,
+                    // and otherwise just says it is already there.
+                    val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
+                    if (entry.id in known && !entry.confirmationPending) {
+                        it.copy(
+                            busy = false,
+                            entries = registry.entries,
+                            notice = ScriptsNotice.AlreadyAdded,
+                            dialogSubmit = nextDialogSubmit,
+                        )
+                    } else {
+                        it.copy(
+                            busy = false,
+                            pendingConfirmation = entry,
+                            entries = registry.entries,
+                            dialogSubmit = nextDialogSubmit,
+                        )
+                    }
                 }
-            mutable.update {
-                // The same file again opens the existing script's confirmation if it still needs one,
-                // and otherwise just says it is already there.
-                if (entry.id in known && !entry.confirmationPending) {
-                    it.copy(busy = false, entries = registry.entries, notice = ScriptsNotice.AlreadyAdded)
-                } else {
-                    it.copy(busy = false, pendingConfirmation = entry, entries = registry.entries)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = failureOf(e)
+                mutable.update {
+                    it.copy(
+                        busy = false,
+                        dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
+                        importFailure = if (inDialog) it.importFailure else failure,
+                    )
                 }
             }
         }
@@ -473,11 +558,11 @@ class ScriptsViewModel(
         id: String,
         text: String,
     ) {
+        mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
         viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
             val bytes = text.toByteArray(Charsets.UTF_8)
-            val entry =
-                try {
+            try {
+                val entry =
                     if (id.isEmpty()) {
                         registry.add(
                             bytes,
@@ -486,15 +571,31 @@ class ScriptsViewModel(
                     } else {
                         registry.replaceSource(id, bytes)
                     }
-                } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
-                    return@launch
+                mutable.update {
+                    if (id.isEmpty() || entry.confirmationPending) {
+                        it.copy(
+                            busy = false,
+                            pendingConfirmation = entry,
+                            entries = registry.entries,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
+                        )
+                    } else {
+                        it.copy(
+                            busy = false,
+                            entries = registry.entries,
+                            notice = ScriptsNotice.Saved,
+                            dialogSubmit = ScriptDialogSubmit.Succeeded,
+                        )
+                    }
                 }
-            mutable.update {
-                if (id.isEmpty() || entry.confirmationPending) {
-                    it.copy(busy = false, pendingConfirmation = entry, entries = registry.entries)
-                } else {
-                    it.copy(busy = false, entries = registry.entries, notice = ScriptsNotice.Saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutable.update {
+                    it.copy(
+                        busy = false,
+                        dialogSubmit = ScriptDialogSubmit.Failed(failureOf(e)),
+                    )
                 }
             }
         }

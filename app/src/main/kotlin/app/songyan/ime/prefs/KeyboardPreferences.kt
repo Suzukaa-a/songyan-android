@@ -178,6 +178,20 @@ class KeyboardPreferences(
                 )
             }.distinctUntilChanged()
 
+    /** Whether floating keyboard mode is active; mutually exclusive with [oneHand]. */
+    val floating: Flow<Boolean> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_FLOATING] ?: false }
+            .distinctUntilChanged()
+
+    /** Encoded portrait/landscape floating geometry (`p:x,y,w;l:x,y,w`). */
+    val floatingGeometry: Flow<String> =
+        appContext.keyboardDataStore.data
+            .orDefaultsOnIoError()
+            .map { it[KEY_FLOATING_GEOMETRY].orEmpty() }
+            .distinctUntilChanged()
+
     /** Sliding sideways over the keys moves the cursor while nothing is being typed; off by default. */
     val cursorSwipeAnywhere: Flow<Boolean> =
         appContext.keyboardDataStore.data
@@ -882,7 +896,23 @@ class KeyboardPreferences(
 
     suspend fun setOneHand(value: String) {
         require(value in setOf(ONE_HAND_OFF, ONE_HAND_LEFT, ONE_HAND_RIGHT)) { "unknown one-hand mode: $value" }
-        appContext.keyboardDataStore.edit { it[KEY_ONE_HAND] = value }
+        appContext.keyboardDataStore.edit {
+            it[KEY_ONE_HAND] = value
+            if (value != ONE_HAND_OFF) it[KEY_FLOATING] = false
+        }
+    }
+
+    suspend fun setFloating(value: Boolean) {
+        appContext.keyboardDataStore.edit {
+            it[KEY_FLOATING] = value
+            if (value) it[KEY_ONE_HAND] = ONE_HAND_OFF
+        }
+    }
+
+    suspend fun setFloatingGeometry(wire: String) {
+        appContext.keyboardDataStore.edit {
+            if (wire.isBlank()) it.remove(KEY_FLOATING_GEOMETRY) else it[KEY_FLOATING_GEOMETRY] = wire
+        }
     }
 
     companion object {
@@ -987,6 +1017,8 @@ class KeyboardPreferences(
         private val KEY_HAPTIC_STRENGTH = floatPreferencesKey("key_haptic_strength")
         private val KEY_ONE_HAND = stringPreferencesKey("one_hand")
         private val KEY_ONE_HAND_WIDTH = intPreferencesKey("one_hand_width_percent")
+        private val KEY_FLOATING = booleanPreferencesKey("floating_keyboard")
+        private val KEY_FLOATING_GEOMETRY = stringPreferencesKey("floating_geometry")
         private val KEY_CURSOR_SWIPE_ANYWHERE = booleanPreferencesKey("cursor_swipe_anywhere")
         private val KEY_GLIDE_TYPING = booleanPreferencesKey("glide_typing")
         private val KEY_KEY_GAP_SCALING = booleanPreferencesKey("key_gap_scaling")

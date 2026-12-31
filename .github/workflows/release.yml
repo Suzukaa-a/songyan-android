@@ -214,6 +214,7 @@ jobs:
       - name: Collect and verify the APKs
         run: |
           build_tools="${ANDROID_HOME}/build-tools/37.0.0"
+          scripts/check-release-mapping.sh app/build/outputs/mapping/release/mapping.txt
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a x86_64 universal; do
             apk="dist/Songyan-${FILES}-${abi}.apk"
@@ -232,6 +233,7 @@ jobs:
             else
               scripts/check-native-engine.sh "${apk}" --abi "${abi}"
             fi
+            scripts/check-apk-script-library.sh "${apk}"
           done
       - name: Generate SHA-256 checksums
         run: |

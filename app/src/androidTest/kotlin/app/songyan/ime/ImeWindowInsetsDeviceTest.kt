@@ -12,14 +12,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
+import app.songyan.ime.ime.KeyHeight
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
+import app.songyan.ime.ime.R as ImeR
 import app.songyan.ime.settings.R as SettingsR
 
 /**
@@ -57,8 +61,17 @@ class ImeWindowInsetsDeviceTest {
 
     @After
     fun tearDown() {
+        runCatching {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+        }
         host?.let { activity -> instrumentation.runOnMainSync { activity.finish() } }
-        runBlocking { preferences.setBottomGapDp(0) }
+        runBlocking {
+            preferences.setBottomGapDp(0)
+            preferences.setFloating(false)
+            preferences.setFloatingGeometry("")
+            preferences.setKeyHeight(KeyHeight.DEFAULT.wire)
+        }
         previousIme?.takeIf { it.isNotEmpty() && it != "null" }?.let { shell("ime set $it") }
         if (!wasEnabled) shell("ime disable $KEYBOARD_ID")
     }
@@ -66,21 +79,16 @@ class ImeWindowInsetsDeviceTest {
     @Test
     fun insetsAndTouchableRegionStartAtTheKeyboardsTop() {
         raiseKeyboardInTryOutField()
-        val keys = awaitKeyboardNodes()
+        val activity = requireNotNull(host)
+        val keys = awaitKeysAtImeInset(activity)
         val keyboardTop = keys.minOf { it.top }
         val keyboardBottom = keys.maxOf { it.bottom }
 
-        val activity = requireNotNull(host)
-        var imeTop = 0
-        var screenBottom = 0
+        val imeTop = imeTop(activity)
+        val screenBottom = screenBottom(activity)
         var navigationBottom = 0
         instrumentation.runOnMainSync {
-            val decor = activity.window.decorView
-            val insets = requireNotNull(decor.rootWindowInsets)
-            val location = IntArray(2)
-            decor.getLocationOnScreen(location)
-            screenBottom = location[1] + decor.height
-            imeTop = screenBottom - insets.getInsets(WindowInsets.Type.ime()).bottom
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
             navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         }
         val slack = (16 * density).toInt()
@@ -131,18 +139,13 @@ class ImeWindowInsetsDeviceTest {
             Thread.sleep(250)
             keys = imeLeaves()
         }
-        val keyboardTop = awaitKeyboardNodes().minOf { it.top }
+        val keyboardTop = awaitKeysAtImeInset(activity).minOf { it.top }
         assertTrue(
             "the keyboard's top did not rise: ${baseline.minOf { it.top }} to $keyboardTop",
             baseline.minOf { it.top } - keyboardTop >= ((gap - 2) * density).toInt(),
         )
 
-        var imeTop = 0
-        instrumentation.runOnMainSync {
-            val decor = activity.window.decorView
-            val insets = requireNotNull(decor.rootWindowInsets)
-            imeTop = screenBottom - insets.getInsets(WindowInsets.Type.ime()).bottom
-        }
+        val imeTop = imeTop(activity)
         assertTrue(
             "the app's ime inset does not start at the keyboard: $imeTop vs $keyboardTop",
             abs(imeTop - keyboardTop) <= 1,
@@ -156,6 +159,224 @@ class ImeWindowInsetsDeviceTest {
         requireNotNull(region) { "no single-rectangle touchable region" }
         assertEquals("touchable region top", keyboardTop, region[1])
         assertEquals("touchable region bottom", screenBottom, region[3])
+    }
+
+    /** Turning floating on places the card near the bottom, clears app IME insets, and restricts touches to the card. */
+    @Test
+    fun floatingPositionTouchableRegionAndAppInsets() {
+        raiseKeyboardInTryOutField()
+        val activity = requireNotNull(host)
+        val screenBottom = screenBottom(activity)
+        val displayWidth = device.displayWidth
+
+        runBlocking {
+            preferences.setFloatingGeometry("")
+            preferences.setFloating(true)
+        }
+        val handle = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        val keys = awaitKeyboardNodes()
+        val keysTop = keys.minOf { it.top }
+        val keysLeft = keys.minOf { it.left }
+        val keysRight = keys.maxOf { it.right }
+
+        // Restored near the bottom, not stuck at the top of the screen.
+        assertTrue(
+            "floating card started too high: keysTop=$keysTop, screenBottom=$screenBottom",
+            keysTop > screenBottom / 3,
+        )
+        assertTrue(
+            "floating card should be narrower than the display: [$keysLeft, $keysRight] in $displayWidth",
+            keysRight - keysLeft < displayWidth - (16 * density).toInt(),
+        )
+
+        var appImeBottom = -1
+        var navigationBottom = 0
+        instrumentation.runOnMainSync {
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
+            appImeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+            navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+        }
+        // The system never reports less than the navigation bar's frame, which is 48 dp even with
+        // gesture navigation, where the bar's own inset is smaller.
+        val systemMinimum = maxOf(navigationBottom, (48 * density).toInt() + 1)
+        assertTrue(
+            "floating keyboard must not push the app up: ime=$appImeBottom, minimum=$systemMinimum",
+            appImeBottom <= systemMinimum,
+        )
+
+        val region = floatingTouchableRect(displayWidth)
+        assertTrue("touchable region left should match card, not screen edge: $region", region[0] > 0)
+        assertTrue("touchable region right should match card, not screen edge: $region", region[2] < displayWidth)
+        assertTrue("touchable region top ($region) should enclose keys top ($keysTop)", region[1] <= keysTop)
+        assertTrue(
+            "touchable region bottom ($region) should enclose handle (${handle.bottom})",
+            region[3] >= handle.bottom,
+        )
+    }
+
+    /** A short sideways drag from the default position moves the card instead of docking it. */
+    @Test
+    fun shortSidewaysDragMovesCardWithoutDocking() {
+        raiseKeyboardInTryOutField()
+        runBlocking {
+            preferences.setFloatingGeometry("")
+            preferences.setFloating(true)
+        }
+        val handleBefore = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        val startX = handleBefore.centerX()
+        val startY = handleBefore.centerY()
+        val shiftPx = 60
+        device.swipe(startX, startY, startX + shiftPx, startY, 10)
+
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS
+        var handleAfter = findAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        while (SystemClock.elapsedRealtime() < deadline &&
+            (handleAfter == null || abs(handleAfter.centerX() - startX) < 10)
+        ) {
+            Thread.sleep(200)
+            handleAfter = findAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        }
+        assertTrue("short sideways drag must not dock the keyboard", runBlocking { preferences.floating.first() })
+        requireNotNull(handleAfter) { "floating handle disappeared after sideways drag" }
+        assertTrue(
+            "expected card to move right from $startX, got ${handleAfter.centerX()}",
+            handleAfter.centerX() > startX + 10,
+        )
+    }
+
+    /** Changing key height while floating stays in effect immediately after docking. */
+    @Test
+    fun dockingKeepsChangedKeyHeight() {
+        runBlocking { preferences.setKeyHeight(KeyHeight.DEFAULT.wire) }
+        raiseKeyboardInTryOutField()
+        val defaultDocked = awaitKeyboardNodes()
+        val defaultHeight = defaultDocked.maxOf { it.bottom } - defaultDocked.minOf { it.top }
+
+        runBlocking {
+            preferences.setFloating(true)
+            preferences.setKeyHeight(KeyHeight.fromPercent(147).wire)
+        }
+        val dockButton = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_dock))
+        device.click(dockButton.centerX(), dockButton.centerY())
+
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS
+        while (runBlocking { preferences.floating.first() }) {
+            check(SystemClock.elapsedRealtime() < deadline) { "keyboard did not dock after tapping dock button" }
+            Thread.sleep(200)
+        }
+        val dockedTall = awaitKeyboardNodes()
+        val tallHeight = dockedTall.maxOf { it.bottom } - dockedTall.minOf { it.top }
+        assertFalse(runBlocking { preferences.floating.first() })
+        assertTrue(
+            "docked keyboard should keep 147% height immediately: default=$defaultHeight, afterDock=$tallHeight",
+            tallHeight > (defaultHeight * 1.15f).toInt(),
+        )
+    }
+
+    /** Rotating to landscape and back restores the portrait floating position. */
+    @Test
+    fun rotationKeepsFloatingAndRestoresPortraitPosition() {
+        raiseKeyboardInTryOutField()
+        runBlocking {
+            preferences.setFloatingGeometry("")
+            preferences.setFloating(true)
+        }
+        val initialHandle = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        val liftPx = (120 * density).toInt()
+        device.swipe(
+            initialHandle.centerX(),
+            initialHandle.centerY(),
+            initialHandle.centerX(),
+            (initialHandle.centerY() - liftPx).coerceAtLeast(100),
+            12,
+        )
+        val movedHandle = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        val savedPortraitY = movedHandle.centerY()
+
+        device.setOrientationLeft()
+        val landscapeHandle = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        assertTrue("floating handle must stay on screen in landscape", landscapeHandle.bottom <= device.displayHeight)
+
+        device.setOrientationNatural()
+        val restoredHandle = awaitAccessibilityNode(context.getString(ImeR.string.ime_floating_drag_handle))
+        assertTrue(
+            "portrait Y should restore near $savedPortraitY, got ${restoredHandle.centerY()}",
+            abs(restoredHandle.centerY() - savedPortraitY) <= (24 * density).toInt(),
+        )
+    }
+
+    /**
+     * The card's part of the touchable region. With gesture navigation the system adds the full-width
+     * strip that holds the keyboard's own navigation buttons.
+     */
+    private fun floatingTouchableRect(displayWidth: Int): List<Int> {
+        val dump = imeWindowDump()
+        val region = Regex("""touchable region=SkRegion\((.*)\)""").find(dump)?.groupValues?.get(1)
+        val rects =
+            Regex("""\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""")
+                .findAll(region.orEmpty())
+                .map { match -> match.groupValues.drop(1).map(String::toInt) }
+                .toList()
+        return requireNotNull(rects.singleOrNull { it[2] - it[0] < displayWidth }) {
+            "expected one card in the touchable region, got $region"
+        }
+    }
+
+    private fun awaitAccessibilityNode(description: String): Rect {
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS
+        var last: Rect? = null
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val found = findAccessibilityNode(description)
+            if (found != null && found == last) return found
+            last = found
+            Thread.sleep(300)
+        }
+        throw AssertionError("accessibility node '$description' did not appear")
+    }
+
+    private fun findAccessibilityNode(description: String): Rect? {
+        val root = keyboardWindow()?.root ?: return null
+        return findNodeByDescription(root, description)
+    }
+
+    private fun findNodeByDescription(
+        node: AccessibilityNodeInfo,
+        description: String,
+    ): Rect? {
+        if (!node.isVisibleToUser) return null
+        if (node.contentDescription?.toString() == description) {
+            if (!node.refresh()) return null
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            if (!bounds.isEmpty) return bounds
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findNodeByDescription(child, description)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * The keys once their top is where the app's ime inset starts, or as last read when the time is up.
+     * The navigation bar's inset can arrive after the keys look settled and move both.
+     */
+    private fun awaitKeysAtImeInset(activity: Activity): List<Rect> {
+        val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS
+        var keys = awaitKeyboardNodes()
+        while (abs(keys.minOf { it.top } - imeTop(activity)) > 1 && SystemClock.elapsedRealtime() < deadline) {
+            keys = awaitKeyboardNodes()
+        }
+        return keys
+    }
+
+    private fun imeTop(activity: Activity): Int {
+        var imeBottom = 0
+        instrumentation.runOnMainSync {
+            val insets = requireNotNull(activity.window.decorView.rootWindowInsets)
+            imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+        }
+        return screenBottom(activity) - imeBottom
     }
 
     private fun screenBottom(activity: Activity): Int {

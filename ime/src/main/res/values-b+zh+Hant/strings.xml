@@ -160,6 +160,7 @@
     <string name="ime_menu_extensions_loading">正在載入擴充功能…</string>
     <string name="ime_height_resize_reset">恢復預設</string>
     <string name="ime_height_resize_done">完成</string>
+    <string name="ime_height_resize_label">鍵盤高度</string>
     <string name="ime_height_resize_hint">上下拖動調整鍵盤高度</string>
     <string name="ime_voice_hold">鬆開上屏，下滑取消，上滑保持。</string>
     <string name="ime_voice_tap_hint">長按說話，或上滑保持聽寫</string>
@@ -181,4 +182,13 @@
     <string name="ime_voice_review_deleted">已刪除</string>
     <string name="ime_voice_review_has_choices">有備選詞</string>
     <string name="ime_voice_review_use">改為「%1$s」</string>
+    <string name="ime_floating_drag_handle">移動懸浮鍵盤</string>
+    <string name="ime_floating_dock">停靠到底部</string>
+    <string name="ime_floating_resize">調整大小</string>
+    <string name="ime_floating_action_move_up">向上移動</string>
+    <string name="ime_floating_action_move_down">向下移動</string>
+    <string name="ime_floating_action_move_left">向左移動</string>
+    <string name="ime_floating_action_move_right">向右移動</string>
+    <string name="ime_floating_action_wider">加寬</string>
+    <string name="ime_floating_action_narrower">變窄</string>
 </resources>

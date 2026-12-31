@@ -66,6 +66,8 @@ class QuickContentRepositoryTest {
             repository.recordCapturedClipboardText("two")
             repository.deleteClipboardEntry("one")
             assertEquals(listOf("two"), repository.state.value.clipboard)
+            repository.restoreClipboardEntry("one", newerEntries = listOf("two"), olderEntries = emptyList())
+            assertEquals(listOf("two", "one"), repository.state.value.clipboard)
             repository.clearClipboard()
             assertEquals(emptyList<String>(), repository.state.value.clipboard)
             assertEquals(1, repository.state.value.phrases.size)

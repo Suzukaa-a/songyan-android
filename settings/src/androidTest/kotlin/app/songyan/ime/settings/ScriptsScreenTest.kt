@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -24,7 +25,9 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -32,8 +35,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.songyan.ime.script.ScriptRefusedException
 import app.songyan.ime.script.ScriptSourceOrigin
+import app.songyan.ime.settings.ui.ScriptDialogSubmit
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.screens.ScriptConfirmScreen
 import app.songyan.ime.settings.ui.screens.ScriptDetailScreen
@@ -42,6 +48,7 @@ import app.songyan.ime.settings.ui.theme.SongyanTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -57,10 +64,16 @@ class ScriptsScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun showFlow(registry: FakeScriptRegistry = FakeScriptRegistry()): ScriptsViewModel {
+    private fun showFlow(
+        registry: FakeScriptRegistry = FakeScriptRegistry(),
+        restoration: StateRestorationTester? = null,
+    ): ScriptsViewModel {
         val viewModel = ScriptsViewModel(registry, Dispatchers.Unconfined)
-        compose.setContent {
-            ScriptsFlow(viewModel)
+        val content: @Composable () -> Unit = { ScriptsFlow(viewModel) }
+        if (restoration != null) {
+            restoration.setContent(content)
+        } else {
+            compose.setContent(content)
         }
         return viewModel
     }
@@ -79,7 +92,8 @@ class ScriptsScreenTest {
 
     private fun addSheet(): SemanticsMatcher = hasAnyAncestor(isDialog())
 
-    private fun dialogTextField(): SemanticsMatcher = hasSetTextAction() and addSheet()
+    private fun dialogTextField(): SemanticsMatcher =
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and addSheet()
 
     /** The add sheet's own "Add script" is not in a dialog body with a click action; the import
      *  dialogs' confirm button is. */
@@ -213,6 +227,353 @@ class ScriptsScreenTest {
 
         waitForOne(hasText(str(R.string.scripts_editor_new_title)))
         compose.onNodeWithText(str(R.string.scripts_editor_body)).assertExists()
+    }
+
+    @Test
+    fun pasteDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                failure = ScriptRefusedException("badHeader", 3, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_paste)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+
+        compose.onNode(dialogTextField()).performTextInput("invalid script")
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 3)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_add_paste_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("invalid script"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_add_paste_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun linkDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry(name = "链接脚本")
+                failure = ScriptRefusedException("downloadFailed", 0, "HTTP 404")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_link)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_link_title)))
+
+        compose.onNode(dialogTextField()).performTextInput(LINK)
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_download)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_add_link_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText(LINK))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement("https://example.com/fixed.js")
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_add_link_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun newScriptEditorDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                failure = ScriptRefusedException("badHeader", 2, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_editor)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_new_title)))
+        waitForOne(dialogTextField() and isEnabled())
+
+        compose.onNode(dialogTextField()).performTextReplacement("broken source")
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 2)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_editor_new_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("broken source"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_editor_new_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun scriptEditorDialogOnDetailScreenStaysOpenOnErrorAndDismissesOnSuccess() {
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = SCRIPT_SOURCE.toByteArray(Charsets.UTF_8)
+                failure = ScriptRefusedException("badHeader", 5, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+        waitForOne(dialogTextField() and isEnabled())
+
+        compose.onNode(dialogTextField()).performTextReplacement("edited invalid source")
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 5)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_editor_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("edited invalid source"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        waitUntilGone(hasText(str(R.string.scripts_editor_title)))
+        assertEquals(listOf("script-1", "script-1"), registry.replaces)
+    }
+
+    @Test
+    fun pasteDialogSurvivesActivityRecreationDuringSubmitOnSuccess() {
+        val restoration = StateRestorationTester(compose)
+        val gate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                addGate = gate
+            }
+        val viewModel = ScriptsViewModel(registry, Dispatchers.Unconfined)
+        restoration.setContent {
+            SongyanTheme(dynamicColor = false) {
+                ScriptsScreen(onBack = null, onOpen = {}, onOpenConfirmation = {}, viewModel = viewModel)
+            }
+        }
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_paste)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+
+        compose.onNode(dialogTextField()).performTextInput(SCRIPT_SOURCE)
+        clickImportConfirm()
+        assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+        compose.onNode(dialogTextField()).assert(hasText(SCRIPT_SOURCE)).assertIsNotEnabled()
+        compose.onNode(importDialogConfirm()).assertIsNotEnabled()
+        compose
+            .onNode(hasText(str(R.string.scripts_cancel)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
+
+        gate.complete(Unit)
+
+        waitUntilGone(hasText(str(R.string.scripts_add_paste_title)))
+        assertEquals(
+            "script-1",
+            viewModel.uiState.value.pendingConfirmation
+                ?.id,
+        )
+        assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+    }
+
+    @Test
+    fun pasteDialogSurvivesActivityRecreationDuringSubmitOnFailure() {
+        val restoration = StateRestorationTester(compose)
+        val gate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                addGate = gate
+                failure = ScriptRefusedException("badHeader", 3, "bad header")
+            }
+        val viewModel = showFlow(registry, restoration)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_paste)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+
+        compose.onNode(dialogTextField()).performTextInput("invalid script")
+        clickImportConfirm()
+        assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+        compose.onNode(dialogTextField()).assert(hasText("invalid script")).assertIsNotEnabled()
+
+        gate.complete(Unit)
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 3)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_add_paste_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("invalid script")).assertIsEnabled()
+        assertNull(viewModel.uiState.value.importFailure)
+    }
+
+    @Test
+    fun linkDialogCancelStopsInFlightDownload() {
+        val gate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry(name = "链接脚本")
+                addGate = gate
+                ignoreCancellation = true
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_link)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_link_title)))
+
+        compose.onNode(dialogTextField()).performTextInput(LINK)
+        clickImportConfirm()
+        assertEquals(ScriptDialogSubmit.Submitting, viewModel.uiState.value.dialogSubmit)
+        compose.onNode(importDialogConfirm()).assertIsNotEnabled()
+
+        compose
+            .onNode(hasText(str(R.string.scripts_cancel)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        waitUntilGone(hasText(str(R.string.scripts_add_link_title)))
+        assertEquals(false, viewModel.uiState.value.busy)
+        assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+
+        gate.complete(Unit)
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.scripts_confirm_title)).assertDoesNotExist()
+        assertNull(viewModel.uiState.value.importFailure)
+    }
+
+    @Test
+    fun scriptEditorDisablesFieldUntilStoredSourceLoads() {
+        val sourceGate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = SCRIPT_SOURCE.toByteArray(Charsets.UTF_8)
+                this.sourceGate = sourceGate
+            }
+        showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+
+        compose.onNode(dialogTextField()).assertIsNotEnabled()
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
+
+        sourceGate.complete(Unit)
+
+        waitForOne(dialogTextField() and isEnabled())
+        compose.onNode(dialogTextField()).assert(hasText(SCRIPT_SOURCE))
+    }
+
+    @Test
+    fun scriptEditorStaysDisabledWhenStoredSourceCannotBeRead() {
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = null
+            }
+        showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+        compose.waitForIdle()
+
+        compose.onNode(dialogTextField()).assertIsNotEnabled()
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
+    }
+
+    @Test
+    fun scriptEditorDisablesCancelWhileSaving() {
+        val saveGate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = SCRIPT_SOURCE.toByteArray(Charsets.UTF_8)
+                addGate = saveGate
+            }
+        showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+        waitForOne(dialogTextField() and isEnabled())
+
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        compose
+            .onNode(hasText(str(R.string.scripts_cancel)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
+
+        saveGate.complete(Unit)
+        waitUntilGone(hasText(str(R.string.scripts_editor_title)))
     }
 
     // --- confirmation and the list it comes back to ---

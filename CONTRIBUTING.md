@@ -47,10 +47,6 @@ ruff check --select F,E9 scripts native/scripts core/rime/src/androidTest/assets
 | `./gradlew checkDependencyBoundaries --no-configuration-cache` | before every pull request |
 | `./gradlew -p build-logic ktlintCheck` | before every pull request; `./gradlew -p build-logic ktlintFormat` fixes most findings in `build-logic` |
 | `./gradlew ktlintCheck` | before every pull request; `./gradlew ktlintFormat` fixes most findings |
-| `find scripts native/scripts -name '*.sh' \| sort \| while IFS= read -r script; do bash -n "$script"; done` | shell script syntax check before every pull request |
-| `find scripts native/scripts -name '*.sh' \| sort \| xargs shellcheck -S warning` | shell script static analysis before every pull request |
-| `find . -path './.git' -prune -o -path './.local' -prune -o -name '*.py' -print \| sort \| xargs env PYTHONPYCACHEPREFIX="${TMPDIR:-/tmp}/songyan-pycache" PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile` | Python script syntax check before every pull request |
-| `ruff check --select F,E9 scripts native/scripts core/rime/src/androidTest/assets/engine-fixtures/builtin` | Python script static analysis before every pull request (CI pins `ruff==0.17.6`) |
 | `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -v` | changes to helper scripts under `scripts/` |
 | `./gradlew lint test assembleDebug` | before every pull request |
 | `./gradlew :core:keyboard:test` | iterating on one module (any module path works) |

@@ -214,7 +214,7 @@ class ImeWindowInsetsDeviceTest {
             appImeBottom <= systemMinimum,
         )
 
-        val region = parseTouchableRegion()
+        val region = floatingTouchableRect(displayWidth)
         assertTrue("touchable region left should match card, not screen edge: $region", region[0] > 0)
         assertTrue("touchable region right should match card, not screen edge: $region", region[2] < displayWidth)
         assertTrue("touchable region top ($region) should enclose keys top ($keysTop)", region[1] <= keysTop)
@@ -315,14 +315,22 @@ class ImeWindowInsetsDeviceTest {
         )
     }
 
-    private fun parseTouchableRegion(): List<Int> =
-        requireNotNull(
-            Regex("""touchable region=SkRegion\(\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)\)""")
-                .find(imeWindowDump())
-                ?.groupValues
-                ?.drop(1)
-                ?.map(String::toInt),
-        ) { "no single-rectangle touchable region" }
+    /**
+     * The card's part of the touchable region. With gesture navigation the system adds the full-width
+     * strip that holds the keyboard's own navigation buttons.
+     */
+    private fun floatingTouchableRect(displayWidth: Int): List<Int> {
+        val dump = imeWindowDump()
+        val region = Regex("""touchable region=SkRegion\((.*)\)""").find(dump)?.groupValues?.get(1)
+        val rects =
+            Regex("""\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""")
+                .findAll(region.orEmpty())
+                .map { match -> match.groupValues.drop(1).map(String::toInt) }
+                .toList()
+        return requireNotNull(rects.singleOrNull { it[2] - it[0] < displayWidth }) {
+            "expected one card in the touchable region, got $region"
+        }
+    }
 
     private fun awaitAccessibilityNode(description: String): Rect {
         val deadline = SystemClock.elapsedRealtime() + SETTLE_TIMEOUT_MS

@@ -5,11 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -216,7 +214,7 @@ class AppearanceEditorScreenTest {
     }
 
     @Test
-    fun resetRequiresConfirmationBeforeRevertingDraft() {
+    fun resetRevertsDraftImmediately() {
         val source = FakeSource(builtInState())
         val model = AppearanceEditorViewModel(source)
         compose.setContent {
@@ -230,23 +228,12 @@ class AppearanceEditorScreenTest {
 
         val initialName = model.uiState.value.initialName
         compose.onNode(hasSetTextAction()).performTextClearance()
-        compose.onNode(hasSetTextAction()).performTextInput("Accidental Reset Test")
+        compose.onNode(hasSetTextAction()).performTextInput("Draft To Reset")
         compose.waitForIdle()
-
-        // Tapping Reset opens confirmation dialog; canceling preserves edits.
-        compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
-        compose.onNodeWithText(str(R.string.appearance_editor_reset_title)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
-        compose.waitForIdle()
-
-        assertEquals("Accidental Reset Test", model.uiState.value.draftName)
         assertTrue(model.uiState.value.hasChanges)
 
-        // Confirming Reset reverts draftName and draftSkin and hides the Reset button.
+        // Tapping Reset immediately reverts draftName and draftSkin and hides the Reset button.
         compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
-        compose
-            .onNode(hasText(str(R.string.appearance_editor_reset_confirm)) and hasAnyAncestor(isDialog()))
-            .performClick()
         compose.waitForIdle()
 
         assertEquals(initialName, model.uiState.value.draftName)

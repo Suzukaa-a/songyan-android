@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.candidate.CandidateBarDefinition
 import app.songyan.ime.settings.state.AppearanceFailure
 import app.songyan.ime.settings.state.AppearanceImportOutcome
@@ -108,20 +107,6 @@ class AppearanceViewModel(
                 if (!source.updateCandidateBar(edit(uiState.value.candidateBar))) {
                     mutableFailure.value = AppearanceFailure.APPLY_FAILED
                 }
-            }
-        }
-    }
-
-    fun saveSkin(
-        skin: SkinDefinition,
-        nameOverride: String?,
-        onSaved: () -> Unit,
-    ) {
-        viewModelScope.launch {
-            if (source.updateSkin(skin, nameOverride)) {
-                onSaved()
-            } else {
-                mutableFailure.value = AppearanceFailure.APPLY_FAILED
             }
         }
     }

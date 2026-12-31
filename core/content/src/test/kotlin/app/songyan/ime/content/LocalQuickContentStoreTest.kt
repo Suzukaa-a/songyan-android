@@ -361,7 +361,7 @@ class LocalQuickContentStoreTest {
     }
 
     @Test
-    fun restoreClipboardEntryReinsertsAtPriorIndexWithoutDuplicatingOrExceedingLimit() {
+    fun restoreClipboardEntryReinsertsByTimeOrderWithoutDuplicatingOrExceedingLimit() {
         val url = directory()
         val store = LocalQuickContentStore(url)
         store.setClipboardEnabled(true)
@@ -370,26 +370,80 @@ class LocalQuickContentStoreTest {
         store.recordExplicitPaste("first")
         assertEquals(listOf("first", "second", "third"), store.read().clipboard)
 
+        // Restoring without new captures puts the clip back in its original place.
         store.deleteClipboard("second")
         assertEquals(listOf("first", "third"), store.read().clipboard)
-
-        // Restoring puts the clip back at its prior index even without a new clipboard capture.
-        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("second", 1).clipboard)
+        assertEquals(
+            listOf("first", "second", "third"),
+            store
+                .restoreClipboardEntry(
+                    "second",
+                    newerEntries = listOf("first"),
+                    olderEntries = listOf("third"),
+                ).clipboard,
+        )
         // Restoring an already-present entry is a no-op and does not duplicate it.
-        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("second", 0).clipboard)
-        // Out-of-range index clamps cleanly to the list bounds.
-        store.deleteClipboard("third")
-        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("third", 99).clipboard)
+        assertEquals(
+            listOf("first", "second", "third"),
+            store.restoreClipboardEntry("second", newerEntries = emptyList(), olderEntries = listOf("first")).clipboard,
+        )
+
+        // If a new clip arrives in between, restoring a middle clip places it after the newer clips and before older ones.
+        store.deleteClipboard("second")
+        store.recordExplicitPaste("newest")
+        assertEquals(listOf("newest", "first", "third"), store.read().clipboard)
+        assertEquals(
+            listOf("newest", "first", "second", "third"),
+            store
+                .restoreClipboardEntry(
+                    "second",
+                    newerEntries = listOf("first"),
+                    olderEntries = listOf("third"),
+                ).clipboard,
+        )
+
+        // If the newest clip was deleted and a newer clip arrived in between, restoring places it after the new clip.
+        store.deleteClipboard("newest")
+        store.recordExplicitPaste("brand-new")
+        assertEquals(
+            listOf("brand-new", "newest", "first", "second", "third"),
+            store
+                .restoreClipboardEntry(
+                    "newest",
+                    newerEntries = emptyList(),
+                    olderEntries = listOf("first", "second", "third"),
+                ).clipboard,
+        )
+
+        // If an older clip was re-copied in between, it stays at the front and the restored clip lands after surviving newer clips.
+        store.deleteClipboard("second")
+        store.recordExplicitPaste("third")
+        assertEquals(listOf("third", "brand-new", "newest", "first"), store.read().clipboard)
+        assertEquals(
+            listOf("third", "brand-new", "newest", "first", "second"),
+            store
+                .restoreClipboardEntry(
+                    "second",
+                    newerEntries = listOf("brand-new", "newest", "first"),
+                    olderEntries = listOf("third"),
+                ).clipboard,
+        )
 
         // Respects clipboardLimit when restoring into a full history.
         store.setClipboardLimit(LocalQuickContentStore.MIN_HISTORY_LIMIT)
         for (i in 0 until LocalQuickContentStore.MIN_HISTORY_LIMIT) store.recordExplicitPaste("clip-$i")
-        val restored = store.restoreClipboardEntry("recovered", 0)
+        val currentNewest = store.read().clipboard.first()
+        val restored =
+            store.restoreClipboardEntry(
+                "recovered",
+                newerEntries = emptyList(),
+                olderEntries = listOf(currentNewest),
+            )
         assertEquals(LocalQuickContentStore.MIN_HISTORY_LIMIT, restored.clipboard.size)
         assertEquals("recovered", restored.clipboard.first())
 
         // Restoring while history is disabled is a no-op and keeps clipboard empty.
         store.setClipboardEnabled(false)
-        assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored", 0).clipboard)
+        assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored").clipboard)
     }
 }

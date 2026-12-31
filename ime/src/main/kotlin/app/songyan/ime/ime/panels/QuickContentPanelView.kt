@@ -135,6 +135,7 @@ abstract class QuickContentPanelView(
             override fun run() {
                 val bottom = repeatingBottomKey
                 if (bottom >= 0) {
+                    if (bottomBanner() != null) return
                     val item = pressedItem
                     val keys = bottomKeys()
                     if (item != bottom + bottomItemBase() || bottom !in keys.indices || !keys[bottom].repeatable) {
@@ -194,14 +195,14 @@ abstract class QuickContentPanelView(
         val action: () -> Unit,
     )
 
-    /** Transient status bar (e.g. clipboard undo) shown above [bottomKeys] without replacing them. */
+    /** Transient status bar (e.g. clipboard undo) shown along the panel's bottom edge. */
     protected class BottomBanner(
         val message: String,
         val actionLabel: String,
         val onAction: () -> Unit,
     )
 
-    /** Optional transient banner along the bottom edge, stacked above [bottomKeys] when both are present. */
+    /** Optional transient banner along the bottom edge; when present it occupies the bottom bar slot. */
     protected open fun bottomBanner(): BottomBanner? = null
 
     /** The keys of the bottom bar, left to right; empty gives the content the whole height. */
@@ -210,23 +211,18 @@ abstract class QuickContentPanelView(
     /** The drawn names of the bottom keys, left to right. */
     internal fun bottomKeyLabels(): List<String> = bottomKeys().map { it.label }
 
-    private fun bottomKeysHeightDp(): Double = if (bottomKeys().isEmpty()) 0.0 else BOTTOM_BAR_DP.toDouble()
+    private fun hasBottomBar(): Boolean = bottomBanner() != null || bottomKeys().isNotEmpty()
 
-    private fun bottomBannerHeightDp(): Double = if (bottomBanner() == null) 0.0 else BOTTOM_BAR_DP.toDouble()
+    private fun bottomBarDp(): Double = (if (hasBottomBar()) BOTTOM_BAR_DP.toDouble() else 0.0) + bottomMarginDp
 
-    private fun bottomBarDp(): Double = bottomKeysHeightDp() + bottomBannerHeightDp() + bottomMarginDp
-
-    /** The y (px) where the content ends and any bottom banner or bottom keys begin. */
+    /** The y (px) where the content ends and the optional bottom bar begins. */
     private fun contentBottomPx(): Float = height - px(bottomBarDp())
-
-    /** The y (px) where the bottom keys row begins (below any bottom banner). */
-    private fun bottomKeysTopPx(): Float = height - px(bottomKeysHeightDp() + bottomMarginDp)
 
     private fun bottomBannerActionRect(banner: BottomBanner): RectF {
         val gap = BOTTOM_GAP_DP * density
         val margin = px(horizontalMarginDp).coerceAtLeast(BANNER_HORIZONTAL_INSET_DP * density)
         val top = contentBottomPx() + gap / 2
-        val bottom = bottomKeysTopPx() - gap / 2
+        val bottom = height - px(bottomMarginDp) - gap / 2
         paint.textSize = BANNER_ACTION_TEXT_SP * textScale
         paint.isFakeBoldText = true
         val measured = paint.measureText(banner.actionLabel)
@@ -245,7 +241,7 @@ abstract class QuickContentPanelView(
         val margin = px(horizontalMarginDp).coerceAtLeast(gap)
         val total = keys.sumOf { it.weight }.toFloat()
         val unit = (width - margin * 2 - gap * (keys.size - 1)) / total
-        val top = bottomKeysTopPx() + gap / 2
+        val top = contentBottomPx() + gap / 2
         val bottom = height - px(bottomMarginDp) - gap / 2
         var x = margin
         return keys.map { key ->
@@ -260,11 +256,10 @@ abstract class QuickContentPanelView(
         banner: BottomBanner,
     ) {
         val barTop = contentBottomPx()
-        val barBottom = bottomKeysTopPx()
-        val fillBottom = if (bottomKeys().isEmpty()) height.toFloat() else barBottom
+        val barBottom = height - px(bottomMarginDp)
         paint.style = Paint.Style.FILL
         paint.color = palette.key
-        canvas.drawRect(0f, barTop, width.toFloat(), fillBottom, paint)
+        canvas.drawRect(0f, barTop, width.toFloat(), height.toFloat(), paint)
         paint.color = palette.divider
         canvas.drawRect(0f, barTop, width.toFloat(), barTop + 1f * density, paint)
 
@@ -305,12 +300,15 @@ abstract class QuickContentPanelView(
     }
 
     private fun drawBottomBar(canvas: Canvas) {
-        bottomBanner()?.let { drawBottomBanner(canvas, it) }
+        bottomBanner()?.let {
+            drawBottomBanner(canvas, it)
+            return
+        }
         val keys = bottomKeys()
         if (keys.isEmpty()) return
         paint.style = Paint.Style.FILL
         paint.color = palette.background
-        canvas.drawRect(0f, bottomKeysTopPx(), width.toFloat(), height.toFloat(), paint)
+        canvas.drawRect(0f, contentBottomPx(), width.toFloat(), height.toFloat(), paint)
         val radius = metrics.keyRadiusDp * density
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = BOTTOM_TEXT_SP * textScale
@@ -1042,7 +1040,7 @@ abstract class QuickContentPanelView(
                 stopRepeat()
                 val isPrimaryCell = !isSecondaryCellItem(pressedItem)
                 val heldCell = if (isPrimaryCell) cellIndexForItem(pressedItem) else -1
-                val heldBottom = pressedItem - bottomItemBase()
+                val heldBottom = if (bottomBanner() == null) pressedItem - bottomItemBase() else -1
                 val bKeys = bottomKeys()
                 if (heldCell in 0 until cellCount() && cellRepeatsWhenHeld(heldCell)) {
                     // Like Backspace: the press acts at once, the hold repeats it, the release does nothing more.
@@ -1244,7 +1242,7 @@ abstract class QuickContentPanelView(
     }
 
     override val itemCount: Int
-        get() = bottomItemBase() + bottomKeys().size
+        get() = bottomItemBase() + if (bottomBanner() != null) 1 else bottomKeys().size
 
     /** The item index of the empty-state action, or -1 when the panel has no such action. */
     private fun actionItemIndex(): Int = if (emptyActionVisible()) 1 else -1
@@ -1255,9 +1253,7 @@ abstract class QuickContentPanelView(
 
     private fun cellItemCount(): Int = cellCount() * itemsPerCell()
 
-    private fun bannerItemIndex(): Int = if (bottomBanner() != null) cellItemBase() + cellItemCount() else -1
-
-    private fun bottomItemBase(): Int = cellItemBase() + cellItemCount() + (if (bottomBanner() != null) 1 else 0)
+    private fun bottomItemBase(): Int = cellItemBase() + cellItemCount()
 
     private fun cellIndexForItem(index: Int): Int {
         val offset = index - cellItemBase()
@@ -1273,15 +1269,18 @@ abstract class QuickContentPanelView(
     }
 
     override fun itemBounds(index: Int): Rect {
-        val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) {
-            val box = bottomKeyRects()[bottomIndex]
-            return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
-        }
         val banner = bottomBanner()
-        if (banner != null && index == bannerItemIndex()) {
-            val box = bottomBannerActionRect(banner)
-            return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+        if (banner != null) {
+            if (index == bottomItemBase()) {
+                val box = bottomBannerActionRect(banner)
+                return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+            }
+        } else {
+            val bottomIndex = index - bottomItemBase()
+            if (bottomIndex in bottomKeys().indices) {
+                val box = bottomKeyRects()[bottomIndex]
+                return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+            }
         }
         if (index == 0) {
             return if (showTitleBar) {
@@ -1319,10 +1318,13 @@ abstract class QuickContentPanelView(
     }
 
     override fun itemLabel(index: Int): String {
-        val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) return bottomKeys()[bottomIndex].spokenLabel
         val banner = bottomBanner()
-        if (banner != null && index == bannerItemIndex()) return banner.actionLabel
+        if (banner != null) {
+            if (index == bottomItemBase()) return banner.actionLabel
+        } else {
+            val bottomIndex = index - bottomItemBase()
+            if (bottomIndex in bottomKeys().indices) return bottomKeys()[bottomIndex].spokenLabel
+        }
         if (index == 0) return context.getString(R.string.ime_panel_close)
         if (index == actionItemIndex()) return emptyActionLabel().orEmpty()
         val railIndex = index - railItemBase()
@@ -1338,21 +1340,22 @@ abstract class QuickContentPanelView(
 
     override fun itemText(index: Int): String? {
         val banner = bottomBanner()
-        return if (banner != null && index == bannerItemIndex()) banner.message else super.itemText(index)
+        return if (banner != null && index == bottomItemBase()) banner.message else super.itemText(index)
     }
 
     override fun itemAt(
         x: Float,
         y: Float,
     ): Int {
-        if (bottomKeys().isNotEmpty() && y >= bottomKeysTopPx()) {
+        val banner = bottomBanner()
+        if (banner != null) {
+            if (y >= contentBottomPx()) {
+                val box = bottomBannerActionRect(banner)
+                return if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) bottomItemBase() else -1
+            }
+        } else if (bottomKeys().isNotEmpty() && y >= contentBottomPx()) {
             val hit = bottomKeyRects().indexOfFirst { x >= it.left && x <= it.right }
             return if (hit >= 0) bottomItemBase() + hit else -1
-        }
-        val banner = bottomBanner()
-        if (banner != null && y >= contentBottomPx()) {
-            val box = bottomBannerActionRect(banner)
-            return if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) bannerItemIndex() else -1
         }
         if (showTitleBar && y < px(titleBarHeightDp()) && x >= width - 48f * density) return 0
         if (railLabels.isNotEmpty() && x >= px(railLeftDp()) && x < px(railRightDp()) && y >= px(contentTopDp())) {
@@ -1404,15 +1407,18 @@ abstract class QuickContentPanelView(
     private fun activateTouchedItem(index: Int) {
         if (!itemEnabled(index)) return
         onFeedback(FeedbackKind.PRESS)
-        val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) {
-            bottomKeys()[bottomIndex].action()
-            return
-        }
         val banner = bottomBanner()
-        if (banner != null && index == bannerItemIndex()) {
-            banner.onAction()
-            return
+        if (banner != null) {
+            if (index == bottomItemBase()) {
+                banner.onAction()
+                return
+            }
+        } else {
+            val bottomIndex = index - bottomItemBase()
+            if (bottomIndex in bottomKeys().indices) {
+                bottomKeys()[bottomIndex].action()
+                return
+            }
         }
         if (index == 0) {
             onClose()

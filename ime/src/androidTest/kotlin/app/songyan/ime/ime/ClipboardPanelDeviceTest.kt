@@ -38,21 +38,27 @@ class ClipboardPanelDeviceTest {
         }
 
     @Test
-    fun aClipboardEntryHasAnAccessibilityDeleteActionThatDoesNotPasteIt() =
+    fun aClipboardEntryHasASeparateAccessibilityDeleteNodeThatDoesNotPasteIt() =
         withHost { host ->
             host.clipboardEnabled = true
             host.clipboardEntries = listOf("first clip", "second clip")
             host.start()
             host.tapToolbar(host.string(R.string.ime_panel_clipboard))
             val type = PhraseClipboardPanelView::class.java
-            val index = host.labelsOf(type).indexOf("first clip")
+            val labels = host.labelsOf(type)
+            val index = labels.indexOf("first clip")
             assertTrue(index >= 0)
+            val deleteIndex = index + 1
+            assertEquals(host.string(R.string.ime_delete), labels[deleteIndex])
             host.main {
                 val provider = host.find(type).accessibilityNodeProvider
-                val node = provider.createAccessibilityNodeInfo(index)!!
-                val action = node.actionList.firstOrNull { it.label == host.string(R.string.ime_delete) }
-                assertTrue("clipboard entries need an explicit delete action", action != null)
-                assertTrue(provider.performAction(index, action!!.id, null))
+                val pasteNode = provider.createAccessibilityNodeInfo(index)!!
+                val redundantAction = pasteNode.actionList.firstOrNull { it.label == host.string(R.string.ime_delete) }
+                assertTrue(
+                    "paste node should not duplicate the delete node as a custom action",
+                    redundantAction == null,
+                )
+                assertTrue(provider.performAction(deleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
             }
             host.awaitIdle()
             assertEquals(listOf("second clip"), host.clipboardEntries)
@@ -177,9 +183,22 @@ class ClipboardPanelDeviceTest {
                 host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type),
             )
 
-            // Tapping Undo restores the deleted clip at its original index (1).
+            // Tapping Undo restores the deleted clip at its original position in time.
             host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
             assertEquals(listOf("first clip", "second clip", "third clip"), host.clipboardEntries)
+            assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // If a new clip arrives between delete and undo, Undo restores the clip by time order.
+            val secondDeleteAfterUndo = host.labelsOf(type).indexOf("second clip") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(secondDeleteAfterUndo, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertEquals(listOf("first clip", "third clip"), host.clipboardEntries)
+            host.clipboardEntries = listOf("newest clip") + host.clipboardEntries
+            host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
+            assertEquals(listOf("newest clip", "first clip", "second clip", "third clip"), host.clipboardEntries)
             assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
 
             // Tapping near the right edge of the paste card inserts the clip and never deletes it.
@@ -193,7 +212,7 @@ class ClipboardPanelDeviceTest {
             }
             host.awaitIdle()
             assertEquals("first clip", host.text())
-            assertEquals(listOf("first clip", "second clip", "third clip"), host.clipboardEntries)
+            assertEquals(listOf("newest clip", "first clip", "second clip", "third clip"), host.clipboardEntries)
         }
 
     @Test

@@ -88,8 +88,9 @@ class QuickContentRepository(
 
     suspend fun restoreClipboardEntry(
         text: String,
-        index: Int,
-    ): QuickContentState = mutate { quickContent.restoreClipboardEntry(text, index) }
+        newerEntries: List<String> = emptyList(),
+        olderEntries: List<String> = emptyList(),
+    ): QuickContentState = mutate { quickContent.restoreClipboardEntry(text, newerEntries, olderEntries) }
 
     /**
      * Stores one captured clipboard text. Returns false when history is off, the text is

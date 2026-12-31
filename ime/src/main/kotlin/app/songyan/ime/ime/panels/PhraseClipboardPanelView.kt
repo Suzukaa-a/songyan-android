@@ -3,7 +3,7 @@ package app.songyan.ime.ime.panels
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityManager
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.content.QuickInsertDateFormat
 import app.songyan.ime.ime.PanelIcon
@@ -21,7 +21,7 @@ private const val CELL_TEXT_PADDING_DP = 10f
 /** Shortest a clipboard row may get; taller rows are fine, a sliced one is not. */
 private const val CLIPBOARD_ROW_MIN_DP = 48.0
 private const val CLIPBOARD_DELETE_GAP_DP = 8.0
-private const val CLIPBOARD_UNDO_TIMEOUT_MS = 5_000L
+private const val CLIPBOARD_UNDO_TIMEOUT_MS = 5_000
 private const val PHRASE_TEXT_SP = 13f
 private const val DELETE_ICON_DP = 20f
 private const val BOTTOM_SIDE_WEIGHT = 1.3
@@ -33,9 +33,8 @@ private const val BOTTOM_SEARCH_WEIGHT = 4.0
  *
  * Tapping a phrase or a clipboard entry's paste card inserts it ([onInsertText]); each clipboard
  * row pairs the paste card with a separated 48 dp delete button container ([onDeleteClipboard])
- * and a transient 5-second undo bar that preserves consecutive deletes. Accessibility exposes both
- * the paste card and its delete button as separate virtual nodes, plus a named delete action on the
- * paste card.
+ * and a transient undo bar that preserves consecutive deletes. Accessibility exposes both the paste
+ * card and its delete button as separate virtual nodes.
  */
 class PhraseClipboardPanelView(
     context: Context,
@@ -47,7 +46,7 @@ class PhraseClipboardPanelView(
     /** The empty state's action: the owner closes the panel and opens the settings screen. */
     var onOpenSettings: (SettingsTarget) -> Unit = {}
     var onDeleteClipboard: (String) -> Unit = {}
-    var onRestoreClipboardEntry: (String, Int) -> Unit = { _, _ -> }
+    var onRestoreClipboardEntry: (String, List<String>, List<String>) -> Unit = { _, _, _ -> }
     var onEnableClipboard: () -> Unit = {}
     var onRepeat: () -> Unit = {}
 
@@ -63,7 +62,8 @@ class PhraseClipboardPanelView(
 
     private data class DeletedClip(
         val text: String,
-        val index: Int,
+        val newerEntries: List<String>,
+        val olderEntries: List<String>,
     )
 
     private val sections = listOf(Section.PHRASES, Section.CLIPBOARD, Section.QUICK)
@@ -246,28 +246,6 @@ class PhraseClipboardPanelView(
         return cells().getOrNull(index).orEmpty()
     }
 
-    override fun cellCustomActions(index: Int): List<AccessibilityNodeInfo.AccessibilityAction> =
-        if (section() == Section.CLIPBOARD && index in clipboard.indices) {
-            listOf(
-                AccessibilityNodeInfo.AccessibilityAction(
-                    R.id.ime_clipboard_delete_action,
-                    context.getString(R.string.ime_delete),
-                ),
-            )
-        } else {
-            emptyList()
-        }
-
-    override fun performCellCustomAction(
-        index: Int,
-        actionId: Int,
-    ): Boolean {
-        if (section() != Section.CLIPBOARD || actionId != R.id.ime_clipboard_delete_action) return false
-        val text = clipboard.getOrNull(index) ?: return false
-        deleteClipboardAt(index, text)
-        return true
-    }
-
     override fun itemsPerCell(): Int = if (section() == Section.CLIPBOARD) 2 else 1
 
     override fun cellPrimaryBox(
@@ -313,16 +291,27 @@ class PhraseClipboardPanelView(
         index: Int,
         text: String,
     ) {
-        pendingUndos.addLast(DeletedClip(text = text, index = index))
+        val newer = clipboard.subList(0, index).toList()
+        val older = clipboard.subList(index + 1, clipboard.size).toList()
+        pendingUndos.addLast(DeletedClip(text = text, newerEntries = newer, olderEntries = older))
         scheduleUndoDismiss()
         invalidate()
         announceUndo()
         onDeleteClipboard(text)
     }
 
+    private fun undoTimeoutMs(): Long =
+        context
+            .getSystemService(AccessibilityManager::class.java)
+            ?.getRecommendedTimeoutMillis(
+                CLIPBOARD_UNDO_TIMEOUT_MS,
+                AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,
+            )?.toLong()
+            ?: CLIPBOARD_UNDO_TIMEOUT_MS.toLong()
+
     private fun scheduleUndoDismiss() {
         ui.removeCallbacks(dismissUndoTask)
-        ui.postDelayed(dismissUndoTask, CLIPBOARD_UNDO_TIMEOUT_MS)
+        ui.postDelayed(dismissUndoTask, undoTimeoutMs())
     }
 
     private fun announceUndo() {
@@ -342,7 +331,7 @@ class PhraseClipboardPanelView(
             invalidate()
             announceUndo()
         }
-        onRestoreClipboardEntry(deleted.text, deleted.index)
+        onRestoreClipboardEntry(deleted.text, deleted.newerEntries, deleted.olderEntries)
     }
 
     override fun drawCell(

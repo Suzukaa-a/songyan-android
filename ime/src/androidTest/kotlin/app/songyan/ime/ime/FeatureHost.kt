@@ -278,12 +278,16 @@ internal class FeatureHost(
 
             override suspend fun restoreClipboardEntry(
                 text: String,
-                index: Int,
+                newerEntries: List<String>,
+                olderEntries: List<String>,
             ) {
-                if (text in clipboardEntries) return
-                val updated = clipboardEntries.toMutableList()
-                updated.add(index.coerceIn(0, updated.size), text)
-                clipboardEntries = updated
+                clipboardEntries =
+                    app.songyan.ime.content.LocalQuickContentStore.restoreClipboardOrder(
+                        current = clipboardEntries,
+                        text = text,
+                        newerEntries = newerEntries,
+                        olderEntries = olderEntries,
+                    )
             }
 
             override suspend fun clearRecentSymbols() = Unit

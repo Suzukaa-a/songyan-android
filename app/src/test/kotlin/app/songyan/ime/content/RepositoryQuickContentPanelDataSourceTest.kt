@@ -64,7 +64,7 @@ class RepositoryQuickContentPanelDataSourceTest {
             assertEquals(listOf("two"), content.clipboard)
             assertEquals(1, content.phrases.size)
             assertFalse(content.phrases.isEmpty())
-            source.restoreClipboardEntry("one", 1)
+            source.restoreClipboardEntry("one", newerEntries = listOf("two"), olderEntries = emptyList())
             assertEquals(listOf("two", "one"), source.loadContent().clipboard)
         }
 

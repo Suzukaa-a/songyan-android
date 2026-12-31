@@ -36,14 +36,15 @@ class QuickContentPanelAccessibilityDeviceTest {
             (0 until 12).map { index ->
                 SymbolCategory(id = "cat$index", name = "分类$index", order = index)
             }
+        // The panel leaves empty categories off the rail, so every category gets a symbol.
         val items =
-            (0 until 80).map { index ->
+            (0 until 91).map { index ->
                 SymbolItem(
                     id = "sym$index",
                     text = "★",
                     name = "符号$index",
                     aliases = emptyList(),
-                    category = "cat0",
+                    category = "cat${maxOf(0, index - 79)}",
                 )
             }
         return SymbolCatalog(categories = categories, items = items)

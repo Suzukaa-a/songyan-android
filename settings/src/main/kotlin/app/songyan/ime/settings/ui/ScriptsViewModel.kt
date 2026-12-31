@@ -218,9 +218,12 @@ class ScriptsViewModel(
     }
 
     /** Stores pasted text; the confirm page opens when the header parses. */
-    fun addFromPaste(text: String) {
+    fun addFromPaste(
+        text: String,
+        onResult: ((ScriptFailure?) -> Unit)? = null,
+    ) {
         if (text.isEmpty()) return
-        importSource(ScriptSourceOrigin.Pasted) { text.toByteArray(Charsets.UTF_8) }
+        importSource(ScriptSourceOrigin.Pasted, onResult) { text.toByteArray(Charsets.UTF_8) }
     }
 
     /** Stores the picked file's bytes; the picker's display name names the origin. */
@@ -244,20 +247,30 @@ class ScriptsViewModel(
     }
 
     /** Downloads an HTTPS link once and stores what came back. */
-    fun addFromLink(url: String) {
+    fun addFromLink(
+        url: String,
+        onResult: ((ScriptFailure?) -> Unit)? = null,
+    ) {
         if (url.isBlank()) return
         viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
+            mutable.update {
+                it.copy(busy = true, importFailure = if (onResult == null) null else it.importFailure)
+            }
             val entry =
                 try {
                     registry.addFromLink(url.trim())
                 } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
+                    val failure = failureOf(e)
+                    mutable.update {
+                        it.copy(busy = false, importFailure = if (onResult == null) failure else it.importFailure)
+                    }
+                    onResult?.invoke(failure)
                     return@launch
                 }
             mutable.update {
                 it.copy(busy = false, pendingConfirmation = entry, entries = registry.entries)
             }
+            onResult?.invoke(null)
         }
     }
 
@@ -265,17 +278,24 @@ class ScriptsViewModel(
      *  test hands in bytes directly instead of a picked file. */
     internal fun importSource(
         origin: ScriptSourceOrigin,
+        onResult: ((ScriptFailure?) -> Unit)? = null,
         read: suspend () -> ByteArray,
     ) {
         viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
+            mutable.update {
+                it.copy(busy = true, importFailure = if (onResult == null) null else it.importFailure)
+            }
             val known = registry.entries.map { it.id }.toSet()
             val entry =
                 try {
                     val bytes = withContext(ioDispatcher) { read() }
                     registry.add(bytes, origin)
                 } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
+                    val failure = failureOf(e)
+                    mutable.update {
+                        it.copy(busy = false, importFailure = if (onResult == null) failure else it.importFailure)
+                    }
+                    onResult?.invoke(failure)
                     return@launch
                 }
             mutable.update {
@@ -287,6 +307,7 @@ class ScriptsViewModel(
                     it.copy(busy = false, pendingConfirmation = entry, entries = registry.entries)
                 }
             }
+            onResult?.invoke(null)
         }
     }
 
@@ -472,9 +493,12 @@ class ScriptsViewModel(
     fun applyEdit(
         id: String,
         text: String,
+        onResult: ((ScriptFailure?) -> Unit)? = null,
     ) {
         viewModelScope.launch {
-            mutable.update { it.copy(busy = true, importFailure = null) }
+            mutable.update {
+                it.copy(busy = true, importFailure = if (onResult == null) null else it.importFailure)
+            }
             val bytes = text.toByteArray(Charsets.UTF_8)
             val entry =
                 try {
@@ -487,7 +511,11 @@ class ScriptsViewModel(
                         registry.replaceSource(id, bytes)
                     }
                 } catch (e: Exception) {
-                    mutable.update { it.copy(busy = false, importFailure = failureOf(e)) }
+                    val failure = failureOf(e)
+                    mutable.update {
+                        it.copy(busy = false, importFailure = if (onResult == null) failure else it.importFailure)
+                    }
+                    onResult?.invoke(failure)
                     return@launch
                 }
             mutable.update {
@@ -497,6 +525,7 @@ class ScriptsViewModel(
                     it.copy(busy = false, entries = registry.entries, notice = ScriptsNotice.Saved)
                 }
             }
+            onResult?.invoke(null)
         }
     }
 

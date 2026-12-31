@@ -7,10 +7,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -39,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.script.ScriptEntry
 import app.songyan.ime.script.ScriptSourceOrigin
 import app.songyan.ime.settings.R
+import app.songyan.ime.settings.ui.ScriptFailure
 import app.songyan.ime.settings.ui.ScriptsNotice
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.components.ImeDialog
@@ -175,7 +181,7 @@ fun ScriptsScreen(
                 context,
                 onCopyGuide = { viewModel.copyAiGuide(context, guideLabel) },
                 onAdd = { addOpen = true },
-                onAddExample = viewModel::addFromPaste,
+                onAddExample = { viewModel.addFromPaste(it) },
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
             )
         } else {
@@ -236,67 +242,34 @@ fun ScriptsScreen(
     }
     when (addWay) {
         AddWay.PASTE ->
-            ImeDialog(
-                onDismissRequest = { addWay = null },
-                title = stringResource(R.string.scripts_add_paste_title),
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            viewModel.addFromPaste(pastedText)
-                            pastedText = ""
-                            addWay = null
-                        },
-                        enabled = pastedText.isNotBlank() && !state.busy,
-                    ) { Text(stringResource(R.string.scripts_add)) }
+            PasteScriptDialog(
+                text = pastedText,
+                busy = state.busy,
+                onTextChange = { pastedText = it },
+                onSubmit = { onResult -> viewModel.addFromPaste(pastedText, onResult) },
+                onSuccess = {
+                    pastedText = ""
+                    addWay = null
                 },
-                dismissButton = {
-                    TextButton(onClick = { addWay = null }) { Text(stringResource(R.string.scripts_cancel)) }
-                },
-            ) {
-                OutlinedTextField(
-                    value = pastedText,
-                    onValueChange = { pastedText = it },
-                    label = { Text(stringResource(R.string.scripts_add_paste_label)) },
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                onDismiss = { addWay = null },
+            )
 
         AddWay.LINK ->
-            ImeDialog(
-                onDismissRequest = { addWay = null },
-                title = stringResource(R.string.scripts_add_link_title),
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            viewModel.addFromLink(linkText)
-                            linkText = ""
-                            addWay = null
-                        },
-                        enabled = linkText.isNotBlank() && !state.busy,
-                    ) { Text(stringResource(R.string.scripts_add)) }
+            LinkScriptDialog(
+                url = linkText,
+                busy = state.busy,
+                onUrlChange = { linkText = it },
+                onSubmit = { onResult -> viewModel.addFromLink(linkText, onResult) },
+                onSuccess = {
+                    linkText = ""
+                    addWay = null
                 },
-                dismissButton = {
-                    TextButton(onClick = { addWay = null }) { Text(stringResource(R.string.scripts_cancel)) }
-                },
-            ) {
-                OutlinedTextField(
-                    value = linkText,
-                    onValueChange = { linkText = it },
-                    label = { Text(stringResource(R.string.scripts_add_link_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.scripts_add_link_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                onDismiss = { addWay = null },
+            )
 
         null -> {}
     }
-    // A refused import (paste, file or link) is told here, once, with the line the parser names.
+    // A refused non-dialog import (file or empty-state example) is told here, once, with the line the parser names.
     state.importFailure?.let { failure ->
         if (addWay == null && !state.busy) {
             AlertDialog(
@@ -317,50 +290,251 @@ fun ScriptsScreen(
     }
 }
 
+private val ScriptFailureSaver =
+    listSaver<ScriptFailure?, Any>(
+        save = { failure -> if (failure == null) emptyList() else listOf(failure.code, failure.line) },
+        restore = { saved -> if (saved.size == 2) ScriptFailure(saved[0] as String, saved[1] as Int) else null },
+    )
+
+@Composable
+private fun PasteScriptDialog(
+    text: String,
+    busy: Boolean,
+    onTextChange: (String) -> Unit,
+    onSubmit: ((ScriptFailure?) -> Unit) -> Unit,
+    onSuccess: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable(stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
+    ImeDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = stringResource(R.string.scripts_add_paste_title),
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    saving = true
+                    error = null
+                    onSubmit { failure ->
+                        saving = false
+                        if (failure == null) {
+                            onSuccess()
+                        } else {
+                            error = failure
+                        }
+                    }
+                },
+                enabled = text.isNotBlank() && !saving && !busy,
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.scripts_add))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
+        },
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                onTextChange(it)
+                error = null
+            },
+            label = { Text(stringResource(R.string.scripts_add_paste_label)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            enabled = !saving,
+            isError = error != null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        error?.let { failure ->
+            ScriptFailureText(failure.code, null, failure.line)
+        }
+    }
+}
+
+@Composable
+private fun LinkScriptDialog(
+    url: String,
+    busy: Boolean,
+    onUrlChange: (String) -> Unit,
+    onSubmit: ((ScriptFailure?) -> Unit) -> Unit,
+    onSuccess: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable(stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
+    ImeDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = stringResource(R.string.scripts_add_link_title),
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    saving = true
+                    error = null
+                    onSubmit { failure ->
+                        saving = false
+                        if (failure == null) {
+                            onSuccess()
+                        } else {
+                            error = failure
+                        }
+                    }
+                },
+                enabled = url.isNotBlank() && !saving && !busy,
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.scripts_add))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
+        },
+    ) {
+        OutlinedTextField(
+            value = url,
+            onValueChange = {
+                onUrlChange(it)
+                error = null
+            },
+            label = { Text(stringResource(R.string.scripts_add_link_label)) },
+            singleLine = true,
+            enabled = !saving,
+            isError = error != null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        error?.let { failure ->
+            ScriptFailureText(failure.code, null, failure.line)
+        }
+        Text(
+            text = stringResource(R.string.scripts_add_link_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 /** The add-way editor: a fresh script started from the offline example the guide teaches. */
 @Composable
 private fun NewScriptEditorDialog(
     viewModel: ScriptsViewModel,
     onDismiss: () -> Unit,
 ) {
+    ScriptSourceEditorDialog(
+        scriptId = "",
+        title = stringResource(R.string.scripts_editor_new_title),
+        confirmLabel = stringResource(R.string.scripts_add),
+        viewModel = viewModel,
+        onDismiss = onDismiss,
+    )
+}
+
+/**
+ * Shared in-app script source editor for both creating a new script ([scriptId] empty) and editing
+ * an existing one. Keeps user edits intact across configuration changes and stays open with inline
+ * validation errors until [ScriptsViewModel.applyEdit] succeeds.
+ */
+@Composable
+internal fun ScriptSourceEditorDialog(
+    scriptId: String,
+    title: String,
+    confirmLabel: String,
+    viewModel: ScriptsViewModel,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val example by produceState<String?>(initialValue = null, context) {
+    var text by rememberSaveable(scriptId) { mutableStateOf("") }
+    var loaded by rememberSaveable(scriptId) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by rememberSaveable(scriptId, stateSaver = ScriptFailureSaver) { mutableStateOf(null) }
+    // The stored source loads once; the field keeps whatever the user then types.
+    val stored by produceState<String?>(initialValue = null, scriptId) {
         value =
             withContext(Dispatchers.IO) {
-                try {
-                    context.assets
-                        .open(EXAMPLE_ASSET)
-                        .bufferedReader()
-                        .use { it.readText() }
-                } catch (e: IOException) {
-                    null
+                if (scriptId.isEmpty()) {
+                    try {
+                        context.assets
+                            .open(EXAMPLE_ASSET)
+                            .bufferedReader()
+                            .use { it.readText() }
+                    } catch (e: IOException) {
+                        null
+                    }
+                } else {
+                    viewModel.sourceOf(scriptId)?.toString(Charsets.UTF_8)
                 }
             }
     }
-    var text by rememberSaveable(example) { mutableStateOf(example ?: "") }
+    LaunchedEffect(stored) {
+        val initialSource = stored ?: return@LaunchedEffect
+        if (!loaded) {
+            text = initialSource
+            loaded = true
+        }
+    }
     ImeDialog(
-        onDismissRequest = onDismiss,
-        title = stringResource(R.string.scripts_editor_new_title),
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = title,
         confirmButton = {
             TextButton(
                 onClick = {
-                    viewModel.applyEdit("", text)
-                    onDismiss()
+                    saving = true
+                    error = null
+                    viewModel.applyEdit(scriptId, text) { failure ->
+                        saving = false
+                        if (failure == null) {
+                            onDismiss()
+                        } else {
+                            error = failure
+                        }
+                    }
                 },
-                enabled = text.isNotBlank() && !state.busy,
-            ) { Text(stringResource(R.string.scripts_add)) }
+                enabled = text.isNotBlank() && !saving && !state.busy,
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(confirmLabel)
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = {
+                text = it
+                loaded = true
+                error = null
+            },
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            enabled = !saving,
+            isError = error != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
         )
+        error?.let { failure ->
+            ScriptFailureText(failure.code, null, failure.line)
+        }
         Text(
             text = stringResource(R.string.scripts_editor_body),
             style = MaterialTheme.typography.bodySmall,

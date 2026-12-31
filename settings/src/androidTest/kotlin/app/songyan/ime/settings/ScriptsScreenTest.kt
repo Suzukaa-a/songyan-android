@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -32,7 +33,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.songyan.ime.script.ScriptRefusedException
 import app.songyan.ime.script.ScriptSourceOrigin
 import app.songyan.ime.settings.ui.ScriptsViewModel
 import app.songyan.ime.settings.ui.screens.ScriptConfirmScreen
@@ -42,6 +45,7 @@ import app.songyan.ime.settings.ui.theme.SongyanTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -213,6 +217,145 @@ class ScriptsScreenTest {
 
         waitForOne(hasText(str(R.string.scripts_editor_new_title)))
         compose.onNodeWithText(str(R.string.scripts_editor_body)).assertExists()
+    }
+
+    @Test
+    fun pasteDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                failure = ScriptRefusedException("badHeader", 3, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_paste)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_paste_title)))
+
+        compose.onNode(dialogTextField()).performTextInput("invalid script")
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 3)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_add_paste_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("invalid script"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_add_paste_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun linkDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry(name = "链接脚本")
+                failure = ScriptRefusedException("downloadFailed", 0, "HTTP 404")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_link)).performClick()
+        waitForOne(hasText(str(R.string.scripts_add_link_title)))
+
+        compose.onNode(dialogTextField()).performTextInput(LINK)
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_download)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_add_link_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText(LINK))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement("https://example.com/fixed.js")
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_add_link_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun newScriptEditorDialogStaysOpenWithInlineErrorAndRecoversOnRetry() {
+        val registry =
+            FakeScriptRegistry().apply {
+                imported = declaredEntry()
+                failure = ScriptRefusedException("badHeader", 2, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onNodeWithText(str(R.string.scripts_add)).performClick()
+        compose.onNodeWithText(str(R.string.scripts_add_editor)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_new_title)))
+
+        compose.onNode(dialogTextField()).performTextReplacement("broken source")
+        clickImportConfirm()
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 2)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_editor_new_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("broken source"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        clickImportConfirm()
+
+        waitForOne(hasText(str(R.string.scripts_confirm_title)))
+        compose.onNodeWithText(str(R.string.scripts_editor_new_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun scriptEditorDialogOnDetailScreenStaysOpenOnErrorAndDismissesOnSuccess() {
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = SCRIPT_SOURCE.toByteArray(Charsets.UTF_8)
+                failure = ScriptRefusedException("badHeader", 5, "bad header")
+            }
+        val viewModel = showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+
+        compose.onNode(dialogTextField()).performTextReplacement("edited invalid source")
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        val expectedError = str(R.string.scripts_error_at_line, str(R.string.scripts_error_bad_header), 5)
+        waitForOne(hasText(expectedError))
+        compose.onNodeWithText(str(R.string.scripts_editor_title)).assertIsDisplayed()
+        compose.onNode(dialogTextField()).assert(hasText("edited invalid source"))
+        assertNull(viewModel.uiState.value.importFailure)
+
+        registry.failure = null
+        compose.onNode(dialogTextField()).performTextReplacement(SCRIPT_SOURCE)
+        compose.onNodeWithText(expectedError).assertDoesNotExist()
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        waitUntilGone(hasText(str(R.string.scripts_editor_title)))
+        assertEquals(listOf("script-1", "script-1"), registry.replaces)
     }
 
     // --- confirmation and the list it comes back to ---

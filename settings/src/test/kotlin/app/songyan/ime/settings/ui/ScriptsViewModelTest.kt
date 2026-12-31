@@ -319,6 +319,117 @@ class ScriptsViewModelTest {
             )
         }
 
+    @Test
+    fun applyEditWithCallbackReportsFailureWithoutTouchingImportFailure() =
+        runTest(dispatcher) {
+            registry.store(entry("old-1"))
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            registry.failure = ScriptRefusedException("badHeader", 4, "bad header")
+            var received: ScriptFailure? = null
+            var invoked = false
+
+            viewModel.applyEdit("old-1", "broken") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertEquals(ScriptFailure("badHeader", 4), received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(false, viewModel.uiState.value.busy)
+
+            registry.failure = null
+            invoked = false
+            viewModel.applyEdit("old-1", "// @api 1\nconsole.log(1)") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertNull(received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(ScriptsNotice.Saved, viewModel.uiState.value.notice)
+        }
+
+    @Test
+    fun addFromPasteWithCallbackReportsFailureAndSuccessWithoutTouchingImportFailure() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            registry.failure = ScriptRefusedException("badHeader", 2, "missing @api")
+            var received: ScriptFailure? = null
+            var invoked = false
+
+            viewModel.addFromPaste("bad code") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertEquals(ScriptFailure("badHeader", 2), received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+
+            registry.failure = null
+            invoked = false
+            viewModel.addFromPaste("// @api 1") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertNull(received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(
+                "script-1",
+                viewModel.uiState.value.pendingConfirmation
+                    ?.id,
+            )
+        }
+
+    @Test
+    fun addFromLinkWithCallbackReportsFailureAndSuccessWithoutTouchingImportFailure() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 404")
+            var received: ScriptFailure? = null
+            var invoked = false
+
+            viewModel.addFromLink("https://example.com/missing.js") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertEquals(ScriptFailure("downloadFailed", 0), received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertNull(viewModel.uiState.value.pendingConfirmation)
+
+            registry.failure = null
+            invoked = false
+            viewModel.addFromLink("https://example.com/ok.js") { failure ->
+                invoked = true
+                received = failure
+            }
+            advanceUntilIdle()
+
+            assertTrue(invoked)
+            assertNull(received)
+            assertNull(viewModel.uiState.value.importFailure)
+            assertEquals(
+                "script-1",
+                viewModel.uiState.value.pendingConfirmation
+                    ?.id,
+            )
+        }
+
     // --- confirmation ---
 
     @Test

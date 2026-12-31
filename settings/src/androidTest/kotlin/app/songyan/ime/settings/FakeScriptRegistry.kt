@@ -36,6 +36,12 @@ internal class FakeScriptRegistry : ScriptRegistry {
     /** When set, [add] waits for it: a test can finish an import after its dialog has gone. */
     var addGate: CompletableDeferred<Unit>? = null
 
+    /** When set, [add], [addFromLink], and [replaceSource] throw it to exercise inline error UI. */
+    var failure: Throwable? = null
+
+    /** Source bytes returned by [source] for the in-app editor. */
+    var sourceBytes: ByteArray? = null
+
     val adds = mutableListOf<Pair<ByteArray, ScriptSourceOrigin>>()
     val links = mutableListOf<String>()
     val confirms = mutableListOf<Pair<String, Map<String, String>>>()
@@ -68,6 +74,7 @@ internal class FakeScriptRegistry : ScriptRegistry {
     ): ScriptEntry {
         adds += source to origin
         addGate?.await()
+        failure?.let { throw it }
         val entry =
             imported.copy(
                 id = "script-" + (stored.size + 1),
@@ -120,9 +127,9 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     override suspend fun reorder(orderedIds: List<String>) = Unit
 
-    override suspend fun source(id: String): ByteArray? = null
+    override suspend fun source(id: String): ByteArray? = sourceBytes
 
-    override suspend fun export(id: String): ByteArray? = null
+    override suspend fun export(id: String): ByteArray? = sourceBytes
 
     override suspend fun checkUpdate(id: String): ScriptEntry {
         updates += id
@@ -138,6 +145,8 @@ internal class FakeScriptRegistry : ScriptRegistry {
         source: ByteArray,
     ): ScriptEntry {
         replaces += id
+        addGate?.await()
+        failure?.let { throw it }
         return replace(id) { it }
     }
 

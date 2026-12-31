@@ -206,10 +206,12 @@ class ImeWindowInsetsDeviceTest {
             appImeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
             navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
         }
-        // With three-button navigation the system never reports less than the bar itself.
+        // The system never reports less than the navigation bar's frame, which is 48 dp even with
+        // gesture navigation, where the bar's own inset is smaller.
+        val systemMinimum = maxOf(navigationBottom, (48 * density).toInt() + 1)
         assertTrue(
-            "floating keyboard must not push the app up: ime=$appImeBottom, bar=$navigationBottom",
-            appImeBottom <= navigationBottom,
+            "floating keyboard must not push the app up: ime=$appImeBottom, minimum=$systemMinimum",
+            appImeBottom <= systemMinimum,
         )
 
         val region = parseTouchableRegion()

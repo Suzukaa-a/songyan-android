@@ -19,6 +19,8 @@ internal object CollapsedRowLayout {
         val widths: List<Float>,
         /** Right edge of the last cell plus the end inset; what the strip can be scrolled to. */
         val contentWidth: Float,
+        /** Cursor left coordinate where the next appended cell starts (right edge + gap, or start if empty). */
+        val nextLeft: Float = 0f,
     )
 
     fun layout(
@@ -29,19 +31,43 @@ internal object CollapsedRowLayout {
         gap: Float,
         minWidth: Float,
     ): Result {
-        if (intrinsic.isEmpty()) return Result(emptyList(), emptyList(), start + end)
+        if (intrinsic.isEmpty()) return Result(emptyList(), emptyList(), start + end, start)
+        return append(0, intrinsic.size, { intrinsic[it] }, start, available, start, end, gap, minWidth)
+    }
+
+    /**
+     * Lays out only entries in `[startIndex, endIndex)` continuing from [startLeft] (the previous
+     * result's [Result.nextLeft]). Produces bit-for-bit identical positions and [Result.contentWidth]
+     * to a full [layout] pass from index 0.
+     */
+    fun append(
+        startIndex: Int,
+        endIndex: Int,
+        widthAt: (Int) -> Float,
+        startLeft: Float,
+        available: Float,
+        start: Float,
+        end: Float,
+        gap: Float,
+        minWidth: Float,
+    ): Result {
+        val count = (endIndex - startIndex).coerceAtLeast(0)
+        if (count == 0) {
+            val contentWidth = if (startIndex == 0) start + end else startLeft - gap + end
+            return Result(emptyList(), emptyList(), contentWidth, startLeft)
+        }
         // One candidate may be wider than the whole row; it is the only one that gets cut.
         val cap = max(minWidth, available - start - end)
-        val lefts = ArrayList<Float>(intrinsic.size)
-        val widths = ArrayList<Float>(intrinsic.size)
-        var left = start
-        for (natural in intrinsic) {
-            val width = min(max(minWidth, natural), cap)
+        val lefts = ArrayList<Float>(count)
+        val widths = ArrayList<Float>(count)
+        var left = startLeft
+        for (i in startIndex until endIndex) {
+            val width = min(max(minWidth, widthAt(i)), cap)
             lefts += left
             widths += width
             left += width + gap
         }
-        return Result(lefts, widths, left - gap + end)
+        return Result(lefts, widths, left - gap + end, left)
     }
 }
 
@@ -100,6 +126,27 @@ internal object ExpandedFlowLayout {
         return Result(cells, row * pitch + rowHeight)
     }
 
+    /** Cached adaptive table state once the strip row and [SAMPLE] window are complete. */
+    data class TableState(
+        val columns: Int,
+        val unit: Float,
+        val lastRowIndex: Int,
+        val lastRowStartEntry: Int,
+    )
+
+    class TableResult(
+        val cells: List<Cell>,
+        val contentHeight: Float,
+        val state: TableState?,
+    )
+
+    class TableAppendResult(
+        val replaceFrom: Int,
+        val cells: List<Cell>,
+        val contentHeight: Float,
+        val state: TableState,
+    )
+
     /**
      * The flowing list as the keyboard draws it: the first row is the collapsed row, and the rows
      * under it are a table of equal columns across the whole width, as the system keyboards lay out
@@ -121,22 +168,67 @@ internal object ExpandedFlowLayout {
         gap: Float = 0f,
         rowGap: Float = 0f,
     ): Result {
-        if (intrinsic.isEmpty() || available <= 0f || rowHeight <= 0f) return Result(emptyList(), 0f)
+        val result =
+            tableWithState(
+                count = intrinsic.size,
+                widthAt = { intrinsic[it] },
+                available = available,
+                rowHeight = rowHeight,
+                minWidth = minWidth,
+                start = start,
+                end = end,
+                firstRowGap = firstRowGap,
+                stripRow = stripRow,
+                gap = gap,
+                rowGap = rowGap,
+            )
+        return Result(result.cells, result.contentHeight)
+    }
+
+    /**
+     * Full adaptive table layout that also returns [TableState] once the strip row (if enabled)
+     * and the [SAMPLE] window are complete so subsequent tail pages can be laid out incrementally.
+     */
+    fun tableWithState(
+        count: Int,
+        widthAt: (Int) -> Float,
+        available: Float,
+        rowHeight: Float,
+        minWidth: Float,
+        start: Float = 0f,
+        end: Float = 0f,
+        firstRowGap: Float = 0f,
+        stripRow: Boolean = true,
+        gap: Float = 0f,
+        rowGap: Float = 0f,
+    ): TableResult {
+        if (count <= 0 || available <= 0f || rowHeight <= 0f) return TableResult(emptyList(), 0f, null)
         val pitch = rowHeight + rowGap
-        val cells = ArrayList<Cell>(intrinsic.size)
+        val cells = ArrayList<Cell>(count)
         // Row 1: the collapsed row, unchanged (none in the 9-key side column: all of it is table).
         val cap = max(minWidth, available - start - end)
         var left = start
         var index = 0
-        while (stripRow && index < intrinsic.size) {
-            val width = min(max(minWidth, intrinsic[index]), cap)
-            if (left > start && left + width > available - end) break
+        var overflowWidth = Float.NaN
+        while (stripRow && index < count) {
+            val natural = widthAt(index)
+            val width = min(max(minWidth, natural), cap)
+            if (left > start && left + width > available - end) {
+                overflowWidth = natural
+                break
+            }
             cells += Cell(index, left, 0f, left + width, rowHeight)
             left += width + firstRowGap
             index++
         }
-        if (index == intrinsic.size) return Result(cells, rowHeight)
-        val sample = intrinsic.subList(index, min(intrinsic.size, index + SAMPLE)).map { max(minWidth, it) }.sorted()
+        if (index == count) return TableResult(cells, rowHeight, null)
+        val stripEndIndex = index
+        val sampleCount = min(count - stripEndIndex, SAMPLE)
+        val sampleWidths = FloatArray(sampleCount)
+        for (i in 0 until sampleCount) {
+            sampleWidths[i] = if (i == 0 && !overflowWidth.isNaN()) overflowWidth else widthAt(stripEndIndex + i)
+        }
+        val sample = sampleWidths.map { max(minWidth, it) }.sorted()
         val firstTableRow = if (stripRow) 1 else 0
         val target = sample[sample.size * 3 / 4]
         val columns = ((available + gap) / (target + gap)).toInt().coerceAtLeast(1)
@@ -150,23 +242,94 @@ internal object ExpandedFlowLayout {
             for ((n, cell) in rowCells.withIndex()) {
                 val span = if (fill && n == rowCells.lastIndex) columns - column else cell.second
                 val top = row * pitch
-                val left = column * (unit + gap)
-                cells += Cell(cell.first, left, top, left + span * unit + (span - 1) * gap, top + rowHeight)
+                val cellLeft = column * (unit + gap)
+                cells += Cell(cell.first, cellLeft, top, cellLeft + span * unit + (span - 1) * gap, top + rowHeight)
                 column += span
             }
             rowCells.clear()
             row++
         }
-        while (index < intrinsic.size) {
+        while (index < count) {
             // A candidate spans as many columns as its width needs, counting the gaps it covers.
-            val needed = max(minWidth, intrinsic[index])
+            val natural =
+                if (index < stripEndIndex + sampleCount) {
+                    sampleWidths[index - stripEndIndex]
+                } else {
+                    widthAt(index)
+                }
+            val needed = max(minWidth, natural)
             val span = (((needed + gap) / (unit + gap)) - 0.001f).toInt().plus(1).coerceIn(1, columns)
             if (rowCells.sumOf { it.second } + span > columns) flush(fill = true)
             rowCells += index to span
             index++
         }
+        val lastRowIndex = row
+        val lastRowStartEntry = rowCells.first().first
         flush(fill = false)
-        return Result(cells, row * pitch - rowGap)
+        val state =
+            if (count >= stripEndIndex + SAMPLE) {
+                TableState(
+                    columns = columns,
+                    unit = unit,
+                    lastRowIndex = lastRowIndex,
+                    lastRowStartEntry = lastRowStartEntry,
+                )
+            } else {
+                null
+            }
+        return TableResult(cells, row * pitch - rowGap, state)
+    }
+
+    /**
+     * Incrementally re-lays out only the last (potentially incomplete) row plus the newly appended
+     * tail entries using the stabilized [state]. Produces bit-for-bit identical cells and
+     * [TableAppendResult.contentHeight] to a full [table] pass from index 0.
+     */
+    fun appendTable(
+        state: TableState,
+        totalCount: Int,
+        widthAt: (Int) -> Float,
+        rowHeight: Float,
+        minWidth: Float,
+        gap: Float = 0f,
+        rowGap: Float = 0f,
+    ): TableAppendResult {
+        val pitch = rowHeight + rowGap
+        val columns = state.columns
+        val unit = state.unit
+        val startEntry = state.lastRowStartEntry
+        val cells = ArrayList<Cell>((totalCount - startEntry).coerceAtLeast(0))
+        var row = state.lastRowIndex
+        val rowCells = ArrayList<Pair<Int, Int>>()
+
+        fun flush(fill: Boolean) {
+            if (rowCells.isEmpty()) return
+            var column = 0
+            for ((n, cell) in rowCells.withIndex()) {
+                val span = if (fill && n == rowCells.lastIndex) columns - column else cell.second
+                val top = row * pitch
+                val cellLeft = column * (unit + gap)
+                cells += Cell(cell.first, cellLeft, top, cellLeft + span * unit + (span - 1) * gap, top + rowHeight)
+                column += span
+            }
+            rowCells.clear()
+            row++
+        }
+        for (index in startEntry until totalCount) {
+            val needed = max(minWidth, widthAt(index))
+            val span = (((needed + gap) / (unit + gap)) - 0.001f).toInt().plus(1).coerceIn(1, columns)
+            if (rowCells.sumOf { it.second } + span > columns) flush(fill = true)
+            rowCells += index to span
+        }
+        val nextLastRowIndex = row
+        val nextLastRowStartEntry = rowCells.first().first
+        flush(fill = false)
+        return TableAppendResult(
+            replaceFrom = startEntry,
+            cells = cells,
+            contentHeight = row * pitch - rowGap,
+            state = TableState(columns, unit, nextLastRowIndex, nextLastRowStartEntry),
+        )
     }
 
     /** How many candidates after the collapsed row decide the table's column width. */
@@ -180,18 +343,34 @@ internal object ExpandedFlowLayout {
         gap: Float,
         rowHeight: Float,
         rowGap: Float = 0f,
+    ): Result = appendColumns(0, count, columns, available, gap, rowHeight, rowGap)
+
+    /**
+     * Computes only cells in `[startIndex, totalCount)` using the exact [columns] grid formula.
+     * Produces bit-for-bit identical cells and [Result.contentHeight] to [columns].
+     */
+    fun appendColumns(
+        startIndex: Int,
+        totalCount: Int,
+        columns: Int,
+        available: Float,
+        gap: Float,
+        rowHeight: Float,
+        rowGap: Float = 0f,
     ): Result {
-        if (count <= 0 || available <= 0f || rowHeight <= 0f) return Result(emptyList(), 0f)
+        if (totalCount <= 0 || available <= 0f || rowHeight <= 0f) return Result(emptyList(), 0f)
+        val from = startIndex.coerceIn(0, totalCount)
         val perRow = columns.coerceAtLeast(1)
         val width = ((available - gap * (perRow - 1)) / perRow).coerceAtLeast(0f)
         val pitch = rowHeight + rowGap
         val cells =
-            List(count) { index ->
+            List(totalCount - from) { offset ->
+                val index = from + offset
                 val row = index / perRow
                 val left = (index % perRow) * (width + gap)
                 Cell(index, left, row * pitch, left + width, row * pitch + rowHeight)
             }
-        val rows = (count + perRow - 1) / perRow
+        val rows = (totalCount + perRow - 1) / perRow
         return Result(cells, (rows - 1) * pitch + rowHeight)
     }
 

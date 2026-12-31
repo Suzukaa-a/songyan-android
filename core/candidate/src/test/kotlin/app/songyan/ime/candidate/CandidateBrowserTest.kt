@@ -478,4 +478,146 @@ class CandidateBrowserTest {
         assertEquals("a", entry(selectKey = "a", selectLabel = "  ").selectionBadge)
         assertNull(entry(comment = "comment is not a label").selectionBadge)
     }
+
+    @Test
+    fun sequentialTailAppendsTrackVersionAndStartIndex() {
+        val browser = CandidateBrowser()
+        val pageSize = 8
+        browser.reset(
+            CandidatePresentationState(
+                schemaID = "s",
+                rawInput = "zhong",
+                candidates = List(pageSize) { Candidate(index = it, text = "p0_$it") },
+                pageIndex = 0,
+                pageSize = pageSize,
+                canPageForward = true,
+                isComposing = true,
+                revision = 1,
+            ),
+        )
+        assertEquals(1L, browser.entriesVersion)
+        assertEquals(-1, browser.lastTailAppendStart)
+
+        for (pageIndex in 1 until 64) {
+            val previousVersion = browser.entriesVersion
+            val previousSize = browser.entries.size
+            val incoming = List(pageSize) { Candidate(index = it, text = "p${pageIndex}_$it") }
+            assertEquals(
+                CandidateBrowser.BrowserAppendResult.APPENDED,
+                browser.append(pageIndex, CandidateBrowser.CandidatePageReadResult.Page(incoming), pageSize),
+            )
+            assertEquals(previousVersion + 1, browser.entriesVersion)
+            assertEquals(previousSize, browser.lastTailAppendStart)
+            assertEquals(previousSize + pageSize, browser.entries.size)
+        }
+        assertEquals(512, browser.entries.size)
+        for (i in browser.entries.indices) {
+            assertEquals(i / pageSize, browser.entries[i].pageIndex)
+            assertEquals(i % pageSize, browser.entries[i].pageLocalIndex)
+        }
+    }
+
+    @Test
+    fun unsortedIncomingTailPageStillMaintainsOrder() {
+        val browser = CandidateBrowser()
+        browser.reset(page(0, listOf("a", "b"), canBackward = false))
+        val unsorted = listOf(Candidate(index = 1, text = "d"), Candidate(index = 0, text = "c"))
+        assertTrue(browser.append(pageIndex = 1, candidates = unsorted, pageSize = 2))
+        assertEquals(2, browser.lastTailAppendStart)
+        assertEquals(listOf("0:0", "0:1", "1:0", "1:1"), browser.entries.map { it.id })
+        assertEquals(listOf("a", "b", "c", "d"), browser.entries.map { it.text })
+    }
+
+    @Test
+    fun earlierPageBackfillAndRetryResetTailAppendStart() {
+        val browser = CandidateBrowser()
+        browser.reset(page(2, listOf("e", "f"), revision = 5, canForward = true))
+        val v0 = browser.entriesVersion
+        // Short earlier page (incomplete) -> not a tail append.
+        assertEquals(
+            CandidateBrowser.BrowserAppendResult.INCOMPLETE,
+            browser.append(0, CandidateBrowser.CandidatePageReadResult.Page(items(listOf("a"))), pageSize = 2),
+        )
+        assertEquals(v0 + 1, browser.entriesVersion)
+        assertEquals(-1, browser.lastTailAppendStart)
+        // Retry earlier page -> not a tail append.
+        assertTrue(browser.append(0, items(listOf("a", "b")), pageSize = 2))
+        assertEquals(-1, browser.lastTailAppendStart)
+        // Backfill page 1 -> not a tail append.
+        assertTrue(browser.append(1, items(listOf("c", "d")), pageSize = 2))
+        assertEquals(-1, browser.lastTailAppendStart)
+        // Now append page 3 at the tail -> pure tail append starting at 6.
+        assertTrue(browser.append(3, items(listOf("g", "h")), pageSize = 2))
+        assertEquals(6, browser.lastTailAppendStart)
+        assertEquals(listOf("a", "b", "c", "d", "e", "f", "g", "h"), browser.entries.map { it.text })
+    }
+
+    @Test
+    fun sequentialTailAppendBenchmark64Pages() {
+        val pageCount = 64
+        val pageSize = 8
+        val pages = List(pageCount) { p -> List(pageSize) { i -> Candidate(index = i, text = "词${p}_$i") } }
+
+        fun runBaseline(): Pair<List<BrowserCandidate>, Long> {
+            var entries =
+                pages[0].map { BrowserCandidate(pageIndex = 0, pageLocalIndex = it.index, candidate = it) }
+            var ops = entries.size.toLong()
+            for (p in 1 until pageCount) {
+                val kept = entries.filterNot { it.pageIndex == p }
+                ops += entries.size
+                entries =
+                    (kept + pages[p].map { BrowserCandidate(pageIndex = p, pageLocalIndex = it.index, candidate = it) })
+                        .sortedWith(compareBy<BrowserCandidate> { it.pageIndex }.thenBy { it.pageLocalIndex })
+                ops += entries.size
+            }
+            return entries to ops
+        }
+
+        fun runIncremental(): List<BrowserCandidate> {
+            val browser = CandidateBrowser()
+            browser.reset(
+                CandidatePresentationState(
+                    schemaID = "s",
+                    rawInput = "zhong",
+                    candidates = pages[0],
+                    pageIndex = 0,
+                    pageSize = pageSize,
+                    canPageForward = true,
+                    isComposing = true,
+                    revision = 1,
+                ),
+            )
+            for (p in 1 until pageCount) {
+                browser.append(p, CandidateBrowser.CandidatePageReadResult.Page(pages[p]), pageSize)
+            }
+            return browser.entries
+        }
+
+        val (baselineEntries, baselineOps) = runBaseline()
+        val incrementalEntries = runIncremental()
+        assertEquals(baselineEntries, incrementalEntries)
+
+        // Warmup then measure repeatable JVM timings across 200 iterations of 64 sequential pages.
+        val iterations = 200
+        repeat(40) {
+            runBaseline()
+            runIncremental()
+        }
+        val t0 = System.nanoTime()
+        repeat(iterations) { runBaseline() }
+        val baselineNs = System.nanoTime() - t0
+
+        val t1 = System.nanoTime()
+        repeat(iterations) { runIncremental() }
+        val incrementalNs = System.nanoTime() - t1
+
+        val incrementalOps = (pageCount * pageSize).toLong()
+        println(
+            "CandidateBrowser 64x8 benchmark ($iterations iters): " +
+                "baseline=${baselineNs / 1_000_000.0}ms ($baselineOps entry ops/run), " +
+                "incremental=${incrementalNs / 1_000_000.0}ms ($incrementalOps entry ops/run), " +
+                "speedup=${String.format("%.2f", baselineNs.toDouble() / incrementalNs.coerceAtLeast(1L))}x",
+        )
+        assertTrue(baselineOps > incrementalOps * 10)
+    }
 }

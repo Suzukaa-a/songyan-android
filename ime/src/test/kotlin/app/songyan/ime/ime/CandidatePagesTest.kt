@@ -344,4 +344,65 @@ class CandidatePagesTest {
         assertTrue(pages.entries.isEmpty())
         assertFalse(pages.hasMore)
     }
+
+    @Test
+    fun tailAppendTracksVersionAndStartWithoutBumpingRevision() {
+        val pages = CandidatePages()
+        assertTrue(pages.update(snapshot(), browsable = true))
+        val revision = pages.revision
+        val initialVersion = pages.entriesVersion
+        assertEquals(-1, pages.lastTailAppendStart)
+
+        for (page in 1..10) {
+            assertEquals(page, pages.nextRead(nearEnd = true))
+            val previousVersion = pages.entriesVersion
+            val previousSize = pages.entries.size
+            assertTrue(pages.read(page))
+            assertEquals(revision, pages.revision)
+            assertEquals(previousVersion + 1, pages.entriesVersion)
+            assertEquals(previousSize, pages.lastTailAppendStart)
+        }
+        assertEquals(initialVersion + 10, pages.entriesVersion)
+    }
+
+    @Test
+    fun replaceInvalidateAndTrimResetTailAppendStart() {
+        val pages = CandidatePages()
+        pages.update(snapshot(), browsable = true)
+        pages.nextRead(nearEnd = true)
+        assertTrue(pages.read(1))
+        assertEquals(5, pages.lastTailAppendStart)
+
+        pages.trim()
+        assertEquals(-1, pages.lastTailAppendStart)
+
+        pages.nextRead(nearEnd = true)
+        assertTrue(pages.read(1))
+        assertEquals(5, pages.lastTailAppendStart)
+
+        pages.invalidate()
+        assertEquals(-1, pages.lastTailAppendStart)
+
+        pages.nextRead(nearEnd = true)
+        assertTrue(pages.read(1))
+        assertEquals(5, pages.lastTailAppendStart)
+
+        assertTrue(pages.update(snapshot(raw = "jia", candidates = words("jia")), browsable = true))
+        assertEquals(-1, pages.lastTailAppendStart)
+    }
+
+    @Test
+    fun earlierPageBackfillResetsTailAppendStartThenTailResumes() {
+        val pages = CandidatePages()
+        assertTrue(pages.update(snapshot(page = 2), browsable = true))
+        assertEquals(0, pages.nextRead(nearEnd = false))
+        assertTrue(pages.read(0))
+        assertEquals(-1, pages.lastTailAppendStart)
+        assertEquals(1, pages.nextRead(nearEnd = false))
+        assertTrue(pages.read(1))
+        assertEquals(-1, pages.lastTailAppendStart)
+        assertEquals(3, pages.nextRead(nearEnd = true))
+        assertTrue(pages.read(3))
+        assertEquals(15, pages.lastTailAppendStart)
+    }
 }

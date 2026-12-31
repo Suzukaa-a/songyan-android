@@ -21,7 +21,6 @@ import android.widget.OverScroller
 import androidx.core.graphics.ColorUtils
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
-import app.songyan.ime.candidate.BrowserCandidate
 import app.songyan.ime.candidate.CandidateBrowser.CandidatePageReadResult
 import app.songyan.ime.keyboard.engine.Candidate
 import app.songyan.ime.keyboard.engine.EngineSnapshot
@@ -179,8 +178,10 @@ class CandidateBarView(
     /** The engine's list as far as it has been read; the strip and the expanded grid both show it. */
     internal val pages = CandidatePages()
 
+    private val mutableEntries = ArrayList<Entry>()
+
     /** What the bar lists right now, one entry per candidate of [pages]. */
-    internal var entries = emptyList<Entry>()
+    internal val entries: List<Entry> get() = mutableEntries
 
     /** The absolute index of the engine's highlighted candidate, or -1. */
     internal var highlightedAbsolute = -1
@@ -212,8 +213,13 @@ class CandidateBarView(
         measureGeneration++
     }
 
+    internal val mutableCells = ArrayList<RectF>()
+
     /** One rectangle per entry, in content coordinates (before [scroll]). */
-    internal var cells = emptyList<RectF>()
+    internal val cells: List<RectF> get() = mutableCells
+
+    /** Cached layout cursor and config for incremental tail appends; cleared on trim or invalidation. */
+    internal var tailLayoutState: TailLayoutState? = null
 
     /**
      * The inline readings (the "inline" placement of a 14 / 18-key layout): a section of its own at
@@ -592,7 +598,7 @@ class CandidateBarView(
         filteredHasMore: Boolean = false,
     ) {
         val highlightBefore = highlightedAbsolute
-        val listBefore = entrySource
+        val versionBefore = syncedVersion
         val hadCandidates = snapshot.candidates.isNotEmpty()
         val replaced = pages.update(value, browsable, filteredHasMore)
         snapshot = value
@@ -615,8 +621,8 @@ class CandidateBarView(
         maybeLoadMore()
         // The rows are virtual nodes addressed by item index: a replaced list describes different
         // words under the same ids, and the appearance or disappearance of the controls changes the
-        // list as a whole. Only the reference from [pages] is consulted, not the labels themselves.
-        if (listBefore !== entrySource || hadCandidates != value.candidates.isNotEmpty()) {
+        // list as a whole.
+        if (versionBefore != syncedVersion || hadCandidates != value.candidates.isNotEmpty()) {
             announceContentChanged()
         }
         invalidate()
@@ -631,22 +637,49 @@ class CandidateBarView(
             else -> value.highlightedIndex
         }
 
-    /** The source list [entries] was built from, so an unchanged list is not rebuilt. */
-    private var entrySource: List<BrowserCandidate> = emptyList()
+    /** The [CandidatePages.entriesVersion] last synced into [entries], so an unchanged list is not rebuilt. */
+    private var syncedVersion: Long = 0L
 
-    /** Rebuilds [entries] from [pages] when the list changed, keeping the measured widths of known entries. */
-    private fun syncEntries() {
+    /**
+     * Syncs [entries] with [pages], keeping the measured widths of known entries. On a pure
+     * sequential tail append, appends only the new entries in O(K) and returns the start index of
+     * the appended slice; otherwise rebuilds [entries] and returns -1.
+     */
+    private fun syncEntries(): Int {
+        val version = pages.entriesVersion
+        if (version == syncedVersion) return -1
         val source = pages.entries
-        if (source === entrySource) return
-        entrySource = source
-        val known = HashMap<Int, Entry>(entries.size * 2)
-        for (entry in entries) known[entry.absoluteIndex] = entry
-        entries =
-            source.map { item ->
-                val absolute = pages.absoluteIndex(item)
-                known[absolute]?.takeIf { it.text == item.text && it.comment == item.comment }
-                    ?: Entry(absolute, item.pageLocalIndex, item.text, item.comment)
+        val tailStart = pages.lastTailAppendStart
+        if (version == syncedVersion + 1 &&
+            tailStart > 0 &&
+            tailStart == mutableEntries.size &&
+            source.size > tailStart
+        ) {
+            mutableEntries.ensureCapacity(source.size)
+            for (i in tailStart until source.size) {
+                val item = source[i]
+                mutableEntries.add(Entry(pages.absoluteIndex(item), item.pageLocalIndex, item.text, item.comment))
             }
+            syncedVersion = version
+            return tailStart
+        }
+        val known =
+            if (mutableEntries.isEmpty()) {
+                emptyMap()
+            } else {
+                HashMap<Int, Entry>(mutableEntries.size * 2).apply {
+                    for (entry in mutableEntries) put(entry.absoluteIndex, entry)
+                }
+            }
+        mutableEntries.clear()
+        mutableEntries.ensureCapacity(source.size)
+        for (item in source) {
+            val absolute = pages.absoluteIndex(item)
+            val reused = known[absolute]?.takeIf { it.text == item.text && it.comment == item.comment }
+            mutableEntries.add(reused ?: Entry(absolute, item.pageLocalIndex, item.text, item.comment))
+        }
+        syncedVersion = version
+        return -1
     }
 
     /** Brings the engine's highlighted candidate fully into view, when the list shows it. */
@@ -719,6 +752,7 @@ class CandidateBarView(
      */
     fun trimMemory() {
         icons.clear()
+        tailLayoutState = null
         if (expanded) return
         pages.trim()
         syncEntries()
@@ -781,11 +815,14 @@ class CandidateBarView(
             maybeLoadMore()
             return
         }
-        syncEntries()
-        rebuild()
-        if (anchorIndex >= 0) {
-            val moved = entries.indexOfFirst { it.absoluteIndex == anchorIndex }
-            if (moved >= 0) scroll = (cellStart(moved) - anchorOffset).coerceIn(0f, maxScroll())
+        val tailStart = syncEntries()
+        val appliedTail = tailStart > 0 && appendTail(tailStart)
+        if (!appliedTail) {
+            rebuild()
+            if (anchorIndex >= 0) {
+                val moved = entries.indexOfFirst { it.absoluteIndex == anchorIndex }
+                if (moved >= 0) scroll = (cellStart(moved) - anchorOffset).coerceIn(0f, maxScroll())
+            }
         }
         announceContentChanged()
         invalidate()
@@ -928,7 +965,10 @@ class CandidateBarView(
     }
 
     internal fun rebuild() {
-        if (width <= 0) return
+        if (width <= 0) {
+            tailLayoutState = null
+            return
+        }
         controls = controlList()
         measureEntries()
         if (expanded) layoutExpanded() else layoutCollapsed()

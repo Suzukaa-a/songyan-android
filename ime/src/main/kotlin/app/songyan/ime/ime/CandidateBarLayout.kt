@@ -18,19 +18,23 @@ internal fun CandidateBarView.controlList(): List<Control> =
     }
 
 /**
- * Measures every entry not yet measured at the current text size: once when it joins the list,
- * again only after the text size changes. Layout and drawing read the stored widths.
+ * Measures entries from [startIndex] onward that are not yet measured at the current text size:
+ * once when an entry joins the list, again only after the text size changes. Layout and drawing
+ * read the stored widths.
  */
-internal fun CandidateBarView.measureEntries() {
+internal fun CandidateBarView.measureEntries(startIndex: Int = 0) {
     val textSize = metrics.candidateTextSizeSp * textScale
     val commentSize = metrics.candidateCommentTextSizeSp * textScale
-    if (textSize != measuredTextSize || commentSize != measuredCommentSize) {
+    val sizeChanged = textSize != measuredTextSize || commentSize != measuredCommentSize
+    if (sizeChanged) {
         measureGeneration++
         measuredTextSize = textSize
         measuredCommentSize = commentSize
     }
     val generation = measureGeneration
-    for (entry in entries) {
+    val from = if (sizeChanged) 0 else startIndex.coerceIn(0, entries.size)
+    for (i in from until entries.size) {
+        val entry = entries[i]
         if (entry.measuredFor == generation) continue
         textPaint.textSize = textSize
         entry.textWidth = EmojiWidth.measure(textPaint, entry.text, textSize)
@@ -43,6 +47,35 @@ internal fun CandidateBarView.measureEntries() {
         entry.measuredFor = generation
     }
 }
+
+/** Snapshot of the layout parameters and tail cursor used to append tail pages without rebuilding from 0. */
+internal class TailLayoutState(
+    val expanded: Boolean,
+    val sideMode: Boolean,
+    val expandable: Boolean,
+    val reservesToolCell: Boolean,
+    val hasUndoButton: Boolean,
+    val expandedMode: CandidateBarDefinition.Expanded.Mode,
+    val columns: Int,
+    val width: Int,
+    val height: Int,
+    val showComments: Boolean,
+    val collapsedComments: Boolean,
+    val measureGeneration: Int,
+    val measuredTextSize: Float,
+    val measuredCommentSize: Float,
+    val barPx: Float,
+    val cellSpacingPx: Float,
+    val columnGapPx: Float,
+    val rowGapPx: Float,
+    val stripInsetPx: Float,
+    val minChipWidthPx: Float,
+    val chipPaddingPx: Float,
+    val chipGapPx: Float,
+    val collapsedStartInset: Float = 0f,
+    var collapsedNextLeft: Float = 0f,
+    var adaptiveTableState: ExpandedFlowLayout.TableState? = null,
+)
 
 /** The width an entry asks for: its text, the reading comment behind it, and the cell padding. */
 internal fun CandidateBarView.chipWidth(entry: Entry): Float =
@@ -126,23 +159,35 @@ internal fun CandidateBarView.layoutCollapsed() {
     readingScroll = readingScroll.coerceIn(0f, sections.readingMaxScroll)
     readingMaxScroll = sections.readingMaxScroll
     viewport.set(split, 0, right.coerceAtLeast(split), height)
+    val startInset = if (split > 0) (chipPaddingPx - chipGapPx / 2).coerceAtLeast(0f) else stripInsetPx
     val layout =
-        CollapsedRowLayout.layout(
-            intrinsic = entries.map(::chipWidth),
+        CollapsedRowLayout.append(
+            startIndex = 0,
+            endIndex = entries.size,
+            widthAt = { chipWidth(entries[it]) },
+            startLeft = startInset,
             available = viewport.width().toFloat(),
             // After the hairline, as much room as a reading's own padding leaves before it.
-            start = if (split > 0) (chipPaddingPx - chipGapPx / 2).coerceAtLeast(0f) else stripInsetPx,
+            start = startInset,
             end = stripInsetPx,
             gap = cellSpacingPx,
             minWidth = minChipWidthPx,
         )
     contentExtent = layout.contentWidth
     val origin = viewport.left.toFloat()
-    cells =
-        layout.lefts.indices.map { i ->
-            RectF(origin + layout.lefts[i], 0f, origin + layout.lefts[i] + layout.widths[i], height.toFloat())
-        }
+    mutableCells.clear()
+    mutableCells.ensureCapacity(layout.lefts.size)
+    for (i in layout.lefts.indices) {
+        mutableCells.add(
+            RectF(origin + layout.lefts[i], 0f, origin + layout.lefts[i] + layout.widths[i], height.toFloat()),
+        )
+    }
     controlCells = controlRects()
+    tailLayoutState =
+        captureTailLayoutState(
+            collapsedStartInset = startInset,
+            collapsedNextLeft = layout.nextLeft,
+        )
 }
 
 /** Reserves a compact leading Undo button beside post-commit prediction candidates. */
@@ -212,11 +257,14 @@ internal fun CandidateBarView.layoutExpanded() {
     viewport.set(0, 0, (width - column).toInt(), height)
     val gapX = style.columnGapDp * density
     val gapY = rowGapPx()
-    val layout =
-        when (style.expandedMode) {
-            CandidateBarDefinition.Expanded.Mode.ADAPTIVE ->
-                ExpandedFlowLayout.table(
-                    intrinsic = entries.map(::chipWidth),
+    var adaptiveState: ExpandedFlowLayout.TableState? = null
+    val layoutCells: List<ExpandedFlowLayout.Cell>
+    when (style.expandedMode) {
+        CandidateBarDefinition.Expanded.Mode.ADAPTIVE -> {
+            val result =
+                ExpandedFlowLayout.tableWithState(
+                    count = entries.size,
+                    widthAt = { chipWidth(entries[it]) },
                     available = viewport.width().toFloat(),
                     rowHeight = barPx,
                     minWidth = minChipWidthPx,
@@ -228,9 +276,18 @@ internal fun CandidateBarView.layoutExpanded() {
                     gap = gapX,
                     rowGap = gapY,
                 )
-            CandidateBarDefinition.Expanded.Mode.LIST ->
+            contentExtent = result.contentHeight
+            layoutCells = result.cells
+            adaptiveState = result.state
+        }
+        CandidateBarDefinition.Expanded.Mode.LIST -> {
+            val result =
                 ExpandedFlowLayout.columns(entries.size, 1, viewport.width().toFloat(), gapX, barPx, gapY)
-            CandidateBarDefinition.Expanded.Mode.GRID ->
+            contentExtent = result.contentHeight
+            layoutCells = result.cells
+        }
+        CandidateBarDefinition.Expanded.Mode.GRID -> {
+            val result =
                 ExpandedFlowLayout.columns(
                     entries.size,
                     style.columns,
@@ -239,15 +296,191 @@ internal fun CandidateBarView.layoutExpanded() {
                     barPx,
                     gapY,
                 )
+            contentExtent = result.contentHeight
+            layoutCells = result.cells
         }
-    contentExtent = layout.contentHeight
-    cells = layout.cells.map { RectF(it.left, it.top, it.right, it.bottom) }
+    }
+    mutableCells.clear()
+    mutableCells.ensureCapacity(layoutCells.size)
+    for (cell in layoutCells) {
+        mutableCells.add(RectF(cell.left, cell.top, cell.right, cell.bottom))
+    }
     val slot = height / controls.size.coerceAtLeast(1)
     controlCells =
         controls.indices.map { i ->
             Rect(viewport.right, i * slot, width, if (i == controls.lastIndex) height else (i + 1) * slot)
         }
+    tailLayoutState = captureTailLayoutState(adaptiveTableState = adaptiveState)
 }
+
+/**
+ * Incrementally measures and lays out only the newly appended entries `[startIndex, entries.size)`.
+ * Returns false when a full [CandidateBarView.rebuild] is required (e.g. configuration changed,
+ * text size changed, or adaptive table column sizing has not stabilized yet).
+ */
+internal fun CandidateBarView.appendTail(startIndex: Int): Boolean {
+    if (width <= 0 || startIndex <= 0 || startIndex != mutableCells.size || entries.size <= startIndex) {
+        return false
+    }
+    val state = tailLayoutState ?: return false
+    val textSize = metrics.candidateTextSizeSp * textScale
+    val commentSize = metrics.candidateCommentTextSizeSp * textScale
+    if (!state.matches(this, textSize, commentSize)) return false
+    if (expanded &&
+        style.expandedMode == CandidateBarDefinition.Expanded.Mode.ADAPTIVE &&
+        state.adaptiveTableState == null
+    ) {
+        return false
+    }
+    measureEntries(startIndex)
+    if (expanded) {
+        val gapX = style.columnGapDp * density
+        val gapY = rowGapPx()
+        when (style.expandedMode) {
+            CandidateBarDefinition.Expanded.Mode.ADAPTIVE -> {
+                val tableState = state.adaptiveTableState ?: return false
+                val result =
+                    ExpandedFlowLayout.appendTable(
+                        state = tableState,
+                        totalCount = entries.size,
+                        widthAt = { chipWidth(entries[it]) },
+                        rowHeight = barPx,
+                        minWidth = minChipWidthPx,
+                        gap = gapX,
+                        rowGap = gapY,
+                    )
+                while (mutableCells.size > result.replaceFrom) {
+                    mutableCells.removeAt(mutableCells.lastIndex)
+                }
+                mutableCells.ensureCapacity(entries.size)
+                for (cell in result.cells) {
+                    mutableCells.add(RectF(cell.left, cell.top, cell.right, cell.bottom))
+                }
+                contentExtent = result.contentHeight
+                state.adaptiveTableState = result.state
+            }
+            CandidateBarDefinition.Expanded.Mode.LIST -> {
+                val result =
+                    ExpandedFlowLayout.appendColumns(
+                        startIndex = startIndex,
+                        totalCount = entries.size,
+                        columns = 1,
+                        available = viewport.width().toFloat(),
+                        gap = gapX,
+                        rowHeight = barPx,
+                        rowGap = gapY,
+                    )
+                mutableCells.ensureCapacity(entries.size)
+                for (cell in result.cells) {
+                    mutableCells.add(RectF(cell.left, cell.top, cell.right, cell.bottom))
+                }
+                contentExtent = result.contentHeight
+            }
+            CandidateBarDefinition.Expanded.Mode.GRID -> {
+                val result =
+                    ExpandedFlowLayout.appendColumns(
+                        startIndex = startIndex,
+                        totalCount = entries.size,
+                        columns = style.columns,
+                        available = viewport.width().toFloat(),
+                        gap = gapX,
+                        rowHeight = barPx,
+                        rowGap = gapY,
+                    )
+                mutableCells.ensureCapacity(entries.size)
+                for (cell in result.cells) {
+                    mutableCells.add(RectF(cell.left, cell.top, cell.right, cell.bottom))
+                }
+                contentExtent = result.contentHeight
+            }
+        }
+    } else {
+        val tail =
+            CollapsedRowLayout.append(
+                startIndex = startIndex,
+                endIndex = entries.size,
+                widthAt = { chipWidth(entries[it]) },
+                startLeft = state.collapsedNextLeft,
+                available = viewport.width().toFloat(),
+                start = state.collapsedStartInset,
+                end = stripInsetPx,
+                gap = cellSpacingPx,
+                minWidth = minChipWidthPx,
+            )
+        val origin = viewport.left.toFloat()
+        mutableCells.ensureCapacity(entries.size)
+        for (i in tail.lefts.indices) {
+            mutableCells.add(
+                RectF(origin + tail.lefts[i], 0f, origin + tail.lefts[i] + tail.widths[i], height.toFloat()),
+            )
+        }
+        contentExtent = tail.contentWidth
+        state.collapsedNextLeft = tail.nextLeft
+    }
+    scroll = scroll.coerceIn(0f, maxScroll())
+    return true
+}
+
+private fun CandidateBarView.captureTailLayoutState(
+    collapsedStartInset: Float = 0f,
+    collapsedNextLeft: Float = 0f,
+    adaptiveTableState: ExpandedFlowLayout.TableState? = null,
+): TailLayoutState =
+    TailLayoutState(
+        expanded = expanded,
+        sideMode = sideMode,
+        expandable = expandable,
+        reservesToolCell = reservesToolCell,
+        hasUndoButton = hasUndoButton,
+        expandedMode = style.expandedMode,
+        columns = style.columns,
+        width = width,
+        height = height,
+        showComments = showComments,
+        collapsedComments = collapsedComments,
+        measureGeneration = measureGeneration,
+        measuredTextSize = measuredTextSize,
+        measuredCommentSize = measuredCommentSize,
+        barPx = barPx,
+        cellSpacingPx = cellSpacingPx,
+        columnGapPx = style.columnGapDp * density,
+        rowGapPx = rowGapPx(),
+        stripInsetPx = stripInsetPx,
+        minChipWidthPx = minChipWidthPx,
+        chipPaddingPx = chipPaddingPx,
+        chipGapPx = chipGapPx,
+        collapsedStartInset = collapsedStartInset,
+        collapsedNextLeft = collapsedNextLeft,
+        adaptiveTableState = adaptiveTableState,
+    )
+
+private fun TailLayoutState.matches(
+    view: CandidateBarView,
+    textSize: Float,
+    commentSize: Float,
+): Boolean =
+    expanded == view.expanded &&
+        sideMode == view.sideMode &&
+        expandable == view.expandable &&
+        reservesToolCell == view.reservesToolCell &&
+        hasUndoButton == view.hasUndoButton &&
+        expandedMode == view.style.expandedMode &&
+        columns == view.style.columns &&
+        width == view.width &&
+        height == view.height &&
+        showComments == view.showComments &&
+        collapsedComments == view.collapsedComments &&
+        measureGeneration == view.measureGeneration &&
+        measuredTextSize == textSize &&
+        measuredCommentSize == commentSize &&
+        barPx == view.barPx &&
+        cellSpacingPx == view.cellSpacingPx &&
+        columnGapPx == view.style.columnGapDp * view.density &&
+        rowGapPx == view.rowGapPx() &&
+        stripInsetPx == view.stripInsetPx &&
+        minChipWidthPx == view.minChipWidthPx &&
+        chipPaddingPx == view.chipPaddingPx &&
+        chipGapPx == view.chipGapPx
 
 internal fun CandidateBarView.rowGapPx(): Float = style.rowGapDp * density
 

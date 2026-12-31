@@ -53,6 +53,17 @@ internal class CandidatePages {
     var entries: List<BrowserCandidate> = emptyList()
         private set
 
+    /** Monotonic counter incremented whenever [entries] changes. */
+    var entriesVersion: Long = 0L
+        private set
+
+    /**
+     * Start index of newly appended entries when the most recent change to [entries] was a pure
+     * sequential tail append onto a non-empty list; -1 otherwise.
+     */
+    var lastTailAppendStart: Int = -1
+        private set
+
     /** Candidates per engine page of [entries]; 0 when the list does not page. */
     var pageSize = 0
         private set
@@ -84,6 +95,7 @@ internal class CandidatePages {
     ): Boolean {
         last = snapshot
         val before = entries
+        val beforeEmpty = before.isEmpty()
         val wasBrowsing = browsing
         browsing =
             browsable &&
@@ -99,14 +111,20 @@ internal class CandidatePages {
             val same = !wasBrowsing && sameCandidates(before, entries)
             val appended =
                 !wasBrowsing &&
-                    before.isNotEmpty() &&
+                    !beforeEmpty &&
                     entries.size > before.size &&
                     isPrefix(before, entries)
             if (same) return false
             if (appended) {
+                entriesVersion++
+                lastTailAppendStart = before.size
                 loading = false
                 stalled = false
                 return false
+            }
+            if (!(beforeEmpty && entries.isEmpty())) {
+                entriesVersion++
+                lastTailAppendStart = -1
             }
             replaced()
             return true
@@ -118,8 +136,9 @@ internal class CandidatePages {
             keyRevision++
         }
         val generation = browser.generation
+        val beforeVersion = browser.entriesVersion
         browser.reset(stateOf(snapshot))
-        var replaced = !wasBrowsing || before.isEmpty() || browser.generation != generation
+        var replaced = !wasBrowsing || beforeEmpty || browser.generation != generation
         if (!replaced && !browser.follow(stateOf(snapshot))) {
             // Same code, other words: what was read before no longer matches the engine.
             keyRevision++
@@ -128,7 +147,17 @@ internal class CandidatePages {
         }
         pageSize = snapshot.pageSize
         entries = browser.entries
-        if (replaced) replaced() else stalled = false
+        if (replaced) {
+            entriesVersion++
+            lastTailAppendStart = -1
+            replaced()
+        } else {
+            if (browser.entriesVersion != beforeVersion) {
+                entriesVersion++
+                lastTailAppendStart = browser.lastTailAppendStart
+            }
+            stalled = false
+        }
         return replaced
     }
 
@@ -172,12 +201,17 @@ internal class CandidatePages {
     ): Boolean {
         if (revision != this.revision || !loading || !browsing) return false
         loading = false
+        val before = entries.size
+        val beforeVersion = browser.entriesVersion
         val outcome = browser.append(page, result, pageSize)
         // An incomplete read is kept retryable by the browser, but asking again at once would only
         // fail again: the next engine change or scroll gesture allows another try.
         if (outcome == BrowserAppendResult.INCOMPLETE) stalled = true
-        val before = entries.size
         entries = browser.entries
+        if (browser.entriesVersion != beforeVersion) {
+            entriesVersion++
+            lastTailAppendStart = browser.lastTailAppendStart
+        }
         return entries.size != before
     }
 
@@ -221,6 +255,8 @@ internal class CandidatePages {
         keyRevision++
         browser.reset(stateOf(last))
         entries = browser.entries
+        entriesVersion++
+        lastTailAppendStart = -1
         replaced()
     }
 

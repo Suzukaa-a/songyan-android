@@ -320,4 +320,423 @@ class CandidateLayoutsTest {
         }
         assertEquals(widths.size, result.cells.size)
     }
+
+    // ---- incremental 64-page tail layout equivalence, regression & benchmark -------------------
+
+    private fun sampleWidths512(): List<Float> =
+        List(512) { index ->
+            when (index % 11) {
+                0 -> 22f // below minWidth
+                3 -> 165f // wide multi-column candidate
+                7 -> 420f // wider than viewport (clamped to cap / full row)
+                else -> 46f + ((index * 17) % 68).toFloat()
+            }
+        }
+
+    @Test
+    fun incremental64PageCollapsedStripMatchesFullLayoutBitForBit() {
+        val allWidths = sampleWidths512()
+        val pageSize = 8
+        val available = 363f
+        val startInset = 6f
+        val endInset = 2f
+        val cellGap = 4f
+        val minWidth = 44f
+
+        val incLefts = ArrayList<Float>(allWidths.size)
+        val incWidths = ArrayList<Float>(allWidths.size)
+        var nextLeft = startInset
+        var contentWidth = startInset + endInset
+
+        for (page in 0 until 64) {
+            val from = page * pageSize
+            val to = from + pageSize
+            val tail =
+                CollapsedRowLayout.append(
+                    startIndex = from,
+                    endIndex = to,
+                    widthAt = { allWidths[it] },
+                    startLeft = nextLeft,
+                    available = available,
+                    start = startInset,
+                    end = endInset,
+                    gap = cellGap,
+                    minWidth = minWidth,
+                )
+            incLefts.addAll(tail.lefts)
+            incWidths.addAll(tail.widths)
+            nextLeft = tail.nextLeft
+            contentWidth = tail.contentWidth
+
+            val full =
+                CollapsedRowLayout.layout(
+                    intrinsic = allWidths.subList(0, to),
+                    available = available,
+                    start = startInset,
+                    end = endInset,
+                    gap = cellGap,
+                    minWidth = minWidth,
+                )
+            assertEquals("page $page contentWidth", full.contentWidth, contentWidth, 0f)
+            assertEquals("page $page lefts size", full.lefts.size, incLefts.size)
+            for (i in full.lefts.indices) {
+                assertEquals("page $page cell $i left", full.lefts[i], incLefts[i], 0f)
+                assertEquals("page $page cell $i width", full.widths[i], incWidths[i], 0f)
+            }
+        }
+    }
+
+    @Test
+    fun incremental64PageAdaptiveTableMatchesFullLayoutBitForBit() {
+        val allWidths = sampleWidths512()
+        val pageSize = 8
+        val available = 360f
+        val rowHeight = 48f
+        val minWidth = 44f
+        val startInset = 12f
+        val endInset = 12f
+        val firstRowGap = 5f
+        val gapX = 5f
+        val gapY = 4f
+
+        for (stripRow in listOf(true, false)) {
+            val incCells = ArrayList<ExpandedFlowLayout.Cell>(allWidths.size)
+            var state: ExpandedFlowLayout.TableState? = null
+            var contentHeight = 0f
+
+            for (page in 0 until 64) {
+                val to = (page + 1) * pageSize
+                if (state == null) {
+                    val result =
+                        ExpandedFlowLayout.tableWithState(
+                            count = to,
+                            widthAt = { allWidths[it] },
+                            available = available,
+                            rowHeight = rowHeight,
+                            minWidth = minWidth,
+                            start = startInset,
+                            end = endInset,
+                            firstRowGap = firstRowGap,
+                            stripRow = stripRow,
+                            gap = gapX,
+                            rowGap = gapY,
+                        )
+                    incCells.clear()
+                    incCells.addAll(result.cells)
+                    contentHeight = result.contentHeight
+                    state = result.state
+                } else {
+                    val result =
+                        ExpandedFlowLayout.appendTable(
+                            state = state,
+                            totalCount = to,
+                            widthAt = { allWidths[it] },
+                            rowHeight = rowHeight,
+                            minWidth = minWidth,
+                            gap = gapX,
+                            rowGap = gapY,
+                        )
+                    while (incCells.size > result.replaceFrom) incCells.removeAt(incCells.lastIndex)
+                    incCells.addAll(result.cells)
+                    contentHeight = result.contentHeight
+                    state = result.state
+                }
+
+                val full =
+                    ExpandedFlowLayout.table(
+                        intrinsic = allWidths.subList(0, to),
+                        available = available,
+                        rowHeight = rowHeight,
+                        minWidth = minWidth,
+                        start = startInset,
+                        end = endInset,
+                        firstRowGap = firstRowGap,
+                        stripRow = stripRow,
+                        gap = gapX,
+                        rowGap = gapY,
+                    )
+                assertEquals("stripRow=$stripRow page $page contentHeight", full.contentHeight, contentHeight, 0f)
+                assertEquals("stripRow=$stripRow page $page cells", full.cells, incCells)
+            }
+            assertTrue("stripRow=$stripRow table state stabilized", state != null)
+        }
+    }
+
+    @Test
+    fun incremental64PageListAndGridMatchFullLayoutBitForBit() {
+        val pageSize = 8
+        val available = 360f
+        val gapX = 4f
+        val rowHeight = 48f
+        val gapY = 2f
+
+        for (cols in listOf(1, 4)) {
+            val incCells = ArrayList<ExpandedFlowLayout.Cell>(512)
+            var contentHeight = 0f
+            for (page in 0 until 64) {
+                val from = page * pageSize
+                val to = from + pageSize
+                val tail = ExpandedFlowLayout.appendColumns(from, to, cols, available, gapX, rowHeight, gapY)
+                incCells.addAll(tail.cells)
+                contentHeight = tail.contentHeight
+
+                val full = ExpandedFlowLayout.columns(to, cols, available, gapX, rowHeight, gapY)
+                assertEquals("cols=$cols page $page contentHeight", full.contentHeight, contentHeight, 0f)
+                assertEquals("cols=$cols page $page cells", full.cells, incCells)
+            }
+        }
+    }
+
+    @Test
+    fun tailAppendMeasuresAndLaysOutOnlyNewEntriesAfterStabilization() {
+        val allWidths = sampleWidths512()
+        val pageSize = 8
+        val available = 360f
+
+        // 1. Collapsed strip: every tail page touches only the K new entries.
+        var nextLeft = 6f
+        for (page in 0 until 64) {
+            val from = page * pageSize
+            val to = from + pageSize
+            val touched = ArrayList<Int>()
+            val tail =
+                CollapsedRowLayout.append(
+                    startIndex = from,
+                    endIndex = to,
+                    widthAt = { idx ->
+                        touched.add(idx)
+                        allWidths[idx]
+                    },
+                    startLeft = nextLeft,
+                    available = available,
+                    start = 6f,
+                    end = 2f,
+                    gap = 4f,
+                    minWidth = 44f,
+                )
+            nextLeft = tail.nextLeft
+            assertEquals("collapsed page $page must touch only new entries", (from until to).toList(), touched)
+            assertEquals("collapsed page $page allocates only K cells", pageSize, tail.lefts.size)
+        }
+
+        // 2. Expanded ADAPTIVE: once stabilized, touches only the last partial row + K new entries.
+        var state: ExpandedFlowLayout.TableState? = null
+        var stabilizedPage = -1
+        for (page in 0 until 64) {
+            val from = page * pageSize
+            val to = from + pageSize
+            val touched = ArrayList<Int>()
+            if (state == null) {
+                val res =
+                    ExpandedFlowLayout.tableWithState(
+                        count = to,
+                        widthAt = { idx ->
+                            touched.add(idx)
+                            allWidths[idx]
+                        },
+                        available = available,
+                        rowHeight = 48f,
+                        minWidth = 44f,
+                        start = 12f,
+                        end = 12f,
+                        firstRowGap = 5f,
+                        stripRow = true,
+                        gap = 5f,
+                        rowGap = 4f,
+                    )
+                state = res.state
+                if (state != null) stabilizedPage = page
+            } else {
+                val prevStart = state.lastRowStartEntry
+                val maxPartialRow = state.columns
+                val res =
+                    ExpandedFlowLayout.appendTable(
+                        state = state,
+                        totalCount = to,
+                        widthAt = { idx ->
+                            touched.add(idx)
+                            allWidths[idx]
+                        },
+                        rowHeight = 48f,
+                        minWidth = 44f,
+                        gap = 5f,
+                        rowGap = 4f,
+                    )
+                state = res.state
+                assertEquals((prevStart until to).toList(), touched)
+                assertTrue(
+                    "adaptive page $page touched ${touched.size} > $pageSize + $maxPartialRow",
+                    touched.size <= pageSize + maxPartialRow,
+                )
+                assertTrue("adaptive page $page must not rebuild from 0", prevStart >= from - maxPartialRow)
+            }
+        }
+        assertTrue("adaptive table must stabilize within first few pages", stabilizedPage in 1..3)
+
+        // 3. Expanded LIST and GRID: each tail page computes only K cells.
+        for (cols in listOf(1, 4)) {
+            for (page in 0 until 64) {
+                val from = page * pageSize
+                val to = from + pageSize
+                val tail = ExpandedFlowLayout.appendColumns(from, to, cols, available, 4f, 48f, 2f)
+                assertEquals("cols=$cols page $page allocates only K cells", pageSize, tail.cells.size)
+            }
+        }
+    }
+
+    @Test
+    fun incrementalLayoutBenchmark64Pages() {
+        val allWidths = sampleWidths512()
+        val pageSize = 8
+        val pageCount = 64
+        val available = 360f
+
+        fun runCollapsedFull(): Long {
+            var ops = 0L
+            for (p in 0 until pageCount) {
+                val to = (p + 1) * pageSize
+                val res = CollapsedRowLayout.layout(allWidths.subList(0, to), available, 6f, 2f, 4f, 44f)
+                ops += res.lefts.size
+            }
+            return ops
+        }
+
+        fun runCollapsedInc(): Long {
+            var ops = 0L
+            var nextLeft = 6f
+            for (p in 0 until pageCount) {
+                val from = p * pageSize
+                val to = from + pageSize
+                val res =
+                    CollapsedRowLayout.append(from, to, { allWidths[it] }, nextLeft, available, 6f, 2f, 4f, 44f)
+                nextLeft = res.nextLeft
+                ops += res.lefts.size
+            }
+            return ops
+        }
+
+        fun runAdaptiveFull(): Long {
+            var ops = 0L
+            for (p in 0 until pageCount) {
+                val to = (p + 1) * pageSize
+                val res =
+                    ExpandedFlowLayout.table(
+                        allWidths.subList(0, to),
+                        available,
+                        48f,
+                        44f,
+                        12f,
+                        12f,
+                        5f,
+                        true,
+                        5f,
+                        4f,
+                    )
+                ops += res.cells.size
+            }
+            return ops
+        }
+
+        fun runAdaptiveInc(): Long {
+            var ops = 0L
+            var state: ExpandedFlowLayout.TableState? = null
+            for (p in 0 until pageCount) {
+                val to = (p + 1) * pageSize
+                if (state == null) {
+                    val res =
+                        ExpandedFlowLayout.tableWithState(
+                            to,
+                            { allWidths[it] },
+                            available,
+                            48f,
+                            44f,
+                            12f,
+                            12f,
+                            5f,
+                            true,
+                            5f,
+                            4f,
+                        )
+                    state = res.state
+                    ops += res.cells.size
+                } else {
+                    val res = ExpandedFlowLayout.appendTable(state, to, { allWidths[it] }, 48f, 44f, 5f, 4f)
+                    state = res.state
+                    ops += res.cells.size
+                }
+            }
+            return ops
+        }
+
+        fun runGridFull(): Long {
+            var ops = 0L
+            for (p in 0 until pageCount) {
+                val to = (p + 1) * pageSize
+                ops += ExpandedFlowLayout.columns(to, 4, available, 4f, 48f, 2f).cells.size
+            }
+            return ops
+        }
+
+        fun runGridInc(): Long {
+            var ops = 0L
+            for (p in 0 until pageCount) {
+                val from = p * pageSize
+                val to = from + pageSize
+                ops += ExpandedFlowLayout.appendColumns(from, to, 4, available, 4f, 48f, 2f).cells.size
+            }
+            return ops
+        }
+
+        val collapsedFullOps = runCollapsedFull()
+        val collapsedIncOps = runCollapsedInc()
+        val adaptiveFullOps = runAdaptiveFull()
+        val adaptiveIncOps = runAdaptiveInc()
+        val gridFullOps = runGridFull()
+        val gridIncOps = runGridInc()
+
+        // Deterministic O(P * K) vs O(P^2 * K) cell operation assertions.
+        assertEquals(16640L, collapsedFullOps)
+        assertEquals(512L, collapsedIncOps)
+        assertEquals(16640L, adaptiveFullOps)
+        assertTrue("adaptive inc ops ($adaptiveIncOps) << full ($adaptiveFullOps)", adaptiveIncOps < 900L)
+        assertEquals(16640L, gridFullOps)
+        assertEquals(512L, gridIncOps)
+
+        // Warmup then measure repeatable JVM timings.
+        val iterations = 100
+        repeat(20) {
+            runCollapsedFull()
+            runCollapsedInc()
+            runAdaptiveFull()
+            runAdaptiveInc()
+            runGridFull()
+            runGridInc()
+        }
+
+        fun timeMs(block: () -> Unit): Double {
+            val t0 = System.nanoTime()
+            repeat(iterations) { block() }
+            return (System.nanoTime() - t0) / 1_000_000.0
+        }
+
+        val cFull = timeMs { runCollapsedFull() }
+        val cInc = timeMs { runCollapsedInc() }
+        val aFull = timeMs { runAdaptiveFull() }
+        val aInc = timeMs { runAdaptiveInc() }
+        val gFull = timeMs { runGridFull() }
+        val gInc = timeMs { runGridInc() }
+
+        println(
+            "CandidateLayouts 64x8 benchmark ($iterations iters):\n" +
+                "  COLLAPSED: full=${String.format("%.2f", cFull)}ms ($collapsedFullOps cells), " +
+                "inc=${String.format("%.2f", cInc)}ms ($collapsedIncOps cells), " +
+                "speedup=${String.format("%.2f", cFull / cInc.coerceAtLeast(0.001))}x\n" +
+                "  ADAPTIVE:  full=${String.format("%.2f", aFull)}ms ($adaptiveFullOps cells), " +
+                "inc=${String.format("%.2f", aInc)}ms ($adaptiveIncOps cells), " +
+                "speedup=${String.format("%.2f", aFull / aInc.coerceAtLeast(0.001))}x\n" +
+                "  GRID:      full=${String.format("%.2f", gFull)}ms ($gridFullOps cells), " +
+                "inc=${String.format("%.2f", gInc)}ms ($gridIncOps cells), " +
+                "speedup=${String.format("%.2f", gFull / gInc.coerceAtLeast(0.001))}x",
+        )
+    }
 }

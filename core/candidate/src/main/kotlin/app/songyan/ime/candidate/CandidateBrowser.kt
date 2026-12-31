@@ -125,13 +125,26 @@ class CandidateBrowser {
     var generation: CandidateGeneration? = null
         private set
 
+    private var mutableEntries = ArrayList<BrowserCandidate>()
+
     /** Accumulated candidates, ascending by (pageIndex, pageLocalIndex); no placeholders, no fake candidates. */
-    var entries: List<BrowserCandidate> = emptyList()
+    val entries: List<BrowserCandidate> get() = mutableEntries
+
+    /** Monotonic counter incremented whenever [entries] changes. */
+    var entriesVersion: Long = 0L
         private set
 
-    /** Page numbers fetched read-only so far. */
-    var loadedPages: Set<Int> = emptySet()
+    /**
+     * Start index of newly appended entries when the most recent mutation of [entries] was a pure
+     * sequential tail append onto a non-empty list; -1 otherwise.
+     */
+    var lastTailAppendStart: Int = -1
         private set
+
+    private var mutableLoadedPages = LinkedHashSet<Int>()
+
+    /** Page numbers fetched read-only so far. */
+    val loadedPages: Set<Int> get() = mutableLoadedPages
 
     /** The real engine current page (the reset anchor). */
     var enginePageIndex: Int = 0
@@ -147,9 +160,10 @@ class CandidateBrowser {
     /** Whether the end page has been confirmed (a short read past the anchor or no forward page). */
     private var forwardExhausted: Boolean = false
 
+    private var mutableIncompletePages = LinkedHashSet<Int>()
+
     /** Pages known to be incompletely read; not in [loadedPages], so the frontier stays retryable. */
-    var incompletePages: Set<Int> = emptySet()
-        private set
+    val incompletePages: Set<Int> get() = mutableIncompletePages
 
     val hasNoEntries: Boolean get() = entries.isEmpty()
 
@@ -206,23 +220,33 @@ class CandidateBrowser {
             return
         }
 
-        if (generation != nextGeneration || state.candidates.isEmpty() || entries.isEmpty()) {
+        if (generation != nextGeneration || state.candidates.isEmpty() || mutableEntries.isEmpty()) {
             generation = nextGeneration
             if (state.candidates.isEmpty()) {
                 // An empty snapshot has nothing to anchor: browsing ends and old pages never carry over.
                 clearBrowsing()
                 enginePageIndex = state.pageIndex
-                loadedPages = setOf(state.pageIndex)
+                mutableLoadedPages.add(state.pageIndex)
                 forwardExhausted = !state.canPageForward
                 return
             }
             clearBrowsing()
             enginePageIndex = state.pageIndex
-            entries =
-                state.candidates.map {
-                    BrowserCandidate(pageIndex = state.pageIndex, pageLocalIndex = it.index, candidate = it)
+            mutableEntries =
+                ArrayList<BrowserCandidate>(state.candidates.size).apply {
+                    for (candidate in state.candidates) {
+                        add(
+                            BrowserCandidate(
+                                pageIndex = state.pageIndex,
+                                pageLocalIndex = candidate.index,
+                                candidate = candidate,
+                            ),
+                        )
+                    }
                 }
-            loadedPages = setOf(state.pageIndex)
+            entriesVersion++
+            lastTailAppendStart = -1
+            mutableLoadedPages.add(state.pageIndex)
             forwardExhausted = !state.canPageForward
             recomputeFrontier(pageSize = state.pageSize)
         }
@@ -251,8 +275,8 @@ class CandidateBrowser {
             }
         } else {
             replaceEntries(page, state.candidates)
-            loadedPages = loadedPages + page
-            incompletePages = incompletePages - page
+            mutableLoadedPages.add(page)
+            mutableIncompletePages.remove(page)
         }
         enginePageIndex = page
         if (!state.canPageForward) forwardExhausted = true
@@ -261,9 +285,12 @@ class CandidateBrowser {
     }
 
     private fun clearBrowsing() {
-        entries = emptyList()
-        loadedPages = emptySet()
-        incompletePages = emptySet()
+        val hadEntries = mutableEntries.isNotEmpty()
+        mutableEntries = ArrayList()
+        if (hadEntries) entriesVersion++
+        lastTailAppendStart = -1
+        mutableLoadedPages = LinkedHashSet()
+        mutableIncompletePages = LinkedHashSet()
         forwardExhausted = false
         nextPageToLoad = null
         hasMore = false
@@ -287,7 +314,7 @@ class CandidateBrowser {
         return when (result) {
             CandidatePageReadResult.Unavailable -> {
                 // Failed or unsupported: retryable, never mistaken for EOF, never sealed.
-                incompletePages = incompletePages + pageIndex
+                mutableIncompletePages.add(pageIndex)
                 recomputeFrontier(pageSize = pageSize)
                 BrowserAppendResult.INCOMPLETE
             }
@@ -295,16 +322,16 @@ class CandidateBrowser {
             is CandidatePageReadResult.Page -> {
                 val candidates = result.candidates
                 if (candidates.size >= pageSize) {
-                    loadedPages = loadedPages + pageIndex
-                    incompletePages = incompletePages - pageIndex
+                    mutableLoadedPages.add(pageIndex)
+                    mutableIncompletePages.remove(pageIndex)
                     replaceEntries(pageIndex, candidates)
                     recomputeFrontier(pageSize = pageSize)
                     return BrowserAppendResult.APPENDED
                 }
                 if (pageIndex >= enginePageIndex) {
                     // A successful short read at the tail is the real EOF.
-                    loadedPages = loadedPages + pageIndex
-                    incompletePages = incompletePages - pageIndex
+                    mutableLoadedPages.add(pageIndex)
+                    mutableIncompletePages.remove(pageIndex)
                     replaceEntries(pageIndex, candidates)
                     forwardExhausted = true
                     recomputeFrontier(pageSize = pageSize)
@@ -313,7 +340,7 @@ class CandidateBrowser {
                 // A short page before the anchor is incomplete: kept retryable, no permanent hole.
                 // Its real candidates still belong in the accumulator (iOS replaces the entry list
                 // in this branch too), otherwise the page is re-read and re-dropped forever.
-                incompletePages = incompletePages + pageIndex
+                mutableIncompletePages.add(pageIndex)
                 replaceEntries(pageIndex, candidates)
                 recomputeFrontier(pageSize = pageSize)
                 BrowserAppendResult.INCOMPLETE
@@ -330,24 +357,52 @@ class CandidateBrowser {
 
     /**
      * Replaces a page's entries with the latest read result, so a retry never accumulates the same
-     * page twice. Entries stay sorted by absolute index.
+     * page twice. Sequential tail pages append in O(K) without re-sorting loaded entries; earlier
+     * pages and retries preserve full ascending `(pageIndex, pageLocalIndex)` order.
      */
     private fun replaceEntries(
         pageIndex: Int,
         candidates: List<Candidate>,
     ) {
-        val kept = entries.filterNot { it.pageIndex == pageIndex }
-        if (candidates.isEmpty()) {
-            entries = kept
+        if (mutableEntries.isEmpty() || pageIndex > mutableEntries.last().pageIndex) {
+            if (candidates.isEmpty()) return
+            val previousSize = mutableEntries.size
+            val incoming = if (isSortedByLocalIndex(candidates)) candidates else candidates.sortedBy { it.index }
+            mutableEntries.ensureCapacity(previousSize + incoming.size)
+            for (candidate in incoming) {
+                mutableEntries.add(
+                    BrowserCandidate(pageIndex = pageIndex, pageLocalIndex = candidate.index, candidate = candidate),
+                )
+            }
+            entriesVersion++
+            lastTailAppendStart = if (previousSize > 0) previousSize else -1
             return
         }
-        entries =
-            (
-                kept +
-                    candidates.map {
-                        BrowserCandidate(pageIndex = pageIndex, pageLocalIndex = it.index, candidate = it)
-                    }
-            ).sortedWith(compareBy<BrowserCandidate> { it.pageIndex }.thenBy { it.pageLocalIndex })
+        val kept = mutableEntries.filterNot { it.pageIndex == pageIndex }
+        if (candidates.isEmpty()) {
+            if (kept.size != mutableEntries.size) {
+                mutableEntries = ArrayList(kept)
+                entriesVersion++
+                lastTailAppendStart = -1
+            }
+            return
+        }
+        val merged = ArrayList<BrowserCandidate>(kept.size + candidates.size)
+        merged.addAll(kept)
+        for (candidate in candidates) {
+            merged.add(BrowserCandidate(pageIndex = pageIndex, pageLocalIndex = candidate.index, candidate = candidate))
+        }
+        merged.sortWith(compareBy<BrowserCandidate> { it.pageIndex }.thenBy { it.pageLocalIndex })
+        mutableEntries = merged
+        entriesVersion++
+        lastTailAppendStart = -1
+    }
+
+    private fun isSortedByLocalIndex(candidates: List<Candidate>): Boolean {
+        for (i in 1 until candidates.size) {
+            if (candidates[i].index < candidates[i - 1].index) return false
+        }
+        return true
     }
 
     /**
@@ -420,11 +475,10 @@ class CandidateBrowser {
         /** Builds an accumulation directly, without the engine (tests and previews). */
         fun ofEntries(entries: List<BrowserCandidate>): CandidateBrowser =
             CandidateBrowser().apply {
-                entries.forEach {
-                    this.entries = this.entries + it
-                    loadedPages = loadedPages + it.pageIndex
-                }
+                mutableEntries.addAll(entries)
+                for (entry in entries) mutableLoadedPages.add(entry.pageIndex)
                 enginePageIndex = entries.maxOfOrNull { it.pageIndex } ?: 0
+                if (entries.isNotEmpty()) entriesVersion++
             }
     }
 }

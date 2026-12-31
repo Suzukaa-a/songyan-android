@@ -40,6 +40,7 @@ class ImeWindowInsetsDeviceTest {
 
     @Before
     fun setUp() {
+        ensureAnInputMethod(context)
         previousIme = shell("settings get secure default_input_method")
         wasEnabled = shell("ime list -s").lines().contains(KEYBOARD_ID)
         shell("ime enable $KEYBOARD_ID")
@@ -211,6 +212,8 @@ class ImeWindowInsetsDeviceTest {
     ) {
         if (!node.isVisibleToUser) return
         if (node.childCount == 0) {
+            // The cached node can still hold the place it had before the navigation bar's inset arrived.
+            if (!node.refresh()) return
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
             if (!bounds.isEmpty && node.className == "android.widget.Button") out += bounds

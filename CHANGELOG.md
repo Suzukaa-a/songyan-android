@@ -77,6 +77,7 @@
 - 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 - 刚打开「常用语与剪贴板」就删除或修改常用语、剪贴板记录，列表可能又显示旧内容。
 - 给空格键、语言切换键和切换输入法键添加的「长按选项」不生效。
+- 旋转屏幕或切换深浅色后，外观编辑器里未保存的修改会丢失。
 
 ### New
 
@@ -153,6 +154,7 @@
 - With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 - Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
 - Long-press choices added to the space bar, the language key or the keyboard switch key did nothing.
+- Rotating the screen or switching between light and dark mode lost unsaved edits in the appearance editor.
 
 ## 0.2.0 (2026-11-20)
 

@@ -63,6 +63,10 @@ abstract class AccessibleCanvasView(
     protected open fun itemOrder(): List<Int> = (0 until itemCount).toList()
 
     private var focused = -1
+
+    /** The virtual item currently holding accessibility focus, or -1. */
+    protected val accessibilityFocusedItem: Int get() = focused
+
     private var hovered = -1
     private val manager = context.getSystemService(AccessibilityManager::class.java)
 
@@ -98,14 +102,15 @@ abstract class AccessibleCanvasView(
                     val longClickable = itemLongClickable(id)
                     isLongClickable = longClickable
                     isFocusable = true
-                    isVisibleToUser = isShown
+                    val parentBounds = itemBounds(id)
+                    isVisibleToUser = isShown && !parentBounds.isEmpty
                     isSelected = itemSelected(id)
                     liveRegion = itemLiveRegion(id)
                     isAccessibilityFocused = focused == id
-                    setBoundsInParent(itemBounds(id))
+                    setBoundsInParent(parentBounds)
                     val screen = IntArray(2)
                     getLocationOnScreen(screen)
-                    val bounds = Rect(itemBounds(id))
+                    val bounds = Rect(parentBounds)
                     bounds.offset(screen[0], screen[1])
                     setBoundsInScreen(bounds)
                     if (itemEnabled(id)) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)

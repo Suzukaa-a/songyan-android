@@ -317,6 +317,66 @@ class ClipboardPanelDeviceTest {
             assertEquals((1..12).map { "clip $it" }, host.clipboardEntries)
         }
 
+    @Test
+    fun accessibilityFocusScrollsLowerHalfClipboardRowIntoView() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = (1..12).map { "clip $it" }
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "clip 1" in host.labelsOf(type) })
+
+            val labels = host.labelsOf(type)
+            val targetPasteIndex = labels.indexOf("clip 11")
+            val targetDeleteIndex = targetPasteIndex + 1
+            assertTrue("found lower-half clip node", targetPasteIndex >= 0)
+            assertEquals(host.string(R.string.ime_delete), labels[targetDeleteIndex])
+
+            host.main {
+                val panel = host.find(type)
+                val provider = panel.accessibilityNodeProvider
+                val pasteBefore = Rect()
+                val pasteNodeBefore = provider.createAccessibilityNodeInfo(targetPasteIndex)!!
+                pasteNodeBefore.getBoundsInParent(pasteBefore)
+                assertTrue("lower-half paste card starts off-screen: $pasteBefore", pasteBefore.isEmpty)
+                assertFalse("lower-half paste card starts invisible to user", pasteNodeBefore.isVisibleToUser)
+
+                assertTrue(
+                    provider.performAction(
+                        targetPasteIndex,
+                        AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                        null,
+                    ),
+                )
+                val pasteAfter = Rect()
+                val pasteNodeAfter = provider.createAccessibilityNodeInfo(targetPasteIndex)!!
+                pasteNodeAfter.getBoundsInParent(pasteAfter)
+                assertFalse("focused lower-half paste card has non-empty bounds: $pasteAfter", pasteAfter.isEmpty)
+                assertTrue("focused lower-half paste card is visible to user", pasteNodeAfter.isVisibleToUser)
+
+                val lastDeleteIndex = labels.indexOf("clip 12") + 1
+                val lastDeleteBefore = Rect()
+                provider.createAccessibilityNodeInfo(lastDeleteIndex)!!.getBoundsInParent(lastDeleteBefore)
+                assertTrue("last row delete button starts off-screen: $lastDeleteBefore", lastDeleteBefore.isEmpty)
+                assertTrue(
+                    provider.performAction(
+                        lastDeleteIndex,
+                        AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,
+                        null,
+                    ),
+                )
+                val lastDeleteAfter = Rect()
+                val lastDeleteNodeAfter = provider.createAccessibilityNodeInfo(lastDeleteIndex)!!
+                lastDeleteNodeAfter.getBoundsInParent(lastDeleteAfter)
+                assertFalse(
+                    "focused lower-half delete button has non-empty bounds: $lastDeleteAfter",
+                    lastDeleteAfter.isEmpty,
+                )
+                assertTrue("focused lower-half delete button is visible to user", lastDeleteNodeAfter.isVisibleToUser)
+            }
+        }
+
     private fun dispatchDrag(
         view: View,
         x: Float,

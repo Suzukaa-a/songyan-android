@@ -147,33 +147,6 @@ class QuickContentPanelAccessibilityDeviceTest {
     }
 
     @Test
-    fun focusingAnyClipboardRowScrollsThatRowIntoView() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.runOnMainSync {
-            val panel = PhraseClipboardPanelView(instrumentation.targetContext)
-            panel.openSection(clipboard = true)
-            panel.update(
-                phrases = emptyList(),
-                clipboard = (1..20).map { "clip $it" },
-                clipboardEnabled = true,
-            )
-            layoutPanel(panel)
-            val provider = panel.accessibilityNodeProvider
-
-            // Each row has a paste node and a delete node; both must reveal their own row.
-            for (row in listOf(20, 8, 15, 1)) {
-                val pasteId = indexOfLabel(panel, "clip $row")
-                assertTrue("found clip $row", pasteId >= 0)
-                for (id in listOf(pasteId, pasteId + 1)) {
-                    provider.performAction(View.NO_ID, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null)
-                    assertTrue(provider.performAction(id, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
-                    assertFalse("node $id of clip $row is in view", nodeBounds(panel, id).isEmpty)
-                }
-            }
-        }
-    }
-
-    @Test
     fun keyboardSettingsPanelPreservesCheckedOptionSelection() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

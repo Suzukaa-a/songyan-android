@@ -1411,6 +1411,7 @@ abstract class QuickContentPanelView(
     override fun itemSelected(index: Int): Boolean {
         val railIndex = index - railItemBase()
         if (railIndex in railLabels.indices) return railIndex == selectedRail
+        if (isSecondaryCellItem(index)) return false
         val cellIndex = cellIndexForItem(index)
         return cellIndex >= 0 && cellSelected(cellIndex)
     }

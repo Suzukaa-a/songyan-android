@@ -271,7 +271,8 @@ private fun ModelRows(
             title = stringResource(R.string.models_apply_all),
             subtitle = stringResource(R.string.models_apply_all_body, schemeName, schemeMethods.size),
             icon = Icons.Outlined.DoneAll,
-            onClick = { if (enabled) onApplyToAll() },
+            enabled = enabled,
+            onClick = onApplyToAll,
         )
         HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     }
@@ -343,12 +344,14 @@ private fun ModelRows(
             SettingsRow(
                 title = stringResource(R.string.features_grammar_import),
                 subtitle = null,
-                onClick = { if (enabled) onImportGrammar() },
+                enabled = enabled,
+                onClick = onImportGrammar,
             )
             SettingsRow(
                 title = stringResource(R.string.features_link_import),
                 subtitle = null,
-                onClick = { if (enabled) onImportGrammarFromLink() },
+                enabled = enabled,
+                onClick = onImportGrammarFromLink,
             )
         }
     }
@@ -401,12 +404,14 @@ private fun ModelRows(
     SettingsRow(
         title = stringResource(R.string.features_neural_import),
         subtitle = null,
-        onClick = { if (enabled) onImportNeural() },
+        enabled = enabled,
+        onClick = onImportNeural,
     )
     SettingsRow(
         title = stringResource(R.string.features_link_import),
         subtitle = null,
-        onClick = { if (enabled) onImportNeuralFromLink() },
+        enabled = enabled,
+        onClick = onImportNeuralFromLink,
     )
 }
 

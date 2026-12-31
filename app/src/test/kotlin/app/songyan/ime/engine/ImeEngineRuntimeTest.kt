@@ -181,7 +181,7 @@ class ImeEngineRuntimeTest {
             repeat(6) { runtime.refreshIfChanged() }
 
             withTimeout(10_000) {
-                while (creates.get() < 1 || inFlight.get() > 0) delay(10)
+                while (ready.get() < 1) delay(10)
             }
             // Let the remaining serialized reloads see the running engine.
             delay(300)

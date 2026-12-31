@@ -170,6 +170,8 @@
     <string name="layouts_action_copy">复制一份</string>
     <string name="layouts_action_export">导出</string>
     <string name="layouts_action_restore">恢复内置布局</string>
+    <string name="layouts_restore_title">恢复内置布局？</string>
+    <string name="layouts_restore_body">你在「%1$s」里的修改会丢失，并恢复为内置布局。</string>
     <string name="layouts_action_delete">删除</string>
     <string name="layouts_delete_title">删除这个布局？</string>
     <string name="layouts_delete_body">「%1$s」会从这台手机上移除，已导出的文件不受影响。</string>

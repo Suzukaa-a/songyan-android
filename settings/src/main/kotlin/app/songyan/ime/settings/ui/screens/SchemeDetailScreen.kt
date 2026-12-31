@@ -183,7 +183,8 @@ fun SchemeDetailScreen(
                         app.songyan.ime.settings.ui.components.SettingsRow(
                             title = stringResource(R.string.songyan_pinyin_title),
                             subtitle = stringResource(R.string.songyan_pinyin_entry_subtitle),
-                            onClick = { if (idle) onOpenSongyanPinyin() },
+                            enabled = idle,
+                            onClick = onOpenSongyanPinyin,
                         )
                     }
                 }
@@ -366,7 +367,8 @@ private fun LazyListScope.modelItems(
         app.songyan.ime.settings.ui.components.SettingsRow(
             title = stringResource(R.string.models_title),
             subtitle = subtitle,
-            onClick = { if (idle) onOpen(activeMethod.id) },
+            enabled = idle,
+            onClick = { onOpen(activeMethod.id) },
         )
     }
 }

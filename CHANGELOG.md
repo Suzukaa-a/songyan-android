@@ -44,8 +44,9 @@
 - 自定义词库统一放在「词库」页，「Rime 配置」改为单独的页面，都可以从「输入方案」页进入。
 - 搜索设置时可以找到「松烟拼音设置」里的选项。
 - 语言或语法模型无法加载时，在「松烟拼音设置」里提示并提供重新下载、重新导入或重试。
-- 剪贴板面板的每条记录右侧改为独立的删除按钮，删除后 5 秒内可以撤销。
+- 在「键盘布局」恢复内置布局、在「Rime 配置」恢复原样前，会先确认。
 - 移除「在网页上编辑外观」。
+- 剪贴板面板的每条记录右侧改为独立的删除按钮，删除后 5 秒内可以撤销。
 
 ### 修复
 
@@ -78,6 +79,7 @@
 - 使用手势导航时，键盘第一次弹出，最下面一排按键可能被手势条盖住。
 - 刚打开「常用语与剪贴板」就删除或修改常用语、剪贴板记录，列表可能又显示旧内容。
 - 给空格键、语言切换键和切换输入法键添加的「长按选项」不生效。
+- 旋转屏幕或切换深浅色后，外观编辑器里未保存的修改会丢失。
 
 ### New
 
@@ -120,6 +122,7 @@
 - Settings search jumps straight to the option you choose.
 - Settings search finds the options in Songyan Pinyin settings.
 - Songyan Pinyin settings warn when a language or grammar model fails to load, with a direct action to download again, import again, or retry.
+- Keyboard layouts and Rime configuration ask before restoring the originals.
 - Removed the web appearance editor.
 - Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 - Each clipboard item now has a separate Delete button, with five seconds to undo.
@@ -155,6 +158,7 @@
 - With gesture navigation, the bottom row could sit under the gesture bar the first time the keyboard opened.
 - Deleting or editing a phrase or clipboard item right after opening Phrases and clipboard could bring the old list back.
 - Long-press choices added to the space bar, the language key or the keyboard switch key did nothing.
+- Rotating the screen or switching between light and dark mode lost unsaved edits in the appearance editor.
 
 ## 0.2.0 (2026-11-20)
 

@@ -170,6 +170,8 @@
     <string name="layouts_action_copy">Make a copy</string>
     <string name="layouts_action_export">Export</string>
     <string name="layouts_action_restore">Restore the built-in layout</string>
+    <string name="layouts_restore_title">Restore built-in layout?</string>
+    <string name="layouts_restore_body">Your edits to \"%1$s\" will be lost and the built-in layout will be restored.</string>
     <string name="layouts_action_delete">Delete</string>
     <string name="layouts_delete_title">Delete this layout?</string>
     <string name="layouts_delete_body">\"%1$s\" is removed from this phone. Exported files are not affected.</string>

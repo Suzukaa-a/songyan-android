@@ -238,4 +238,43 @@ class LayoutsScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    @Test
+    fun restoringAnEditedBuiltInLayoutConfirmsBeforeResetting() {
+        val editedPhone9 = BuiltinLayouts.phone9.copy(rows = BuiltinLayouts.phone9.rows.reversed())
+        val library = InMemoryLayoutLibrarySource(LayoutRegistry.create().replace(editedPhone9))
+        val factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(
+                    modelClass: Class<T>,
+                    extras: CreationExtras,
+                ): T = LayoutLibraryViewModel(library) as T
+            }
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                LayoutsScreen(
+                    onBack = null,
+                    onEdit = {},
+                    onOpenPages = {},
+                    viewModel = viewModel(factory = factory),
+                )
+            }
+        }
+        val layoutName = str(R.string.layout_name_9)
+
+        compose.onNodeWithContentDescription(str(R.string.layouts_more_actions, layoutName)).performClick()
+        compose.onNodeWithText(str(R.string.layouts_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.layouts_restore_title)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.layouts_restore_body, layoutName)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+        assertEquals(editedPhone9, library.registry.value!!.layout("phone9"))
+
+        compose.onNodeWithContentDescription(str(R.string.layouts_more_actions, layoutName)).performClick()
+        compose.onNodeWithText(str(R.string.layouts_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.layouts_action_restore)).performClick()
+        compose.waitForIdle()
+        assertEquals(BuiltinLayouts.phone9, library.registry.value!!.layout("phone9"))
+    }
 }

@@ -19,6 +19,8 @@
     <string name="rime_config_no_editor">沒有能編輯文字的應用。裝一個文字編輯器後再試。</string>
     <string name="rime_config_changed_files">你改過的檔案</string>
     <string name="rime_config_restore">恢復原樣</string>
+    <string name="rime_config_restore_title">恢復原樣？</string>
+    <string name="rime_config_restore_body">你在「%1$s」裡的修改會被永久刪除，並恢復為原始檔案。</string>
     <string name="rime_config_file_updated">%1$s 有新版本，你改過的版本仍在使用</string>
     <string name="rime_config_override_notice">以下檔案已改成你的版本，輸入方案更新時這些檔案不會跟著更新；其餘檔案照常更新。</string>
     <string name="rime_config_override_ok">知道了</string>

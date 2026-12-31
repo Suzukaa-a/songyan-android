@@ -370,6 +370,9 @@ abstract class QuickContentPanelView(
     /** A dimmed cell neither answers a touch nor shows the press layer. */
     protected open fun cellEnabled(index: Int): Boolean = true
 
+    /** Whether content cell [index] is selected; announced to accessibility clients. */
+    protected open fun cellSelected(index: Int): Boolean = false
+
     /** Named TalkBack actions of one cell, for what a held cell does that a screen reader cannot hold. */
     protected open fun cellCustomActions(index: Int): List<AccessibilityNodeInfo.AccessibilityAction> = emptyList()
 
@@ -1240,6 +1243,104 @@ abstract class QuickContentPanelView(
     override fun itemEnabled(index: Int): Boolean {
         val cellIndex = index - cellItemBase()
         return cellIndex !in 0 until cellCount() || cellEnabled(cellIndex)
+    }
+
+    override fun itemSelected(index: Int): Boolean {
+        val railIndex = index - railItemBase()
+        if (railIndex in railLabels.indices) return railIndex == selectedRail
+        val cellIndex = index - cellItemBase()
+        return cellIndex in 0 until cellCount() && cellSelected(cellIndex)
+    }
+
+    private fun shouldScrollRail(
+        maxContent: Double,
+        maxRail: Double,
+    ): Boolean {
+        if (maxRail <= 0.0) return false
+        val railFocused = (accessibilityFocusedItem - railItemBase()) in railLabels.indices
+        return maxContent <= 0.0 || railFocused
+    }
+
+    override fun hostScrollActions(): List<AccessibilityNodeInfo.AccessibilityAction> {
+        if (contentHeightDp() <= 0.0) return emptyList()
+        val maxContent = maxContentScrollDp()
+        val maxRail = maxRailScrollDp()
+        val scrollRail = shouldScrollRail(maxContent, maxRail)
+        val scroll = if (scrollRail) railScrollDp else contentScrollDp
+        val max = if (scrollRail) maxRail else maxContent
+        if (max <= 0.0) return emptyList()
+        return buildList {
+            if (scroll > 0.0) add(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            if (scroll < max) add(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        }
+    }
+
+    override fun performHostAction(action: Int): Boolean {
+        val forward =
+            when (action) {
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> true
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> false
+                else -> return false
+            }
+        if (hostScrollActions().none { it.id == action }) return false
+        val viewportDp = contentHeightDp()
+        val maxContent = maxContentScrollDp()
+        val maxRail = maxRailScrollDp()
+        val scrollRail = shouldScrollRail(maxContent, maxRail)
+        flingScroller.forceFinished(true)
+        if (scrollRail) {
+            val target = PanelGeometry.scrollStep(railScrollDp, viewportDp, maxRail, forward)
+            if (target == railScrollDp) return false
+            railScrollDp = target
+        } else {
+            val target = PanelGeometry.scrollStep(contentScrollDp, viewportDp, maxContent, forward)
+            if (target == contentScrollDp) return false
+            contentScrollDp = target
+        }
+        announceItemsMoved()
+        invalidate()
+        return true
+    }
+
+    override fun onItemAccessibilityFocused(index: Int) {
+        val viewportDp = contentHeightDp()
+        if (viewportDp <= 0.0) return
+        val railIndex = index - railItemBase()
+        if (railIndex in railLabels.indices) {
+            val target =
+                PanelGeometry
+                    .railScrollRevealing(railIndex, layoutNow().railSlotHeight, railScrollDp, viewportDp)
+                    .coerceIn(0.0, maxRailScrollDp())
+            if (target != railScrollDp) {
+                flingScroller.forceFinished(true)
+                railScrollDp = target
+                announceItemsMoved()
+                invalidate()
+            }
+            return
+        }
+        val cellIndex = index - cellItemBase()
+        if (cellIndex in 0 until cellCount() && fixedCellBoxes() == null) {
+            val layout = layoutNow()
+            val target =
+                PanelGeometry
+                    .contentScrollRevealing(
+                        index = cellIndex,
+                        itemCount = cellCount(),
+                        columns = contentColumns(layout).coerceAtLeast(1),
+                        cellHeightDp = cellHeightDp(layout),
+                        scrollDp = contentScrollDp,
+                        viewportDp = viewportDp,
+                        sectionStart = sectionStart(),
+                        sectionTitleDp = SECTION_TITLE_DP,
+                    ).coerceIn(0.0, maxContentScrollDp())
+            if (target != contentScrollDp) {
+                flingScroller.forceFinished(true)
+                contentScrollDp = target
+                announceItemsMoved()
+                invalidate()
+            }
+        }
     }
 
     override fun activateItem(index: Int) {

@@ -110,7 +110,7 @@ abstract class QuickContentPanelView(
     private var longPressHandled = false
 
     /** The main looper directly, so a hold also fires for a view that is not attached to a window. */
-    private val ui = Handler(Looper.getMainLooper())
+    protected val ui: Handler = Handler(Looper.getMainLooper())
     private val longPress =
         Runnable {
             val item = pressedItem
@@ -197,17 +197,49 @@ abstract class QuickContentPanelView(
         val action: () -> Unit,
     )
 
+    /** Transient status bar (e.g. clipboard undo) that temporarily replaces [bottomKeys]. */
+    protected class BottomBanner(
+        val message: String,
+        val actionLabel: String,
+        val onAction: () -> Unit,
+    )
+
+    /** Optional transient banner along the bottom edge; when non-null it replaces [bottomKeys]. */
+    protected open fun bottomBanner(): BottomBanner? = null
+
     /** The keys of the bottom bar, left to right; empty gives the content the whole height. */
     protected open fun bottomKeys(): List<BottomKey> = emptyList()
 
     /** The drawn names of the bottom keys, left to right. */
     internal fun bottomKeyLabels(): List<String> = bottomKeys().map { it.label }
 
+    private fun bottomItemCount(): Int = if (bottomBanner() != null) 1 else bottomKeys().size
+
     private fun bottomBarDp(): Double =
-        if (bottomKeys().isEmpty()) bottomMarginDp else BOTTOM_BAR_DP.toDouble() + bottomMarginDp
+        if (bottomKeys().isEmpty() && bottomBanner() == null) {
+            bottomMarginDp
+        } else {
+            BOTTOM_BAR_DP.toDouble() + bottomMarginDp
+        }
 
     /** The y (px) where the content ends and the bottom bar begins. */
     private fun contentBottomPx(): Float = height - px(bottomBarDp())
+
+    private fun bottomBannerActionRect(banner: BottomBanner): RectF {
+        val gap = BOTTOM_GAP_DP * density
+        val margin = px(horizontalMarginDp).coerceAtLeast(BANNER_HORIZONTAL_INSET_DP * density)
+        val top = contentBottomPx() + gap / 2
+        val bottom = height - px(bottomMarginDp) - gap / 2
+        paint.textSize = BANNER_ACTION_TEXT_SP * textScale
+        paint.isFakeBoldText = true
+        val measured = paint.measureText(banner.actionLabel)
+        paint.isFakeBoldText = false
+        val minWidth = maxOf(metrics.minTouchTargetDp * density, measured + BANNER_ACTION_PADDING_DP * 2 * density)
+        val maxWidth = (width - margin * 2).coerceAtLeast(0f)
+        val buttonWidth = minOf(minWidth, maxWidth)
+        val right = width - margin
+        return RectF((right - buttonWidth).coerceAtLeast(margin), top, right, bottom)
+    }
 
     private fun bottomKeyRects(): List<RectF> {
         val keys = bottomKeys()
@@ -226,7 +258,58 @@ abstract class QuickContentPanelView(
         }
     }
 
+    private fun drawBottomBanner(
+        canvas: Canvas,
+        banner: BottomBanner,
+    ) {
+        val barTop = contentBottomPx()
+        paint.style = Paint.Style.FILL
+        paint.color = palette.key
+        canvas.drawRect(0f, barTop, width.toFloat(), height.toFloat(), paint)
+        paint.color = palette.divider
+        canvas.drawRect(0f, barTop, width.toFloat(), barTop + 1f * density, paint)
+
+        val actionBox = bottomBannerActionRect(banner)
+        val radius = metrics.keyRadiusDp * density
+        paint.style = Paint.Style.FILL
+        paint.color = palette.accent
+        canvas.drawRoundRect(actionBox, radius, radius, paint)
+        paint.color = palette.accentText
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = BANNER_ACTION_TEXT_SP * textScale
+        paint.isFakeBoldText = true
+        val actionRoom = (actionBox.width() - BANNER_ACTION_LABEL_INSET_DP * 2 * density).coerceAtLeast(1f)
+        val fittedAction =
+            PanelText.ellipsize(banner.actionLabel, actionRoom) { measured -> paint.measureText(measured) }
+        canvas.drawText(
+            fittedAction,
+            actionBox.centerX(),
+            actionBox.centerY() - (paint.ascent() + paint.descent()) / 2f,
+            paint,
+        )
+        paint.isFakeBoldText = false
+
+        val messageLeft = px(horizontalMarginDp).coerceAtLeast(BANNER_HORIZONTAL_INSET_DP * density)
+        val messageRoom = (actionBox.left - BANNER_MESSAGE_GAP_DP * density - messageLeft).coerceAtLeast(1f)
+        paint.textAlign = Paint.Align.LEFT
+        paint.textSize = BANNER_MESSAGE_TEXT_SP * textScale
+        paint.color = palette.text
+        val fittedMessage =
+            PanelText.ellipsize(banner.message, messageRoom) { measured -> paint.measureText(measured) }
+        val centerY = (barTop + height - px(bottomMarginDp)) / 2f
+        canvas.drawText(
+            fittedMessage,
+            messageLeft,
+            centerY - (paint.ascent() + paint.descent()) / 2f,
+            paint,
+        )
+    }
+
     private fun drawBottomBar(canvas: Canvas) {
+        bottomBanner()?.let {
+            drawBottomBanner(canvas, it)
+            return
+        }
         val keys = bottomKeys()
         if (keys.isEmpty()) return
         paint.style = Paint.Style.FILL
@@ -489,6 +572,17 @@ abstract class QuickContentPanelView(
     protected fun activationX(): Float = lastTapX
 
     protected fun activationY(): Float = lastTapY
+
+    protected fun touchDownX(): Float = downX
+
+    protected fun touchDownY(): Float = downY
+
+    /** True while [activateItem] (accessibility click) is dispatching [onCellActivated]. */
+    protected var activatedByAccessibility: Boolean = false
+        private set
+
+    /** Bounds painted for the pressed state layer; subclasses may narrow it to a sub-control. */
+    protected open fun pressedItemBounds(index: Int): Rect = itemBounds(index)
 
     private fun layoutNow(): QuickContentPanelLayout {
         val heightDp = height / density.toDouble()
@@ -763,7 +857,7 @@ abstract class QuickContentPanelView(
     private fun drawPressed(canvas: Canvas) {
         val index = pressedItem
         if (index !in 0 until itemCount || !itemEnabled(index)) return
-        val box = itemBounds(index)
+        val box = pressedItemBounds(index)
         if (box.isEmpty) return
         paint.color = palette.pressed
         paint.style = Paint.Style.FILL
@@ -947,7 +1041,7 @@ abstract class QuickContentPanelView(
                 stopRepeat()
                 val heldCell = pressedItem - cellItemBase()
                 val heldBottom = pressedItem - bottomItemBase()
-                val bKeys = bottomKeys()
+                val bKeys = if (bottomBanner() == null) bottomKeys() else emptyList()
                 if (heldCell in 0 until cellCount() && cellRepeatsWhenHeld(heldCell)) {
                     // Like Backspace: the press acts at once, the hold repeats it, the release does nothing more.
                     lastTapX = event.x
@@ -1123,6 +1217,12 @@ abstract class QuickContentPanelView(
         private const val BOTTOM_BAR_DP = 48f
         private const val BOTTOM_GAP_DP = 4f
         private const val BOTTOM_TEXT_SP = 16f
+        private const val BANNER_HORIZONTAL_INSET_DP = 16f
+        private const val BANNER_MESSAGE_TEXT_SP = 14f
+        private const val BANNER_ACTION_TEXT_SP = 14f
+        private const val BANNER_ACTION_PADDING_DP = 14f
+        private const val BANNER_ACTION_LABEL_INSET_DP = 8f
+        private const val BANNER_MESSAGE_GAP_DP = 12f
 
         /** A rail label never touches the pill's edge. */
         private const val RAIL_LABEL_PADDING_DP = 8f
@@ -1148,7 +1248,7 @@ abstract class QuickContentPanelView(
     }
 
     override val itemCount: Int
-        get() = 1 + (if (emptyActionVisible()) 1 else 0) + railLabels.size + cellCount() + bottomKeys().size
+        get() = 1 + (if (emptyActionVisible()) 1 else 0) + railLabels.size + cellCount() + bottomItemCount()
 
     /** The item index of the empty-state action, or -1 when the panel has no such action. */
     private fun actionItemIndex(): Int = if (emptyActionVisible()) 1 else -1
@@ -1161,7 +1261,12 @@ abstract class QuickContentPanelView(
 
     override fun itemBounds(index: Int): Rect {
         val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) {
+        val banner = bottomBanner()
+        if (banner != null && bottomIndex == 0) {
+            val box = bottomBannerActionRect(banner)
+            return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+        }
+        if (banner == null && bottomIndex in bottomKeys().indices) {
             val box = bottomKeyRects()[bottomIndex]
             return Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
         }
@@ -1195,7 +1300,9 @@ abstract class QuickContentPanelView(
 
     override fun itemLabel(index: Int): String {
         val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) return bottomKeys()[bottomIndex].spokenLabel
+        val banner = bottomBanner()
+        if (banner != null && bottomIndex == 0) return banner.actionLabel
+        if (banner == null && bottomIndex in bottomKeys().indices) return bottomKeys()[bottomIndex].spokenLabel
         if (index == 0) return context.getString(R.string.ime_panel_close)
         if (index == actionItemIndex()) return emptyActionLabel().orEmpty()
         val railIndex = index - railItemBase()
@@ -1204,11 +1311,22 @@ abstract class QuickContentPanelView(
         return if (cellIndex >= 0) cellAccessibilityLabel(cellIndex) else ""
     }
 
+    override fun itemText(index: Int): String? {
+        val bottomIndex = index - bottomItemBase()
+        val banner = bottomBanner()
+        return if (banner != null && bottomIndex == 0) banner.message else super.itemText(index)
+    }
+
     override fun itemAt(
         x: Float,
         y: Float,
     ): Int {
-        if (bottomKeys().isNotEmpty() && y >= contentBottomPx()) {
+        val banner = bottomBanner()
+        if (banner != null && y >= contentBottomPx()) {
+            val box = bottomBannerActionRect(banner)
+            return if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) bottomItemBase() else -1
+        }
+        if (banner == null && bottomKeys().isNotEmpty() && y >= contentBottomPx()) {
             val hit = bottomKeyRects().indexOfFirst { x >= it.left && x <= it.right }
             return if (hit >= 0) bottomItemBase() + hit else -1
         }
@@ -1247,14 +1365,24 @@ abstract class QuickContentPanelView(
         val bounds = itemBounds(index)
         lastTapX = bounds.centerX().toFloat()
         lastTapY = bounds.centerY().toFloat()
-        activateTouchedItem(index)
+        activatedByAccessibility = true
+        try {
+            activateTouchedItem(index)
+        } finally {
+            activatedByAccessibility = false
+        }
     }
 
     private fun activateTouchedItem(index: Int) {
         if (!itemEnabled(index)) return
         onFeedback(FeedbackKind.PRESS)
         val bottomIndex = index - bottomItemBase()
-        if (bottomIndex in bottomKeys().indices) {
+        val banner = bottomBanner()
+        if (banner != null && bottomIndex == 0) {
+            banner.onAction()
+            return
+        }
+        if (banner == null && bottomIndex in bottomKeys().indices) {
             bottomKeys()[bottomIndex].action()
             return
         }

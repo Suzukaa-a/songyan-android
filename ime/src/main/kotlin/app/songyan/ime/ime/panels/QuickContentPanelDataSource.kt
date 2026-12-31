@@ -39,6 +39,15 @@ interface QuickContentPanelDataSource {
 
     suspend fun deleteClipboardEntry(text: String)
 
+    suspend fun clearClipboard() = Unit
+
+    suspend fun restoreClipboardEntry(
+        text: String,
+        index: Int,
+    ) = Unit
+
+    suspend fun restoreClipboardEntries(entries: List<String>) = Unit
+
     /** Turns clipboard history on from the panel, as the switch in settings would. */
     suspend fun setClipboardEnabled(enabled: Boolean) = Unit
 

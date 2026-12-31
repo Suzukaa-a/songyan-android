@@ -3,9 +3,11 @@ package app.songyan.ime.ime.panels
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.content.QuickInsertDateFormat
+import app.songyan.ime.ime.PanelIcon
 import app.songyan.ime.ime.R
 import app.songyan.ime.keyboard.support.SettingsTarget
 
@@ -19,6 +21,8 @@ private const val CELL_TEXT_PADDING_DP = 10f
 
 /** Shortest a clipboard row may get; taller rows are fine, a sliced one is not. */
 private const val CLIPBOARD_ROW_MIN_DP = 48.0
+private const val CLIPBOARD_DELETE_GAP_DP = 8.0
+private const val CLIPBOARD_UNDO_TIMEOUT_MS = 5_000L
 private const val PHRASE_TEXT_SP = 13f
 private const val DELETE_ICON_DP = 20f
 private const val BOTTOM_SIDE_WEIGHT = 1.3
@@ -28,18 +32,24 @@ private const val BOTTOM_SEARCH_WEIGHT = 4.0
  * Phrases and clipboard history in one panel: a rail with the two sections and, beside it, the
  * whole-phrase cells or the clipboard rows.
  *
- * Tapping a phrase or a clipboard entry inserts it ([onInsertText]); a clipboard row has a delete
- * zone on its right edge that removes the entry instead ([onDeleteClipboard]). Accessibility exposes
+ * Tapping a phrase or a clipboard entry's paste card inserts it ([onInsertText]); each clipboard
+ * row pairs the paste card with a separated 48 dp delete button container ([onDeleteClipboard])
+ * and a transient 5-second undo bar for single deletes and bulk clear-all. Accessibility exposes
  * deletion as a named action; ordinary activation inserts the entry.
  */
 class PhraseClipboardPanelView(
     context: Context,
 ) : QuickContentPanelView(context) {
+    private val deleteIcon = PanelIcon(context, R.drawable.ic_voice_delete)
+
     var onInsertText: (String) -> Unit = {}
 
     /** The empty state's action: the owner closes the panel and opens the settings screen. */
     var onOpenSettings: (SettingsTarget) -> Unit = {}
     var onDeleteClipboard: (String) -> Unit = {}
+    var onClearClipboard: () -> Unit = {}
+    var onRestoreClipboardEntry: (String, Int) -> Unit = { _, _ -> }
+    var onRestoreClipboardEntries: (List<String>) -> Unit = {}
     var onEnableClipboard: () -> Unit = {}
     var onRepeat: () -> Unit = {}
 
@@ -51,6 +61,17 @@ class PhraseClipboardPanelView(
         PHRASES,
         CLIPBOARD,
         QUICK,
+    }
+
+    private sealed interface PendingUndo {
+        data class Single(
+            val text: String,
+            val index: Int,
+        ) : PendingUndo
+
+        data class All(
+            val entries: List<String>,
+        ) : PendingUndo
     }
 
     private val sections = listOf(Section.PHRASES, Section.CLIPBOARD, Section.QUICK)
@@ -67,6 +88,8 @@ class PhraseClipboardPanelView(
     private var clipboard: List<String> = emptyList()
     private var clipboardEnabled: Boolean = false
     private var quickRows: List<QuickRow> = emptyList()
+    private var pendingUndo: PendingUndo? = null
+    private val dismissUndoTask = Runnable { dismissUndo() }
 
     override val titleText: String get() = context.getString(R.string.ime_panel_phrases_title)
 
@@ -123,6 +146,7 @@ class PhraseClipboardPanelView(
      */
     override fun releaseData() {
         super.releaseData()
+        dismissUndo()
         phrases = emptyList()
         clipboard = emptyList()
         quickRows = emptyList()
@@ -130,13 +154,32 @@ class PhraseClipboardPanelView(
         invalidate()
     }
 
+    override fun onDetachedFromWindow() {
+        dismissUndo()
+        super.onDetachedFromWindow()
+    }
+
+    /** Dismisses any active transient undo bar and cancels its auto-dismiss timer. */
+    fun dismissUndo() {
+        ui.removeCallbacks(dismissUndoTask)
+        if (pendingUndo == null) return
+        pendingUndo = null
+        invalidate()
+        announceItemsChanged()
+    }
+
     /** The section the next opening shows; applied as soon as the rail exists. */
     private var wantedSection: Section? = null
 
     /** Opens the panel on its clipboard history ([clipboard]) or on the phrases. */
     fun openSection(clipboard: Boolean) {
+        dismissUndo()
         wantedSection = if (clipboard) Section.CLIPBOARD else Section.PHRASES
         applyWantedSection()
+    }
+
+    override fun onRailSelected(index: Int) {
+        dismissUndo()
     }
 
     private fun applyWantedSection() {
@@ -156,23 +199,54 @@ class PhraseClipboardPanelView(
             Section.QUICK -> emptyList()
         }
 
-    /** Only the phrases have a search term to look for; the other sections keep the whole height. */
+    override fun bottomBanner(): BottomBanner? {
+        if (section() != Section.CLIPBOARD) return null
+        val pending = pendingUndo ?: return null
+        val message =
+            when (pending) {
+                is PendingUndo.Single -> context.getString(R.string.ime_panel_clipboard_deleted)
+                is PendingUndo.All -> context.getString(R.string.ime_panel_clipboard_cleared)
+            }
+        return BottomBanner(
+            message = message,
+            actionLabel = context.getString(R.string.ime_panel_clipboard_undo),
+            onAction = { performUndo() },
+        )
+    }
+
     override fun bottomKeys(): List<BottomKey> =
-        if (section() == Section.PHRASES) {
-            listOf(
-                BottomKey(
-                    keyNames.chinese().getString(R.string.ime_back_chinese),
-                    context.getString(R.string.ime_return_to_letters),
-                    BOTTOM_SIDE_WEIGHT,
-                ) { onClose() },
-                BottomKey(
-                    keyNames.chinese().getString(R.string.ime_emoji_search),
-                    context.getString(R.string.ime_phrase_search_empty),
-                    BOTTOM_SEARCH_WEIGHT,
-                ) { onSearch() },
-            )
-        } else {
-            emptyList()
+        when (section()) {
+            Section.PHRASES ->
+                listOf(
+                    BottomKey(
+                        keyNames.chinese().getString(R.string.ime_back_chinese),
+                        context.getString(R.string.ime_return_to_letters),
+                        BOTTOM_SIDE_WEIGHT,
+                    ) { onClose() },
+                    BottomKey(
+                        keyNames.chinese().getString(R.string.ime_emoji_search),
+                        context.getString(R.string.ime_phrase_search_empty),
+                        BOTTOM_SEARCH_WEIGHT,
+                    ) { onSearch() },
+                )
+            Section.CLIPBOARD ->
+                if (clipboard.isNotEmpty()) {
+                    listOf(
+                        BottomKey(
+                            keyNames.chinese().getString(R.string.ime_back_chinese),
+                            context.getString(R.string.ime_return_to_letters),
+                            BOTTOM_SIDE_WEIGHT,
+                        ) { onClose() },
+                        BottomKey(
+                            context.getString(R.string.ime_panel_clipboard_clear_all),
+                            context.getString(R.string.ime_panel_clipboard_clear_all),
+                            BOTTOM_SEARCH_WEIGHT,
+                        ) { clearAllClipboard() },
+                    )
+                } else {
+                    emptyList()
+                }
+            Section.QUICK -> emptyList()
         }
 
     override fun cellCount(): Int = if (section() == Section.QUICK) quickRows.size else cells().size
@@ -220,7 +294,7 @@ class PhraseClipboardPanelView(
     ): Boolean {
         if (section() != Section.CLIPBOARD || actionId != R.id.ime_clipboard_delete_action) return false
         val text = clipboard.getOrNull(index) ?: return false
-        onDeleteClipboard(text)
+        deleteClipboardAt(index, text)
         return true
     }
 
@@ -231,16 +305,89 @@ class PhraseClipboardPanelView(
         }
         val text = cells().getOrNull(index) ?: return
         if (section() == Section.CLIPBOARD) {
-            val cell = cellBoxAt(index) ?: return
-            if (activationX() > px(cell.right) - deleteZoneDp() * density) {
-                onDeleteClipboard(text)
+            if (activatedByAccessibility) {
+                onInsertText(text)
                 return
             }
+            val cell = cellBoxAt(index) ?: return
+            val boxes = clipboardRowBoxes(cell)
+            val tapX = activationX() / density.toDouble()
+            val tapY = activationY() / density.toDouble()
+            when {
+                boxes.delete.contains(tapX, tapY) -> deleteClipboardAt(index, text)
+                boxes.paste.contains(tapX, tapY) -> onInsertText(text)
+            }
+            return
         }
         onInsertText(text)
     }
 
-    private fun deleteZoneDp(): Float = 36f
+    override fun pressedItemBounds(index: Int): Rect {
+        if (section() != Section.CLIPBOARD) return super.pressedItemBounds(index)
+        val cellIndex = index - cellItemBase()
+        if (cellIndex !in clipboard.indices) return super.pressedItemBounds(index)
+        val cell = cellBoxAt(cellIndex) ?: return Rect()
+        val boxes = clipboardRowBoxes(cell)
+        val xDp = touchDownX() / density.toDouble()
+        val yDp = touchDownY() / density.toDouble()
+        val target =
+            when {
+                boxes.delete.contains(xDp, yDp) -> boxes.delete
+                boxes.paste.contains(xDp, yDp) -> boxes.paste
+                else -> return Rect()
+            }
+        return Rect(
+            px(target.left).toInt(),
+            px(target.top).toInt(),
+            px(target.right).toInt(),
+            px(target.bottom).toInt(),
+        )
+    }
+
+    private fun clipboardRowBoxes(cell: PanelBox): ClipboardRowBoxes =
+        PanelGeometry.clipboardRowBoxes(
+            cell = cell,
+            deleteWidthDp = metrics.minTouchTargetDp.toDouble(),
+            gapDp = CLIPBOARD_DELETE_GAP_DP,
+        )
+
+    private fun deleteClipboardAt(
+        index: Int,
+        text: String,
+    ) {
+        showUndo(PendingUndo.Single(text = text, index = index))
+        onDeleteClipboard(text)
+    }
+
+    private fun clearAllClipboard() {
+        if (clipboard.isEmpty()) return
+        val snapshot = clipboard.toList()
+        showUndo(PendingUndo.All(entries = snapshot))
+        onClearClipboard()
+    }
+
+    private fun showUndo(undo: PendingUndo) {
+        pendingUndo = undo
+        ui.removeCallbacks(dismissUndoTask)
+        ui.postDelayed(dismissUndoTask, CLIPBOARD_UNDO_TIMEOUT_MS)
+        invalidate()
+        val message =
+            when (undo) {
+                is PendingUndo.Single -> context.getString(R.string.ime_panel_clipboard_deleted)
+                is PendingUndo.All -> context.getString(R.string.ime_panel_clipboard_cleared)
+            }
+        val undoLabel = context.getString(R.string.ime_panel_clipboard_undo)
+        announceState("$message, $undoLabel")
+    }
+
+    private fun performUndo() {
+        val undo = pendingUndo ?: return
+        dismissUndo()
+        when (undo) {
+            is PendingUndo.Single -> onRestoreClipboardEntry(undo.text, undo.index)
+            is PendingUndo.All -> onRestoreClipboardEntries(undo.entries)
+        }
+    }
 
     override fun drawCell(
         canvas: Canvas,
@@ -344,22 +491,41 @@ class PhraseClipboardPanelView(
         cell: PanelBox,
         text: String,
     ) {
-        // A row is a card like a symbol cell, so the history reads as a list of entries instead of
-        // loose text lines with a delete glyph floating at their end.
+        // Split each clipboard row into a left paste card and a distinct right-side 48 dp delete
+        // button container separated by a clear gap so near-edge paste taps never delete clips.
         val radius = metrics.keyRadiusDp * density
+        val boxes = clipboardRowBoxes(cell)
+        paint.style = Paint.Style.FILL
         paint.color = palette.key
         rect.set(
-            px(cell.left) + CELL_INSET_DP * density,
-            px(cell.top) + ROW_INSET_DP * density,
-            px(cell.right) - CELL_INSET_DP * density,
-            px(cell.bottom) - ROW_INSET_DP * density,
+            px(boxes.paste.left) + CELL_INSET_DP * density,
+            px(boxes.paste.top) + ROW_INSET_DP * density,
+            px(boxes.paste.right),
+            px(boxes.paste.bottom) - ROW_INSET_DP * density,
         )
         canvas.drawRoundRect(rect, radius, radius, paint)
+        if (palette.keyBorder != 0) {
+            paint.style = Paint.Style.STROKE
+            val stroke = metrics.keyBorderWidthDp * density
+            paint.strokeWidth = stroke
+            paint.color = palette.keyBorder
+            val half = stroke / 2f
+            canvas.drawRoundRect(
+                rect.left + half,
+                rect.top + half,
+                rect.right - half,
+                rect.bottom - half,
+                (radius - half).coerceAtLeast(0f),
+                (radius - half).coerceAtLeast(0f),
+                paint,
+            )
+            paint.style = Paint.Style.FILL
+        }
         paint.color = palette.text
         paint.textAlign = Paint.Align.LEFT
         paint.textSize = 14f * textScale
-        val textLeft = rect.left + 16f * density
-        val availablePx = rect.right - deleteZoneDp() * density - textLeft
+        val textLeft = rect.left + 14f * density
+        val availablePx = rect.right - 14f * density - textLeft
         val shown =
             PanelText.ellipsize(text, availablePx.coerceAtLeast(1f)) { measured ->
                 paint.measureText(measured)
@@ -370,10 +536,37 @@ class PhraseClipboardPanelView(
             px(cell.centerY) - (paint.ascent() + paint.descent()) / 2,
             paint,
         )
-        closeIcon.draw(
+
+        paint.style = Paint.Style.FILL
+        paint.color = palette.control
+        rect.set(
+            px(boxes.delete.left),
+            px(boxes.delete.top) + ROW_INSET_DP * density,
+            px(boxes.delete.right) - CELL_INSET_DP * density,
+            px(boxes.delete.bottom) - ROW_INSET_DP * density,
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        if (palette.controlBorder != 0) {
+            paint.style = Paint.Style.STROKE
+            val stroke = metrics.keyBorderWidthDp * density
+            paint.strokeWidth = stroke
+            paint.color = palette.controlBorder
+            val half = stroke / 2f
+            canvas.drawRoundRect(
+                rect.left + half,
+                rect.top + half,
+                rect.right - half,
+                rect.bottom - half,
+                (radius - half).coerceAtLeast(0f),
+                (radius - half).coerceAtLeast(0f),
+                paint,
+            )
+            paint.style = Paint.Style.FILL
+        }
+        deleteIcon.draw(
             canvas,
-            rect.right - deleteZoneDp() * density / 2 - 4f * density,
-            px(cell.centerY),
+            rect.centerX(),
+            rect.centerY(),
             DELETE_ICON_DP * density,
             palette.muted,
         )

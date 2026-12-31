@@ -153,6 +153,34 @@ class LocalQuickContentStore(
     fun deleteClipboard(text: String): QuickContentState =
         mutate { it.copy(clipboard = it.clipboard.filter { entry -> entry != text }) }
 
+    /** Undo restores a deleted clipboard entry at [index] without duplicating or exceeding the limit. */
+    fun restoreClipboardEntry(
+        text: String,
+        index: Int,
+    ): QuickContentState =
+        mutate { state ->
+            if (!state.clipboardEnabled || state.clipboard.contains(text)) {
+                state
+            } else {
+                validateText(text)
+                val updated = state.clipboard.toMutableList()
+                updated.add(index.coerceIn(0, updated.size), text)
+                state.copy(clipboard = updated.take(state.clipboardLimit))
+            }
+        }
+
+    /** Undo restores a cleared clipboard snapshot, keeping any newer entries captured in between. */
+    fun restoreClipboardEntries(entries: List<String>): QuickContentState =
+        mutate { state ->
+            if (!state.clipboardEnabled || entries.isEmpty()) {
+                state
+            } else {
+                entries.forEach { validateText(it) }
+                val merged = (state.clipboard + entries).distinct().take(state.clipboardLimit)
+                state.copy(clipboard = merged)
+            }
+        }
+
     /** Adds [phrase], or replaces the entry that already has the same id. */
     fun savePhrase(phrase: CommonPhrase): QuickContentState =
         mutate { state ->

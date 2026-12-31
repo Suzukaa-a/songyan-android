@@ -276,6 +276,24 @@ internal class FeatureHost(
                 clipboardEntries = clipboardEntries.filterNot { it == text }
             }
 
+            override suspend fun clearClipboard() {
+                clipboardEntries = emptyList()
+            }
+
+            override suspend fun restoreClipboardEntry(
+                text: String,
+                index: Int,
+            ) {
+                if (text in clipboardEntries) return
+                val updated = clipboardEntries.toMutableList()
+                updated.add(index.coerceIn(0, updated.size), text)
+                clipboardEntries = updated
+            }
+
+            override suspend fun restoreClipboardEntries(entries: List<String>) {
+                clipboardEntries = (clipboardEntries + entries).distinct()
+            }
+
             override suspend fun clearRecentSymbols() = Unit
 
             override suspend fun loadRecentEmoji(): List<String> = recentEmoji.toList()

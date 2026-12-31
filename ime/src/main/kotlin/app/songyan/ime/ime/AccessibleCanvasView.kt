@@ -182,6 +182,15 @@ abstract class AccessibleCanvasView(
         sendAccessibilityEventUnchecked(event)
     }
 
+    /** Announces a transient status update (such as an undo bar) to assistive technology. */
+    protected fun announceState(text: String) {
+        if (!manager.isEnabled || text.isBlank()) return
+        val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+        event.text.add(text)
+        sendAccessibilityEventUnchecked(event)
+    }
+
     /** Whether item [index] is the selected one; announced to accessibility clients. */
     protected open fun itemSelected(index: Int): Boolean = false
 

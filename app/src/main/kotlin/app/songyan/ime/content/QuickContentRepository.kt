@@ -86,6 +86,14 @@ class QuickContentRepository(
 
     suspend fun deleteClipboardEntry(text: String): QuickContentState = mutate { quickContent.deleteClipboard(text) }
 
+    suspend fun restoreClipboardEntry(
+        text: String,
+        index: Int,
+    ): QuickContentState = mutate { quickContent.restoreClipboardEntry(text, index) }
+
+    suspend fun restoreClipboardEntries(entries: List<String>): QuickContentState =
+        mutate { quickContent.restoreClipboardEntries(entries) }
+
     /**
      * Stores one captured clipboard text. Returns false when history is off, the text is
      * sensitive, or the store refuses it; a rejection is never surfaced as an error, because the

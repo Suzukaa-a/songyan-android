@@ -359,4 +359,66 @@ class LocalQuickContentStoreTest {
         assertEquals(LocalQuickContentStore.MAX_HISTORY_LIMIT, store.setClipboardLimit(999).clipboardLimit)
         assertEquals(30, store.setClipboardLimit(37).clipboardLimit)
     }
+
+    @Test
+    fun restoreClipboardEntryReinsertsAtPriorIndexWithoutDuplicatingOrExceedingLimit() {
+        val url = directory()
+        val store = LocalQuickContentStore(url)
+        store.setClipboardEnabled(true)
+        store.recordExplicitPaste("third")
+        store.recordExplicitPaste("second")
+        store.recordExplicitPaste("first")
+        assertEquals(listOf("first", "second", "third"), store.read().clipboard)
+
+        store.deleteClipboard("second")
+        assertEquals(listOf("first", "third"), store.read().clipboard)
+
+        // Restoring puts the clip back at its prior index even without a new clipboard capture.
+        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("second", 1).clipboard)
+        // Restoring an already-present entry is a no-op and does not duplicate it.
+        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("second", 0).clipboard)
+        // Out-of-range index clamps cleanly to the list bounds.
+        store.deleteClipboard("third")
+        assertEquals(listOf("first", "second", "third"), store.restoreClipboardEntry("third", 99).clipboard)
+
+        // Respects clipboardLimit when restoring into a full history.
+        store.setClipboardLimit(LocalQuickContentStore.MIN_HISTORY_LIMIT)
+        for (i in 0 until LocalQuickContentStore.MIN_HISTORY_LIMIT) store.recordExplicitPaste("clip-$i")
+        val restored = store.restoreClipboardEntry("recovered", 0)
+        assertEquals(LocalQuickContentStore.MIN_HISTORY_LIMIT, restored.clipboard.size)
+        assertEquals("recovered", restored.clipboard.first())
+
+        // Restoring while history is disabled is a no-op and keeps clipboard empty.
+        store.setClipboardEnabled(false)
+        assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored", 0).clipboard)
+    }
+
+    @Test
+    fun restoreClipboardEntriesRestoresClearedListAndKeepsNewerCaptures() {
+        val url = directory()
+        val store = LocalQuickContentStore(url)
+        store.setClipboardEnabled(true)
+        store.recordExplicitPaste("oldest")
+        store.recordExplicitPaste("middle")
+        store.recordExplicitPaste("newest")
+        val snapshot = store.read().clipboard
+        assertEquals(listOf("newest", "middle", "oldest"), snapshot)
+
+        store.clearClipboard()
+        assertEquals(emptyList<String>(), store.read().clipboard)
+        assertEquals(snapshot, store.restoreClipboardEntries(snapshot).clipboard)
+
+        // If a new clip arrived before Undo, it stays at the front without duplicates.
+        store.clearClipboard()
+        store.recordExplicitPaste("fresh")
+        store.recordExplicitPaste("middle")
+        assertEquals(
+            listOf("middle", "fresh", "newest", "oldest"),
+            store.restoreClipboardEntries(snapshot).clipboard,
+        )
+
+        // Disabled history refuses restore and stays empty.
+        store.setClipboardEnabled(false)
+        assertEquals(emptyList<String>(), store.restoreClipboardEntries(snapshot).clipboard)
+    }
 }

@@ -66,10 +66,6 @@ class RepositoryQuickContentPanelDataSourceTest {
             assertFalse(content.phrases.isEmpty())
             source.restoreClipboardEntry("one", 1)
             assertEquals(listOf("two", "one"), source.loadContent().clipboard)
-            source.clearClipboard()
-            assertEquals(emptyList<String>(), source.loadContent().clipboard)
-            source.restoreClipboardEntries(listOf("two", "one"))
-            assertEquals(listOf("two", "one"), source.loadContent().clipboard)
         }
 
     @Test

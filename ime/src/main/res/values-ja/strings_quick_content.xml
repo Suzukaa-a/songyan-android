@@ -10,9 +10,7 @@
     <string name="ime_panel_phrases_empty">定型文はまだありません。</string>
     <string name="ime_panel_clipboard_disabled">クリップボードの履歴はオフです。</string>
     <string name="ime_panel_clipboard_empty">まだ何も記録されていません。</string>
-    <string name="ime_panel_clipboard_clear_all">すべて消去</string>
     <string name="ime_panel_clipboard_deleted">項目を削除しました</string>
-    <string name="ime_panel_clipboard_cleared">クリップボードを消去しました</string>
     <string name="ime_panel_clipboard_undo">元に戻す</string>
     <string name="ime_panel_add_phrase">定型文を追加</string>
     <string name="ime_panel_symbols_empty">記号ライブラリが空です。</string>

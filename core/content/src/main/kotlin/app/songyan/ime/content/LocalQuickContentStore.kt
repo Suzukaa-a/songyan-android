@@ -169,18 +169,6 @@ class LocalQuickContentStore(
             }
         }
 
-    /** Undo restores a cleared clipboard snapshot, keeping any newer entries captured in between. */
-    fun restoreClipboardEntries(entries: List<String>): QuickContentState =
-        mutate { state ->
-            if (!state.clipboardEnabled || entries.isEmpty()) {
-                state
-            } else {
-                entries.forEach { validateText(it) }
-                val merged = (state.clipboard + entries).distinct().take(state.clipboardLimit)
-                state.copy(clipboard = merged)
-            }
-        }
-
     /** Adds [phrase], or replaces the entry that already has the same id. */
     fun savePhrase(phrase: CommonPhrase): QuickContentState =
         mutate { state ->

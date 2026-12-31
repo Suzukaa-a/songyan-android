@@ -3,7 +3,6 @@ package app.songyan.ime.ime.panels
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.content.QuickInsertDateFormat
@@ -34,8 +33,9 @@ private const val BOTTOM_SEARCH_WEIGHT = 4.0
  *
  * Tapping a phrase or a clipboard entry's paste card inserts it ([onInsertText]); each clipboard
  * row pairs the paste card with a separated 48 dp delete button container ([onDeleteClipboard])
- * and a transient 5-second undo bar for single deletes and bulk clear-all. Accessibility exposes
- * deletion as a named action; ordinary activation inserts the entry.
+ * and a transient 5-second undo bar that preserves consecutive deletes. Accessibility exposes both
+ * the paste card and its delete button as separate virtual nodes, plus a named delete action on the
+ * paste card.
  */
 class PhraseClipboardPanelView(
     context: Context,
@@ -47,9 +47,7 @@ class PhraseClipboardPanelView(
     /** The empty state's action: the owner closes the panel and opens the settings screen. */
     var onOpenSettings: (SettingsTarget) -> Unit = {}
     var onDeleteClipboard: (String) -> Unit = {}
-    var onClearClipboard: () -> Unit = {}
     var onRestoreClipboardEntry: (String, Int) -> Unit = { _, _ -> }
-    var onRestoreClipboardEntries: (List<String>) -> Unit = {}
     var onEnableClipboard: () -> Unit = {}
     var onRepeat: () -> Unit = {}
 
@@ -63,16 +61,10 @@ class PhraseClipboardPanelView(
         QUICK,
     }
 
-    private sealed interface PendingUndo {
-        data class Single(
-            val text: String,
-            val index: Int,
-        ) : PendingUndo
-
-        data class All(
-            val entries: List<String>,
-        ) : PendingUndo
-    }
+    private data class DeletedClip(
+        val text: String,
+        val index: Int,
+    )
 
     private val sections = listOf(Section.PHRASES, Section.CLIPBOARD, Section.QUICK)
 
@@ -88,7 +80,7 @@ class PhraseClipboardPanelView(
     private var clipboard: List<String> = emptyList()
     private var clipboardEnabled: Boolean = false
     private var quickRows: List<QuickRow> = emptyList()
-    private var pendingUndo: PendingUndo? = null
+    private val pendingUndos = ArrayDeque<DeletedClip>()
     private val dismissUndoTask = Runnable { dismissUndo() }
 
     override val titleText: String get() = context.getString(R.string.ime_panel_phrases_title)
@@ -162,8 +154,8 @@ class PhraseClipboardPanelView(
     /** Dismisses any active transient undo bar and cancels its auto-dismiss timer. */
     fun dismissUndo() {
         ui.removeCallbacks(dismissUndoTask)
-        if (pendingUndo == null) return
-        pendingUndo = null
+        if (pendingUndos.isEmpty()) return
+        pendingUndos.clear()
         invalidate()
         announceItemsChanged()
     }
@@ -200,53 +192,31 @@ class PhraseClipboardPanelView(
         }
 
     override fun bottomBanner(): BottomBanner? {
-        if (section() != Section.CLIPBOARD) return null
-        val pending = pendingUndo ?: return null
-        val message =
-            when (pending) {
-                is PendingUndo.Single -> context.getString(R.string.ime_panel_clipboard_deleted)
-                is PendingUndo.All -> context.getString(R.string.ime_panel_clipboard_cleared)
-            }
+        if (section() != Section.CLIPBOARD || pendingUndos.isEmpty()) return null
         return BottomBanner(
-            message = message,
+            message = context.getString(R.string.ime_panel_clipboard_deleted),
             actionLabel = context.getString(R.string.ime_panel_clipboard_undo),
             onAction = { performUndo() },
         )
     }
 
+    /** Only the phrases have a search term to look for; the other sections keep the whole height. */
     override fun bottomKeys(): List<BottomKey> =
-        when (section()) {
-            Section.PHRASES ->
-                listOf(
-                    BottomKey(
-                        keyNames.chinese().getString(R.string.ime_back_chinese),
-                        context.getString(R.string.ime_return_to_letters),
-                        BOTTOM_SIDE_WEIGHT,
-                    ) { onClose() },
-                    BottomKey(
-                        keyNames.chinese().getString(R.string.ime_emoji_search),
-                        context.getString(R.string.ime_phrase_search_empty),
-                        BOTTOM_SEARCH_WEIGHT,
-                    ) { onSearch() },
-                )
-            Section.CLIPBOARD ->
-                if (clipboard.isNotEmpty()) {
-                    listOf(
-                        BottomKey(
-                            keyNames.chinese().getString(R.string.ime_back_chinese),
-                            context.getString(R.string.ime_return_to_letters),
-                            BOTTOM_SIDE_WEIGHT,
-                        ) { onClose() },
-                        BottomKey(
-                            context.getString(R.string.ime_panel_clipboard_clear_all),
-                            context.getString(R.string.ime_panel_clipboard_clear_all),
-                            BOTTOM_SEARCH_WEIGHT,
-                        ) { clearAllClipboard() },
-                    )
-                } else {
-                    emptyList()
-                }
-            Section.QUICK -> emptyList()
+        if (section() == Section.PHRASES) {
+            listOf(
+                BottomKey(
+                    keyNames.chinese().getString(R.string.ime_back_chinese),
+                    context.getString(R.string.ime_return_to_letters),
+                    BOTTOM_SIDE_WEIGHT,
+                ) { onClose() },
+                BottomKey(
+                    keyNames.chinese().getString(R.string.ime_emoji_search),
+                    context.getString(R.string.ime_phrase_search_empty),
+                    BOTTOM_SEARCH_WEIGHT,
+                ) { onSearch() },
+            )
+        } else {
+            emptyList()
         }
 
     override fun cellCount(): Int = if (section() == Section.QUICK) quickRows.size else cells().size
@@ -298,50 +268,38 @@ class PhraseClipboardPanelView(
         return true
     }
 
+    override fun itemsPerCell(): Int = if (section() == Section.CLIPBOARD) 2 else 1
+
+    override fun cellPrimaryBox(
+        cell: PanelBox,
+        index: Int,
+    ): PanelBox = if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).paste else cell
+
+    override fun cellSecondaryBox(
+        cell: PanelBox,
+        index: Int,
+    ): PanelBox? = if (section() == Section.CLIPBOARD) clipboardRowBoxes(cell).delete else null
+
+    override fun cellSecondaryAccessibilityLabel(index: Int): String =
+        if (section() == Section.CLIPBOARD && index in clipboard.indices) {
+            context.getString(R.string.ime_delete)
+        } else {
+            ""
+        }
+
+    override fun onCellSecondaryActivated(index: Int) {
+        if (section() != Section.CLIPBOARD) return
+        val text = clipboard.getOrNull(index) ?: return
+        deleteClipboardAt(index, text)
+    }
+
     override fun onCellActivated(index: Int) {
         if (section() == Section.QUICK) {
             quickRows.getOrNull(index)?.action?.invoke()
             return
         }
         val text = cells().getOrNull(index) ?: return
-        if (section() == Section.CLIPBOARD) {
-            if (activatedByAccessibility) {
-                onInsertText(text)
-                return
-            }
-            val cell = cellBoxAt(index) ?: return
-            val boxes = clipboardRowBoxes(cell)
-            val tapX = activationX() / density.toDouble()
-            val tapY = activationY() / density.toDouble()
-            when {
-                boxes.delete.contains(tapX, tapY) -> deleteClipboardAt(index, text)
-                boxes.paste.contains(tapX, tapY) -> onInsertText(text)
-            }
-            return
-        }
         onInsertText(text)
-    }
-
-    override fun pressedItemBounds(index: Int): Rect {
-        if (section() != Section.CLIPBOARD) return super.pressedItemBounds(index)
-        val cellIndex = index - cellItemBase()
-        if (cellIndex !in clipboard.indices) return super.pressedItemBounds(index)
-        val cell = cellBoxAt(cellIndex) ?: return Rect()
-        val boxes = clipboardRowBoxes(cell)
-        val xDp = touchDownX() / density.toDouble()
-        val yDp = touchDownY() / density.toDouble()
-        val target =
-            when {
-                boxes.delete.contains(xDp, yDp) -> boxes.delete
-                boxes.paste.contains(xDp, yDp) -> boxes.paste
-                else -> return Rect()
-            }
-        return Rect(
-            px(target.left).toInt(),
-            px(target.top).toInt(),
-            px(target.right).toInt(),
-            px(target.bottom).toInt(),
-        )
     }
 
     private fun clipboardRowBoxes(cell: PanelBox): ClipboardRowBoxes =
@@ -355,38 +313,36 @@ class PhraseClipboardPanelView(
         index: Int,
         text: String,
     ) {
-        showUndo(PendingUndo.Single(text = text, index = index))
+        pendingUndos.addLast(DeletedClip(text = text, index = index))
+        scheduleUndoDismiss()
+        invalidate()
+        announceUndo()
         onDeleteClipboard(text)
     }
 
-    private fun clearAllClipboard() {
-        if (clipboard.isEmpty()) return
-        val snapshot = clipboard.toList()
-        showUndo(PendingUndo.All(entries = snapshot))
-        onClearClipboard()
-    }
-
-    private fun showUndo(undo: PendingUndo) {
-        pendingUndo = undo
+    private fun scheduleUndoDismiss() {
         ui.removeCallbacks(dismissUndoTask)
         ui.postDelayed(dismissUndoTask, CLIPBOARD_UNDO_TIMEOUT_MS)
-        invalidate()
-        val message =
-            when (undo) {
-                is PendingUndo.Single -> context.getString(R.string.ime_panel_clipboard_deleted)
-                is PendingUndo.All -> context.getString(R.string.ime_panel_clipboard_cleared)
-            }
+    }
+
+    private fun announceUndo() {
+        val message = context.getString(R.string.ime_panel_clipboard_deleted)
         val undoLabel = context.getString(R.string.ime_panel_clipboard_undo)
         announceState("$message, $undoLabel")
     }
 
     private fun performUndo() {
-        val undo = pendingUndo ?: return
-        dismissUndo()
-        when (undo) {
-            is PendingUndo.Single -> onRestoreClipboardEntry(undo.text, undo.index)
-            is PendingUndo.All -> onRestoreClipboardEntries(undo.entries)
+        val deleted = pendingUndos.removeLastOrNull() ?: return
+        if (pendingUndos.isEmpty()) {
+            ui.removeCallbacks(dismissUndoTask)
+            invalidate()
+            announceItemsChanged()
+        } else {
+            scheduleUndoDismiss()
+            invalidate()
+            announceUndo()
         }
+        onRestoreClipboardEntry(deleted.text, deleted.index)
     }
 
     override fun drawCell(

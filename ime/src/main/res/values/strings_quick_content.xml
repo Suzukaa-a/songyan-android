@@ -11,9 +11,7 @@
     <string name="ime_panel_phrases_empty">No phrases yet.</string>
     <string name="ime_panel_clipboard_disabled">Clipboard history is off.</string>
     <string name="ime_panel_clipboard_empty">Nothing recorded yet.</string>
-    <string name="ime_panel_clipboard_clear_all">Clear all</string>
     <string name="ime_panel_clipboard_deleted">Clip deleted</string>
-    <string name="ime_panel_clipboard_cleared">Clipboard cleared</string>
     <string name="ime_panel_clipboard_undo">Undo</string>
     <string name="ime_panel_add_phrase">Add phrase</string>
     <string name="ime_panel_symbols_empty">The symbol library is empty.</string>

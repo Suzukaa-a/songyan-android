@@ -392,33 +392,4 @@ class LocalQuickContentStoreTest {
         store.setClipboardEnabled(false)
         assertEquals(emptyList<String>(), store.restoreClipboardEntry("ignored", 0).clipboard)
     }
-
-    @Test
-    fun restoreClipboardEntriesRestoresClearedListAndKeepsNewerCaptures() {
-        val url = directory()
-        val store = LocalQuickContentStore(url)
-        store.setClipboardEnabled(true)
-        store.recordExplicitPaste("oldest")
-        store.recordExplicitPaste("middle")
-        store.recordExplicitPaste("newest")
-        val snapshot = store.read().clipboard
-        assertEquals(listOf("newest", "middle", "oldest"), snapshot)
-
-        store.clearClipboard()
-        assertEquals(emptyList<String>(), store.read().clipboard)
-        assertEquals(snapshot, store.restoreClipboardEntries(snapshot).clipboard)
-
-        // If a new clip arrived before Undo, it stays at the front without duplicates.
-        store.clearClipboard()
-        store.recordExplicitPaste("fresh")
-        store.recordExplicitPaste("middle")
-        assertEquals(
-            listOf("middle", "fresh", "newest", "oldest"),
-            store.restoreClipboardEntries(snapshot).clipboard,
-        )
-
-        // Disabled history refuses restore and stays empty.
-        store.setClipboardEnabled(false)
-        assertEquals(emptyList<String>(), store.restoreClipboardEntries(snapshot).clipboard)
-    }
 }

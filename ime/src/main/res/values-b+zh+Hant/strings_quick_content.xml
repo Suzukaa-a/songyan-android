@@ -11,9 +11,7 @@
     <string name="ime_panel_phrases_empty">還沒有常用語。</string>
     <string name="ime_panel_clipboard_disabled">剪貼簿歷史已關閉。</string>
     <string name="ime_panel_clipboard_empty">還沒有記錄。</string>
-    <string name="ime_panel_clipboard_clear_all">清空全部</string>
     <string name="ime_panel_clipboard_deleted">已刪除剪貼內容</string>
-    <string name="ime_panel_clipboard_cleared">已清空剪貼簿</string>
     <string name="ime_panel_clipboard_undo">撤銷</string>
     <string name="ime_panel_add_phrase">新增常用語</string>
     <string name="ime_panel_symbols_empty">符號庫是空的。</string>

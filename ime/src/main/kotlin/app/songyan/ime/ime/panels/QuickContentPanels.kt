@@ -208,26 +208,10 @@ class QuickContentPanels(
                         }
                     }
                 }
-                onClearClipboard = {
-                    scope.launch {
-                        contentMutex.withLock {
-                            dataSource.clearClipboard()
-                            refreshContentLocked()
-                        }
-                    }
-                }
                 onRestoreClipboardEntry = { text, index ->
                     scope.launch {
                         contentMutex.withLock {
                             dataSource.restoreClipboardEntry(text, index)
-                            refreshContentLocked()
-                        }
-                    }
-                }
-                onRestoreClipboardEntries = { entries ->
-                    scope.launch {
-                        contentMutex.withLock {
-                            dataSource.restoreClipboardEntries(entries)
                             refreshContentLocked()
                         }
                     }

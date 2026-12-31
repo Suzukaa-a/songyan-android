@@ -105,6 +105,7 @@ abstract class AccessibleCanvasView(
                     val parentBounds = itemBounds(id)
                     isVisibleToUser = isShown && !parentBounds.isEmpty
                     isSelected = itemSelected(id)
+                    liveRegion = itemLiveRegion(id)
                     isAccessibilityFocused = focused == id
                     setBoundsInParent(parentBounds)
                     val screen = IntArray(2)
@@ -186,6 +187,20 @@ abstract class AccessibleCanvasView(
         event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
         sendAccessibilityEventUnchecked(event)
     }
+
+    /** Tells accessibility clients that virtual item [id] changed (e.g. a polite live region). */
+    protected fun announceItemChanged(id: Int) {
+        if (!manager.isEnabled || id !in 0 until itemCount) return
+        val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
+        event.setSource(this, id)
+        event.packageName = context.packageName
+        event.className = "android.widget.Button"
+        parent?.requestSendAccessibilityEvent(this, event)
+    }
+
+    /** Live-region mode of item [index]; [View.ACCESSIBILITY_LIVE_REGION_NONE] by default. */
+    protected open fun itemLiveRegion(index: Int): Int = ACCESSIBILITY_LIVE_REGION_NONE
 
     /** Whether item [index] is the selected one; announced to accessibility clients. */
     protected open fun itemSelected(index: Int): Boolean = false

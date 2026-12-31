@@ -438,4 +438,25 @@ class PanelGeometryTest {
             )
         assertEquals(listOf("剪贴板历史已关闭，", "请在设置中…"), layout.lines)
     }
+
+    @Test
+    fun clipboardRowBoxesSeparatePasteCardFrom48dpDeleteButton() {
+        val row = PanelBox(left = 72.0, top = 48.0, right = 360.0, bottom = 96.0)
+        val boxes = PanelGeometry.clipboardRowBoxes(row, deleteWidthDp = 48.0, gapDp = 8.0)
+        assertEquals(48.0, boxes.delete.width, 0.001)
+        assertEquals(48.0, boxes.delete.height, 0.001)
+        assertEquals(360.0, boxes.delete.right, 0.001)
+        assertEquals(312.0, boxes.delete.left, 0.001)
+        assertEquals(72.0, boxes.paste.left, 0.001)
+        assertEquals(304.0, boxes.paste.right, 0.001)
+        // Tapping near the right edge of the paste card stays inside paste and outside delete.
+        assertTrue(boxes.paste.contains(303.5, 72.0))
+        assertFalse(boxes.delete.contains(303.5, 72.0))
+        // Tapping the visible gap between paste card and delete button hits neither target.
+        assertFalse(boxes.paste.contains(308.0, 72.0))
+        assertFalse(boxes.delete.contains(308.0, 72.0))
+        // Tapping inside the 48dp delete container hits delete and never paste.
+        assertTrue(boxes.delete.contains(312.5, 72.0))
+        assertFalse(boxes.paste.contains(312.5, 72.0))
+    }
 }

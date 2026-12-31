@@ -276,6 +276,20 @@ internal class FeatureHost(
                 clipboardEntries = clipboardEntries.filterNot { it == text }
             }
 
+            override suspend fun restoreClipboardEntry(
+                text: String,
+                newerEntries: List<String>,
+                olderEntries: List<String>,
+            ) {
+                clipboardEntries =
+                    app.songyan.ime.content.LocalQuickContentStore.restoreClipboardOrder(
+                        current = clipboardEntries,
+                        text = text,
+                        newerEntries = newerEntries,
+                        olderEntries = olderEntries,
+                    )
+            }
+
             override suspend fun clearRecentSymbols() = Unit
 
             override suspend fun loadRecentEmoji(): List<String> = recentEmoji.toList()

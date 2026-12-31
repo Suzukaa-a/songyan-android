@@ -4,6 +4,7 @@ import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.songyan.ime.ime.panels.PhraseClipboardPanelView
 import org.junit.AfterClass
@@ -37,21 +38,27 @@ class ClipboardPanelDeviceTest {
         }
 
     @Test
-    fun aClipboardEntryHasAnAccessibilityDeleteActionThatDoesNotPasteIt() =
+    fun aClipboardEntryHasASeparateAccessibilityDeleteNodeThatDoesNotPasteIt() =
         withHost { host ->
             host.clipboardEnabled = true
             host.clipboardEntries = listOf("first clip", "second clip")
             host.start()
             host.tapToolbar(host.string(R.string.ime_panel_clipboard))
             val type = PhraseClipboardPanelView::class.java
-            val index = host.labelsOf(type).indexOf("first clip")
+            val labels = host.labelsOf(type)
+            val index = labels.indexOf("first clip")
             assertTrue(index >= 0)
+            val deleteIndex = index + 1
+            assertEquals(host.string(R.string.ime_delete), labels[deleteIndex])
             host.main {
                 val provider = host.find(type).accessibilityNodeProvider
-                val node = provider.createAccessibilityNodeInfo(index)!!
-                val action = node.actionList.firstOrNull { it.label == host.string(R.string.ime_delete) }
-                assertTrue("clipboard entries need an explicit delete action", action != null)
-                assertTrue(provider.performAction(index, action!!.id, null))
+                val pasteNode = provider.createAccessibilityNodeInfo(index)!!
+                val redundantAction = pasteNode.actionList.firstOrNull { it.label == host.string(R.string.ime_delete) }
+                assertTrue(
+                    "paste node should not duplicate the delete node as a custom action",
+                    redundantAction == null,
+                )
+                assertTrue(provider.performAction(deleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
             }
             host.awaitIdle()
             assertEquals(listOf("second clip"), host.clipboardEntries)
@@ -67,18 +74,16 @@ class ClipboardPanelDeviceTest {
             host.start()
             host.tapToolbar(host.string(R.string.ime_panel_clipboard))
             val type = PhraseClipboardPanelView::class.java
-            val index = host.labelsOf(type).indexOf("first clip")
+            val labels = host.labelsOf(type)
+            val index = labels.indexOf("first clip")
             assertTrue(index >= 0)
+            val deleteIndex = index + 1
+            assertEquals(host.string(R.string.ime_delete), labels[deleteIndex])
             host.main {
                 val panel = host.find(type)
                 val bounds = Rect()
-                panel.accessibilityNodeProvider.createAccessibilityNodeInfo(index)!!.getBoundsInParent(bounds)
-                val time = SystemClock.uptimeMillis()
-                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                    val event = MotionEvent.obtain(time, time, action, bounds.right - 4f, bounds.exactCenterY(), 0)
-                    panel.dispatchTouchEvent(event)
-                    event.recycle()
-                }
+                panel.accessibilityNodeProvider.createAccessibilityNodeInfo(deleteIndex)!!.getBoundsInParent(bounds)
+                dispatchTap(panel, bounds.exactCenterX(), bounds.exactCenterY())
             }
             host.awaitIdle()
             assertEquals(listOf("second clip"), host.clipboardEntries)
@@ -129,6 +134,251 @@ class ClipboardPanelDeviceTest {
             host.tap("second clip", type)
             host.assertText("first clipsecond clip")
         }
+
+    @Test
+    fun pasteCardNearEdgeInsertsAndSeparatedDeleteButtonSupportsUndoAtPriorIndex() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = listOf("first clip", "second clip", "third clip")
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "second clip" in host.labelsOf(type) })
+
+            val labels = host.labelsOf(type)
+            val secondIndex = labels.indexOf("second clip")
+            assertTrue(secondIndex >= 0)
+            val deleteIndex = secondIndex + 1
+            assertEquals(host.string(R.string.ime_delete), labels[deleteIndex])
+
+            // Tap in the gap between the paste card and the 48dp delete button: neither pastes nor deletes.
+            host.main {
+                val panel = host.find(type)
+                val provider = panel.accessibilityNodeProvider
+                val pasteBounds = Rect()
+                val deleteBounds = Rect()
+                provider.createAccessibilityNodeInfo(secondIndex)!!.getBoundsInParent(pasteBounds)
+                provider.createAccessibilityNodeInfo(deleteIndex)!!.getBoundsInParent(deleteBounds)
+                assertTrue("gap must separate paste and delete", deleteBounds.left > pasteBounds.right)
+                val gapX = (pasteBounds.right + deleteBounds.left) / 2f
+                dispatchTap(panel, gapX, pasteBounds.exactCenterY())
+            }
+            host.awaitIdle()
+            assertEquals(listOf("first clip", "second clip", "third clip"), host.clipboardEntries)
+            assertEquals("", host.text())
+
+            // Tap inside the separated 48dp delete button container.
+            host.main {
+                val panel = host.find(type)
+                val provider = panel.accessibilityNodeProvider
+                val deleteBounds = Rect()
+                provider.createAccessibilityNodeInfo(deleteIndex)!!.getBoundsInParent(deleteBounds)
+                dispatchTap(panel, deleteBounds.exactCenterX(), deleteBounds.exactCenterY())
+            }
+            host.awaitIdle()
+            assertEquals(listOf("first clip", "third clip"), host.clipboardEntries)
+            assertEquals("", host.text())
+            val undoLabels = host.labelsOf(type)
+            val undoIndex = undoLabels.indexOf(host.string(R.string.ime_panel_clipboard_undo))
+            assertTrue("undo action should be shown after deleting a clip", undoIndex >= 0)
+            host.main {
+                val undoNode = host.find(type).accessibilityNodeProvider.createAccessibilityNodeInfo(undoIndex)!!
+                assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, undoNode.liveRegion)
+            }
+
+            // Tapping Undo restores the deleted clip at its original position in time.
+            host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
+            assertEquals(listOf("first clip", "second clip", "third clip"), host.clipboardEntries)
+            assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // If a new clip arrives between delete and undo, Undo restores the clip by time order.
+            val secondDeleteAfterUndo = host.labelsOf(type).indexOf("second clip") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(secondDeleteAfterUndo, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertEquals(listOf("first clip", "third clip"), host.clipboardEntries)
+            host.clipboardEntries = listOf("newest clip") + host.clipboardEntries
+            host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
+            assertEquals(listOf("newest clip", "first clip", "second clip", "third clip"), host.clipboardEntries)
+            assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // Tapping near the right edge of the paste card inserts the clip and never deletes it.
+            val firstIndex = host.labelsOf(type).indexOf("first clip")
+            assertTrue(firstIndex >= 0)
+            host.main {
+                val panel = host.find(type)
+                val pasteBounds = Rect()
+                panel.accessibilityNodeProvider.createAccessibilityNodeInfo(firstIndex)!!.getBoundsInParent(pasteBounds)
+                dispatchTap(panel, pasteBounds.right - 2f, pasteBounds.exactCenterY())
+            }
+            host.awaitIdle()
+            assertEquals("first clip", host.text())
+            assertEquals(listOf("newest clip", "first clip", "second clip", "third clip"), host.clipboardEntries)
+        }
+
+    @Test
+    fun consecutiveDeletesKeepUndoForEachEntryAndRailSwitchDismissesUndo() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = listOf("alpha", "beta", "gamma")
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "beta" in host.labelsOf(type) })
+
+            // Delete "beta" (index 1) then "alpha" (index 0) within the undo window.
+            val betaDeleteIndex = host.labelsOf(type).indexOf("beta") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(betaDeleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertEquals(listOf("alpha", "gamma"), host.clipboardEntries)
+            assertEquals("", host.text())
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            val alphaDeleteIndex = host.labelsOf(type).indexOf("alpha") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(alphaDeleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertEquals(listOf("gamma"), host.clipboardEntries)
+            assertEquals("", host.text())
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // First Undo restores "alpha" and keeps the Undo bar for "beta".
+            host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
+            assertEquals(listOf("alpha", "gamma"), host.clipboardEntries)
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // Second Undo restores "beta" at its original index and dismisses the Undo bar.
+            host.tap(host.string(R.string.ime_panel_clipboard_undo), type)
+            assertEquals(listOf("alpha", "beta", "gamma"), host.clipboardEntries)
+            assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // Switching rail sections dismisses an active Undo bar.
+            val firstDeleteIndex = host.labelsOf(type).indexOf("alpha") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(firstDeleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+            host.tap(host.string(R.string.ime_panel_phrases), type)
+            host.tap(host.string(R.string.ime_panel_clipboard), type)
+            assertFalse(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+        }
+
+    @Test
+    fun usingLastUndoClampsScrollOffsetWhenListScrolledToEnd() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = (1..12).map { "clip $it" }
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "clip 1" in host.labelsOf(type) })
+
+            val firstDeleteIndex = host.labelsOf(type).indexOf("clip 1") + 1
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                assertTrue(provider.performAction(firstDeleteIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+            host.awaitIdle()
+            assertTrue(host.string(R.string.ime_panel_clipboard_undo) in host.labelsOf(type))
+
+            // Drag the list to the end while the 48 dp undo bar is showing.
+            host.main {
+                val panel = host.find(type)
+                val x = panel.width * 0.6f
+                repeat(4) { dispatchDrag(panel, x, panel.height * 0.7f, panel.height * 0.2f) }
+            }
+            host.awaitIdle()
+
+            // Using the last undo removes the 48 dp bar; the scroll offset must clamp immediately so no blank gap remains.
+            val undoIndex = host.labelsOf(type).indexOf(host.string(R.string.ime_panel_clipboard_undo))
+            val lastIndex = host.labelsOf(type).indexOf("clip 12")
+            assertTrue(undoIndex >= 0 && lastIndex >= 0)
+            host.main {
+                val panel = host.find(type)
+                val provider = panel.accessibilityNodeProvider
+                assertTrue(provider.performAction(undoIndex, AccessibilityNodeInfo.ACTION_CLICK, null))
+                val bounds = Rect()
+                provider.createAccessibilityNodeInfo(lastIndex)!!.getBoundsInParent(bounds)
+                assertTrue(
+                    "last row should sit flush with the panel bottom (${bounds.bottom} vs ${panel.height})",
+                    bounds.bottom >= panel.height - 2,
+                )
+            }
+            host.awaitIdle()
+            assertEquals((1..12).map { "clip $it" }, host.clipboardEntries)
+        }
+
+    @Test
+    fun accessibilityFocusScrollsLowerHalfClipboardRowIntoView() =
+        withHost { host ->
+            host.clipboardEnabled = true
+            host.clipboardEntries = (1..12).map { "clip $it" }
+            host.start()
+            val type = PhraseClipboardPanelView::class.java
+            host.tapToolbar(host.string(R.string.ime_panel_clipboard))
+            assertTrue(host.await { "clip 1" in host.labelsOf(type) })
+
+            // Every row has a paste item and a delete item; focusing either must reveal its own row.
+            val labels = host.labelsOf(type)
+            val paste = labels.indexOf("clip 11")
+            val delete = labels.indexOf("clip 12") + 1
+            assertEquals(host.string(R.string.ime_delete), labels[delete])
+            host.main {
+                val provider = host.find(type).accessibilityNodeProvider
+                val bounds = Rect()
+                provider.createAccessibilityNodeInfo(paste)!!.getBoundsInParent(bounds)
+                assertTrue("the row starts off-screen: $bounds", bounds.isEmpty)
+                for (item in listOf(paste, delete)) {
+                    assertTrue(provider.performAction(item, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+                    provider.createAccessibilityNodeInfo(item)!!.getBoundsInParent(bounds)
+                    assertFalse("the focused item is in view: $bounds", bounds.isEmpty)
+                }
+            }
+        }
+
+    private fun dispatchDrag(
+        view: View,
+        x: Float,
+        fromY: Float,
+        toY: Float,
+    ) {
+        val down = SystemClock.uptimeMillis()
+        val steps = 8
+        val downEvent = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, fromY, 0)
+        view.dispatchTouchEvent(downEvent)
+        downEvent.recycle()
+        for (step in 1..steps) {
+            val y = fromY + (toY - fromY) * (step.toFloat() / steps)
+            val moveEvent = MotionEvent.obtain(down, down + step * 16L, MotionEvent.ACTION_MOVE, x, y, 0)
+            view.dispatchTouchEvent(moveEvent)
+            moveEvent.recycle()
+        }
+        val upEvent = MotionEvent.obtain(down, down + (steps + 1) * 16L, MotionEvent.ACTION_UP, x, toY, 0)
+        view.dispatchTouchEvent(upEvent)
+        upEvent.recycle()
+    }
+
+    private fun dispatchTap(
+        view: View,
+        x: Float,
+        y: Float,
+    ) {
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(time, time, action, x, y, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
 
     /**
      * The accessibility labels of a panel view, also after it left the window: the provider reads the

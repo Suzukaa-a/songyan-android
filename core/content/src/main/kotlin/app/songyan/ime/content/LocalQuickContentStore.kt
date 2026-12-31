@@ -172,6 +172,35 @@ class LocalQuickContentStore(
     fun deleteClipboard(text: String): QuickContentState =
         mutate(writeContent = false) { it.copy(clipboard = it.clipboard.filter { entry -> entry != text }) }
 
+    /**
+     * Undo restores a deleted clipboard entry according to its original time order relative to the
+     * surviving entries: after any surviving entry that was newer than it ([newerEntries]), and
+     * before the newest surviving entry that was older than it ([olderEntries]), or at the end when
+     * no older entry remains. Never duplicates an existing entry or exceeds [QuickContentState.clipboardLimit].
+     */
+    fun restoreClipboardEntry(
+        text: String,
+        newerEntries: List<String>,
+        olderEntries: List<String>,
+    ): QuickContentState =
+        mutate(writeContent = false) { state ->
+            if (!state.clipboardEnabled || state.clipboard.contains(text)) {
+                state
+            } else {
+                validateText(text)
+                state.copy(
+                    clipboard =
+                        restoreClipboardOrder(
+                            current = state.clipboard,
+                            text = text,
+                            newerEntries = newerEntries,
+                            olderEntries = olderEntries,
+                            limit = state.clipboardLimit,
+                        ),
+                )
+            }
+        }
+
     /** Adds [phrase], or replaces the entry that already has the same id. */
     fun savePhrase(phrase: CommonPhrase): QuickContentState =
         mutate { state ->
@@ -550,6 +579,29 @@ class LocalQuickContentStore(
             if (text.trim { it.isWhitespace() }.isEmpty()) return false
             if (text.toByteArray(Charsets.UTF_8).size > MAXIMUM_TEXT_BYTES) return false
             return !text.contains('\u0000')
+        }
+
+        /**
+         * Inserts [text] back into [current] (newest first) by its original time order relative to
+         * [newerEntries] (copied after [text]) and [olderEntries] (copied before [text]), capping
+         * the result to [limit].
+         */
+        fun restoreClipboardOrder(
+            current: List<String>,
+            text: String,
+            newerEntries: List<String>,
+            olderEntries: List<String>,
+            limit: Int = Int.MAX_VALUE,
+        ): List<String> {
+            if (current.contains(text)) return current.take(limit)
+            val updated = current.toMutableList()
+            val newerSet = newerEntries.toHashSet()
+            val olderSet = olderEntries.toHashSet()
+            val minIndex = updated.indexOfLast { it in newerSet } + 1
+            val olderIndex = (minIndex until updated.size).firstOrNull { updated[it] in olderSet }
+            val insertAt = olderIndex ?: updated.size
+            updated.add(insertAt, text)
+            return updated.take(limit)
         }
 
         /** One lock for every instance in this process; the file lock covers other processes. */

@@ -371,7 +371,30 @@ object PanelGeometry {
             actionBox = actionBox,
         )
     }
+
+    /**
+     * Splits a clipboard row [cell] into a left paste card and a distinct right-side delete button
+     * separated by [gapDp].
+     */
+    fun clipboardRowBoxes(
+        cell: PanelBox,
+        deleteWidthDp: Double,
+        gapDp: Double,
+    ): ClipboardRowBoxes {
+        val deleteLeft = (cell.right - deleteWidthDp).coerceAtLeast(cell.left)
+        val pasteRight = (deleteLeft - gapDp).coerceAtLeast(cell.left)
+        return ClipboardRowBoxes(
+            paste = PanelBox(left = cell.left, top = cell.top, right = pasteRight, bottom = cell.bottom),
+            delete = PanelBox(left = deleteLeft, top = cell.top, right = cell.right, bottom = cell.bottom),
+        )
+    }
 }
+
+/** Hit and layout boxes of one clipboard row: left paste card and right delete button container. */
+data class ClipboardRowBoxes(
+    val paste: PanelBox,
+    val delete: PanelBox,
+)
 
 /** Pixel bounds of the optional empty-state action button. */
 data class EmptyActionBox(

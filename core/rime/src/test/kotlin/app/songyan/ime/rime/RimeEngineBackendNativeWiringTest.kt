@@ -271,11 +271,25 @@ class RimeEngineBackendNativeWiringTest {
             return true
         }
 
+        var wordCompletionProbesAction: (
+            (List<String>, String, Int, Int, () -> Boolean) -> List<String>?
+        )? = null
+
         override suspend fun wordCompletions(
             prefix: String,
             schemaId: String,
             limit: Int,
         ): List<String>? = emptyList()
+
+        override suspend fun wordCompletionProbes(
+            probes: List<String>,
+            schemaId: String,
+            perProbeLimit: Int,
+            maxMatches: Int,
+            isCurrent: () -> Boolean,
+        ): List<String>? =
+            wordCompletionProbesAction?.invoke(probes, schemaId, perProbeLimit, maxMatches, isCurrent)
+                ?: emptyList()
 
         override suspend fun wordCompletionSchemas(sourceSchemaId: String): List<String> = emptyList()
 
@@ -1337,6 +1351,48 @@ class RimeEngineBackendNativeWiringTest {
             port.grammarLoadAction = { 3 }
             assertEquals(2, backend.loadNeuralModelWithStatus(File("damaged.sylm")))
             assertEquals(3, backend.loadSongyanGrammarWithStatus(File("oom.sygr")))
+        }
+
+    @Test
+    fun wordCompletionProbesDelegatesToEnginePortAndMapsErrors() =
+        runTest {
+            val port = FakeRimeEnginePort()
+            val backend = RimeEngineBackend(port)
+            var captured: List<String>? = null
+            port.wordCompletionProbesAction = { probes, schemaId, perProbeLimit, maxMatches, isCurrent ->
+                assertEquals("english", schemaId)
+                assertEquals(4, perProbeLimit)
+                assertEquals(2, maxMatches)
+                assertTrue(isCurrent())
+                captured = probes
+                listOf("because")
+            }
+            val result =
+                backend.wordCompletionProbes(
+                    probes = listOf("because", "becuase"),
+                    schemaID = "english",
+                    perProbeLimit = 4,
+                    maxMatches = 2,
+                    isCurrent = { true },
+                )
+            assertEquals(listOf("because"), result)
+            assertEquals(listOf("because", "becuase"), captured)
+
+            port.wordCompletionProbesAction = { _, _, _, _, _ ->
+                throw RimeException(RimeException.Kind.OPERATION_FAILED, "probe failed")
+            }
+            try {
+                backend.wordCompletionProbes(
+                    probes = listOf("because"),
+                    schemaID = "english",
+                    perProbeLimit = 4,
+                    maxMatches = 2,
+                    isCurrent = { true },
+                )
+                fail("Expected EngineBackendError.OperationFailed")
+            } catch (_: EngineBackendError.OperationFailed) {
+                // Expected
+            }
         }
 }
 

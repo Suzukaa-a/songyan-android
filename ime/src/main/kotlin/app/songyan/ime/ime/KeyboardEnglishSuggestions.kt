@@ -1,11 +1,13 @@
 package app.songyan.ime.ime
 
 import app.songyan.ime.keyboard.engine.Candidate
+import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.keyboard.engine.EngineSnapshot
 import app.songyan.ime.keyboard.session.InputMode
 import app.songyan.ime.keyboard.session.InputSession
 import app.songyan.ime.keyboard.support.ABCSuggestionSlots
 import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
+import app.songyan.ime.keyboard.support.EnglishTypoProbeBatch
 import app.songyan.ime.keyboard.support.EnglishTypoSuggestions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -16,7 +18,10 @@ import kotlinx.coroutines.launch
 // table. Chinese input never pays for any of it: the probe and the queries only run in English mode.
 
 /** Typing pauses this long before a completion is asked for, so fast typing never queues engine work. */
-private const val COMPLETION_DEBOUNCE_MS = 30L
+internal const val COMPLETION_DEBOUNCE_MS = 30L
+
+/** Advances the lock-free English query generation so any in-flight typo hop stops before its next probe. */
+internal fun KeyboardController.advanceEnglishQueryGeneration(): Long = englishQueryGeneration.incrementAndGet()
 
 /** A prefix every English dictionary answers; used to see whether the scheme mounts one at all. */
 private const val PROBE_PREFIX = "th"
@@ -156,6 +161,7 @@ internal fun KeyboardController.resetEnglishWord() {
     englishWords.reset()
     englishQueryJob?.cancel()
     englishQueryJob = null
+    advanceEnglishQueryGeneration()
     if (englishSuggestions.isNotEmpty()) {
         englishSuggestions = emptyList()
         render()
@@ -183,6 +189,7 @@ private fun KeyboardController.nextWordSuggestions(active: InputSession): List<S
 internal fun KeyboardController.scheduleEnglishSuggestions() {
     englishQueryJob?.cancel()
     englishQueryJob = null
+    val queryId = advanceEnglishQueryGeneration()
     val active = session.takeIf { ready }
     if (!englishSuggestionsActive(active) || active == null) {
         setEnglishSuggestions(emptyList())
@@ -206,75 +213,90 @@ internal fun KeyboardController.scheduleEnglishSuggestions() {
     }
     val backend = active.engine
     val generation = englishDocumentGeneration
+    val isEngineCurrent: () -> Boolean = { englishQueryGeneration.get() == queryId }
+    val isMainCurrent: () -> Boolean = {
+        !retired &&
+            session?.engine === backend &&
+            englishDocumentGeneration == generation &&
+            englishWords.word == word &&
+            englishQueryGeneration.get() == queryId
+    }
     // The previous row stays until the new one is ready: one swap, never a blank in between.
     englishQueryJob =
         scope.launch {
             delay(COMPLETION_DEBOUNCE_MS)
-            val lower = word.lowercase()
-            val words =
-                try {
-                    backend.wordCompletions(lower, schema, EnglishSuggestionShaping.SCAN)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    null
-                }
-            val exact = EnglishSuggestionShaping.englishWords(words.orEmpty())
-            val repairs =
-                if (learnedMatches.isEmpty() && exact.isEmpty() && EnglishTypoSuggestions.isEligible(word)) {
-                    try {
-                        val found = ArrayList<String>(2)
-                        val seen = HashSet<String>()
-                        for (probe in EnglishTypoSuggestions.exactEditProbes(word)) {
-                            if (found.size >= 2) break
-                            val probeRaw = backend.wordCompletions(probe, schema, 4).orEmpty()
-                            val match =
-                                EnglishSuggestionShaping
-                                    .englishWords(probeRaw)
-                                    .firstOrNull { it.lowercase() == probe }
-                            if (match != null && seen.add(probe)) {
-                                found.add(match)
-                            }
-                        }
-                        if (found.size < 2) {
-                            val bucket =
-                                backend.wordCompletions(
-                                    EnglishTypoSuggestions.bucketPrefix(word),
-                                    schema,
-                                    EnglishTypoSuggestions.PREFIX_BUCKET_LIMIT,
-                                )
-                            for (match in EnglishTypoSuggestions.rankPrefixBucket(
-                                typed = word,
-                                candidates = EnglishSuggestionShaping.englishWords(bucket.orEmpty()),
-                                limit = 2,
-                            )) {
-                                if (found.size >= 2) break
-                                if (seen.add(match.lowercase())) {
-                                    found.add(match)
-                                }
-                            }
-                        }
-                        found
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        emptyList()
-                    }
-                } else {
-                    emptyList()
-                }
-            if (retired ||
-                session?.engine !== backend ||
-                englishDocumentGeneration != generation ||
-                englishWords.word != word
-            ) {
-                return@launch
-            }
-            val combined = learnedMatches + exact
-            val source = if (combined.isEmpty() && repairs.isNotEmpty()) listOf(word) + repairs else combined
-            val shaped = EnglishSuggestionShaping.shape(source, word)
+            val shaped =
+                resolveEnglishSuggestions(
+                    word = word,
+                    learnedMatches = learnedMatches,
+                    schema = schema,
+                    backend = backend,
+                    isMainCurrent = isMainCurrent,
+                    isEngineCurrent = isEngineCurrent,
+                ) ?: return@launch
             setEnglishSuggestions(shaped)
         }
+}
+
+/**
+ * Queries exact completions and, when empty, runs cooperative typo probe hops and an optional
+ * prefix-bucket fallback, returning the final shaped suggestion list (or null if superseded).
+ */
+internal suspend fun resolveEnglishSuggestions(
+    word: String,
+    learnedMatches: List<String>,
+    schema: String,
+    backend: EngineBackend,
+    hopSize: Int = EnglishTypoProbeBatch.DEFAULT_HOP_SIZE,
+    isMainCurrent: () -> Boolean,
+    isEngineCurrent: () -> Boolean,
+): List<String>? {
+    if (!isMainCurrent()) return null
+    val lower = word.lowercase()
+    val words =
+        try {
+            backend.wordCompletions(lower, schema, EnglishSuggestionShaping.SCAN)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            null
+        }
+    if (!isMainCurrent()) return null
+    val exact = EnglishSuggestionShaping.englishWords(words.orEmpty())
+    val repairs =
+        if (learnedMatches.isEmpty() && exact.isEmpty() && EnglishTypoSuggestions.isEligible(word)) {
+            try {
+                EnglishTypoProbeBatch.resolveRepairs(
+                    word = word,
+                    hopSize = hopSize,
+                    isCurrent = isMainCurrent,
+                    probeChunk = { chunk, remaining ->
+                        backend
+                            .wordCompletionProbes(
+                                probes = chunk,
+                                schemaID = schema,
+                                perProbeLimit = EnglishTypoProbeBatch.PER_PROBE_LIMIT,
+                                maxMatches = remaining,
+                                isCurrent = isEngineCurrent,
+                            ).orEmpty()
+                    },
+                    fetchBucket = { prefix, limit ->
+                        val bucket = backend.wordCompletions(prefix, schema, limit)
+                        EnglishSuggestionShaping.englishWords(bucket.orEmpty())
+                    },
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+    if (!isMainCurrent()) return null
+    val combined = learnedMatches + exact
+    val source = if (combined.isEmpty() && repairs.isNotEmpty()) listOf(word) + repairs else combined
+    return EnglishSuggestionShaping.shape(source, word)
 }
 
 private fun KeyboardController.setEnglishSuggestions(value: List<String>) {

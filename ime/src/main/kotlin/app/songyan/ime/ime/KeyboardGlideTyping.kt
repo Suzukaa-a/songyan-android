@@ -412,6 +412,7 @@ private suspend fun KeyboardController.applyEnglishGlideResult(
     active.consumeOneShotShift()
     englishQueryJob?.cancel()
     englishQueryJob = null
+    advanceEnglishQueryGeneration()
     englishDocumentGeneration++
     // The tracker sees the word as finished: the space after it is pending (see LastGlideEnglishCommit).
     englishWords.reset()

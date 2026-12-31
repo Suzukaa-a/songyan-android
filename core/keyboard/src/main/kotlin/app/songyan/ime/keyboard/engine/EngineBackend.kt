@@ -1,5 +1,8 @@
 package app.songyan.ime.keyboard.engine
 
+import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
+import app.songyan.ime.keyboard.support.EnglishTypoProbeBatch
+
 /** One selectable syllable chip reported directly by the native `songyan_ime` middleware. */
 data class NativeRailChip(
     val spelling: String,
@@ -186,6 +189,36 @@ interface EngineBackend {
         schemaID: String,
         limit: Int,
     ): List<String>? = null
+
+    /**
+     * Runs a bounded hop of exact-match word-completion probes in one engine turn when supported,
+     * checking [isCurrent] before each probe and stopping once [maxMatches] exact matches are
+     * found. Null means the schema cannot be selected or the engine is unavailable.
+     */
+    suspend fun wordCompletionProbes(
+        probes: List<String>,
+        schemaID: String,
+        perProbeLimit: Int = EnglishTypoProbeBatch.PER_PROBE_LIMIT,
+        maxMatches: Int = EnglishTypoProbeBatch.REPAIR_LIMIT,
+        isCurrent: () -> Boolean = { true },
+    ): List<String>? {
+        if (probes.isEmpty() || perProbeLimit <= 0 || maxMatches <= 0) return emptyList()
+        val matches = ArrayList<String>(maxMatches)
+        val seen = HashSet<String>()
+        for (probe in probes) {
+            if (matches.size >= maxMatches) break
+            if (!isCurrent()) break
+            val raw = wordCompletions(probe, schemaID, perProbeLimit) ?: return null
+            val match =
+                EnglishSuggestionShaping
+                    .englishWords(raw)
+                    .firstOrNull { it.lowercase() == probe }
+            if (match != null && seen.add(match.lowercase())) {
+                matches.add(match)
+            }
+        }
+        return matches
+    }
 
     /** Schemas worth probing for word completions of [sourceSchemaID], discovered from configuration. */
     suspend fun wordCompletionSchemas(sourceSchemaID: String): List<String> = emptyList()

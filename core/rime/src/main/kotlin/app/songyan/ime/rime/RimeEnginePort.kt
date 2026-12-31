@@ -70,6 +70,14 @@ internal interface RimeEnginePort {
         limit: Int,
     ): List<String>?
 
+    suspend fun wordCompletionProbes(
+        probes: List<String>,
+        schemaId: String,
+        perProbeLimit: Int,
+        maxMatches: Int,
+        isCurrent: () -> Boolean,
+    ): List<String>?
+
     suspend fun wordCompletionSchemas(sourceSchemaId: String): List<String>
 
     fun releaseWordCompletionsAsync()
@@ -258,6 +266,14 @@ internal class RimeEnginePortAdapter(
         schemaId: String,
         limit: Int,
     ): List<String>? = engine.wordCompletions(prefix, schemaId, limit)
+
+    override suspend fun wordCompletionProbes(
+        probes: List<String>,
+        schemaId: String,
+        perProbeLimit: Int,
+        maxMatches: Int,
+        isCurrent: () -> Boolean,
+    ): List<String>? = engine.wordCompletionProbes(probes, schemaId, perProbeLimit, maxMatches, isCurrent)
 
     override suspend fun wordCompletionSchemas(sourceSchemaId: String): List<String> =
         engine.wordCompletionSchemas(sourceSchemaId)

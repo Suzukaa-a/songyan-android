@@ -65,6 +65,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 /** What a generated companion certainly reads when the engine publishes no alphabet. */
 internal const val LATIN_LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -603,6 +604,9 @@ class KeyboardController(
     internal var englishWordSchemaId: String? = null
     internal var englishProbeSource: String? = null
     internal var englishQueryJob: Job? = null
+
+    /** Lock-free generation stamped on each English suggestion query so in-flight engine hops abort immediately. */
+    internal val englishQueryGeneration = AtomicLong(0L)
 
     /** The setting; read from the preferences. */
     internal var doubleSpacePeriodEnabled = true
@@ -1415,9 +1419,10 @@ class KeyboardController(
         swallowedHardwareDowns.clear()
         enqueue { kana12Reset() }
         session?.engine?.setPendingKeyCount(0)
-        session?.engine?.releaseWordCompletions()
         englishQueryJob?.cancel()
         englishQueryJob = null
+        advanceEnglishQueryGeneration()
+        session?.engine?.releaseWordCompletions()
         englishWordSchemaId = null
         englishProbeSource = null
         englishWords.reset()
@@ -1964,6 +1969,9 @@ class KeyboardController(
 
     fun retire() {
         retired = true
+        englishQueryJob?.cancel()
+        englishQueryJob = null
+        advanceEnglishQueryGeneration()
         cancelTier3PauseTrigger()
         commitUndoExpiryJob?.cancel()
         commitUndoExpiryJob = null

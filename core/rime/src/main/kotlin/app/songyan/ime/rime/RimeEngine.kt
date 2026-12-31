@@ -1,6 +1,7 @@
 package app.songyan.ime.rime
 
 import app.songyan.ime.keyboard.engine.VoiceReplacement
+import app.songyan.ime.keyboard.support.EnglishSuggestionShaping
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -374,6 +375,25 @@ class RimeEngine private constructor(
             readCandidatesOnEngine(session, fromIndex, count, includeReadings)
         }
 
+    private fun ensureWordSession(schemaId: String): Boolean {
+        if (wordSession != 0L && wordSchemaId == schemaId) return true
+        destroyWordSession()
+        val created = RimeNative.nativeSessionCreate(engine)
+        if (created == 0L) return false
+        val selected =
+            RimeNative.nativeSelectSchema(engine, created, schemaId) &&
+                RimeNative.nativeCurrentSchema(engine, created) == schemaId
+        if (!selected) {
+            RimeNative.nativeSessionDestroy(engine, created)
+            return false
+        }
+        RimeNative.nativeSetOption(engine, created, PREDICTION_OPTION, false)
+        RimeNative.nativeClearComposition(engine, created)
+        wordSession = created
+        wordSchemaId = schemaId
+        return true
+    }
+
     /**
      * Candidate texts for [prefix] looked up on [schemaId] in a second, read-only session (at most
      * [limit]). Null means the schema cannot be selected or the engine is not running.
@@ -388,28 +408,63 @@ class RimeEngine private constructor(
     ): List<String>? =
         dispatcher.onEngine {
             if (engine == 0L || session == 0L || schemaId.isEmpty() || limit <= 0) return@onEngine null
-            if (wordSession == 0L || wordSchemaId != schemaId) {
-                destroyWordSession()
-                val created = RimeNative.nativeSessionCreate(engine)
-                if (created == 0L) return@onEngine null
-                val selected =
-                    RimeNative.nativeSelectSchema(engine, created, schemaId) &&
-                        RimeNative.nativeCurrentSchema(engine, created) == schemaId
-                if (!selected) {
-                    RimeNative.nativeSessionDestroy(engine, created)
-                    return@onEngine null
-                }
-                RimeNative.nativeSetOption(engine, created, PREDICTION_OPTION, false)
-                RimeNative.nativeClearComposition(engine, created)
-                wordSession = created
-                wordSchemaId = schemaId
-            }
+            if (!ensureWordSession(schemaId)) return@onEngine null
             try {
                 if (prefix.isEmpty()) return@onEngine emptyList()
                 if (!RimeNative.nativeSetInput(engine, wordSession, prefix)) return@onEngine null
                 RimeNative.nativeReadCandidates(wordSession, 0, limit)?.toList()?.chunked(2)?.mapNotNull {
                     it.firstOrNull()?.takeIf { text -> text.isNotEmpty() }
                 } ?: emptyList()
+            } finally {
+                RimeNative.nativeClearComposition(engine, wordSession)
+            }
+        }
+
+    /**
+     * Runs a small hop of exact-match probes on [schemaId] inside one [dispatcher.onEngine] turn on
+     * the reused [wordSession]. Checks [isCurrent] before each [RimeNative.nativeSetInput] call,
+     * filters candidates with [EnglishSuggestionShaping.englishWords], stops once [maxMatches]
+     * exact matches are found, and clears composition in a `finally` block.
+     */
+    suspend fun wordCompletionProbes(
+        probes: List<String>,
+        schemaId: String,
+        perProbeLimit: Int,
+        maxMatches: Int,
+        isCurrent: () -> Boolean,
+    ): List<String>? =
+        dispatcher.onEngine {
+            if (!isCurrent()) return@onEngine emptyList()
+            if (engine == 0L || session == 0L || schemaId.isEmpty() || perProbeLimit <= 0 || maxMatches <= 0) {
+                return@onEngine null
+            }
+            if (probes.isEmpty()) return@onEngine emptyList()
+            if (!ensureWordSession(schemaId)) return@onEngine null
+            val matches = ArrayList<String>(maxMatches)
+            val seen = HashSet<String>()
+            try {
+                for (probe in probes) {
+                    if (matches.size >= maxMatches) break
+                    if (!isCurrent()) break
+                    if (probe.isEmpty()) continue
+                    if (!RimeNative.nativeSetInput(engine, wordSession, probe)) continue
+                    val raw =
+                        RimeNative
+                            .nativeReadCandidates(wordSession, 0, perProbeLimit)
+                            ?.toList()
+                            ?.chunked(2)
+                            ?.mapNotNull {
+                                it.firstOrNull()?.takeIf { text -> text.isNotEmpty() }
+                            } ?: emptyList()
+                    val match =
+                        EnglishSuggestionShaping
+                            .englishWords(raw)
+                            .firstOrNull { it.lowercase() == probe }
+                    if (match != null && seen.add(match.lowercase())) {
+                        matches.add(match)
+                    }
+                }
+                matches
             } finally {
                 RimeNative.nativeClearComposition(engine, wordSession)
             }

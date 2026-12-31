@@ -535,6 +535,19 @@ class RimeEngineBackend internal constructor(
             throw e.asBackendError()
         }
 
+    override suspend fun wordCompletionProbes(
+        probes: List<String>,
+        schemaID: String,
+        perProbeLimit: Int,
+        maxMatches: Int,
+        isCurrent: () -> Boolean,
+    ): List<String>? =
+        try {
+            engine.wordCompletionProbes(probes, schemaID, perProbeLimit, maxMatches, isCurrent)
+        } catch (e: RimeException) {
+            throw e.asBackendError()
+        }
+
     override suspend fun wordCompletionSchemas(sourceSchemaID: String): List<String> =
         try {
             engine.wordCompletionSchemas(sourceSchemaID)

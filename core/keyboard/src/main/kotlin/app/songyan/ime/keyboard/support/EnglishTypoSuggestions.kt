@@ -1,5 +1,7 @@
 package app.songyan.ime.keyboard.support
 
+import kotlinx.coroutines.CancellationException
+
 /**
  * Pure 1-edit QWERTY typo suggestion helpers for English direct input (ABC mode).
  * Used only as a read-only fallback when exact prefix completions are empty.
@@ -191,5 +193,66 @@ object EnglishTypoSuggestions {
             }
         }
         return probes
+    }
+}
+
+/**
+ * Runs English typo fallback probes in bounded cooperative hops so interactive keystrokes
+ * and mode switches can interleave on the serial engine thread without publishing partial repairs.
+ */
+object EnglishTypoProbeBatch {
+    const val DEFAULT_HOP_SIZE = 2
+    const val MAX_HOP_SIZE = 4
+    const val REPAIR_LIMIT = 2
+    const val PER_PROBE_LIMIT = 4
+
+    suspend fun resolveRepairs(
+        word: String,
+        hopSize: Int = DEFAULT_HOP_SIZE,
+        repairLimit: Int = REPAIR_LIMIT,
+        isCurrent: () -> Boolean,
+        probeChunk: suspend (chunk: List<String>, remaining: Int) -> List<String>,
+        fetchBucket: suspend (prefix: String, limit: Int) -> List<String>,
+    ): List<String> {
+        require(hopSize in 1..MAX_HOP_SIZE) { "hopSize must be in 1..$MAX_HOP_SIZE, was $hopSize" }
+        require(repairLimit > 0) { "repairLimit must be positive, was $repairLimit" }
+        if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+        val probes = EnglishTypoSuggestions.exactEditProbes(word)
+        val repairs = ArrayList<String>(repairLimit)
+        val seen = HashSet<String>()
+        var index = 0
+        while (index < probes.size && repairs.size < repairLimit) {
+            if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+            val end = minOf(index + hopSize, probes.size)
+            val chunk = probes.subList(index, end).toList()
+            index = end
+            val remaining = repairLimit - repairs.size
+            val matches = probeChunk(chunk, remaining)
+            if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+            for (match in matches) {
+                if (repairs.size >= repairLimit) break
+                if (seen.add(match.lowercase())) {
+                    repairs.add(match)
+                }
+            }
+        }
+        if (repairs.size < repairLimit) {
+            if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+            val bucketPrefix = EnglishTypoSuggestions.bucketPrefix(word)
+            val bucketWords = fetchBucket(bucketPrefix, EnglishTypoSuggestions.PREFIX_BUCKET_LIMIT)
+            if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+            for (match in EnglishTypoSuggestions.rankPrefixBucket(
+                typed = word,
+                candidates = bucketWords,
+                limit = repairLimit,
+            )) {
+                if (repairs.size >= repairLimit) break
+                if (seen.add(match.lowercase())) {
+                    repairs.add(match)
+                }
+            }
+        }
+        if (!isCurrent()) throw CancellationException("English typo probe batch superseded")
+        return repairs
     }
 }

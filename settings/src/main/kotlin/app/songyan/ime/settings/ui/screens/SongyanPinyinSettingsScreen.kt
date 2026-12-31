@@ -4,7 +4,6 @@ import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +79,7 @@ import kotlin.math.roundToInt
  * required files are missing) plus non-destructive toggles that leave hand-written `.custom.yaml`
  * rules untouched.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SongyanPinyinSettingsScreen(
     sourceId: String,
@@ -236,7 +235,7 @@ fun SongyanPinyinSettingsScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongyanPinyinSettingsBody(
     state: SongyanPinyinUiState,
@@ -722,7 +721,6 @@ private fun modelSpecLabel(spec: ModelFileSpec): String =
  * names) on a single line with uniform pill height instead of wrapping unevenly inside narrow
  * segmented columns.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> SingleChoiceChipGroup(
     options: List<T>,

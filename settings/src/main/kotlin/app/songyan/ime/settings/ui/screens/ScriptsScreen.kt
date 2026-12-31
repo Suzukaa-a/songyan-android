@@ -7,13 +7,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -25,7 +22,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -259,7 +255,7 @@ fun ScriptsScreen(
                     viewModel.clearDialogSubmit()
                 },
                 onDismiss = {
-                    viewModel.cancelDialogSubmit()
+                    viewModel.clearDialogSubmit()
                     addWay = null
                 },
             )
@@ -326,26 +322,18 @@ private fun PasteScriptDialog(
         }
     }
     ImeDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         title = stringResource(R.string.scripts_add_paste_title),
         confirmButton = {
             TextButton(
                 onClick = onSubmit,
                 enabled = text.isNotBlank() && !submitting && !busy,
             ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
                 Text(stringResource(R.string.scripts_add))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = onDismiss, enabled = !submitting) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(
@@ -388,14 +376,6 @@ private fun LinkScriptDialog(
                 onClick = onSubmit,
                 enabled = url.isNotBlank() && !submitting && !busy,
             ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
                 Text(stringResource(R.string.scripts_add))
             }
         },
@@ -486,31 +466,23 @@ internal fun ScriptSourceEditorDialog(
             onDismiss()
         }
     }
-    val cancelAndDismiss = {
-        viewModel.cancelDialogSubmit()
+    val dismiss = {
+        viewModel.clearDialogSubmit()
         onDismiss()
     }
     ImeDialog(
-        onDismissRequest = cancelAndDismiss,
+        onDismissRequest = { if (!submitting) dismiss() },
         title = title,
         confirmButton = {
             TextButton(
                 onClick = { viewModel.applyEdit(scriptId, text, inDialog = true) },
                 enabled = loaded && text.isNotBlank() && !submitting && !state.busy,
             ) {
-                if (submitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
                 Text(confirmLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = cancelAndDismiss) { Text(stringResource(R.string.scripts_cancel)) }
+            TextButton(onClick = dismiss, enabled = !submitting) { Text(stringResource(R.string.scripts_cancel)) }
         },
     ) {
         OutlinedTextField(

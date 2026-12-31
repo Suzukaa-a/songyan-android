@@ -8,6 +8,8 @@ import app.songyan.ime.script.ScriptSettingField
 import app.songyan.ime.script.ScriptSettingKind
 import app.songyan.ime.script.ScriptSourceOrigin
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * The 脚本 registry without the proxy process: no engine, no network, no storage. It records what
@@ -35,6 +37,9 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     /** When set, [add] waits for it: a test can finish an import after its dialog has gone. */
     var addGate: CompletableDeferred<Unit>? = null
+
+    /** When true, [addFromLink] ignores coroutine cancellation while awaiting [addGate]. */
+    var ignoreCancellation: Boolean = false
 
     /** When set, [add], [addFromLink], and [replaceSource] throw it to exercise inline error UI. */
     var failure: Throwable? = null
@@ -92,6 +97,21 @@ internal class FakeScriptRegistry : ScriptRegistry {
 
     override suspend fun addFromLink(url: String): ScriptEntry {
         links += url
+        val gate = addGate
+        if (gate != null && ignoreCancellation) {
+            withContext(NonCancellable) { gate.await() }
+            failure?.let { throw it }
+            val entry =
+                imported.copy(
+                    id = "script-" + (stored.size + 1),
+                    order = stored.size,
+                    sourceOrigin = ScriptSourceOrigin.Link(url, url),
+                    enabled = false,
+                )
+            stored += entry
+            entries = stored.toList()
+            return entry
+        }
         return add(ByteArray(0), ScriptSourceOrigin.Link(url, url))
     }
 

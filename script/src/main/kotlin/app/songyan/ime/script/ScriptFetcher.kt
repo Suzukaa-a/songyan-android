@@ -12,13 +12,18 @@ internal object ScriptFetcher {
     fun download(
         url: String,
         followRedirects: Int = 2,
+        onConnection: (HttpURLConnection?) -> Unit = {},
+        cancelled: () -> Boolean = { false },
     ): ByteArray {
+        require(!cancelled()) { "the download was cancelled" }
         require(url.startsWith("https://")) { "script links must be HTTPS: " + url }
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         connection.instanceFollowRedirects = false
+        onConnection(connection)
         try {
+            if (cancelled()) error("the download was cancelled")
             when (connection.responseCode / 100) {
                 2 -> {
                     // Content-Length is absent for chunked and transparently gunzipped responses (raw
@@ -30,6 +35,7 @@ internal object ScriptFetcher {
                         val buffer = ByteArray(MAX_BYTES + 1)
                         var filled = 0
                         while (filled < buffer.size) {
+                            if (cancelled()) error("the download was cancelled")
                             val read = stream.read(buffer, filled, buffer.size - filled)
                             if (read < 0) break
                             filled += read
@@ -43,11 +49,14 @@ internal object ScriptFetcher {
                         connection.getHeaderField("Location")
                             ?: error("a redirect without a Location header")
                     require(followRedirects > 0) { "too many redirects" }
-                    return download(location, followRedirects - 1)
+                    onConnection(null)
+                    connection.disconnect()
+                    return download(location, followRedirects - 1, onConnection, cancelled)
                 }
                 else -> error("HTTP " + connection.responseCode)
             }
         } finally {
+            onConnection(null)
             connection.disconnect()
         }
     }

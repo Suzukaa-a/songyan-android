@@ -10,11 +10,13 @@ import app.songyan.ime.script.ScriptSourceOrigin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -419,6 +421,7 @@ class ScriptsViewModelTest {
             advanceUntilIdle()
             val gate = CompletableDeferred<Unit>()
             registry.addGate = gate
+            registry.ignoreCancellation = true
 
             viewModel.addFromLink("https://example.com/slow.js", inDialog = true)
             advanceUntilIdle()
@@ -440,6 +443,28 @@ class ScriptsViewModelTest {
             assertEquals(false, viewModel.uiState.value.busy)
             assertNull(viewModel.uiState.value.importFailure)
             assertNull(viewModel.uiState.value.pendingConfirmation)
+        }
+
+    @Test
+    fun cancelDialogSubmitIgnoresLateErrorWhenRegistryIgnoresCancellation() =
+        runTest(dispatcher) {
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            registry.addGate = gate
+            registry.ignoreCancellation = true
+            registry.failure = ScriptRefusedException("downloadFailed", 0, "HTTP 500")
+
+            viewModel.addFromLink("https://example.com/slow.js", inDialog = true)
+            advanceUntilIdle()
+
+            viewModel.cancelDialogSubmit()
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(ScriptDialogSubmit.Idle, viewModel.uiState.value.dialogSubmit)
+            assertEquals(false, viewModel.uiState.value.busy)
+            assertNull(viewModel.uiState.value.importFailure)
         }
 
     @Test
@@ -839,6 +864,7 @@ class ScriptsViewModelTest {
         var sourceBytes: ByteArray? = null
         var checkUpdateEntry: ScriptEntry? = null
         var addGate: CompletableDeferred<Unit>? = null
+        var ignoreCancellation = false
         var runResult: ScriptRunOutcome? = null
 
         val adds = mutableListOf<Pair<ByteArray, ScriptSourceOrigin>>()
@@ -887,7 +913,14 @@ class ScriptsViewModelTest {
 
         override suspend fun addFromLink(url: String): ScriptEntry {
             links += url
-            addGate?.await()
+            val gate = addGate
+            if (gate != null) {
+                if (ignoreCancellation) {
+                    withContext(NonCancellable) { gate.await() }
+                } else {
+                    gate.await()
+                }
+            }
             failIfAsked()
             val entry =
                 entry(

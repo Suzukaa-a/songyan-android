@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -192,7 +193,6 @@ class ScriptsViewModel(
     val test: StateFlow<ScriptTestState?> = mutableTest.asStateFlow()
 
     private var dialogSubmitJob: Job? = null
-    private var dialogSubmitToken = 0L
 
     init {
         refresh()
@@ -213,12 +213,10 @@ class ScriptsViewModel(
 
     fun consumeImportFailure() = mutable.update { it.copy(importFailure = null) }
 
-    /** Cancels any in-flight dialog submission and resets its state to [ScriptDialogSubmit.Idle]. */
+    /** Cancels any in-flight link dialog download and resets dialog submit state to [ScriptDialogSubmit.Idle]. */
     fun cancelDialogSubmit() {
-        dialogSubmitToken++
-        val active = dialogSubmitJob
+        dialogSubmitJob?.cancel()
         dialogSubmitJob = null
-        active?.cancel()
         mutable.update { state ->
             state.copy(
                 busy = if (state.dialogSubmit is ScriptDialogSubmit.Submitting) false else state.busy,
@@ -297,12 +295,17 @@ class ScriptsViewModel(
         inDialog: Boolean = false,
     ) {
         if (url.isBlank()) return
-        val token = startSubmit(inDialog)
+        if (inDialog) {
+            dialogSubmitJob?.cancel()
+            mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
+        } else {
+            mutable.update { it.copy(busy = true, importFailure = null) }
+        }
         val job =
             viewModelScope.launch {
                 try {
                     val entry = registry.addFromLink(url.trim())
-                    if (inDialog && token != dialogSubmitToken) return@launch
+                    if (inDialog) ensureActive()
                     mutable.update {
                         it.copy(
                             busy = false,
@@ -314,7 +317,7 @@ class ScriptsViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (inDialog && token != dialogSubmitToken) return@launch
+                    if (inDialog) ensureActive()
                     val failure = failureOf(e)
                     mutable.update {
                         it.copy(
@@ -323,11 +326,9 @@ class ScriptsViewModel(
                             importFailure = if (inDialog) it.importFailure else failure,
                         )
                     }
-                } finally {
-                    finishSubmitJob(inDialog, token)
                 }
             }
-        trackSubmitJob(inDialog, token, job)
+        if (inDialog) dialogSubmitJob = job
     }
 
     /** Stores what [read] returns under [origin]; the paste and file imports share it, and the
@@ -337,51 +338,51 @@ class ScriptsViewModel(
         inDialog: Boolean = false,
         read: suspend () -> ByteArray,
     ) {
-        val token = startSubmit(inDialog)
-        val job =
-            viewModelScope.launch {
-                val known = registry.entries.map { it.id }.toSet()
-                try {
-                    val bytes = withContext(ioDispatcher) { read() }
-                    val entry = registry.add(bytes, origin)
-                    if (inDialog && token != dialogSubmitToken) return@launch
-                    mutable.update {
-                        // The same file again opens the existing script's confirmation if it still needs one,
-                        // and otherwise just says it is already there.
-                        val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
-                        if (entry.id in known && !entry.confirmationPending) {
-                            it.copy(
-                                busy = false,
-                                entries = registry.entries,
-                                notice = ScriptsNotice.AlreadyAdded,
-                                dialogSubmit = nextDialogSubmit,
-                            )
-                        } else {
-                            it.copy(
-                                busy = false,
-                                pendingConfirmation = entry,
-                                entries = registry.entries,
-                                dialogSubmit = nextDialogSubmit,
-                            )
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (inDialog && token != dialogSubmitToken) return@launch
-                    val failure = failureOf(e)
-                    mutable.update {
+        mutable.update {
+            if (inDialog) {
+                it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting)
+            } else {
+                it.copy(busy = true, importFailure = null)
+            }
+        }
+        viewModelScope.launch {
+            val known = registry.entries.map { it.id }.toSet()
+            try {
+                val bytes = withContext(ioDispatcher) { read() }
+                val entry = registry.add(bytes, origin)
+                mutable.update {
+                    // The same file again opens the existing script's confirmation if it still needs one,
+                    // and otherwise just says it is already there.
+                    val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
+                    if (entry.id in known && !entry.confirmationPending) {
                         it.copy(
                             busy = false,
-                            dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
-                            importFailure = if (inDialog) it.importFailure else failure,
+                            entries = registry.entries,
+                            notice = ScriptsNotice.AlreadyAdded,
+                            dialogSubmit = nextDialogSubmit,
+                        )
+                    } else {
+                        it.copy(
+                            busy = false,
+                            pendingConfirmation = entry,
+                            entries = registry.entries,
+                            dialogSubmit = nextDialogSubmit,
                         )
                     }
-                } finally {
-                    finishSubmitJob(inDialog, token)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = failureOf(e)
+                mutable.update {
+                    it.copy(
+                        busy = false,
+                        dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
+                        importFailure = if (inDialog) it.importFailure else failure,
+                    )
                 }
             }
-        trackSubmitJob(inDialog, token, job)
+        }
     }
 
     /** Records the user's confirmation and the filled settings; the script becomes usable. A
@@ -568,86 +569,55 @@ class ScriptsViewModel(
         text: String,
         inDialog: Boolean = false,
     ) {
-        val token = startSubmit(inDialog)
-        val job =
-            viewModelScope.launch {
-                val bytes = text.toByteArray(Charsets.UTF_8)
-                try {
-                    val entry =
-                        if (id.isEmpty()) {
-                            registry.add(
-                                bytes,
-                                ScriptSourceOrigin.Edited,
-                            )
-                        } else {
-                            registry.replaceSource(id, bytes)
-                        }
-                    if (inDialog && token != dialogSubmitToken) return@launch
-                    mutable.update {
-                        val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
-                        if (id.isEmpty() || entry.confirmationPending) {
-                            it.copy(
-                                busy = false,
-                                pendingConfirmation = entry,
-                                entries = registry.entries,
-                                dialogSubmit = nextDialogSubmit,
-                            )
-                        } else {
-                            it.copy(
-                                busy = false,
-                                entries = registry.entries,
-                                notice = ScriptsNotice.Saved,
-                                dialogSubmit = nextDialogSubmit,
-                            )
-                        }
+        mutable.update {
+            if (inDialog) {
+                it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting)
+            } else {
+                it.copy(busy = true, importFailure = null)
+            }
+        }
+        viewModelScope.launch {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            try {
+                val entry =
+                    if (id.isEmpty()) {
+                        registry.add(
+                            bytes,
+                            ScriptSourceOrigin.Edited,
+                        )
+                    } else {
+                        registry.replaceSource(id, bytes)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (inDialog && token != dialogSubmitToken) return@launch
-                    val failure = failureOf(e)
-                    mutable.update {
+                mutable.update {
+                    val nextDialogSubmit = if (inDialog) ScriptDialogSubmit.Succeeded else it.dialogSubmit
+                    if (id.isEmpty() || entry.confirmationPending) {
                         it.copy(
                             busy = false,
-                            dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
-                            importFailure = if (inDialog) it.importFailure else failure,
+                            pendingConfirmation = entry,
+                            entries = registry.entries,
+                            dialogSubmit = nextDialogSubmit,
+                        )
+                    } else {
+                        it.copy(
+                            busy = false,
+                            entries = registry.entries,
+                            notice = ScriptsNotice.Saved,
+                            dialogSubmit = nextDialogSubmit,
                         )
                     }
-                } finally {
-                    finishSubmitJob(inDialog, token)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = failureOf(e)
+                mutable.update {
+                    it.copy(
+                        busy = false,
+                        dialogSubmit = if (inDialog) ScriptDialogSubmit.Failed(failure) else it.dialogSubmit,
+                        importFailure = if (inDialog) it.importFailure else failure,
+                    )
                 }
             }
-        trackSubmitJob(inDialog, token, job)
-    }
-
-    private fun startSubmit(inDialog: Boolean): Long {
-        if (!inDialog) {
-            mutable.update { it.copy(busy = true, importFailure = null) }
-            return 0L
-        }
-        val token = ++dialogSubmitToken
-        dialogSubmitJob?.cancel()
-        dialogSubmitJob = null
-        mutable.update { it.copy(busy = true, dialogSubmit = ScriptDialogSubmit.Submitting) }
-        return token
-    }
-
-    private fun trackSubmitJob(
-        inDialog: Boolean,
-        token: Long,
-        job: Job,
-    ) {
-        if (inDialog && token == dialogSubmitToken && job.isActive) {
-            dialogSubmitJob = job
-        }
-    }
-
-    private fun finishSubmitJob(
-        inDialog: Boolean,
-        token: Long,
-    ) {
-        if (inDialog && token == dialogSubmitToken) {
-            dialogSubmitJob = null
         }
     }
 

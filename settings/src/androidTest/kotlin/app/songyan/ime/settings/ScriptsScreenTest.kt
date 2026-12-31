@@ -401,7 +401,7 @@ class ScriptsScreenTest {
         compose.onNode(importDialogConfirm()).assertIsNotEnabled()
         compose
             .onNode(hasText(str(R.string.scripts_cancel)) and hasClickAction() and addSheet())
-            .assertIsEnabled()
+            .assertIsNotEnabled()
 
         gate.complete(Unit)
 
@@ -456,6 +456,7 @@ class ScriptsScreenTest {
             FakeScriptRegistry().apply {
                 imported = declaredEntry(name = "链接脚本")
                 addGate = gate
+                ignoreCancellation = true
             }
         val viewModel = showFlow(registry)
 
@@ -513,6 +514,40 @@ class ScriptsScreenTest {
 
         waitForOne(dialogTextField() and isEnabled())
         compose.onNode(dialogTextField()).assert(hasText(SCRIPT_SOURCE))
+    }
+
+    @Test
+    fun scriptEditorDisablesCancelWhileSaving() {
+        val saveGate = CompletableDeferred<Unit>()
+        val registry =
+            FakeScriptRegistry().apply {
+                store(declaredEntry(pending = false, enabled = true))
+                sourceBytes = SCRIPT_SOURCE.toByteArray(Charsets.UTF_8)
+                addGate = saveGate
+            }
+        showFlow(registry)
+
+        waitForOne(hasText(SCRIPT_NAME))
+        compose.onNodeWithText(SCRIPT_NAME).performClick()
+        waitForOne(hasText(str(R.string.scripts_test_section)))
+
+        compose.onNodeWithContentDescription(str(R.string.scripts_more_actions)).performClick()
+        waitForOne(hasText(str(R.string.scripts_edit)))
+        compose.onNodeWithText(str(R.string.scripts_edit)).performClick()
+        waitForOne(hasText(str(R.string.scripts_editor_title)))
+        waitForOne(dialogTextField() and isEnabled())
+
+        compose
+            .onNode(hasText(str(R.string.scripts_editor_save)) and hasClickAction() and addSheet())
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        compose
+            .onNode(hasText(str(R.string.scripts_cancel)) and hasClickAction() and addSheet())
+            .assertIsNotEnabled()
+
+        saveGate.complete(Unit)
+        waitUntilGone(hasText(str(R.string.scripts_editor_title)))
     }
 
     // --- confirmation and the list it comes back to ---

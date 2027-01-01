@@ -1,10 +1,9 @@
 package app.songyan.ime.appearance
 
+import app.songyan.ime.candidate.StrictJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 
 /**
  * A keyboard skin (`*.songyanskin.json`), wire-compatible with the iOS `SkinDefinition`.
@@ -232,7 +231,7 @@ data class SkinDefinition(
 
     fun encode(): String {
         validate()
-        val text = StrictJsonShared.encoder.encodeToString(serializer(), normalized())
+        val text = StrictJson.encoder.encodeToString(serializer(), normalized())
         if (text.encodeToByteArray().size > (if (usesImage) MAX_BYTES_WITH_IMAGE else MAX_BYTES)) {
             throw AppearanceError(AppearanceErrorCode.OVERSIZE, "$")
         }
@@ -395,7 +394,7 @@ data class SkinDefinition(
             }
             val source =
                 try {
-                    StrictJsonShared.decoder.parseToJsonElement(text) as? JsonObject
+                    StrictJson.decoder.parseToJsonElement(text) as? JsonObject
                 } catch (error: IllegalArgumentException) {
                     throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
                 } ?: throw AppearanceError(AppearanceErrorCode.NOT_AN_OBJECT, "$")
@@ -409,7 +408,7 @@ data class SkinDefinition(
             source: JsonObject,
             verifyImage: Boolean = true,
         ): SkinDefinition {
-            StrictJsonShared.rejectUnknownFields(source, "$", ::allowedNestedFields) { path ->
+            StrictJson.rejectUnknownFields(source, "$", ::allowedNestedFields) { path ->
                 throw AppearanceError(AppearanceErrorCode.UNKNOWN_FIELD, path)
             }
             val declared =
@@ -418,10 +417,15 @@ data class SkinDefinition(
                 throw AppearanceError(AppearanceErrorCode.UNSUPPORTED_VERSION, "$.formatVersion")
             }
 
-            val merged = mergeIntoDefaults(source, defaultWireForm())
+            val defaults =
+                StrictJson.defaultWireForm(
+                    serializer(),
+                    SkinDefinition(id = "", name = ""),
+                )
+            val merged = StrictJson.mergeIntoDefaults(source, defaults)
             val decoded =
                 try {
-                    StrictJsonShared.decoder.decodeFromJsonElement(serializer(), merged)
+                    StrictJson.decoder.decodeFromJsonElement(serializer(), merged)
                 } catch (error: IllegalArgumentException) {
                     throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$")
                 }
@@ -432,36 +436,5 @@ data class SkinDefinition(
             decoded.validate(verifyImage)
             return decoded.normalized()
         }
-
-        private fun defaultWireForm(): JsonObject {
-            val full =
-                StrictJsonShared.encoder
-                    .encodeToJsonElement(
-                        serializer(),
-                        SkinDefinition(id = "", name = ""),
-                    ).jsonObject
-            return buildJsonObject {
-                for ((key, value) in full) {
-                    if (key == "id" || key == "name") continue
-                    put(key, value)
-                }
-            }
-        }
-
-        private fun mergeIntoDefaults(
-            input: JsonObject,
-            base: JsonObject,
-        ): JsonObject =
-            buildJsonObject {
-                for ((key, value) in base) put(key, input[key] ?: value)
-                for ((key, value) in input) {
-                    val baseValue = base[key]
-                    if (value is JsonObject && baseValue is JsonObject) {
-                        put(key, mergeIntoDefaults(value, baseValue))
-                    } else {
-                        put(key, value)
-                    }
-                }
-            }
     }
 }

@@ -37,7 +37,6 @@ internal class KeyboardSwitcherPanel(
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private var palette = KeyboardPalette.from(context)
-    private var floating = false
     private val titles = mutableListOf<TextView>()
     private var headerTitle: TextView? = null
     private var headerClose: ImageView? = null
@@ -129,7 +128,7 @@ internal class KeyboardSwitcherPanel(
 
     init {
         orientation = VERTICAL
-        background = FloatingPanelChrome.panelBackground(palette, floating, density)
+        setBackgroundColor(palette.background)
         setPadding(padding(16), 0, padding(16), padding(8))
         addView(header())
         // The menu has the fixed height of the key surface. With 48 dp touch targets and a large
@@ -452,10 +451,9 @@ internal class KeyboardSwitcherPanel(
     }
 
     /** Re-reads the palette after a day/night change and restyles every part of the panel. */
-    fun refreshAppearance(floating: Boolean = this.floating) {
-        this.floating = floating
+    fun refreshAppearance() {
         palette = KeyboardPalette.from(context)
-        background = FloatingPanelChrome.panelBackground(palette, floating, density)
+        setBackgroundColor(palette.background)
         for (title in titles) title.setTextColor(palette.muted)
         extensionPlaceholder?.setTextColor(palette.muted)
         headerTitle?.setTextColor(palette.text)

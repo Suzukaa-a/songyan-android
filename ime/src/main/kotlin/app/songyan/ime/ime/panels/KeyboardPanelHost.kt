@@ -1,7 +1,9 @@
 package app.songyan.ime.ime.panels
 
+import android.graphics.Outline
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
 import app.songyan.ime.ime.ImeMotion
 import app.songyan.ime.ime.KeyboardPalette
@@ -25,6 +27,15 @@ class KeyboardPanelHost(
 
     /** A panel that is animating out; it no longer counts as showing. */
     private var leaving: View? = null
+
+    /** Whether hosted panels are clipped to the floating card's inner rounded corners. */
+    var floating: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            panel?.let { applyFloatingClip(it, value) }
+            leaving?.let { applyFloatingClip(it, value) }
+        }
 
     // What the key area and the bar showed before a panel covered them: the keyboard hides the bar
     // itself on some pages (the dial pad), and closing a panel must not bring it back there.
@@ -87,6 +98,7 @@ class KeyboardPanelHost(
         this.panel?.let { remove(it) }
         this.panel = null
         (panel as? QuickContentPanelView)?.onClose = { hide() }
+        applyFloatingClip(panel, floating)
         keyArea.visibility = View.GONE
         candidateBar?.visibility = View.GONE
         container.addView(
@@ -162,11 +174,43 @@ class KeyboardPanelHost(
 
     private fun slidePx(): Float = SLIDE_DP * container.resources.displayMetrics.density
 
-    private companion object {
+    internal companion object {
         /** Small enough to read as the panel settling in, not as the keyboard moving. */
-        const val SLIDE_DP = 6f
+        private const val SLIDE_DP = 6f
 
         /** Key rows of the keyboard, for the height budget used before the first layout pass. */
-        const val KEY_ROWS = 4
+        private const val KEY_ROWS = 4
+
+        /** Matches [app.songyan.ime.ime.FloatingKeyboardContainer]'s 24dp card minus 6dp top padding. */
+        private const val FLOATING_INNER_RADIUS_DP = 18f
+
+        private val floatingOutlineProvider =
+            object : ViewOutlineProvider() {
+                override fun getOutline(
+                    view: View,
+                    outline: Outline,
+                ) {
+                    val radius = FLOATING_INNER_RADIUS_DP * view.resources.displayMetrics.density
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+
+        /** Clips [view] to the floating card's rounded inner outline while floating, leaving the card unclipped. */
+        fun applyFloatingClip(
+            view: View,
+            floating: Boolean,
+        ) {
+            if (floating) {
+                if (view.outlineProvider !== floatingOutlineProvider) {
+                    view.outlineProvider = floatingOutlineProvider
+                }
+                view.clipToOutline = true
+            } else {
+                if (view.outlineProvider === floatingOutlineProvider) {
+                    view.outlineProvider = ViewOutlineProvider.BACKGROUND
+                }
+                view.clipToOutline = false
+            }
+        }
     }
 }

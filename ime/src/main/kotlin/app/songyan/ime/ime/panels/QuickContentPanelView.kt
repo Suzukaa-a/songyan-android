@@ -2,10 +2,8 @@ package app.songyan.ime.ime.panels
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -19,7 +17,6 @@ import android.widget.OverScroller
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.ime.AccessibleCanvasView
 import app.songyan.ime.ime.FeedbackKind
-import app.songyan.ime.ime.FloatingPanelChrome
 import app.songyan.ime.ime.ImeText
 import app.songyan.ime.ime.KeyNames
 import app.songyan.ime.ime.KeyboardDesignTokens
@@ -58,15 +55,6 @@ abstract class QuickContentPanelView(
 
     /** Shared drawing rectangle; subclasses own it inside their draw call. */
     protected val rect: RectF = RectF()
-    private val bannerPath = Path()
-
-    /** Whether this panel is hosted inside the floating keyboard card. */
-    var floating: Boolean = false
-        set(value) {
-            if (field == value) return
-            field = value
-            invalidate()
-        }
 
     /** The user asked to close the panel (title bar button, back navigation or TalkBack). */
     var onClose: () -> Unit = {}
@@ -270,15 +258,7 @@ abstract class QuickContentPanelView(
         val barBottom = height - px(bottomMarginDp)
         paint.style = Paint.Style.FILL
         paint.color = palette.key
-        if (floating) {
-            val r = FloatingPanelChrome.INNER_RADIUS_DP * density
-            rect.set(0f, barTop, width.toFloat(), height.toFloat())
-            bannerPath.reset()
-            bannerPath.addRoundRect(rect, floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW)
-            canvas.drawPath(bannerPath, paint)
-        } else {
-            canvas.drawRect(0f, barTop, width.toFloat(), height.toFloat(), paint)
-        }
+        canvas.drawRect(0f, barTop, width.toFloat(), height.toFloat(), paint)
         paint.color = palette.divider
         canvas.drawRect(0f, barTop, width.toFloat(), barTop + 1f * density, paint)
 
@@ -326,10 +306,8 @@ abstract class QuickContentPanelView(
         val keys = bottomKeys()
         if (keys.isEmpty()) return
         paint.style = Paint.Style.FILL
-        if (!floating) {
-            paint.color = palette.background
-            canvas.drawRect(0f, contentBottomPx(), width.toFloat(), height.toFloat(), paint)
-        }
+        paint.color = palette.background
+        canvas.drawRect(0f, contentBottomPx(), width.toFloat(), height.toFloat(), paint)
         val radius = metrics.keyRadiusDp * density
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = BOTTOM_TEXT_SP * textScale
@@ -698,18 +676,7 @@ abstract class QuickContentPanelView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!floating) {
-            canvas.drawColor(palette.background)
-        } else {
-            val fill = FloatingPanelChrome.panelSurfaceColor(palette, floating = true)
-            if (fill != Color.TRANSPARENT) {
-                paint.style = Paint.Style.FILL
-                paint.color = fill
-                rect.set(0f, 0f, width.toFloat(), height.toFloat())
-                val radius = FloatingPanelChrome.INNER_RADIUS_DP * density
-                canvas.drawRoundRect(rect, radius, radius, paint)
-            }
-        }
+        canvas.drawColor(palette.background)
         val layout = layoutNow()
         if (showTitleBar) drawTitleBar(canvas)
         drawRail(canvas, layout)
@@ -751,7 +718,7 @@ abstract class QuickContentPanelView(
      * edge fade is the standard "there is more" cue.
      */
     private fun drawScrollMasks(canvas: Canvas) {
-        if (floating || maxRailScrollDp() <= 0.0) return
+        if (maxRailScrollDp() <= 0.0) return
         ensureScrims()
         val railMask = RAIL_SCRIM_DP * density
         val top = px(contentTopDp())
@@ -953,10 +920,8 @@ abstract class QuickContentPanelView(
 
     private fun drawTitleBar(canvas: Canvas) {
         val heightPx = px(titleBarHeightDp())
-        if (!floating) {
-            paint.color = palette.background
-            canvas.drawRect(0f, 0f, width.toFloat(), heightPx, paint)
-        }
+        paint.color = palette.background
+        canvas.drawRect(0f, 0f, width.toFloat(), heightPx, paint)
         paint.color = palette.text
         paint.textAlign = Paint.Align.LEFT
         paint.textSize = TITLE_TEXT_SP * textScale

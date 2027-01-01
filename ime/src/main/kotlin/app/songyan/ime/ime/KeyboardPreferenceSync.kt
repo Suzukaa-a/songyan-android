@@ -4,6 +4,7 @@ import app.songyan.ime.candidate.FloatingKeyboardPolicy
 import app.songyan.ime.candidate.KeyboardContentDock
 import app.songyan.ime.candidate.KeyboardOneHandMode
 import app.songyan.ime.candidate.ToolbarLayout
+import app.songyan.ime.ime.panels.KeyboardPanelHost
 import app.songyan.ime.ime.panels.QuickSettingChange
 import app.songyan.ime.keyboard.engine.EngineOptionKind
 import app.songyan.ime.keyboard.engine.EngineOptionState
@@ -77,6 +78,9 @@ internal fun KeyboardController.applyFloating() {
     KeyboardGeometry.floating = active
     frame.clipChildren = !active
     frame.clipToPadding = !active
+    panelHost.floating = active
+    KeyboardPanelHost.applyFloatingClip(menu, active)
+    KeyboardPanelHost.applyFloatingClip(heightResizeOverlay, active)
     refreshAppearance()
     syncToolbar()
     onFloatingStateChanged?.invoke(active)

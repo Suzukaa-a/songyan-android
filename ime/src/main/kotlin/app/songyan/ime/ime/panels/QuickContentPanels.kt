@@ -135,9 +135,6 @@ class QuickContentPanels(
     /** Every panel view created so far; appearance refresh and memory trimming walk it. */
     private val initializedPanels = mutableListOf<QuickContentPanelView>()
 
-    /** Whether panels are hosted inside the floating keyboard card. */
-    private var floating: Boolean = false
-
     /**
      * A panel view created at most once, the first time its panel opens.
      *
@@ -147,7 +144,6 @@ class QuickContentPanels(
     private fun <T : QuickContentPanelView> lazyPanel(factory: () -> T): Lazy<T> =
         lazy(LazyThreadSafetyMode.NONE) {
             val panel = factory()
-            panel.floating = floating
             panel.onFeedback = { kind -> callbacks.feedback(panel, kind) }
             initializedPanels += panel
             panel
@@ -414,12 +410,8 @@ class QuickContentPanels(
     }
 
     /** A day/night or font-scale change reaches the panels built so far too; they outlive one keyboard show. */
-    fun refreshAppearance(floating: Boolean = this.floating) {
-        this.floating = floating
-        for (panel in initializedPanels) {
-            panel.floating = floating
-            panel.refreshAppearance()
-        }
+    fun refreshAppearance() {
+        for (panel in initializedPanels) panel.refreshAppearance()
         (host as? KeyboardPanelHost)?.refreshHeight()
     }
 

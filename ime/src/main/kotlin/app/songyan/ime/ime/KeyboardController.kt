@@ -415,7 +415,6 @@ class KeyboardController(
             keyboard.palette,
             recording =
                 voiceInput.state != VoiceInputController.State.REVIEWING,
-            floating = floatingEnabled,
         )
     }
 
@@ -1139,7 +1138,7 @@ class KeyboardController(
         }
 
     /** Every panel covers the bar and the keys through this one host. */
-    private val panelHost =
+    internal val panelHost =
         KeyboardPanelHost(content, keyboard, barRow).apply {
             // Any panel close returns the key area: the back handler must stop owning Back.
             onHidden = { callbacks.panelsChanged(false) }
@@ -1636,16 +1635,16 @@ class KeyboardController(
         readingRow.refreshAppearance()
         content.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         popupLayer.refreshAppearance()
-        heightResizeOverlay.applyPalette(palette, floating = floatingEnabled)
+        heightResizeOverlay.applyPalette(palette)
         shell.setBackgroundColor(if (floatingEnabled) Color.TRANSPARENT else palette.surface)
         shell.refreshAppearance(palette)
         candidates.refreshAppearance()
         toolbar.refreshAppearance()
         inlineSuggestions.refreshAppearance()
         keyboard.refreshAppearance()
-        menu.refreshAppearance(floating = floatingEnabled)
-        toolPanelView?.refreshAppearance(floating = floatingEnabled)
-        panels?.refreshAppearance(floating = floatingEnabled)
+        menu.refreshAppearance()
+        toolPanelView?.refreshAppearance()
+        panels?.refreshAppearance()
         if (voiceReviewPanel != null) showVoiceReview()
         render()
     }
@@ -1910,7 +1909,6 @@ class KeyboardController(
                     panel.onUndo = controller::undo
                     panel.onCancel = controller::cancel
                     panel.onCloseRequested = { closePanels() }
-                    panel.refreshAppearance(floating = floatingEnabled)
                     controller.onChanged = panel::render
                     toolPanelView = panel
                 }

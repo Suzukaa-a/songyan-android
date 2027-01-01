@@ -44,7 +44,6 @@
     <string name="quick_content_symbols_summary">記号 %1$d 個 · 分類 %2$d 個</string>
     <string name="quick_content_symbols_recent">最近使った記号 %1$d 個</string>
     <string name="quick_content_symbols_clear_recent">最近使った記号を消去</string>
-    <string name="quick_content_symbols_recent_cleared">最近使った記号を消去しました。</string>
     <string name="quick_content_phrases_import">定型文をインポート</string>
     <string name="quick_content_phrases_export">定型文をエクスポート</string>
     <string name="quick_content_phrases_import_title">すべての定型文を置き換えますか？</string>

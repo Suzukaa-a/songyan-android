@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.viewModelScope
 import app.songyan.ime.content.CommonPhrase
 import app.songyan.ime.content.LocalQuickContentStore
-import app.songyan.ime.content.RecentSymbolStore
 import app.songyan.ime.content.SymbolCatalog
 import app.songyan.ime.content.SymbolCatalogStore
 import app.songyan.ime.content.SymbolCategory
@@ -18,7 +17,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -74,68 +72,6 @@ class QuickContentViewModelTest {
                 model.deletePhrase(phrase.id) {}
                 running.children.forEach { it.join() }
                 assertEquals("round $round", emptyList<CommonPhrase>(), model.uiState.value.phrases)
-            }
-        }
-
-    @Test fun clearRecentSymbolsCapturesSnapshotAndRestoreWritesItBack() =
-        runBlocking {
-            val content = File(folder.root, LocalQuickContentStore.DIRECTORY_NAME)
-            val recents = RecentSymbolStore(File(content, SymbolCatalogStore.DIRECTORY_NAME).toPath())
-            recents.record("★")
-            recents.record("→")
-            recents.record("※")
-            val expected = listOf("※", "→", "★")
-
-            val model = QuickContentViewModel(FakeApplication(folder.root))
-            val running = model.viewModelScope.coroutineContext.job
-            running.children.forEach { it.join() }
-            assertEquals(3, model.uiState.value.recentSymbolCount)
-
-            var captured: List<String>? = null
-            model.clearRecentSymbols { captured = it }
-            running.children.forEach { it.join() }
-
-            assertEquals(expected, captured)
-            assertEquals(0, model.uiState.value.recentSymbolCount)
-            assertEquals(emptyList<String>(), recents.read())
-
-            model.restoreRecentSymbols(captured!!)
-            running.children.forEach { it.join() }
-
-            assertEquals(3, model.uiState.value.recentSymbolCount)
-            assertEquals(expected, recents.read())
-        }
-
-    @Test fun clearRecentSymbolsSkipsCallbackWhenStoreIsEmpty() =
-        runBlocking {
-            val model = QuickContentViewModel(FakeApplication(folder.root))
-            val running = model.viewModelScope.coroutineContext.job
-            running.children.forEach { it.join() }
-
-            var called = false
-            model.clearRecentSymbols { called = true }
-            running.children.forEach { it.join() }
-
-            assertFalse(called)
-        }
-
-    @Test fun restoredRecentSymbolsSurviveConcurrentRefreshes() =
-        runBlocking {
-            val content = File(folder.root, LocalQuickContentStore.DIRECTORY_NAME)
-            installLargeSymbolCatalog(content)
-            val recents = RecentSymbolStore(File(content, SymbolCatalogStore.DIRECTORY_NAME).toPath())
-            val model = QuickContentViewModel(FakeApplication(folder.root))
-            val running = model.viewModelScope.coroutineContext.job
-            running.children.forEach { it.join() }
-
-            repeat(10) { round ->
-                val expected = listOf("※$round", "→$round")
-                recents.clear()
-                repeat(20) { model.refresh() }
-                model.restoreRecentSymbols(expected)
-                running.children.forEach { it.join() }
-                assertEquals("round $round", expected.size, model.uiState.value.recentSymbolCount)
-                assertEquals("round $round", expected, recents.read())
             }
         }
 }

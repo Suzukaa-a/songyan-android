@@ -6,8 +6,6 @@
     <string name="toolbar_limit">この端末のツールバーには最大 %1$d 個まで表示されます</string>
     <string name="toolbar_over_width">幅を超えるため表示されません</string>
     <string name="toolbar_reset">初期設定に戻す</string>
-    <string name="toolbar_reset_done">ツールバーを初期設定に戻しました。</string>
-    <string name="toolbar_undo">元に戻す</string>
     <string name="toolbar_more">%1$sのその他の操作</string>
     <string name="toolbar_move_up">上へ移動</string>
     <string name="toolbar_move_down">下へ移動</string>

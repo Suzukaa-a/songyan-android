@@ -45,7 +45,6 @@
     <string name="quick_content_symbols_summary">Symbols: %1$d · Categories: %2$d</string>
     <string name="quick_content_symbols_recent">Recently used: %1$d</string>
     <string name="quick_content_symbols_clear_recent">Clear recent symbols</string>
-    <string name="quick_content_symbols_recent_cleared">Recent symbols cleared.</string>
     <string name="quick_content_phrases_import">Import phrases</string>
     <string name="quick_content_phrases_export">Export phrases</string>
     <string name="quick_content_phrases_import_title">Replace all phrases?</string>

@@ -45,7 +45,6 @@
     <string name="quick_content_symbols_summary">符号 %1$d 个 · 分类 %2$d 个</string>
     <string name="quick_content_symbols_recent">最近使用 %1$d 个</string>
     <string name="quick_content_symbols_clear_recent">清除最近使用</string>
-    <string name="quick_content_symbols_recent_cleared">已清除最近使用的符号。</string>
     <string name="quick_content_phrases_import">导入常用语</string>
     <string name="quick_content_phrases_export">导出常用语</string>
     <string name="quick_content_phrases_import_title">替换所有常用语？</string>

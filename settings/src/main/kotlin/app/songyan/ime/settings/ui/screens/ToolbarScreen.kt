@@ -15,10 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,20 +77,12 @@ fun ToolbarScreen(
     val voiceInputEnabled by preferences.voiceInputEnabled.collectAsStateWithLifecycle(false)
     val layout = remember(stored) { ToolbarLayout.parse(stored) }
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val resetMessage = stringResource(R.string.toolbar_reset_done)
-    val undoLabel = stringResource(R.string.toolbar_undo)
     val limit = ToolbarCapacity.limit(widthDp)
     val save: (ToolbarLayout) -> Unit = { next ->
-        snackbar.currentSnackbarData?.dismiss()
         scope.launch { preferences.setToolbarLayout(if (next.isDefault) null else next.toWire()) }
     }
 
-    SettingsScaffold(
-        title = stringResource(R.string.toolbar_title),
-        onBack = onBack,
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
+    SettingsScaffold(title = stringResource(R.string.toolbar_title), onBack = onBack) { padding ->
         Column(
             modifier =
                 Modifier
@@ -132,22 +120,7 @@ fun ToolbarScreen(
                 )
             }
             TextButton(
-                onClick = {
-                    val previous = layout
-                    snackbar.currentSnackbarData?.dismiss()
-                    scope.launch {
-                        preferences.setToolbarLayout(null)
-                        val result =
-                            snackbar.showSnackbar(
-                                message = resetMessage,
-                                actionLabel = undoLabel,
-                                duration = SnackbarDuration.Long,
-                            )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            preferences.setToolbarLayout(if (previous.isDefault) null else previous.toWire())
-                        }
-                    }
-                },
+                onClick = { save(ToolbarLayout.DEFAULT) },
                 enabled = !layout.isDefault,
                 modifier = Modifier.padding(horizontal = 8.dp).testTag(TOOLBAR_RESET_TAG),
             ) {

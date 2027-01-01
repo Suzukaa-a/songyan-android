@@ -359,46 +359,13 @@ class QuickContentViewModel(
         }
     }
 
-    /**
-     * Clears the recent symbols list and passes the previous list to [onCleared] when the list was
-     * non-empty and the clear succeeded, so the caller can offer an Undo action.
-     */
-    fun clearRecentSymbols(onCleared: (List<String>) -> Unit = {}) {
+    fun clearRecentSymbols() {
         viewModelScope.launch {
-            val previous =
-                storage.withLock {
-                    try {
-                        val snapshot =
-                            io {
-                                val current = stores.recents.read()
-                                stores.recents.clear()
-                                current
-                            }
-                        mutableState.value = io { read() }
-                        snapshot
-                    } catch (error: ContentException) {
-                        report(error)
-                        null
-                    }
-                }
-            if (!previous.isNullOrEmpty()) onCleared(previous)
-        }
-    }
-
-    /** Restores a previously cleared list of recent symbols. */
-    fun restoreRecentSymbols(texts: List<String>) {
-        viewModelScope.launch {
-            storage.withLock {
-                val failure = io { stores.recents.save(texts) }
-                if (failure != null) {
-                    report(failure)
-                } else {
-                    try {
-                        mutableState.value = io { read() }
-                    } catch (error: ContentException) {
-                        report(error)
-                    }
-                }
+            try {
+                io { stores.recents.clear() }
+                load()
+            } catch (error: ContentException) {
+                report(error)
             }
         }
     }

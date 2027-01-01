@@ -3,7 +3,6 @@ package app.songyan.ime.settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -12,15 +11,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.test.platform.app.InstrumentationRegistry
 import app.songyan.ime.content.CommonPhrase
 import app.songyan.ime.content.LocalQuickContentStore
-import app.songyan.ime.content.RecentSymbolStore
-import app.songyan.ime.content.SymbolCatalogStore
 import app.songyan.ime.settings.ui.screens.QuickContentScreen
 import app.songyan.ime.settings.ui.theme.SongyanTheme
 import org.junit.Before
@@ -237,24 +233,5 @@ class QuickContentScreenTest {
         compose.waitUntil(5_000) { !has("复制过的话") }
         compose.onNodeWithText(str(R.string.quick_content_undo)).performClick()
         compose.waitUntil(5_000) { has("复制过的话") }
-    }
-
-    @Test
-    fun clearingRecentSymbolsOffersUndoAndRestoresList() {
-        val files = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
-        val recents = RecentSymbolStore(File(files, "content/${SymbolCatalogStore.DIRECTORY_NAME}").toPath())
-        recents.record("★")
-        recents.record("→")
-        val original = recents.read()
-        show()
-        waitFor { compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
-        compose
-            .onNode(hasScrollAction())
-            .performScrollToNode(hasText(str(R.string.quick_content_symbols_clear_recent)))
-        compose.onNodeWithText(str(R.string.quick_content_symbols_clear_recent)).performClick()
-        waitFor { has(str(R.string.quick_content_symbols_recent_cleared)) && has(str(R.string.quick_content_undo)) }
-        org.junit.Assert.assertEquals(emptyList<String>(), recents.read())
-        compose.onNodeWithText(str(R.string.quick_content_undo)).performClick()
-        waitFor { recents.read() == original }
     }
 }

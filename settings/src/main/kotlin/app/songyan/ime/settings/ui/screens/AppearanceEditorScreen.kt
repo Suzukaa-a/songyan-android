@@ -138,7 +138,6 @@ fun AppearanceEditorScreen(
     var editingColorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var editingGradientStop by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
-    var confirmReset by rememberSaveable { mutableStateOf(false) }
 
     EditorNavigationGuard(hasChanges = hasChanges, onDiscard = viewModel::discard, saving = saving)
     val requestBack: () -> Unit = {
@@ -186,7 +185,7 @@ fun AppearanceEditorScreen(
         actions = {
             if (hasChanges) {
                 TextButton(
-                    onClick = { confirmReset = true },
+                    onClick = viewModel::reset,
                     enabled = !saving,
                 ) {
                     Text(stringResource(R.string.appearance_editor_reset))
@@ -649,30 +648,6 @@ fun AppearanceEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDiscard = false }) {
-                    Text(stringResource(R.string.appearance_editor_keep_editing))
-                }
-            },
-        )
-    }
-
-    if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text(stringResource(R.string.appearance_editor_reset_title)) },
-            text = { Text(stringResource(R.string.appearance_editor_reset_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmReset = false
-                        viewModel.reset()
-                    },
-                    enabled = !saving,
-                ) {
-                    Text(stringResource(R.string.appearance_editor_reset_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmReset = false }) {
                     Text(stringResource(R.string.appearance_editor_keep_editing))
                 }
             },

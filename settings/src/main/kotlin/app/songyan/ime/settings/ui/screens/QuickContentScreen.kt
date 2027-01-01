@@ -124,7 +124,6 @@ fun QuickContentScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val deletedText = stringResource(R.string.quick_content_deleted)
-    val recentClearedText = stringResource(R.string.quick_content_symbols_recent_cleared)
     val undoText = stringResource(R.string.quick_content_undo)
 
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -137,15 +136,12 @@ fun QuickContentScreen(
         }
     }
 
-    fun undoable(
-        message: String = deletedText,
-        restore: () -> Unit,
-    ) {
+    fun undoable(restore: () -> Unit) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val result =
                 snackbar.showSnackbar(
-                    message = message,
+                    message = deletedText,
                     actionLabel = undoText,
                     duration = SnackbarDuration.Long,
                 )
@@ -378,11 +374,7 @@ fun QuickContentScreen(
                 item {
                     ActionRow(
                         label = stringResource(R.string.quick_content_symbols_clear_recent),
-                        onClick = {
-                            viewModel.clearRecentSymbols { previous ->
-                                undoable(recentClearedText) { viewModel.restoreRecentSymbols(previous) }
-                            }
-                        },
+                        onClick = viewModel::clearRecentSymbols,
                     )
                 }
             }

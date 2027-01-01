@@ -6,8 +6,6 @@
     <string name="toolbar_limit">This device\'s toolbar shows at most %1$d</string>
     <string name="toolbar_over_width">Over the width, not shown</string>
     <string name="toolbar_reset">Restore defaults</string>
-    <string name="toolbar_reset_done">Toolbar restored to defaults.</string>
-    <string name="toolbar_undo">Undo</string>
     <string name="toolbar_more">More actions for %1$s</string>
     <string name="toolbar_move_up">Move up</string>
     <string name="toolbar_move_down">Move down</string>

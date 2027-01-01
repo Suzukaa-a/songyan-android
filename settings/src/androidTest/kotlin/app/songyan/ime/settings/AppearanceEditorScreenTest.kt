@@ -5,11 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -216,11 +214,10 @@ class AppearanceEditorScreenTest {
     }
 
     @Test
-    fun resetAsksForConfirmationBeforeRevertingDraft() {
+    fun resetRevertsDraftImmediately() {
         val source = FakeSource(builtInState())
         val model = AppearanceEditorViewModel(source)
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent {
+        compose.setContent {
             MaterialTheme {
                 AppearanceEditorScreen(
                     onBack = {},
@@ -235,30 +232,8 @@ class AppearanceEditorScreenTest {
         compose.waitForIdle()
         assertTrue(model.uiState.value.hasChanges)
 
-        // Tapping Reset opens a confirmation dialog without reverting yet.
+        // Tapping Reset immediately reverts draftName and draftSkin and hides the Reset button.
         compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText(str(R.string.appearance_editor_reset_title)).assertIsDisplayed()
-        assertEquals("Draft To Reset", model.uiState.value.draftName)
-        assertTrue(model.uiState.value.hasChanges)
-
-        // Dismissing keeps the unsaved draft.
-        compose.onNodeWithText(str(R.string.appearance_editor_keep_editing)).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText(str(R.string.appearance_editor_reset_title)).assertDoesNotExist()
-        assertEquals("Draft To Reset", model.uiState.value.draftName)
-        assertTrue(model.uiState.value.hasChanges)
-
-        // Dialog state survives recreation, and confirming reverts draftName and draftSkin.
-        compose.onNodeWithText(str(R.string.appearance_editor_reset)).performClick()
-        compose.waitForIdle()
-        restoration.emulateSavedInstanceStateRestore()
-        compose.waitForIdle()
-        compose.onNodeWithText(str(R.string.appearance_editor_reset_title)).assertIsDisplayed()
-
-        compose
-            .onNode(hasAnyAncestor(isDialog()) and hasText(str(R.string.appearance_editor_reset_confirm)))
-            .performClick()
         compose.waitForIdle()
 
         assertEquals(initialName, model.uiState.value.draftName)

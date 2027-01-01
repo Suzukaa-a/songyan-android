@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name_settings">Songyan</string>
-    <string name="app_label">Songyan</string>
     <string name="action_back">Back</string>
 
     <!-- Home status -->
@@ -144,9 +143,7 @@
     <string name="licenses_no_text">No separate licence file ships with the app for this component.</string>
     <string name="licenses_retry">Retry</string>
     <string name="options_key_height_section">Keyboard height</string>
-    <string name="options_key_height_compact">Short</string>
     <string name="options_key_height_standard">Standard</string>
-    <string name="options_key_height_tall">Tall</string>
     <string name="options_one_hand_section">One-handed mode</string>
     <string name="options_one_hand_off">Off</string>
     <string name="options_one_hand_width_title">Keyboard width</string>
@@ -230,12 +227,10 @@
     <string name="features_grammar_off">No grammar model</string>
     <string name="features_grammar_import">Import grammar model (.sygr / .gram)</string>
     <string name="features_grammar_unsupported">This input method does not support a grammar model.</string>
-    <string name="features_grammar_dialog_title">Choose a grammar model</string>
     <string name="features_neural_section">Language model</string>
     <string name="features_neural_title">Language model</string>
     <string name="features_neural_off">Off</string>
     <string name="features_neural_import">Import language model</string>
-    <string name="features_neural_dialog_title">Choose a language model</string>
     <string name="features_neural_prediction_title">Next-word prediction</string>
     <string name="features_neural_prediction_body">When off, typing reranking stays active without post-commit suggestions.</string>
     <string name="features_lua_section">Lua functions</string>
@@ -374,7 +369,6 @@
     <string name="row_extensions_subtitle">Features other apps add to the keyboard</string>
     <string name="extensions_title">Extensions</string>
     <string name="extensions_body">Extensions are separate apps; turn one on to use it.</string>
-    <string name="extensions_loading">Looking for installed extensions…</string>
     <string name="extensions_empty_title">No extensions installed</string>
     <string name="extensions_empty_body">Install an extension app, then come back here to turn it on.</string>
     <string name="extensions_not_available">This version does not support extensions.</string>
@@ -385,8 +379,6 @@
     <string name="extensions_unknown">Not checked yet</string>
     <string name="extensions_version">Version %1$s</string>
     <string name="extensions_signer">Signer fingerprint %1$s</string>
-    <string name="extensions_permissions">Permissions: %1$s</string>
-    <string name="extensions_tools">Text tools: %1$s</string>
     <string name="extensions_panel">Provides its own panel</string>
     <string name="extensions_voice">Provides voice input</string>
     <string name="extensions_last_call">Last use: %1$s · %2$s s</string>
@@ -490,7 +482,6 @@
     <string name="songyan_pinyin_full_shape_body">Use full-width letters and digits by default.</string>
     <string name="songyan_pinyin_quick_datetime_title">Date, time &amp; weekday shortcuts</string>
     <string name="songyan_pinyin_quick_datetime_body">Type rq, sj, xq, or date, time, week to insert the current date, time, or weekday.</string>
-    <string name="songyan_pinyin_models_body">Choose grammar and language models for Songyan Pinyin.</string>
     <string name="songyan_pinyin_coexistence_note">These settings are stored separately and leave your hand-edited custom files untouched.</string>
     <string name="songyan_pinyin_reset">Reset to defaults</string>
     <string name="songyan_pinyin_saved_applied">Settings saved and applied.</string>

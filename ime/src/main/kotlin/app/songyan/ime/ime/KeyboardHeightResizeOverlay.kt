@@ -36,6 +36,7 @@ internal class KeyboardHeightResizeOverlay(
     private val onCommit: (Int) -> Unit,
     /** Fires after the overlay appears or goes away, so Back ownership follows it like any popup. */
     private val onShownChanged: () -> Unit,
+    private val onCancel: () -> Unit = {},
 ) : FrameLayout(context) {
     private val density = context.resources.displayMetrics.density
     private var initialPercent: Int = KeyHeight.DEFAULT_PERCENT
@@ -43,6 +44,7 @@ internal class KeyboardHeightResizeOverlay(
     private var dragStartRawY: Float = 0f
     private var dragStartPercent: Int = KeyHeight.DEFAULT_PERCENT
     private var dragging: Boolean = false
+    private var floating: Boolean = false
 
     private val borderPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -213,9 +215,31 @@ internal class KeyboardHeightResizeOverlay(
         applyPalette(KeyboardPalette.from(context))
     }
 
-    fun applyPalette(palette: KeyboardPalette) {
-        setBackgroundColor((palette.background and 0x00FFFFFF) or 0x4D000000)
-        topBar.setBackgroundColor(palette.background)
+    fun applyPalette(
+        palette: KeyboardPalette,
+        floating: Boolean = this.floating,
+    ) {
+        this.floating = floating
+        val cornerRadiusPx = if (floating) FloatingPanelChrome.INNER_RADIUS_DP * density else 0f
+        background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerRadiusPx
+                setColor((palette.background and 0x00FFFFFF) or BACKDROP_ALPHA_MASK)
+            }
+        topBar.background =
+            if (floating) {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = cornerRadiusPx
+                    setColor((palette.background and 0x00FFFFFF) or FLOATING_TOP_BAR_ALPHA_MASK)
+                }
+            } else {
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    setColor(palette.background)
+                }
+            }
         borderPaint.color = palette.accent
         resetButton.setTextColor(palette.text)
         percentLabel.setTextColor(palette.accent)
@@ -265,6 +289,7 @@ internal class KeyboardHeightResizeOverlay(
         if (currentPercent != initialPercent) {
             updatePercent(initialPercent, notify = true)
         }
+        onCancel()
         onShownChanged()
     }
 
@@ -336,7 +361,12 @@ internal class KeyboardHeightResizeOverlay(
         super.dispatchDraw(canvas)
         val inset = borderPaint.strokeWidth * 0.5f
         borderRect.set(inset, inset, width - inset, height - inset)
-        canvas.drawRect(borderRect, borderPaint)
+        if (floating) {
+            val radius = (FloatingPanelChrome.INNER_RADIUS_DP * density - inset).coerceAtLeast(0f)
+            canvas.drawRoundRect(borderRect, radius, radius, borderPaint)
+        } else {
+            canvas.drawRect(borderRect, borderPaint)
+        }
     }
 
     private fun isInsideView(
@@ -366,5 +396,7 @@ internal class KeyboardHeightResizeOverlay(
     internal companion object {
         const val DP_PER_PERCENT = 2.4f
         const val STEP_PERCENT = 5
+        private const val BACKDROP_ALPHA_MASK = 0x4D000000
+        private const val FLOATING_TOP_BAR_ALPHA_MASK = 0xCC000000.toInt()
     }
 }

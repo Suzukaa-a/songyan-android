@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.doOnLayout
+import app.songyan.ime.ime.FloatingPanelChrome
 import app.songyan.ime.ime.KeyboardPalette
 import app.songyan.ime.ime.R
 import app.songyan.ime.ime.ToolbarView
@@ -65,6 +66,7 @@ internal class VoiceReviewPanel(
     private lateinit var review: VoiceReview
     private lateinit var palette: KeyboardPalette
     private var recording = false
+    private var floating = false
     private var displayedSelection: Int? = null
     private var displayedWord: VoiceReview.Word? = null
     private var displayedChoices: List<VoiceReview.Phrase> = emptyList()
@@ -134,9 +136,10 @@ internal class VoiceReviewPanel(
         review: VoiceReview,
         palette: KeyboardPalette,
         recording: Boolean = false,
+        floating: Boolean = this.floating,
     ) {
         val fresh = !::review.isInitialized || this.review !== review
-        val restyle = fresh || this.palette != palette || this.recording != recording
+        val restyle = fresh || this.palette != palette || this.recording != recording || this.floating != floating
         val selected = review.selectedIndex
         val word = selected?.let { review.words[it] }
         if (recording) review.clearKeyboardChoices()
@@ -144,6 +147,7 @@ internal class VoiceReviewPanel(
         this.review = review
         this.palette = palette
         this.recording = recording
+        this.floating = floating
         if (fresh || words.childCount != review.words.size) {
             words.removeAllViews()
             for (index in review.words.indices) {
@@ -161,7 +165,12 @@ internal class VoiceReviewPanel(
             if (fresh) transcript.scrollTo(0, 0)
         }
         if (restyle) {
-            setBackgroundColor(palette.background)
+            background =
+                FloatingPanelChrome.panelBackground(
+                    palette,
+                    floating,
+                    resources.displayMetrics.density,
+                )
             separator.setBackgroundColor(palette.divider)
             title.setTextColor(palette.text)
             hint.setTextColor(palette.muted)

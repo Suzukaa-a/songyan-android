@@ -2,6 +2,7 @@ package app.songyan.ime.ime.tools
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import app.songyan.ime.ime.FloatingPanelChrome
 import app.songyan.ime.ime.KeyboardPalette
 import app.songyan.ime.ime.R
 import app.songyan.ime.tools.TextScope
@@ -53,6 +55,7 @@ class ToolPanelView(
 
     private val density = resources.displayMetrics.density
     private var palette = initialPalette
+    private var floating = false
     private val title = TextView(context)
 
     /** Close sits beside the title, not in the action row: that row scrolls sideways, and a long
@@ -128,7 +131,8 @@ class ToolPanelView(
     }
 
     /** Re-reads the palette after a day/night change and paints the current state again. */
-    fun refreshAppearance() {
+    fun refreshAppearance(floating: Boolean = this.floating) {
+        this.floating = floating
         palette = KeyboardPalette.from(context)
         applyPalette()
         lastState?.let(::render)
@@ -400,9 +404,9 @@ class ToolPanelView(
         }
 
     private fun applyPalette() {
-        setBackgroundColor(palette.background)
+        background = FloatingPanelChrome.panelBackground(palette, floating, density)
         actionDivider.setBackgroundColor(palette.divider)
-        actionScroll.setBackgroundColor(palette.background)
+        actionScroll.setBackgroundColor(if (floating) Color.TRANSPARENT else palette.background)
         title.setTextColor(palette.text)
         close.imageTintList = ColorStateList.valueOf(palette.muted)
         // The muted role is designed for the surface in the default palettes, but a custom

@@ -2,12 +2,20 @@ package app.songyan.ime.content
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Ported from QuickContentKitTests: bundled default data and the strict catalog decoder. */
 class SymbolCatalogTest {
+    @Test
+    fun bundledDefaultReturnsCachedInstanceOnConsecutiveCalls() {
+        val first = SymbolCatalog.bundledDefault()
+        val second = SymbolCatalog.bundledDefault()
+        assertSame(first, second)
+    }
+
     @Test
     fun bundledDefaultDecodesAndSearches() {
         val catalog = SymbolCatalog.bundledDefault()

@@ -13,8 +13,6 @@ import app.songyan.ime.layout.LayoutAction
 import app.songyan.ime.layout.SymbolPageCategories
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * The view of a panel that has been opened at least once, or null while it has never opened.
@@ -202,24 +200,30 @@ class QuickContentPanels(
                 }
                 onDeleteClipboard = { text ->
                     scope.launch {
-                        contentMutex.withLock {
-                            dataSource.deleteClipboardEntry(text)
-                            refreshContentLocked()
-                        }
+                        loader.deleteClipboardEntry(
+                            text = text,
+                            isVisible = { visiblePanel != null },
+                            apply = ::applyPhraseClipboardContent,
+                        )
                     }
                 }
                 onRestoreClipboardEntry = { text, newerEntries, olderEntries ->
                     scope.launch {
-                        contentMutex.withLock {
-                            dataSource.restoreClipboardEntry(text, newerEntries, olderEntries)
-                            refreshContentLocked()
-                        }
+                        loader.restoreClipboardEntry(
+                            text = text,
+                            newerEntries = newerEntries,
+                            olderEntries = olderEntries,
+                            isVisible = { visiblePanel != null },
+                            apply = ::applyPhraseClipboardContent,
+                        )
                     }
                 }
                 onEnableClipboard = {
                     scope.launch {
-                        dataSource.setClipboardEnabled(true)
-                        refreshContent()
+                        loader.enableClipboard(
+                            isVisible = { visiblePanel != null },
+                            apply = ::applyPhraseClipboardContent,
+                        )
                     }
                 }
                 onSearch = {
@@ -282,15 +286,7 @@ class QuickContentPanels(
 
     /** The tool panel, when that panel is the one showing; it is a plain view, not a quick-content one. */
     private var toolPanelView: View? = null
-    private var content: QuickContentPanelContent? = null
-
-    /**
-     * Puts full content reads and recent-list writes in one order.
-     *
-     * A read that started before an insertion could otherwise finish after it and push its older
-     * snapshot over the newer recent row, and two taps in a row could show their lists swapped.
-     */
-    private val contentMutex = Mutex()
+    private val loader = QuickContentPanelLoader(dataSource)
 
     /**
      * The panel actually on screen. [shown] alone is stale after a panel closes itself through the
@@ -309,8 +305,8 @@ class QuickContentPanels(
         val panel = symbols.value
         panel.prepareOpen()
         show(panel)
-        content?.let { applyContent(it, fromCache = true) }
-        scope.launch { refreshContent() }
+        loader.cachedSymbols()?.let { applySymbolContent(it, fromCache = true) }
+        scope.launch { refreshSymbols() }
     }
 
     /** The categorized symbol page: category tabs and a scrolling grid; its lists load off the main thread. */
@@ -320,8 +316,8 @@ class QuickContentPanels(
         val panel = symbolPage.value
         panel.enterLabel = request.enterLabel
         show(panel)
-        content?.let { applyContent(it) }
-        scope.launch { refreshContent() }
+        loader.cachedSymbols()?.let { applySymbolContent(it) }
+        scope.launch { refreshSymbols() }
     }
 
     /** Draws the page again (the lock changed). */
@@ -334,8 +330,8 @@ class QuickContentPanels(
         panel.openSection(clipboard = false)
         panel.updateQuickInsert(callbacks.quickInsertState())
         show(panel)
-        content?.let { applyContent(it) }
-        scope.launch { refreshContent() }
+        loader.cachedPhrasesAndClipboard()?.let { applyPhraseClipboardContent(it) }
+        scope.launch { refreshPhrasesAndClipboard() }
     }
 
     /** The phrases and clipboard panel, on the clipboard history. */
@@ -344,8 +340,8 @@ class QuickContentPanels(
         panel.openSection(clipboard = true)
         panel.updateQuickInsert(callbacks.quickInsertState())
         show(panel)
-        content?.let { applyContent(it) }
-        scope.launch { refreshContent() }
+        loader.cachedPhrasesAndClipboard()?.let { applyPhraseClipboardContent(it) }
+        scope.launch { refreshPhrasesAndClipboard() }
     }
 
     /** The emoji panel: categories, recents, skin tones; the lists load off the main thread. */
@@ -394,7 +390,7 @@ class QuickContentPanels(
     suspend fun emojiCatalog(): EmojiCatalog = emojiSource.catalog(callbacks.emojiMetadataVersion())
 
     /** The symbols and phrases for the keyboard's own search: what the panels hold, or a fresh read. */
-    suspend fun content(): QuickContentPanelContent = content ?: dataSource.loadContent()
+    suspend fun content(): QuickContentPanelContent = loader.content()
 
     private suspend fun updateEmojiRecents() {
         val recents = dataSource.loadRecentEmoji()
@@ -421,7 +417,7 @@ class QuickContentPanels(
      * that never opened holds nothing and is not built just to be released.
      */
     fun trimMemory() {
-        content = null
+        loader.trimMemory()
         val visible = visiblePanel
         // A hidden page loads its categories again from the request of its own next opening.
         val pagePanel = symbolPage.initializedValue
@@ -474,15 +470,17 @@ class QuickContentPanels(
         host.show(panel)
     }
 
-    private suspend fun refreshContent() = contentMutex.withLock { refreshContentLocked() }
+    private suspend fun refreshSymbols() =
+        loader.refreshSymbols(
+            isVisible = { visiblePanel != null },
+            apply = ::applySymbolContent,
+        )
 
-    private suspend fun refreshContentLocked() {
-        val loaded = dataSource.loadContent()
-        // Closed while loading: the panel is gone, so neither it nor the owner keeps the result.
-        if (visiblePanel == null) return
-        content = loaded
-        applyContent(loaded)
-    }
+    private suspend fun refreshPhrasesAndClipboard() =
+        loader.refreshPhrasesAndClipboard(
+            isVisible = { visiblePanel != null },
+            apply = ::applyPhraseClipboardContent,
+        )
 
     /**
      * Records an inserted symbol and shows it in the open panel's recent row.
@@ -491,40 +489,48 @@ class QuickContentPanels(
      * content again would reload the catalog, the phrases and the clipboard for one row.
      */
     private suspend fun recordRecentSymbol(text: String) =
-        contentMutex.withLock {
-            val recents = dataSource.recordRecentSymbol(text)
-            // Closed or trimmed meanwhile: the next opening loads everything, so nothing comes back here.
-            val panel = visiblePanel ?: return@withLock
-            content = content?.copy(recentSymbols = recents)
+        loader.recordRecentSymbol(
+            text = text,
+            isVisible = { visiblePanel != null },
+        ) { recents ->
+            val panel = visiblePanel ?: return@recordRecentSymbol
             val symbolView = symbols.initializedValue
             if (symbolView != null && panel === symbolView) symbolView.updateRecents(recents)
         }
 
     /**
-     * Pushes freshly loaded content to the panel on screen only. A hidden panel was released on trim
-     * and must not be filled back by a load that finishes after it closed.
+     * Pushes freshly loaded symbol content to the panel on screen only. A hidden panel was released
+     * on trim and must not be filled back by a load that finishes after it closed.
      */
-    private fun applyContent(
-        loaded: QuickContentPanelContent,
+    private fun applySymbolContent(
+        loaded: QuickContentSymbolContent,
         fromCache: Boolean = false,
     ) {
         val panel = visiblePanel ?: return
         val symbolView = symbols.initializedValue
-        val phraseView = phrases.initializedValue
         when {
             symbolView != null && panel === symbolView ->
                 symbolView.update(loaded.catalog, loaded.recentSymbols, loaded.builtinCatalog, fromCache = fromCache)
-            phraseView != null && panel === phraseView ->
-                phraseView.update(
-                    loaded.phrases.map { it.text },
-                    loaded.clipboard,
-                    loaded.clipboardEnabled,
-                )
             panel === symbolPage.initializedValue -> applySymbolPage(loaded)
         }
     }
 
-    private fun applySymbolPage(loaded: QuickContentPanelContent) {
+    /**
+     * Pushes freshly loaded phrases and clipboard content to the panel on screen only.
+     */
+    private fun applyPhraseClipboardContent(loaded: QuickContentPhraseClipboardContent) {
+        val panel = visiblePanel ?: return
+        val phraseView = phrases.initializedValue
+        if (phraseView != null && panel === phraseView) {
+            phraseView.update(
+                loaded.phrases.map { it.text },
+                loaded.clipboard,
+                loaded.clipboardEnabled,
+            )
+        }
+    }
+
+    private fun applySymbolPage(loaded: QuickContentSymbolContent) {
         val request = symbolPageRequest ?: return
         val panel = symbolPage.initializedValue ?: return
         val categories =

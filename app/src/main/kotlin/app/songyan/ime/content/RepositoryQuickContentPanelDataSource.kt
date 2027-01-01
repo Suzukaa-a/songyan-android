@@ -2,6 +2,8 @@ package app.songyan.ime.content
 
 import app.songyan.ime.ime.panels.QuickContentPanelContent
 import app.songyan.ime.ime.panels.QuickContentPanelDataSource
+import app.songyan.ime.ime.panels.QuickContentPhraseClipboardContent
+import app.songyan.ime.ime.panels.QuickContentSymbolContent
 
 /**
  * Bridges the keyboard panels to the app's [QuickContentRepository].
@@ -24,6 +26,24 @@ class RepositoryQuickContentPanelDataSource(
             clipboard = panels.clipboard,
             clipboardEnabled = panels.clipboardEnabled,
             builtinCatalog = !panels.symbols.customCatalog,
+        )
+    }
+
+    override suspend fun loadSymbols(): QuickContentSymbolContent {
+        val symbols = repository.loadSymbols()
+        return QuickContentSymbolContent(
+            catalog = symbols.catalog,
+            recentSymbols = symbols.recents,
+            builtinCatalog = !symbols.customCatalog,
+        )
+    }
+
+    override suspend fun loadPhrasesAndClipboard(): QuickContentPhraseClipboardContent {
+        val content = repository.refresh()
+        return QuickContentPhraseClipboardContent(
+            phrases = content.phrases,
+            clipboard = content.clipboard,
+            clipboardEnabled = content.clipboardEnabled,
         )
     }
 

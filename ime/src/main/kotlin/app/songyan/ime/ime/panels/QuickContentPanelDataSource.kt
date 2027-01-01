@@ -18,6 +18,20 @@ data class QuickContentPanelContent(
     val builtinCatalog: Boolean = false,
 )
 
+/** The symbol catalog and recent symbols rendered by the symbol panels. */
+data class QuickContentSymbolContent(
+    val catalog: SymbolCatalog,
+    val recentSymbols: List<String>,
+    val builtinCatalog: Boolean = false,
+)
+
+/** The user phrases and clipboard history rendered by the phrases and clipboard panel. */
+data class QuickContentPhraseClipboardContent(
+    val phrases: List<CommonPhrase>,
+    val clipboard: List<String>,
+    val clipboardEnabled: Boolean,
+)
+
 /**
  * Where the panels read and write their content.
  *
@@ -27,6 +41,26 @@ data class QuickContentPanelContent(
  */
 interface QuickContentPanelDataSource {
     suspend fun loadContent(): QuickContentPanelContent
+
+    /** Loads only the symbol catalog and recent symbols. */
+    suspend fun loadSymbols(): QuickContentSymbolContent {
+        val content = loadContent()
+        return QuickContentSymbolContent(
+            catalog = content.catalog,
+            recentSymbols = content.recentSymbols,
+            builtinCatalog = content.builtinCatalog,
+        )
+    }
+
+    /** Loads only user phrases and clipboard history. */
+    suspend fun loadPhrasesAndClipboard(): QuickContentPhraseClipboardContent {
+        val content = loadContent()
+        return QuickContentPhraseClipboardContent(
+            phrases = content.phrases,
+            clipboard = content.clipboard,
+            clipboardEnabled = content.clipboardEnabled,
+        )
+    }
 
     /**
      * A symbol was inserted; the recent list moves it to the front.

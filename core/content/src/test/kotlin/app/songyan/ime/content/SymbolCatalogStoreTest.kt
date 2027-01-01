@@ -2,6 +2,8 @@ package app.songyan.ime.content
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -9,6 +11,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 
 /** Ported from QuickContentKitTests: the catalog store keeps the old file on a failed import. */
 class SymbolCatalogStoreTest {
@@ -170,5 +173,80 @@ class SymbolCatalogStoreTest {
         val catalog = SymbolCatalogStore(directory).loadActive { reported.add(it) }
         assertEquals(1, reported.size)
         assertTrue(catalog.items.size >= 80)
+    }
+
+    @Test
+    fun unchangedCustomCatalogHitsCacheAndUpdatesOnImport() {
+        val store = SymbolCatalogStore(root.resolve("cached-store"))
+        val imported = store.importCatalog(firstCatalog.toByteArray())
+        val firstLoad = store.loadActiveWithSource()
+        val secondLoad = store.loadActiveWithSource()
+        assertEquals(SymbolCatalogSource.CUSTOM, firstLoad.source)
+        assertSame(imported, firstLoad.catalog)
+        assertSame(firstLoad.catalog, secondLoad.catalog)
+
+        // A fresh store instance reading the same unchanged file also caches after its first decode.
+        val reader = SymbolCatalogStore(root.resolve("cached-store"))
+        val decodedFirst = reader.loadActiveWithSource()
+        val decodedSecond = reader.loadActiveWithSource()
+        assertSame(decodedFirst.catalog, decodedSecond.catalog)
+    }
+
+    @Test
+    fun modifiedOrDeletedCustomCatalogInvalidatesCache() {
+        val store = SymbolCatalogStore(root.resolve("invalidation-store"))
+        val first = store.importCatalog(firstCatalog.toByteArray())
+        assertSame(first, store.loadActiveWithSource().catalog)
+
+        // Same-size external modification with a newer mtime invalidates the cache.
+        val updatedSameSize =
+            "{\"version\":1,\"categories\":[{\"id\":\"c\",\"name\":\"测试\",\"order\":1}]," +
+                "\"items\":[{\"id\":\"a\",\"text\":\"←\",\"name\":\"左箭头\",\"aliases\":[\"jiantou\"]," +
+                "\"category\":\"c\"}]}"
+        val beforeMtime = Files.getLastModifiedTime(store.activeFile)
+        Files.write(store.activeFile, updatedSameSize.toByteArray())
+        Files.setLastModifiedTime(store.activeFile, FileTime.fromMillis(beforeMtime.toMillis() + 5_000))
+        val reloaded = store.loadActiveWithSource()
+        assertEquals(SymbolCatalogSource.CUSTOM, reloaded.source)
+        assertNotSame(first, reloaded.catalog)
+        assertEquals(
+            "←",
+            reloaded.catalog.items
+                .single()
+                .text,
+        )
+
+        // External deletion invalidates the cache and falls back to the cached bundled default.
+        Files.delete(store.activeFile)
+        val afterDelete = store.loadActiveWithSource()
+        assertEquals(SymbolCatalogSource.BUNDLED, afterDelete.source)
+        assertSame(SymbolCatalog.bundledDefault(), afterDelete.catalog)
+
+        // importCatalogFile() updates the cache and removeCustomCatalog() clears it.
+        val sourceFile = root.resolve("file-import.json")
+        Files.write(sourceFile, firstCatalog.toByteArray())
+        val fromFile = store.importCatalogFile(sourceFile)
+        assertSame(fromFile, store.loadActiveWithSource().catalog)
+        store.removeCustomCatalog()
+        val afterRemove = store.loadActiveWithSource()
+        assertEquals(SymbolCatalogSource.BUNDLED, afterRemove.source)
+        assertSame(SymbolCatalog.bundledDefault(), afterRemove.catalog)
+    }
+
+    @Test
+    fun corruptCustomCatalogReportsOnErrorOnEveryCallAndReturnsCachedBundledDefault() {
+        val directory = temporary.newFolder("corrupt-repeat").toPath()
+        Files.write(directory.resolve(SymbolCatalogStore.ACTIVE_FILE_NAME), "broken".toByteArray())
+        val store = SymbolCatalogStore(directory)
+        val reported = ArrayList<ContentException>()
+
+        val first = store.loadActiveWithSource { reported += it }
+        val second = store.loadActiveWithSource { reported += it }
+
+        assertEquals(SymbolCatalogSource.BUNDLED, first.source)
+        assertEquals(SymbolCatalogSource.BUNDLED, second.source)
+        assertSame(SymbolCatalog.bundledDefault(), first.catalog)
+        assertSame(SymbolCatalog.bundledDefault(), second.catalog)
+        assertEquals(2, reported.size)
     }
 }

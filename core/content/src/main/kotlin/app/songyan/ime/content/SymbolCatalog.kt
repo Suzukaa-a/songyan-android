@@ -248,6 +248,19 @@ data class SymbolCatalog(
          * thrown rather than papered over with made-up items.
          */
         fun bundledDefault(): SymbolCatalog {
+            cachedBundledDefault?.let { return it }
+            return synchronized(bundledDefaultLock) {
+                cachedBundledDefault?.let { return it }
+                loadBundledDefault().also { cachedBundledDefault = it }
+            }
+        }
+
+        private val bundledDefaultLock = Any()
+
+        @Volatile
+        private var cachedBundledDefault: SymbolCatalog? = null
+
+        private fun loadBundledDefault(): SymbolCatalog {
             val stream =
                 SymbolCatalog::class.java.getResourceAsStream("/" + RESOURCE_NAME)
                     ?: throw ContentException(ContentErrorCode.STORAGE_UNAVAILABLE, RESOURCE_NAME)

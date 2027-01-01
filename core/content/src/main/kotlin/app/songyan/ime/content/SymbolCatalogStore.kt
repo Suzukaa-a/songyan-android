@@ -3,6 +3,8 @@ package app.songyan.ime.content
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 
 /** Where the active symbol catalog came from: the bundled default or the user's imported file. */
 enum class SymbolCatalogSource {
@@ -32,6 +34,19 @@ data class ActiveSymbolCatalog(
 class SymbolCatalogStore(
     val directory: Path,
 ) {
+    private data class FileStamp(
+        val size: Long,
+        val lastModifiedTime: FileTime,
+    )
+
+    private data class CachedCustomCatalog(
+        val stamp: FileStamp,
+        val catalog: SymbolCatalog,
+    )
+
+    private val cacheLock = Any()
+    private var cachedCustom: CachedCustomCatalog? = null
+
     /** The catalog currently shown for a corrupt custom catalog is the bundled default. */
     val activeFile: Path
         get() = directory.resolve(ACTIVE_FILE_NAME)
@@ -51,6 +66,10 @@ class SymbolCatalogStore(
 
     private fun install(catalog: SymbolCatalog): SymbolCatalog {
         BoundedFile.writeAtomically(activeFile, catalog.encode())
+        val stamp = readFileStamp(activeFile)
+        synchronized(cacheLock) {
+            cachedCustom = stamp?.let { CachedCustomCatalog(it, catalog) }
+        }
         return catalog
     }
 
@@ -58,6 +77,9 @@ class SymbolCatalogStore(
     fun removeCustomCatalog() {
         try {
             Files.deleteIfExists(activeFile)
+            synchronized(cacheLock) {
+                cachedCustom = null
+            }
         } catch (error: IOException) {
             throw ContentException(ContentErrorCode.STORAGE_UNAVAILABLE, ACTIVE_FILE_NAME, error)
         }
@@ -81,11 +103,25 @@ class SymbolCatalogStore(
      */
     fun loadActiveWithSource(onError: ((ContentException) -> Unit)? = null): ActiveSymbolCatalog {
         if (Files.exists(activeFile)) {
+            val stamp = readFileStamp(activeFile)
+            if (stamp != null) {
+                val cached = synchronized(cacheLock) { cachedCustom }
+                if (cached != null && cached.stamp == stamp) {
+                    return ActiveSymbolCatalog(cached.catalog, SymbolCatalogSource.CUSTOM)
+                }
+            }
             try {
-                return ActiveSymbolCatalog(SymbolCatalog.decodeFile(activeFile), SymbolCatalogSource.CUSTOM)
+                val decoded = SymbolCatalog.decodeFile(activeFile)
+                synchronized(cacheLock) {
+                    cachedCustom = stamp?.let { CachedCustomCatalog(it, decoded) }
+                }
+                return ActiveSymbolCatalog(decoded, SymbolCatalogSource.CUSTOM)
             } catch (error: ContentException) {
+                synchronized(cacheLock) { cachedCustom = null }
                 onError?.invoke(error)
             }
+        } else {
+            synchronized(cacheLock) { cachedCustom = null }
         }
         val bundled =
             try {
@@ -96,6 +132,15 @@ class SymbolCatalogStore(
             }
         return ActiveSymbolCatalog(bundled, SymbolCatalogSource.BUNDLED)
     }
+
+    private fun readFileStamp(path: Path): FileStamp? =
+        try {
+            val attributes = Files.readAttributes(path, BasicFileAttributes::class.java)
+            if (!attributes.isRegularFile) return null
+            FileStamp(size = attributes.size(), lastModifiedTime = attributes.lastModifiedTime())
+        } catch (_: IOException) {
+            null
+        }
 
     /**
      * Exports the active catalog for backup or migration. A corrupt custom catalog makes the

@@ -13,8 +13,6 @@ import app.songyan.ime.settings.state.ImeStatus
 import app.songyan.ime.settings.state.ImportedSchemeInfo
 import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.LayoutDisplayName
-import app.songyan.ime.settings.state.TransferProgress
-import app.songyan.ime.settings.state.VoiceModelDownloadState
 import app.songyan.ime.settings.state.onboardingProgress
 import app.songyan.ime.settings.ui.DictionaryImportAction
 import app.songyan.ime.settings.ui.DictionaryImportFailure
@@ -40,9 +38,6 @@ class HomeScreenTest {
     private var cancelled: ImportKind? = null
     private var retried: ImportKind? = null
     private var dismissedDictionary = false
-    private var cancelledVoice = false
-    private var retriedVoice = false
-    private var dismissedVoice = false
 
     private fun show(state: SettingsUiState) {
         compose.setContent {
@@ -55,9 +50,6 @@ class HomeScreenTest {
                     onRetryImport = { retried = it },
                     onDismissDictionaryImport = { dismissedDictionary = true },
                     onDismissSchemeImport = {},
-                    onCancelVoiceDownload = { cancelledVoice = true },
-                    onRetryVoiceDownload = { retriedVoice = true },
-                    onDismissVoiceDownload = { dismissedVoice = true },
                 )
             }
         }
@@ -316,40 +308,5 @@ class HomeScreenTest {
         compose.onNodeWithText(str(R.string.schemes_grammar_needed)).assertExists()
         compose.onNodeWithText(str(R.string.schemes_grammar_download, 420)).performClick()
         assertEquals(1, modelDownloads.size)
-    }
-
-    @Test
-    fun aRunningVoiceDownloadShowsProgressAndCanBeCancelledFromHome() {
-        show(
-            SettingsUiState(
-                engine = EngineStatus.Ready,
-                ime = ImeStatus(enabled = true, selected = true),
-                voiceModelDownload = VoiceModelDownloadState.Running(TransferProgress(200_000_000, 694_000_000)),
-            ),
-        )
-        compose.onNodeWithText(str(R.string.voice_download_running)).assertExists()
-        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
-        assertEquals(true, cancelledVoice)
-    }
-
-    @Test
-    fun aFailedVoiceDownloadShowsRecoveryCardWithRetryAndDismissOnHome() {
-        show(
-            SettingsUiState(
-                engine = EngineStatus.Ready,
-                ime = ImeStatus(enabled = true, selected = true),
-                voiceModelDownload =
-                    VoiceModelDownloadState.Failed(
-                        reason = "Network connection lost during the 694 MB download.",
-                        retryable = true,
-                    ),
-            ),
-        )
-        compose.onNodeWithText(str(R.string.voice_download_error)).assertExists()
-        compose.onNodeWithText("Network connection lost during the 694 MB download.").assertExists()
-        compose.onNodeWithText(str(R.string.action_retry)).performClick()
-        assertEquals(true, retriedVoice)
-        compose.onNodeWithText(str(R.string.action_dismiss)).performClick()
-        assertEquals(true, dismissedVoice)
     }
 }

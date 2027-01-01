@@ -39,8 +39,7 @@ object DeviceSpeech {
         withContext(Dispatchers.IO) {
             access.withLock {
                 val stream =
-                    context.contentResolver.openInputStream(uri)
-                        ?: throw VoiceInstallException(VoiceInstallError.STORAGE_OR_READ, "Cannot open voice package")
+                    context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open voice package")
                 stream.use {
                     models(context).install(it) { folder, model -> opens(folder, model).also { ensureActive() } }
                 }

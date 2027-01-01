@@ -18,11 +18,8 @@ import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.settings.state.VoiceModelDownloadHolder
-import app.songyan.ime.settings.state.VoiceModelDownloadState
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
-import app.songyan.ime.voice.VoiceInstallError
-import app.songyan.ime.voice.VoiceInstallException
 import app.songyan.ime.voice.VoiceModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,8 +29,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.IOException
-import java.util.zip.ZipException
 
 /** Where a voice source came from, shown under its name; addons are installed APKs, not files. */
 sealed interface VoiceSourceOrigin {
@@ -62,13 +57,7 @@ data class VoiceScriptOption(
     val enabled: Boolean = true,
 )
 
-enum class VoiceModelError {
-    UNAVAILABLE,
-    DOWNLOAD,
-    INVALID_PACKAGE,
-    UNSUPPORTED_MODEL,
-    STORAGE_OR_READ,
-}
+enum class VoiceModelError { UNAVAILABLE, DOWNLOAD }
 
 /** Everything the Voice input page renders. */
 data class VoiceInputUiState(
@@ -87,7 +76,6 @@ data class VoiceInputUiState(
     val modelError: VoiceModelError? = null,
     /** What went wrong with the download, already localized; null when only general advice applies. */
     val downloadProblem: String? = null,
-    val downloadRetryable: Boolean = true,
     val reviewBeforeCommit: Boolean = false,
 ) {
     /** The choice stored for the installed model; null while a script or an extension is chosen. */
@@ -127,60 +115,14 @@ class VoiceInputViewModel(
                 mutable.update { it.copy(enabled = enabled, selectedScriptId = id, reviewBeforeCommit = review) }
             }
         }
-        viewModelScope.launch {
-            voiceDownload.state.collect { downloadState ->
-                when (downloadState) {
-                    VoiceModelDownloadState.Idle ->
-                        mutable.update { current ->
-                            current.copy(
-                                downloading = false,
-                                transfer = null,
-                                modelError = current.modelError.takeUnless { it == VoiceModelError.DOWNLOAD },
-                                downloadProblem =
-                                    current.downloadProblem.takeUnless {
-                                        current.modelError == VoiceModelError.DOWNLOAD
-                                    },
-                                downloadRetryable = true,
-                            )
-                        }
-
-                    is VoiceModelDownloadState.Running ->
-                        mutable.update { current ->
-                            current.copy(
-                                downloading = true,
-                                transfer = downloadState.transfer,
-                                modelError = null,
-                                downloadProblem = null,
-                                downloadRetryable = true,
-                            )
-                        }
-
-                    is VoiceModelDownloadState.Failed ->
-                        mutable.update { current ->
-                            current.copy(
-                                downloading = false,
-                                transfer = null,
-                                modelError = VoiceModelError.DOWNLOAD,
-                                downloadProblem = downloadState.reason,
-                                downloadRetryable = downloadState.retryable,
-                            )
-                        }
-
-                    is VoiceModelDownloadState.Succeeded ->
-                        mutable.update { current ->
-                            current.copy(
-                                downloading = false,
-                                transfer = null,
-                                model = downloadState.model,
-                                modelError = current.modelError.takeUnless { it == VoiceModelError.DOWNLOAD },
-                                downloadProblem = null,
-                                downloadRetryable = true,
-                            )
-                        }
-                }
+        refresh()
+        if (voiceDownload.running) {
+            download(use = false)
+        } else {
+            voiceDownload.takeLastError()?.let { error ->
+                mutable.update { it.copy(modelError = VoiceModelError.DOWNLOAD, downloadProblem = error.reason) }
             }
         }
-        refresh()
     }
 
     /** Reads which model is installed; without one, recognition on the device cannot stay on. */
@@ -277,18 +219,8 @@ class VoiceInputViewModel(
         use: Boolean,
     ) {
         val app = context.applicationContext
-        installWith(use = use) { DeviceSpeech.install(app, uri) }
-    }
-
-    internal fun installWith(
-        use: Boolean,
-        installer: suspend () -> VoiceModel,
-    ) {
-        updateModel(onError = ::classifyVoiceInstallError) {
-            installer().also {
-                voiceDownload.dismiss()
-                adopt(it, use = use && activeSource() == null)
-            }
+        updateModel {
+            DeviceSpeech.install(app, uri).also { adopt(it, use = use && activeSource() == null) }
         }
     }
 
@@ -302,61 +234,31 @@ class VoiceInputViewModel(
         replace: Boolean = false,
     ) {
         if (uiState.value.modelBusy) return
-        mutable.update { it.copy(downloading = true, transfer = null, modelError = null, downloadProblem = null) }
+        mutable.update { it.copy(downloading = true, transfer = null, modelError = null) }
         viewModelScope.launch {
             try {
                 val before = activeSource()
-                val prefs = preferences
                 val model =
                     voiceDownload.download(
-                        onInstalled = { installedModel ->
-                            adoptVoiceModel(
-                                preferences = prefs,
-                                model = installedModel,
-                                use = use && (replace || before == null) && activeVoiceSource(prefs) == before,
-                            )
+                        onInstalled = {
+                            adopt(it, use = use && (replace || before == null) && activeSource() == before)
                         },
                         onProgress = { progress -> mutable.update { it.copy(transfer = progress) } },
                     )
                 mutable.update { it.copy(model = model) }
             } catch (cancelled: CancellationException) {
-                if (voiceDownload.state.value is VoiceModelDownloadState.Idle) {
-                    mutable.update { it.copy(downloading = false, transfer = null) }
-                }
                 throw cancelled
             } catch (error: Exception) {
                 val problem = (error as? VoiceDownloadException)?.reason
-                mutable.update {
-                    it.copy(
-                        downloading = false,
-                        transfer = null,
-                        modelError = VoiceModelError.DOWNLOAD,
-                        downloadProblem = problem,
-                        downloadRetryable = true,
-                    )
-                }
+                mutable.update { it.copy(modelError = VoiceModelError.DOWNLOAD, downloadProblem = problem) }
             } finally {
-                if (voiceDownload.state.value !is VoiceModelDownloadState.Running) {
-                    mutable.update { it.copy(downloading = false, transfer = null) }
-                }
+                mutable.update { it.copy(downloading = false, transfer = null) }
             }
         }
     }
 
-    fun retryDownload() {
-        if (uiState.value.modelBusy) return
-        mutable.update { it.copy(modelError = null, downloadProblem = null) }
-        voiceDownload.retry()
-    }
-
-    fun dismissError() {
-        if (uiState.value.modelError == VoiceModelError.DOWNLOAD) {
-            voiceDownload.dismiss()
-        }
-        mutable.update { it.copy(modelError = null, downloadProblem = null) }
-    }
-
-    private suspend fun activeSource(): String? = activeVoiceSource(preferences)
+    private suspend fun activeSource(): String? =
+        if (preferences.voiceInputEnabled.first()) preferences.voiceInputScriptId.first() else null
 
     fun cancelDownload() = voiceDownload.cancel()
 
@@ -364,9 +266,6 @@ class VoiceInputViewModel(
         val app = context.applicationContext
         updateModel {
             DeviceSpeech.remove(app)
-            if (voiceDownload.state.value is VoiceModelDownloadState.Succeeded) {
-                voiceDownload.dismiss()
-            }
             if (VoiceChoice.fromId(uiState.value.selectedScriptId) != null) {
                 preferences.setVoiceInputEnabled(false)
                 preferences.setVoiceInputScriptId(null)
@@ -375,20 +274,17 @@ class VoiceInputViewModel(
         }
     }
 
-    private fun updateModel(
-        onError: (Throwable) -> VoiceModelError = { VoiceModelError.UNAVAILABLE },
-        change: suspend () -> VoiceModel?,
-    ) {
+    private fun updateModel(change: suspend () -> VoiceModel?) {
         if (uiState.value.modelBusy) return
-        mutable.update { it.copy(busy = true, modelError = null, downloadProblem = null) }
+        mutable.update { it.copy(busy = true, modelError = null) }
         viewModelScope.launch {
             try {
                 val model = change()
                 mutable.update { it.copy(model = model, busy = false) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
-                mutable.update { it.copy(modelError = onError(error), busy = false) }
+            } catch (_: Exception) {
+                mutable.update { it.copy(modelError = VoiceModelError.UNAVAILABLE, busy = false) }
             }
         }
     }
@@ -438,36 +334,3 @@ class VoiceInputViewModel(
         }
     }
 }
-
-private suspend fun activeVoiceSource(preferences: SettingsPreferences): String? =
-    if (preferences.voiceInputEnabled.first()) preferences.voiceInputScriptId.first() else null
-
-private suspend fun adoptVoiceModel(
-    preferences: SettingsPreferences,
-    model: VoiceModel,
-    use: Boolean,
-) {
-    val id = preferences.voiceInputScriptId.first()
-    val enabled = preferences.voiceInputEnabled.first()
-    val previous = VoiceChoice.fromId(id)
-    if (use || id == null || previous != null) {
-        val choice =
-            (previous ?: VoiceChoice()).let { it.copy(polish = model.hasPolish && it.polish) }
-        if (previous != choice) preferences.setVoiceInputScriptId(choice.id)
-        if (use && !enabled) preferences.setVoiceInputEnabled(true)
-    }
-}
-
-internal fun classifyVoiceInstallError(error: Throwable): VoiceModelError =
-    when (error) {
-        is VoiceInstallException ->
-            when (error.error) {
-                VoiceInstallError.INVALID_PACKAGE -> VoiceModelError.INVALID_PACKAGE
-                VoiceInstallError.UNSUPPORTED_MODEL -> VoiceModelError.UNSUPPORTED_MODEL
-                VoiceInstallError.STORAGE_OR_READ -> VoiceModelError.STORAGE_OR_READ
-            }
-
-        is ZipException -> VoiceModelError.INVALID_PACKAGE
-        is SecurityException, is IOException -> VoiceModelError.STORAGE_OR_READ
-        else -> VoiceModelError.UNAVAILABLE
-    }

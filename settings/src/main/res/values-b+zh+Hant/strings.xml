@@ -509,7 +509,6 @@
     <string name="voice_download_confirm_title">下載語音模型？</string>
     <string name="voice_download_confirm_body">需要下載約 694 MB，建議連線 Wi-Fi。下載時可以離開此頁面。</string>
     <string name="voice_download_confirm">下載</string>
-    <string name="voice_download_running">正在下載語音模型…</string>
     <string name="voice_download_error">語音模型下載失敗</string>
     <string name="voice_download_retry">請檢查網路和剩餘儲存空間，再試一次。</string>
     <string name="voice_import">匯入語音模型</string>
@@ -520,10 +519,6 @@
     <string name="voice_remove_confirm">要從裝置上移除離線模型嗎？</string>
     <string name="voice_model_error">語音模型更新失敗</string>
     <string name="voice_model_retry">請檢查 ZIP 檔案和剩餘儲存空間，再試一次。</string>
-    <string name="voice_model_choose_another_zip">選擇其他 ZIP</string>
-    <string name="voice_model_error_invalid_package">此 ZIP 檔案不完整或無效。請選擇有效的松煙語音模型包。</string>
-    <string name="voice_model_error_unsupported">當前版本的松煙不支援此語音模型。</string>
-    <string name="voice_model_error_storage_read">無法讀取該 ZIP 檔案或寫入儲存空間。請檢查檔案和剩餘空間。</string>
     <string name="voice_gestures">麥克風手勢</string>
     <string name="voice_how_to">長按說話，鬆開結束。下滑取消，上滑保持聽寫，輕觸結束。</string>
 </resources>

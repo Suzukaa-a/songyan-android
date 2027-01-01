@@ -49,9 +49,6 @@ import app.songyan.ime.settings.state.StoredSourceResult
 import app.songyan.ime.settings.state.StoredSourcesGateway
 import app.songyan.ime.settings.state.StoredSourcesHolder
 import app.songyan.ime.settings.state.TransferProgress
-import app.songyan.ime.settings.state.VoiceModelDownloadGateway
-import app.songyan.ime.settings.state.VoiceModelDownloadHolder
-import app.songyan.ime.settings.state.VoiceModelDownloadState
 import app.songyan.ime.settings.state.currentMainLayout
 import app.songyan.ime.settings.state.generatedLayout
 import app.songyan.ime.settings.state.installPicker
@@ -126,8 +123,6 @@ data class SettingsUiState(
     val otherSources: List<StoredSourceInfo> = emptyList(),
     /** The one in-flight use or delete request of a stored input scheme. */
     val sourceAction: StoredSourceUiState = StoredSourceUiState.Idle,
-    /** Process-scoped offline voice model download status surfaced on Settings Home. */
-    val voiceModelDownload: VoiceModelDownloadState = VoiceModelDownloadState.Idle,
     /** A scheme package another app handed over, waiting for the user's yes. */
     val incomingPackage: Uri? = null,
 ) {
@@ -173,7 +168,6 @@ class SettingsViewModel(
     private val importTasks: SettingsImportTasks =
         SettingsImportTasks(appStateSource, dictionaryGateway, schemeGateway, sourcesGateway, ioDispatcher),
     private val layoutLibrary: LayoutLibrarySource = LayoutLibraryHolder.current,
-    private val voiceDownload: VoiceModelDownloadGateway = VoiceModelDownloadHolder.current,
 ) : AndroidViewModel(application) {
     private val imeStatus = MutableStateFlow(imeStatusSource.read())
     private val hasTyped = MutableStateFlow(false)
@@ -199,7 +193,6 @@ class SettingsViewModel(
             dictionaryImport = dictionaryImport.value,
             schemeImport = schemeImport.value,
             sourceAction = sourceAction.value,
-            voiceModelDownload = voiceDownload.state.value,
             dictionaryImportAvailable = dictionaryGateway.available,
             schemeImportAvailable = schemeGateway.available,
             ime = imeStatus.value,
@@ -422,8 +415,6 @@ class SettingsViewModel(
                             }
                         },
             )
-        }.combine(voiceDownload.state) { state, voice ->
-            state.copy(voiceModelDownload = voice)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, initialState)
 
     fun setKeyHeight(value: String) {
@@ -811,12 +802,6 @@ class SettingsViewModel(
     fun restoreSource(sourceId: String) = importTasks.restoreSource(sourceId)
 
     fun dismissSchemeImport() = importTasks.dismissSchemeImport()
-
-    fun cancelVoiceModelDownload() = voiceDownload.cancel()
-
-    fun retryVoiceModelDownload() = voiceDownload.retry()
-
-    fun dismissVoiceModelDownload() = voiceDownload.dismiss()
 
     fun mergePackageLearning() = importTasks.mergePackageLearning()
 

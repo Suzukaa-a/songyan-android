@@ -97,8 +97,6 @@ class VoiceInputSectionTest {
                             onRemove = { calls += "remove" },
                             onDownload = { calls += "download" },
                             onCancelDownload = { calls += "cancel-download" },
-                            onRetryDownload = { calls += "retry-download" },
-                            onDismissError = { calls += "dismiss-error" },
                         )
                     }
                 }
@@ -462,22 +460,9 @@ class VoiceInputSectionTest {
 
     @Test
     fun aFailedDownloadGivesItsOwnReason() {
-        val calls = show(VoiceInputUiState(modelError = VoiceModelError.DOWNLOAD, downloadProblem = "offline"))
+        show(VoiceInputUiState(modelError = VoiceModelError.DOWNLOAD, downloadProblem = "offline"))
         compose.onNodeWithText(string(R.string.voice_download_error)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("offline").assertIsDisplayed()
         compose.onNodeWithText(string(R.string.voice_model_retry)).assertDoesNotExist()
-        compose.onNodeWithText(string(R.string.action_retry)).performClick()
-        compose.onNodeWithText(string(R.string.action_dismiss)).performClick()
-        assertEquals(listOf("retry-download", "dismiss-error"), calls)
-    }
-
-    @Test
-    fun aFailedZipImportShowsClassifiedReasonWithChooseAnotherZipAndDismiss() {
-        val calls = show(VoiceInputUiState(modelError = VoiceModelError.INVALID_PACKAGE))
-        compose.onNodeWithText(string(R.string.voice_model_error)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.voice_model_error_invalid_package)).assertIsDisplayed()
-        compose.onNodeWithText(string(R.string.voice_model_choose_another_zip)).performClick()
-        compose.onNodeWithText(string(R.string.action_dismiss)).performClick()
-        assertEquals(listOf("import", "dismiss-error"), calls)
     }
 }

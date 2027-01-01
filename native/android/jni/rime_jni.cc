@@ -643,12 +643,6 @@ ENTRY jstring JNI_FN(nativeUtf8Probe)(JNIEnv* env, jclass, jbyteArray bytes) {
   SONGYAN_JNI_CATCH(nullptr)
 }
 
-ENTRY jboolean JNI_FN(nativeSyncUserData)(JNIEnv*, jclass, jlong engine) {
-  SONGYAN_JNI_TRY
-  return rb_sync_user_data(ENGINE_PTR(engine)) != 0 ? JNI_TRUE : JNI_FALSE;
-  SONGYAN_JNI_CATCH(JNI_FALSE)
-}
-
 ENTRY jboolean JNI_FN(nativeStartMaintenance)(JNIEnv*, jclass, jlong engine, jboolean full) {
   SONGYAN_JNI_TRY
   return rb_start_maintenance(ENGINE_PTR(engine), full == JNI_TRUE ? 1 : 0) != 0 ? JNI_TRUE
@@ -690,7 +684,6 @@ JSON_SESSION_FN(nativeHighlightedSpelling, rb_copy_highlighted_spelling, free)
 JSON_SESSION_FN(nativeHighlightedSyllablesJson, rb_copy_highlighted_syllables_json, free)
 JSON_SESSION_FN(nativeDisplayContextJson, rb_copy_display_context_json,
                 rb_copy_display_context_free)
-JSON_SESSION_FN(nativeRewriteVerificationJson, rb_copy_rewrite_verification_json, free)
 JSON_SESSION_FN(nativeContextMetadataJson, rb_copy_context_metadata_json, free)
 JSON_SESSION_FN(nativeSyllableDisplayMapJson, rb_syllable_display_map_json,
                 rb_syllable_display_map_free)
@@ -746,12 +739,6 @@ ENTRY jint JNI_FN(nativeRestoreAmbiguitySpelling)(JNIEnv* env, jclass, jlong ses
   return rb_restore_ambiguity_spelling(SESSION_ID(session), input.c_str(), segment_start,
                                        segment_end, expected.c_str(), reduced.c_str());
   SONGYAN_JNI_CATCH(RB_AMBIG_FAILED_ROLLBACK_UNVERIFIED)
-}
-
-ENTRY void JNI_FN(nativeGrammarDiagnosticsReset)(JNIEnv*, jclass, jboolean enabled) {
-  SONGYAN_JNI_TRY
-  rb_grammar_diagnostics_reset(enabled == JNI_TRUE ? 1 : 0);
-  SONGYAN_JNI_CATCH_VOID()
 }
 
 ENTRY jstring JNI_FN(nativeGrammarDiagnosticsJson)(JNIEnv* env, jclass) {

@@ -5,23 +5,6 @@ import java.io.File
 // Bodies of the RimeEngine maintenance and learning-backup operations. Each runs on the engine
 // thread (the caller wraps it in RimeDispatcher.onEngine) and is deployment-process only.
 
-internal fun RimeEngine.syncUserDataOnEngine(): RimeSnapshot {
-    requireMaintainable("sync")
-    val wanted = readCurrentSchemaId()
-    val options = capturedOptions()
-    releaseSession()
-    val started = RimeNative.nativeSyncUserData(engine)
-    RimeNative.nativeJoinMaintenance(engine)
-    restoreSessionAfterMaintenance(wanted, options)
-    if (!started) {
-        throw RimeException(RimeException.Kind.OPERATION_FAILED, "cannot start user-data sync")
-    }
-    if (deployState() == RimeDeployState.FAILURE) {
-        throw RimeException(RimeException.Kind.OPERATION_FAILED, "sync reported a deployment failure")
-    }
-    return actionSnapshot()
-}
-
 internal fun RimeEngine.redeployOnEngine(fullCheck: Boolean): RimeSnapshot {
     requireMaintainable("redeploy")
     val wanted = readCurrentSchemaId()

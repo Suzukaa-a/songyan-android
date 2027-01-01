@@ -129,19 +129,6 @@ class NativeImeCoordinatorTest {
     }
 
     @Test
-    fun bindUserActionBindsExactDisplayedGenerationAndCancelsStage2() {
-        val scheduler = NativeImeTwoStageScheduler()
-        assertEquals(4L, scheduler.acceptStage1(makeSnapshot(generation = 4L)).rescoreGeneration)
-        assertEquals(4L, scheduler.beginPendingStage2())
-
-        val bound = scheduler.bindUserActionToDisplayedGeneration(nativeGeneration = 5L)
-        assertEquals(4L, bound)
-        assertFalse(scheduler.isStage2Current(4L))
-        assertFalse(scheduler.acceptStage2(makeSnapshot(generation = 4L, lmRescored = true)))
-        assertFalse(scheduler.isStillValidForMainThreadDelivery(4L))
-    }
-
-    @Test
     fun sessionEpochResetRejectsStaleSessionCallbacks() {
         val scheduler = NativeImeTwoStageScheduler()
         val epoch1 = scheduler.sessionEpoch

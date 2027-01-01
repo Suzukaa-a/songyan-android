@@ -373,6 +373,9 @@ class VoiceInputViewModelTest {
         var result = CompletableDeferred<VoiceModel>()
         var cancelled = 0
         override var running = false
+        var lastError: VoiceDownloadException? = null
+
+        override fun takeLastError(): VoiceDownloadException? = lastError.also { lastError = null }
 
         override suspend fun download(
             onInstalled: suspend (VoiceModel) -> Unit,
@@ -468,5 +471,20 @@ class VoiceInputViewModelTest {
             val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
             advanceUntilIdle()
             assertEquals(TransferProgress(3, 10), model.uiState.value.transfer)
+        }
+
+    @Test
+    fun returningToThePageShowsAndClearsALastDownloadError() =
+        runTest(dispatcher) {
+            val gateway = FakeDownload().apply { lastError = VoiceDownloadException("offline") }
+            val first = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.DOWNLOAD, first.uiState.value.modelError)
+            assertEquals("offline", first.uiState.value.downloadProblem)
+
+            val second = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+            assertEquals(null, second.uiState.value.modelError)
+            assertEquals(null, second.uiState.value.downloadProblem)
         }
 }

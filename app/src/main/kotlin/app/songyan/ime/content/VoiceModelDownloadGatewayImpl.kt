@@ -55,8 +55,11 @@ internal class VoiceModelDownloadGatewayImpl(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val progress = MutableStateFlow<TransferProgress?>(null)
     private var task: Deferred<VoiceModel>? = null
+    private var lastError: VoiceDownloadException? = null
 
     override val running: Boolean get() = synchronized(this) { task?.isActive == true }
+
+    override fun takeLastError(): VoiceDownloadException? = synchronized(this) { lastError.also { lastError = null } }
 
     override suspend fun download(
         onInstalled: suspend (VoiceModel) -> Unit,
@@ -67,14 +70,32 @@ internal class VoiceModelDownloadGatewayImpl(
                 synchronized(this@VoiceModelDownloadGatewayImpl) {
                     task?.takeIf { it.isActive } ?: run {
                         progress.value = null
+                        lastError = null
                         scope
-                            .async { client.detached { fetchAndInstall().also { onInstalled(it) } } }
-                            .also { task = it }
+                            .async {
+                                try {
+                                    client.detached { fetchAndInstall().also { onInstalled(it) } }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    val failure =
+                                        error as? VoiceDownloadException ?: VoiceDownloadException(null, error)
+                                    synchronized(this@VoiceModelDownloadGatewayImpl) { lastError = failure }
+                                    throw failure
+                                }
+                            }.also { task = it }
                     }
                 }
             val listener = launch { progress.filterNotNull().collect { onProgress(it) } }
             try {
                 download.await()
+            } catch (error: Exception) {
+                if (error !is CancellationException) {
+                    synchronized(this@VoiceModelDownloadGatewayImpl) {
+                        if (task === download) lastError = null
+                    }
+                }
+                throw error
             } finally {
                 listener.cancel()
             }

@@ -14,6 +14,9 @@ interface VoiceModelDownloadGateway {
     /** Whether a download started earlier is still running; [download] then joins it. */
     val running: Boolean get() = false
 
+    /** Returns and clears the error from a download that failed while nobody was watching. */
+    fun takeLastError(): VoiceDownloadException? = null
+
     /**
      * Downloads and installs the model. The work outlives the caller: leaving the page only stops
      * listening, and [onInstalled] still runs. Throws [VoiceDownloadException] on failure and a

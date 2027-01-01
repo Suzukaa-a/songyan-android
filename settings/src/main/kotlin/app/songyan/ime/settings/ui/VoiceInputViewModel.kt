@@ -116,7 +116,13 @@ class VoiceInputViewModel(
             }
         }
         refresh()
-        if (voiceDownload.running) download(use = false)
+        if (voiceDownload.running) {
+            download(use = false)
+        } else {
+            voiceDownload.takeLastError()?.let { error ->
+                mutable.update { it.copy(modelError = VoiceModelError.DOWNLOAD, downloadProblem = error.reason) }
+            }
+        }
     }
 
     /** Reads which model is installed; without one, recognition on the device cannot stay on. */

@@ -48,6 +48,7 @@
 - 搜索设置时可以找到「松烟拼音设置」里的选项。
 - 语言或语法模型无法加载时，在「松烟拼音设置」里提示并提供重新下载、重新导入或重试。
 - 在「键盘布局」恢复内置布局、在「Rime 配置」恢复原样前，会先确认。
+- 导入符号库会替换现有内容时，会先确认。
 - 移除「在网页上编辑外观」。
 - 剪贴板记录的删除按钮单独分开，删除后 5 秒内可以撤销。
 - 下载语音模型时离开松烟，不会再中断。
@@ -59,6 +60,7 @@
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
 - 使用 TalkBack 时，刚打开的表情、符号和常用语面板可能读不出内容。
+- 使用 TalkBack 时，手指滑过候选词和工具栏按钮后抬起，会误触。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
 - 更新带语法模型的输入方案后，键盘可能继续使用旧模型。
 - 「输入方案」可能把用不了的键盘显示为正在使用。
@@ -132,6 +134,7 @@
 - Settings search finds the options in Songyan Pinyin settings.
 - Songyan Pinyin settings warn when a language or grammar model fails to load, with a direct action to download again, import again, or retry.
 - Keyboard layouts and Rime configuration ask before restoring the originals.
+- Importing a symbol library asks before replacing the current one.
 - Removed the web appearance editor.
 - Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 - Each clipboard item now has a separate Delete button, with five seconds to undo.
@@ -144,6 +147,7 @@
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
 - With TalkBack, the emoji, symbol and phrase panels could be unreadable right after opening.
+- With TalkBack, lifting your finger from a candidate or toolbar button activated it.
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.
 - The keyboard could keep using an old grammar model after its input scheme was updated.
 - Input schemes could show an unusable keyboard as the one in use.

@@ -33,10 +33,19 @@ import app.songyan.ime.storage.SourceManifest
 import app.songyan.ime.userconfig.UserConfigStatus
 import app.songyan.ime.voice.VoicePackage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicLongArray
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -480,40 +489,93 @@ class DeployPipeline(
      * in another upstream's file. [progress] counts the archives as one download, because that is
      * what the user is waiting for.
      */
-    private fun downloadPinnedArchives(
+    private suspend fun downloadPinnedArchives(
         archives: List<PinnedArchive>,
         incoming: File,
         cancelled: () -> Boolean,
         progress: DownloadProgress,
     ): List<File> {
         val total = archives.sumOf { it.bytes }.takeIf { it > 0 }
-        val limit = schemeArchiveBytes
-        var offset = 0L
-        val files =
-            archives.mapIndexed { index, archive ->
-                val target = File(incoming, PINNED_PREFIX + index + ".zip")
-                val size =
-                    fetcher.fetchArchive(
-                        archive.url,
-                        target,
-                        limit - offset,
-                        cancelled,
-                        DownloadProgress { bytes, announced ->
-                            // Single rolling-release archives report their exact Content-Length from
-                            // the server, whereas the catalogue byte count is only an estimate.
-                            val reportedTotal = if (archives.size == 1 && announced != null) announced else total
-                            progress.update(offset + bytes, reportedTotal)
-                        },
-                        archive.sha256.ifEmpty { null },
-                    )
-                offset += size
-                progress.update(offset, total)
-                target
+        val remainingBudget = AtomicLong(schemeArchiveBytes)
+        val perArchiveBytes = AtomicLongArray(archives.size)
+        val progressLock = Any()
+        var maxReportedBytes = 0L
+        val abort = AtomicBoolean(false)
+        val semaphore = Semaphore(MAX_CONCURRENT_ARCHIVES)
+
+        fun reportProgress(
+            index: Int,
+            bytes: Long,
+            announced: Long?,
+        ) {
+            perArchiveBytes.set(index, bytes)
+            synchronized(progressLock) {
+                var sum = 0L
+                for (i in 0 until perArchiveBytes.length()) {
+                    sum += perArchiveBytes.get(i)
+                }
+                if (sum > maxReportedBytes) {
+                    maxReportedBytes = sum
+                }
+                // Single rolling-release archives report their exact Content-Length from
+                // the server, whereas the catalogue byte count is only an estimate.
+                val reportedTotal = if (archives.size == 1 && announced != null) announced else total
+                progress.update(maxReportedBytes, reportedTotal)
             }
+        }
+
+        val results =
+            coroutineScope {
+                archives
+                    .mapIndexed { index, archive ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val target = File(incoming, PINNED_PREFIX + index + ".zip")
+                                val size =
+                                    try {
+                                        fetcher.fetchArchive(
+                                            archive.url,
+                                            target,
+                                            schemeArchiveBytes,
+                                            cancelled = { cancelled() || abort.get() },
+                                            progress =
+                                                DownloadProgress { bytes, announced ->
+                                                    reportProgress(index, bytes, announced)
+                                                },
+                                            expectedSha256 = archive.sha256.ifEmpty { null },
+                                            sharedBudget = remainingBudget,
+                                        )
+                                    } catch (e: DictionaryImportProblemException) {
+                                        target.delete()
+                                        if (e.kind == DictionaryImportProblemKind.CANCELLED &&
+                                            abort.get() &&
+                                            !cancelled()
+                                        ) {
+                                            throw CancellationException("sibling archive download failed", e)
+                                        }
+                                        abort.set(true)
+                                        throw e
+                                    } catch (e: CancellationException) {
+                                        target.delete()
+                                        throw e
+                                    } catch (e: Throwable) {
+                                        target.delete()
+                                        abort.set(true)
+                                        throw e
+                                    }
+                                reportProgress(index, size, total)
+                                target to size
+                            }
+                        }
+                    }.awaitAll()
+            }
+        val finalTotal = results.sumOf { it.second }
         // Always mark the download finished with the actual total so rolling releases whose size
         // differs from the catalogue estimate flush immediately and switch the UI to importing.
-        progress.update(offset, offset)
-        return files
+        synchronized(progressLock) {
+            progress.update(finalTotal, finalTotal)
+        }
+        return results.map { it.first }
     }
 
     /**
@@ -771,6 +833,7 @@ class DeployPipeline(
 
         /** Under a request's incoming directory: the downloaded archives of a recommended entry. */
         private const val PINNED_PREFIX = "pinned-"
+        private const val MAX_CONCURRENT_ARCHIVES = 4
         private const val DOWNLOADS = "downloads"
         const val STAGED_PREFIX = "staged-"
     }

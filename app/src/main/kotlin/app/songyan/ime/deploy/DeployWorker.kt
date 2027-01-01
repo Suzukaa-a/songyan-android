@@ -330,6 +330,7 @@ class DeployWorker private constructor(
     ) : DownloadProgress {
         private var lastWrite = 0L
 
+        @Synchronized
         override fun update(
             bytes: Long,
             total: Long?,

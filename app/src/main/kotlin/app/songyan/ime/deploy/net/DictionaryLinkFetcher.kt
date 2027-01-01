@@ -19,6 +19,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 
 /** One HTTP response as the fetcher needs it; abstracted so redirects and limits are JVM-testable. */
 interface HttpResponse : AutoCloseable {
@@ -195,12 +196,22 @@ class DictionaryLinkFetcher(
         cancelled: () -> Boolean = { false },
         progress: DownloadProgress = DownloadProgress.NONE,
         expectedSha256: String? = null,
+        sharedBudget: AtomicLong? = null,
     ): Long {
         val uri = normalizeArchive(url) ?: throw problem(DictionaryImportProblemKind.UNSUPPORTED_URL)
         target.parentFile?.mkdirs()
         val size =
             try {
-                download(uri, target, maxBytes, clock() + archiveTotalTimeMs, cancelled, progress, expectedSha256)
+                download(
+                    uri,
+                    target,
+                    maxBytes,
+                    clock() + archiveTotalTimeMs,
+                    cancelled,
+                    progress,
+                    expectedSha256,
+                    sharedBudget = sharedBudget,
+                )
             } catch (e: Throwable) {
                 // A refused download leaves no partial file for a later step to read.
                 target.delete()
@@ -235,6 +246,7 @@ class DictionaryLinkFetcher(
         progress: DownloadProgress = DownloadProgress.NONE,
         expectedSha256: String? = null,
         part: PartialFile? = null,
+        sharedBudget: AtomicLong? = null,
     ): Long {
         var current = start
         var redirects = 0
@@ -280,7 +292,9 @@ class DictionaryLinkFetcher(
                     part.digest?.reset()
                 }
                 val kept = part?.bytes ?: 0L
-                if (it.contentLength > budget - kept) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
+                val remaining =
+                    minOf(budget - kept, sharedBudget?.get()?.coerceAtLeast(0L) ?: Long.MAX_VALUE)
+                if (it.contentLength > remaining) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
                 val expected = it.contentLength.takeIf { length -> length > 0 }?.plus(kept)
                 val digest =
                     if (part != null) {
@@ -297,6 +311,7 @@ class DictionaryLinkFetcher(
                         cancelled,
                         digest,
                         part,
+                        sharedBudget,
                     ) { bytes -> progress.update(bytes, expected) }
                 // A connection cut between two chunks can look like the end of the file.
                 if (part != null && expected != null && size < expected) {
@@ -318,6 +333,7 @@ class DictionaryLinkFetcher(
         cancelled: () -> Boolean,
         digest: MessageDigest?,
         part: PartialFile?,
+        sharedBudget: AtomicLong?,
         copied: (Long) -> Unit,
     ): Long {
         var total = part?.bytes ?: 0L
@@ -331,6 +347,9 @@ class DictionaryLinkFetcher(
                     if (read < 0) break
                     total += read
                     if (total > budget) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
+                    if (sharedBudget != null && sharedBudget.addAndGet(-read.toLong()) < 0) {
+                        throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
+                    }
                     output.write(buffer, 0, read)
                     digest?.update(buffer, 0, read)
                     if (part != null) {

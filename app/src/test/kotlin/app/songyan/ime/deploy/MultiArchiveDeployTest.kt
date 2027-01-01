@@ -17,6 +17,11 @@ import java.io.File
 import java.io.InputStream
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A recommended entry is assembled from several pinned archives. Every archive is downloaded and
@@ -29,7 +34,7 @@ class MultiArchiveDeployTest {
     private val publisher = GenerationPublisher(storage)
     private val catalog = SourceCatalog(storage)
 
-    private val asked = mutableListOf<URI>()
+    private val asked = CopyOnWriteArrayList<URI>()
     private val served = linkedMapOf<String, ByteArray>()
 
     private class Reply(
@@ -69,7 +74,7 @@ class MultiArchiveDeployTest {
             val manifest = catalog.read(id)!!
             assertEquals(listOf(SourceScheme("bopomofo_tw", "注音")), manifest.schemes)
             assertEquals("the entry archive is the package link", MAIN_URL, manifest.origin)
-            assertEquals(listOf(MAIN_URL, DEPENDENCY_URL), asked.map { it.toString() })
+            assertEquals(setOf(MAIN_URL, DEPENDENCY_URL), asked.map { it.toString() }.toSet())
             val dictionary = File(storage.sourceDir(id), "terra_pinyin.dict.yaml")
             assertTrue("the dependency dictionary is part of the package", dictionary.isFile)
             val config = File(storage.sourceDir(id), "default.yaml").readText()
@@ -242,6 +247,143 @@ class MultiArchiveDeployTest {
             ),
         )
     }
+
+    @Test
+    fun pinnedArchivesDownloadConcurrentlyUpToFourAndPreserveEntryOrder() =
+        runTest {
+            val archiveBytes = linkedMapOf<String, ByteArray>()
+            val pinned = mutableListOf<PinnedArchive>()
+            val main = mainZip()
+            archiveBytes[MAIN_URL] = main
+            pinned += PinnedArchive(MAIN_URL, sha256(main), main.size.toLong())
+
+            val dep = dependencyZip()
+            archiveBytes[DEPENDENCY_URL] = dep
+            pinned += PinnedArchive(DEPENDENCY_URL, sha256(dep), dep.size.toLong())
+
+            for (i in 2 until 7) {
+                val url = "https://codeload.github.com/rime/extra-$i/zip/000000000000000000000000000000000000000$i"
+                val extra = zip("extra-$i", mapOf("README_$i.txt" to "extra $i\n"))
+                archiveBytes[url] = extra
+                pinned += PinnedArchive(url, sha256(extra), extra.size.toLong())
+            }
+
+            val inFlight = AtomicInteger(0)
+            val maxInFlight = AtomicInteger(0)
+            val fourStarted = CountDownLatch(4)
+            val concurrentTransport =
+                HttpTransport { uri ->
+                    val active = inFlight.incrementAndGet()
+                    maxInFlight.accumulateAndGet(active, ::maxOf)
+                    fourStarted.countDown()
+                    fourStarted.await(5, TimeUnit.SECONDS)
+                    // Make the entry archive finish last to verify output ordering does not depend on completion order.
+                    if (uri.toString() == MAIN_URL) Thread.sleep(60) else Thread.sleep(15)
+                    val bytes = archiveBytes.getValue(uri.toString())
+                    object : HttpResponse {
+                        override val status: Int = 200
+                        override val location: String? = null
+                        override val contentLength: Long = bytes.size.toLong()
+                        override val body: InputStream = ByteArrayInputStream(bytes)
+
+                        override fun close() {
+                            inFlight.decrementAndGet()
+                        }
+                    }
+                }
+
+            val concurrentPipeline =
+                DeployPipeline(
+                    storage,
+                    DeployFixtures.coordinator(storage, runner, DeployFixtures.assets()),
+                    SourceBuilder(DeployFixtures.assets()),
+                    fetcher = DictionaryLinkFetcher(concurrentTransport),
+                )
+            val seenProgress = CopyOnWriteArrayList<Pair<Long, Long?>>()
+            val req =
+                DeployRequest(
+                    "r-concurrent",
+                    DeployMode.IMPORT_SCHEME_URL,
+                    archives = pinned,
+                    advertisedSchemas = listOf("bopomofo_tw"),
+                )
+
+            val status = concurrentPipeline.run(req, progress = { bytes, total -> seenProgress += bytes to total })
+
+            assertEquals(status.problem, RequestState.SUCCEEDED, status.state)
+            assertEquals("must execute 4 downloads concurrently", 4, maxInFlight.get())
+            val manifest = catalog.read(status.sourceId!!)!!
+            assertEquals("entry archive must remain index 0", MAIN_URL, manifest.origin)
+            val expectedTotal = archiveBytes.values.sumOf { it.size.toLong() }
+            assertEquals(expectedTotal to expectedTotal, seenProgress.last())
+            assertTrue(
+                "progress must be monotonic",
+                seenProgress.map { it.first }.zipWithNext().all { (a, b) -> b >= a },
+            )
+        }
+
+    @Test
+    fun failingPinnedArchiveCancelsSiblingDownloadsAndCleansPartialFiles() =
+        runTest {
+            val main = mainZip()
+            val dep = dependencyZip()
+            val bothStarted = CountDownLatch(2)
+            val slowFinishedFullStream = AtomicBoolean(false)
+            val slowTransport =
+                HttpTransport { uri ->
+                    bothStarted.countDown()
+                    bothStarted.await(5, TimeUnit.SECONDS)
+                    if (uri.toString() == MAIN_URL) {
+                        // Return tampered bytes so checksum verification fails immediately.
+                        Reply(zip(MAIN_WRAPPER, mapOf("tampered.txt" to "bad")))
+                    } else {
+                        // Stream slowly so sibling cancellation interrupts before completion.
+                        object : HttpResponse {
+                            override val status: Int = 200
+                            override val location: String? = null
+                            override val contentLength: Long = 100L * 1024
+                            override val body: InputStream =
+                                object : InputStream() {
+                                    private var chunks = 0
+
+                                    override fun read(): Int = throw UnsupportedOperationException()
+
+                                    override fun read(
+                                        b: ByteArray,
+                                        off: Int,
+                                        len: Int,
+                                    ): Int {
+                                        if (chunks >= 100) {
+                                            slowFinishedFullStream.set(true)
+                                            return -1
+                                        }
+                                        Thread.sleep(25)
+                                        b[off] = 'P'.code.toByte()
+                                        if (len > 1) b[off + 1] = 'K'.code.toByte()
+                                        chunks++
+                                        return minOf(len, 1024)
+                                    }
+                                }
+
+                            override fun close() = Unit
+                        }
+                    }
+                }
+            val fastFailPipeline =
+                DeployPipeline(
+                    storage,
+                    DeployFixtures.coordinator(storage, runner, DeployFixtures.assets()),
+                    SourceBuilder(DeployFixtures.assets()),
+                    fetcher = DictionaryLinkFetcher(slowTransport),
+                )
+
+            val status = fastFailPipeline.run(request("r-fail", listOf(main, dep)))
+
+            assertEquals(RequestState.FAILED, status.state)
+            assertEquals("CHECKSUM_MISMATCH", status.problem)
+            assertFalse("sibling download should have been cancelled early", slowFinishedFullStream.get())
+            assertFalse(storage.incomingDir("r-fail").exists())
+        }
 
     /** A request that pins exactly the archives [expected], while the server may serve other ones. */
     private fun request(

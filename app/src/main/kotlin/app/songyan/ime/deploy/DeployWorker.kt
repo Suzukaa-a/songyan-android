@@ -105,7 +105,7 @@ class DeployWorker private constructor(
 
     /** Under [lock]. */
     private fun offer(request: DeployRequest) {
-        if (request.mode == DeployMode.DOWNLOAD_FILE) {
+        if (request.mode.isDownload) {
             launchDownload(QueuedDeploy(request, listOf(request.requestId)))
             return
         }
@@ -230,7 +230,7 @@ class DeployWorker private constructor(
                 } else {
                     queued.requestIds.forEach { requests.write(it, RequestStatus(RequestState.RUNNING)) }
                     // The input method in use stays ready while a file downloads.
-                    if (request.mode != DeployMode.DOWNLOAD_FILE) {
+                    if (!request.mode.isDownload) {
                         coarse.write(DeployState.PREPARING, request.requestId)
                     }
                     val runner = app.rimeDeployRunner
@@ -277,7 +277,7 @@ class DeployWorker private constructor(
             broadcastFinished(id, queued.request.mode, status)
         }
         runCatching {
-            if (queued.request.mode != DeployMode.DOWNLOAD_FILE) {
+            if (!queued.request.mode.isDownload) {
                 DeployStatusStore(app.storage)
                     .write(if (success) DeployState.READY else DeployState.FAILED, queued.request.requestId)
             }

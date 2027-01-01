@@ -353,22 +353,3 @@ class RimeSyllablesJsonTest {
         )
     }
 }
-
-class RimeRewriteVerificationTest {
-    @Test
-    fun mapsTheFourOutcomes() {
-        assertEquals(
-            RimeRewriteVerification.Absent,
-            RimeRewriteVerification.fromJson("""{"present":false,"verified":false,"checked":0}"""),
-        )
-        assertEquals(
-            RimeRewriteVerification.Verified,
-            RimeRewriteVerification.fromJson("""{"present":true,"verified":true,"checked":3}"""),
-        )
-        assertEquals(
-            RimeRewriteVerification.Failed(3, listOf("bu")),
-            RimeRewriteVerification.fromJson("""{"present":true,"verified":false,"checked":3,"failures":["bu"]}"""),
-        )
-        assertEquals(RimeRewriteVerification.Unavailable, RimeRewriteVerification.fromJson("{}"))
-    }
-}

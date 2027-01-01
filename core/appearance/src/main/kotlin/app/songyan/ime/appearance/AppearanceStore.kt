@@ -1,5 +1,6 @@
 package app.songyan.ime.appearance
 
+import app.songyan.ime.candidate.StrictJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -56,7 +57,7 @@ data class AppearanceReadResult(
  * settings app both do). The applied snapshot is written atomically so a reader never observes a
  * half-written document.
  */
-open class AppearanceStore(
+class AppearanceStore(
     val directoryPath: String,
 ) {
     private val directory: Path get() = Paths.get(directoryPath)
@@ -69,7 +70,7 @@ open class AppearanceStore(
      * A file that cannot be read or decoded is skipped and reported through [onError]; it never
      * hides the appearances that are valid, and it can never make every selection fail.
      */
-    open fun list(onError: ((AppearanceError) -> Unit)? = null): List<AppearanceDocument> {
+    fun list(onError: ((AppearanceError) -> Unit)? = null): List<AppearanceDocument> {
         val builtIns = AppearancePresets.ALL_BUILT_IN
         if (!Files.exists(directory)) return builtIns
         val files =
@@ -168,7 +169,7 @@ open class AppearanceStore(
         // document can never reach the keyboard.
         val validated = AppearanceDocument.decode(document.encode())
         val text =
-            StrictJsonShared.encoder.encodeToString(
+            StrictJson.encoder.encodeToString(
                 AppearanceSnapshot.serializer(),
                 AppearanceSnapshot.of(validated),
             )
@@ -223,7 +224,7 @@ open class AppearanceStore(
                 ?: throw AppearanceError(AppearanceErrorCode.UNREADABLE_SOURCE, file.fileName.toString())
         val root =
             try {
-                StrictJsonShared.decoder.parseToJsonElement(text) as? JsonObject
+                StrictJson.decoder.parseToJsonElement(text) as? JsonObject
             } catch (error: IllegalArgumentException) {
                 throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
             } ?: throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")

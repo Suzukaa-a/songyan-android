@@ -18,6 +18,8 @@ class AbandonedRequestsTest {
             File(storage.incomingDir(id), "files").mkdirs()
             File(storage.incomingDir(id), "files/words.txt").writeText("x")
             storage.downloadFile(id).writeText("x")
+            storage.downloadDir(id).mkdirs()
+            File(storage.downloadDir(id), "model.bin").writeText("x")
         }
         File(storage.importStagingDir, "staged-old").mkdir()
         storage.importStagingDir
@@ -28,7 +30,7 @@ class AbandonedRequestsTest {
         storage.purgeAbandonedRequests(60_000L)
 
         assertEquals(
-            listOf("download-new.bin", "incoming-new", "staged-old"),
+            listOf("download-new", "download-new.bin", "incoming-new", "staged-old"),
             storage.importStagingDir.list()!!.sorted(),
         )
     }

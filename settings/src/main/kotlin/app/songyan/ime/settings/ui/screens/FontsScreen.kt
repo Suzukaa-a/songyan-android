@@ -48,6 +48,7 @@ import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.FontEntry
 import app.songyan.ime.settings.state.FontImportResult
 import app.songyan.ime.settings.ui.FontsViewModel
+import app.songyan.ime.settings.ui.components.LoadingScreen
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
@@ -77,6 +78,11 @@ fun FontsScreen(
         }
     }
 
+    if (!state.loaded) {
+        LoadingScreen(title = stringResource(R.string.fonts_title), onBack = onBack)
+        return
+    }
+
     SettingsScaffold(
         title = stringResource(R.string.fonts_title),
         onBack = onBack,
@@ -90,7 +96,6 @@ fun FontsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 16.dp),
         ) {
-            if (!state.loaded) return@Column
             FontPreview(state.candidateTypeface, state.keyTypeface)
 
             SectionHeader(stringResource(R.string.fonts_candidates_section))

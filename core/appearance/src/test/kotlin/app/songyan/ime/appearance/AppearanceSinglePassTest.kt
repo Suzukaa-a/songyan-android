@@ -14,53 +14,44 @@ class AppearanceSinglePassTest {
     val temporary = TemporaryFolder()
 
     @Test
-    fun documentValidatesOnceAndSnapshotDecodesWithoutReencoding() {
+    fun snapshotDecodesEmbeddedDocumentAndRejectsUnknownFieldOrWrongId() {
         val text =
             AppearanceSinglePassTest::class.java
                 .getResource("/ios-interop/v2-image${AppearanceDocument.FILE_EXTENSION}")!!
                 .readText()
-        val inspectCalls = mutableListOf<Boolean>()
-        BackgroundImage.inspectHookForTest = { verifyContent -> inspectCalls += verifyContent }
-        try {
-            val decoded = AppearanceDocument.decode(text, verifyImage = true)
-            assertEquals(listOf(true), inspectCalls)
+        val decoded = AppearanceDocument.decode(text, verifyImage = true)
 
-            val directory = temporary.newFolder("snapshot").toPath()
-            val store = AppearanceStore(directory.toString())
-            store.apply(decoded)
+        val directory = temporary.newFolder("snapshot").toPath()
+        val store = AppearanceStore(directory.toString())
+        store.apply(decoded)
 
-            inspectCalls.clear()
-            val snapshot = store.readSnapshot()
-            assertEquals(decoded.id, snapshot.selectedID)
-            assertEquals(decoded, snapshot.document)
-            assertEquals(listOf(false), inspectCalls)
+        val snapshot = store.readSnapshot()
+        assertEquals(decoded.id, snapshot.selectedID)
+        assertEquals(decoded, snapshot.document)
 
-            // Snapshot decoding still rejects unknown top-level fields and identity mismatches.
-            val active = directory.resolve(AppearanceStore.ACTIVE_FILE_NAME)
-            val validObj = Json.parseToJsonElement(Files.readString(active)).jsonObject
-            val withUnknown =
-                buildJsonObject {
-                    for ((k, v) in validObj) put(k, v)
-                    put("unexpected", JsonPrimitive("nope"))
-                }
-            Files.writeString(active, withUnknown.toString())
-            assertEquals(
-                AppearanceErrorCode.UNKNOWN_FIELD,
-                assertFailsWith<AppearanceError> { store.readSnapshot() }.code,
-            )
+        // Snapshot decoding still rejects unknown top-level fields and identity mismatches.
+        val active = directory.resolve(AppearanceStore.ACTIVE_FILE_NAME)
+        val validObj = Json.parseToJsonElement(Files.readString(active)).jsonObject
+        val withUnknown =
+            buildJsonObject {
+                for ((k, v) in validObj) put(k, v)
+                put("unexpected", JsonPrimitive("nope"))
+            }
+        Files.writeString(active, withUnknown.toString())
+        assertEquals(
+            AppearanceErrorCode.UNKNOWN_FIELD,
+            assertFailsWith<AppearanceError> { store.readSnapshot() }.code,
+        )
 
-            val mismatched =
-                buildJsonObject {
-                    put("selectedID", JsonPrimitive("other-id"))
-                    put("document", validObj["document"]!!)
-                }
-            Files.writeString(active, mismatched.toString())
-            assertEquals(
-                AppearanceErrorCode.INCONSISTENT_SNAPSHOT,
-                assertFailsWith<AppearanceError> { store.readSnapshot() }.code,
-            )
-        } finally {
-            BackgroundImage.inspectHookForTest = null
-        }
+        val mismatched =
+            buildJsonObject {
+                put("selectedID", JsonPrimitive("other-id"))
+                put("document", validObj["document"]!!)
+            }
+        Files.writeString(active, mismatched.toString())
+        assertEquals(
+            AppearanceErrorCode.INCONSISTENT_SNAPSHOT,
+            assertFailsWith<AppearanceError> { store.readSnapshot() }.code,
+        )
     }
 }

@@ -1,6 +1,7 @@
 package app.songyan.ime.appearance
 
 import app.songyan.ime.candidate.CandidateBarDefinition
+import app.songyan.ime.candidate.StrictJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -114,7 +115,7 @@ data class AppearanceDocument(
 
     fun encode(verifyImage: Boolean = true): String {
         validate(verifyImage)
-        val text = StrictJsonShared.encoder.encodeToString(serializer(), normalized())
+        val text = StrictJson.encoder.encodeToString(serializer(), normalized())
         if (text.encodeToByteArray().size > (if (usesImage) MAX_BYTES_WITH_IMAGE else MAX_BYTES)) {
             throw AppearanceError(AppearanceErrorCode.OVERSIZE, "$")
         }
@@ -246,7 +247,7 @@ data class AppearanceDocument(
             val bar =
                 try {
                     CandidateBarDefinition.decode(
-                        StrictJsonShared.encoder.encodeToString(JsonObject.serializer(), barNode),
+                        StrictJson.encoder.encodeToString(JsonObject.serializer(), barNode),
                     )
                 } catch (error: app.songyan.ime.candidate.CandidateBarError) {
                     throw AppearanceError(
@@ -345,7 +346,7 @@ data class AppearanceDocument(
 
         private fun parseObject(text: String): JsonObject =
             try {
-                StrictJsonShared.decoder.parseToJsonElement(text) as? JsonObject
+                StrictJson.decoder.parseToJsonElement(text) as? JsonObject
             } catch (error: IllegalArgumentException) {
                 throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
             } ?: throw AppearanceError(AppearanceErrorCode.NOT_AN_OBJECT, "$")

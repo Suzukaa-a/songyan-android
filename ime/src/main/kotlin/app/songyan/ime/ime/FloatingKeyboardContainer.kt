@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -56,7 +57,8 @@ class FloatingKeyboardContainer(
     private var draggingCard = false
     private var inSnapZone = false
 
-    private val cardBackground = KeyboardBackgroundDrawable(palette)
+    private val cardBackground =
+        KeyboardBackgroundDrawable(palette).apply { onBottomToneChanged = ::tintHandles }
     private val snapPreviewDrawable = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE }
     private val snapPreview =
         View(context).apply {
@@ -121,7 +123,7 @@ class FloatingKeyboardContainer(
                 active,
                 ->
                 paint.style = Paint.Style.FILL
-                paint.color = if (active) palette.accent else palette.muted
+                paint.color = if (active) palette.accent else handleColor()
                 paint.alpha = if (active) 220 else 115
                 val w = minOf(48f * density, width * 0.55f)
                 val h = 5f * density
@@ -154,7 +156,7 @@ class FloatingKeyboardContainer(
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeJoin = Paint.Join.ROUND
                 paint.strokeWidth = 2f * density
-                paint.color = if (active) palette.accent else palette.muted
+                paint.color = if (active) palette.accent else handleColor()
                 paint.alpha = if (active) 235 else 150
                 val x = width - 6f * density
                 val y = height - 6f * density
@@ -237,11 +239,23 @@ class FloatingKeyboardContainer(
         cardBackground.palette = palette
         cardBackground.cornerRadiusPx = 24f * density
         if (floating) card.background = cardBackground
-        dockButton.imageTintList = ColorStateList.valueOf(palette.muted)
-        dragGrip.invalidate()
-        resizeGrip.invalidate()
+        tintHandles()
         styleSnapPreview()
     }
+
+    private fun tintHandles() {
+        dockButton.imageTintList = ColorStateList.valueOf(handleColor())
+        dragGrip.invalidate()
+        resizeGrip.invalidate()
+    }
+
+    /** The handles sit on the card itself, where a picture or gradient can be dark under a light palette. */
+    private fun handleColor(): Int =
+        when (cardBackground.bottomIsLight) {
+            palette.isLight -> palette.muted
+            true -> Color.BLACK
+            false -> Color.WHITE
+        }
 
     fun cardBoundsInWindow(out: Rect): Boolean {
         if (!floating || !card.isShown || card.width <= 0 || card.height <= 0) return false

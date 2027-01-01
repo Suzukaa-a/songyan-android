@@ -53,6 +53,9 @@
     <string name="quick_content_phrases_imported">已导入 %1$d 条常用语。</string>
     <string name="quick_content_phrases_exported">已导出常用语。</string>
     <string name="quick_content_symbols_import">导入符号库</string>
+    <string name="quick_content_symbols_import_title">替换当前符号库？</string>
+    <string name="quick_content_symbols_import_body">导入会替换当前符号库。你可以先导出一份备份。</string>
+    <string name="quick_content_symbols_import_confirm">导入并替换</string>
     <string name="quick_content_symbols_export">导出当前符号库</string>
     <string name="quick_content_symbols_restore">恢复内置符号库</string>
     <string name="quick_content_symbols_restore_title">恢复内置符号库？</string>

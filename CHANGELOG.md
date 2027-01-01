@@ -50,6 +50,7 @@
 - 在「键盘布局」恢复内置布局、在「Rime 配置」恢复原样前，会先确认。
 - 移除「在网页上编辑外观」。
 - 剪贴板记录的删除按钮单独分开，删除后 5 秒内可以撤销。
+- 下载语音模型时离开松烟，不会再中断。
 
 ### 修复
 
@@ -133,6 +134,7 @@
 - Removed the web appearance editor.
 - Custom dictionaries are now all on the Dictionaries page, and “Rime configuration” has its own page. Both open from Input Schemes.
 - Each clipboard item now has a separate Delete button, with five seconds to undo.
+- Leaving Songyan while the voice model downloads no longer interrupts it.
 
 ### Fixed
 

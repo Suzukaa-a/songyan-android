@@ -29,6 +29,9 @@ object DeployContract {
     /** The pinned archives of a recommended entry; one "url\tsha256\tbytes" line each, entry first. */
     const val EXTRA_ARCHIVES = "archives"
 
+    /** The files of a [DeployMode.DOWNLOAD_FILES] batch; one "name\turl\tsha256\tbytes" line each. */
+    const val EXTRA_DOWNLOAD_FILES = "downloadFiles"
+
     /** Picked ZIPs already staged in the request's incoming directory, one name per line, entry first. */
     const val EXTRA_PACKAGE_FILES = "packageFiles"
 
@@ -67,6 +70,9 @@ object DeployContract {
                 request.maxBytes?.let { putExtra(EXTRA_MAX_BYTES, it.toString()) }
                 if (request.archives.isNotEmpty()) {
                     putExtra(EXTRA_ARCHIVES, DeployRequest.archiveExtra(request.archives))
+                }
+                if (request.downloadFiles.isNotEmpty()) {
+                    putExtra(EXTRA_DOWNLOAD_FILES, DeployRequest.downloadFilesExtra(request.downloadFiles))
                 }
                 if (request.packageFiles.isNotEmpty()) {
                     putExtra(EXTRA_PACKAGE_FILES, request.packageFiles.joinToString("\n"))

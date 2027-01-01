@@ -6,12 +6,12 @@ import app.songyan.ime.R
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
+import app.songyan.ime.deploy.DownloadFileSpec
 import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.storage.AppStorage
-import app.songyan.ime.userconfig.UserOverrides
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceModel
 import app.songyan.ime.voice.VoicePackage
@@ -40,8 +40,8 @@ internal data class VoiceManifestFile(
 )
 
 /**
- * Fetches the voice model through the :deploy process, one file per request, checks each against the
- * published manifest and hands them to [DeviceSpeech.installDirectory].
+ * Fetches the voice model manifest and downloads the license and all model files in one verified
+ * batch through the :deploy process, then hands them to [DeviceSpeech.installDirectory].
  */
 internal class VoiceModelDownloadGatewayImpl(
     context: Context,
@@ -83,50 +83,69 @@ internal class VoiceModelDownloadGatewayImpl(
     override fun cancel() = client.cancelCurrent()
 
     private suspend fun fetchAndInstall(): VoiceModel {
-        val fetched = LinkedHashMap<String, File>()
-        try {
-            val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
-            val files =
-                try {
-                    parseManifest(manifest.readText())
-                } catch (error: IOException) {
-                    throw VoiceDownloadException(null, error)
-                } finally {
-                    manifest.delete()
-                }
-            val total = files.sumOf { it.bytes }
-            if (storage.importStagingDir.usableSpace < total + SPARE_BYTES) {
-                val needed = Formatter.formatShortFileSize(appContext, total + SPARE_BYTES)
-                throw VoiceDownloadException(appContext.getString(R.string.voice_download_error_storage, needed))
+        val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
+        val files =
+            try {
+                parseManifest(manifest.readText())
+            } catch (error: IOException) {
+                throw VoiceDownloadException(null, error)
+            } finally {
+                manifest.delete()
             }
-            // The large file comes last: once the user leaves the app, Android 12+ refuses to start
-            // the download service again, so nothing may be left to request after it.
-            fetched["MODEL_LICENSE"] = fetch("LICENSE", MAX_METADATA_BYTES)
-            var done = 0L
+        val total = files.sumOf { it.bytes }
+        if (storage.importStagingDir.usableSpace < total + SPARE_BYTES) {
+            val needed = Formatter.formatShortFileSize(appContext, total + SPARE_BYTES)
+            throw VoiceDownloadException(appContext.getString(R.string.voice_download_error_storage, needed))
+        }
+        val batch =
+            buildList {
+                add(
+                    DownloadFileSpec(
+                        name = MODEL_LICENSE_FILE,
+                        url = baseUrl + "LICENSE",
+                        sha256 = "",
+                        bytes = MAX_METADATA_BYTES,
+                    ),
+                )
+                for (spec in files) {
+                    add(
+                        DownloadFileSpec(
+                            name = spec.name,
+                            url = baseUrl + spec.name,
+                            sha256 = spec.sha256,
+                            bytes = spec.bytes,
+                        ),
+                    )
+                }
+            }
+        val batchTotal = batch.sumOf { it.bytes }
+        progress.value = TransferProgress(0L, batchTotal)
+        val batchDir = fetchFiles(batch) { progress.value = it }
+        try {
+            val staged = LinkedHashMap<String, File>()
+            val license = File(batchDir, MODEL_LICENSE_FILE)
+            if (!license.isFile) throw failure(DictionaryImportProblemKind.DOWNLOAD_FAILED)
+            staged[MODEL_LICENSE_FILE] = license
             for (spec in files) {
-                progress.value = TransferProgress(done, total)
-                val base = done
-                val file = fetch(spec.name, spec.bytes) { progress.value = TransferProgress(base + it, total) }
-                fetched[spec.name] = file
-                if (file.length() != spec.bytes || UserOverrides.sha256(file) != spec.sha256) {
+                val file = File(batchDir, spec.name)
+                if (!file.isFile || file.length() != spec.bytes) {
                     throw failure(DictionaryImportProblemKind.CHECKSUM_MISMATCH)
                 }
-                done += spec.bytes
+                staged[spec.name] = file
             }
             progress.value = TransferProgress(total, total)
             return DeviceSpeech.installDirectory(appContext) { dir ->
-                for ((name, file) in fetched) Files.move(file.toPath(), dir.resolve(name).toPath())
+                for ((name, file) in staged) Files.move(file.toPath(), dir.resolve(name).toPath())
                 dir.resolve("NOTICE").writeText(ATTRIBUTION_NOTICE)
             }
         } finally {
-            fetched.values.forEach { it.delete() }
+            batchDir.deleteRecursively()
         }
     }
 
     private suspend fun fetch(
         name: String,
         maxBytes: Long,
-        onBytes: (Long) -> Unit = {},
     ): File {
         val request =
             DeployRequest(
@@ -138,7 +157,7 @@ internal class VoiceModelDownloadGatewayImpl(
         val file = storage.downloadFile(request.requestId)
         var complete = false
         try {
-            when (val outcome = client.await(request) { onBytes(it.bytes) }) {
+            when (val outcome = client.await(request) {}) {
                 is DeployWait.Finished -> {
                     if (outcome.status.state == RequestState.SUCCEEDED) {
                         complete = true
@@ -155,6 +174,39 @@ internal class VoiceModelDownloadGatewayImpl(
             }
         } finally {
             if (!complete) file.delete()
+        }
+    }
+
+    private suspend fun fetchFiles(
+        files: List<DownloadFileSpec>,
+        onProgress: (TransferProgress) -> Unit,
+    ): File {
+        val request =
+            DeployRequest(
+                requestId = DeployContract.newRequestId(),
+                mode = DeployMode.DOWNLOAD_FILES,
+                downloadFiles = files,
+            )
+        val dir = storage.downloadDir(request.requestId)
+        var complete = false
+        try {
+            when (val outcome = client.await(request, onProgress)) {
+                is DeployWait.Finished -> {
+                    if (outcome.status.state == RequestState.SUCCEEDED) {
+                        complete = true
+                        return dir
+                    }
+                    val problem = DictionaryImportProblems.kindNamed(outcome.status.problem)
+                    if (problem == DictionaryImportProblemKind.CANCELLED) {
+                        throw CancellationException("download cancelled")
+                    }
+                    throw failure(problem, outcome.status.paths)
+                }
+                DeployWait.Unavailable -> throw failure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE)
+                DeployWait.TimedOut -> throw failure(DictionaryImportProblemKind.DOWNLOAD_TIMEOUT)
+            }
+        } finally {
+            if (!complete) dir.deleteRecursively()
         }
     }
 
@@ -178,6 +230,7 @@ internal class VoiceModelDownloadGatewayImpl(
 
     internal companion object {
         const val DEFAULT_BASE_URL = "https://huggingface.co/Suzukaa-a/songyan-asr/resolve/main/"
+        private const val MODEL_LICENSE_FILE = "MODEL_LICENSE"
         private const val MAX_METADATA_BYTES = 65_536L
         private const val SPARE_BYTES = 64L * 1024 * 1024
         private val SHA256 = Regex("[0-9a-f]{64}")

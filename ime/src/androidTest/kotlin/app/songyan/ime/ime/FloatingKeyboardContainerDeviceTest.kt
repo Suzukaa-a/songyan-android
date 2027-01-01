@@ -44,6 +44,7 @@ class FloatingKeyboardContainerDeviceTest {
             val wPx = (displayWidthDp * density).roundToInt()
             val hPx = (displayHeightDp * density).roundToInt()
             repeat(2) {
+                container.forceLayout()
                 container.measure(
                     View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name_settings">松烟</string>
-    <string name="app_label">松烟</string>
     <string name="action_back">返回</string>
 
     <!-- Home status -->
@@ -144,9 +143,7 @@
     <string name="licenses_no_text">这个组件没有随应用附带单独的许可文件。</string>
     <string name="licenses_retry">重试</string>
     <string name="options_key_height_section">键盘高度</string>
-    <string name="options_key_height_compact">较矮</string>
     <string name="options_key_height_standard">标准</string>
-    <string name="options_key_height_tall">较高</string>
     <string name="options_one_hand_section">单手模式</string>
     <string name="options_one_hand_off">关闭</string>
     <string name="options_one_hand_width_title">键盘宽度</string>
@@ -230,12 +227,10 @@
     <string name="features_grammar_off">不使用语法模型</string>
     <string name="features_grammar_import">导入语法模型（.sygr / .gram）</string>
     <string name="features_grammar_unsupported">这个输入方式不支持语法模型。</string>
-    <string name="features_grammar_dialog_title">选择语法模型</string>
     <string name="features_neural_section">语言模型</string>
     <string name="features_neural_title">语言模型</string>
     <string name="features_neural_off">关闭</string>
     <string name="features_neural_import">导入语言模型</string>
-    <string name="features_neural_dialog_title">选择语言模型</string>
     <string name="features_neural_prediction_title">上屏联想预测</string>
     <string name="features_neural_prediction_body">关闭后仍保留打字时的候选重排，不再在词句上屏后弹出联想。</string>
     <string name="features_lua_section">Lua 功能</string>
@@ -374,7 +369,6 @@
     <string name="row_extensions_subtitle">另外安装的 App 给键盘加的功能</string>
     <string name="extensions_title">扩展</string>
     <string name="extensions_body">扩展是另外安装的 App，打开后才可用。</string>
-    <string name="extensions_loading">正在查找已安装的扩展…</string>
     <string name="extensions_empty_title">还没有安装扩展</string>
     <string name="extensions_empty_body">先安装扩展应用，再回到这里打开。</string>
     <string name="extensions_not_available">此版本不支持扩展。</string>
@@ -385,8 +379,6 @@
     <string name="extensions_unknown">尚未检查</string>
     <string name="extensions_version">版本 %1$s</string>
     <string name="extensions_signer">签名指纹 %1$s</string>
-    <string name="extensions_permissions">权限：%1$s</string>
-    <string name="extensions_tools">文字工具：%1$s</string>
     <string name="extensions_panel">提供自带面板</string>
     <string name="extensions_voice">提供语音输入</string>
     <string name="extensions_last_call">最近使用：%1$s · %2$s 秒</string>
@@ -490,7 +482,6 @@
     <string name="songyan_pinyin_full_shape_body">默认以全角方式输出字母和数字。</string>
     <string name="songyan_pinyin_quick_datetime_title">日期、时间与星期快输</string>
     <string name="songyan_pinyin_quick_datetime_body">输入 rq、sj、xq 或 date、time、week 快速插入当前日期、时间或星期。</string>
-    <string name="songyan_pinyin_models_body">为松烟拼音选择语法模型和语言模型。</string>
     <string name="songyan_pinyin_coexistence_note">这些设置会独立保存，不会改动你手写的自定义配置。</string>
     <string name="songyan_pinyin_reset">恢复默认</string>
     <string name="songyan_pinyin_saved_applied">设置已保存并生效。</string>

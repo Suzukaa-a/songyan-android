@@ -125,6 +125,23 @@ class HoldOptionsDeviceTest {
         }
 
     @Test
+    fun pullingDownFromASpaceBarTypesNothing() {
+        for (options in listOf(listOf(comma), listOf(cursor, comma), listOf(comma, cursor))) {
+            withOptions(options) { host ->
+                host.holdAndSlide(host.space, listOf(0f to host.dp(80f))) {}
+                assertEquals(options.map { it.label }.toString(), TEXT, host.text())
+            }
+        }
+    }
+
+    @Test
+    fun slidingOutOfASpaceBarsOptionsTypesNothing() =
+        withOptions(listOf(comma)) { host ->
+            host.holdAndSlide(host.space, listOf(host.dp(150f) to 0f)) {}
+            assertEquals(TEXT, host.text())
+        }
+
+    @Test
     fun optionsOnTheLanguageKeyReplaceItsMenu() =
         withOptions(listOf(comma), { it.type == LayoutActionKind.LANGUAGE_SWITCH }) { host ->
             host.longPressControl(ControlKey.LANGUAGE_TOGGLE)

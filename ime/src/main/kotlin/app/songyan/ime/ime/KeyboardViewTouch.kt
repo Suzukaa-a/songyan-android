@@ -1162,7 +1162,18 @@ private fun KeyboardView.popupPick(
     press: Press,
     x: Float,
     y: Float,
-): Int = if (press.snapshot.movesCursor && !press.choosing) press.snapshot.firstChoice else popupSelection(press, x, y)
+): Int =
+    if (press.snapshot.movesCursor && !press.choosing && !pulledDown(press, y)) {
+        press.snapshot.firstChoice
+    } else {
+        popupSelection(press, x, y)
+    }
+
+/** The downward pull that cancels a popup, on every key alike. */
+private fun KeyboardView.pulledDown(
+    press: Press,
+    y: Float,
+): Boolean = y - press.startY >= PopupSelection.CANCEL_DROP_DP * density
 
 /** Commits the selected alternate; a release after a slide-out or a pull down cancels. */
 internal fun KeyboardView.finishPopup(
@@ -1170,13 +1181,12 @@ internal fun KeyboardView.finishPopup(
     x: Float,
     y: Float,
 ) {
-    val pick = popupPick(press, x, y)
-    val option = popupOptions.getOrNull(pick)
+    val option = popupOptions.getOrNull(popupPick(press, x, y))
     dismissPopup(animated = true)
     if (press.snapshot.movesCursor) setCursorDragging(false)
     if (option != null) {
         onAction(option.action)
-    } else if (press.snapshot.isSpace && pick < 0 && !press.choosing) {
+    } else if (press.snapshot.isSpace && press.snapshot.movesCursor && !press.choosing && !pulledDown(press, y)) {
         // As without options: a hold that neither moved the cursor nor chose is still a space.
         activate(press.snapshot)
     }

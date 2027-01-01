@@ -43,45 +43,13 @@ internal data class VoiceManifestFile(
  * Fetches the voice model manifest and downloads the license and all model files in one verified
  * batch through the :deploy process, then hands them to [DeviceSpeech.installDirectory].
  */
-internal class VoiceModelDownloadGatewayImpl internal constructor(
+internal class VoiceModelDownloadGatewayImpl(
+    context: Context,
     private val storage: AppStorage,
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val awaitDeploy: suspend (DeployRequest, (TransferProgress) -> Unit) -> DeployWait,
-    private val detached: suspend (suspend () -> VoiceModel) -> VoiceModel,
-    private val cancelDeploy: () -> Unit,
-    private val installDirectory: suspend ((File) -> Unit) -> VoiceModel,
-    private val storageErrorMessage: (Long) -> String?,
-    private val problemMessage: (DictionaryImportProblemKind, List<String>) -> String?,
 ) : VoiceModelDownloadGateway {
-    constructor(
-        context: Context,
-        storage: AppStorage,
-        baseUrl: String = DEFAULT_BASE_URL,
-    ) : this(
-        appContext = context.applicationContext,
-        storage = storage,
-        baseUrl = baseUrl,
-        client = ImportDeployClient(context.applicationContext, storage),
-    )
-
-    private constructor(
-        appContext: Context,
-        storage: AppStorage,
-        baseUrl: String,
-        client: ImportDeployClient,
-    ) : this(
-        storage = storage,
-        baseUrl = baseUrl,
-        awaitDeploy = client::await,
-        detached = { block -> client.detached(block) },
-        cancelDeploy = client::cancelCurrent,
-        installDirectory = { populate -> DeviceSpeech.installDirectory(appContext, populate) },
-        storageErrorMessage = { neededBytes ->
-            val needed = Formatter.formatShortFileSize(appContext, neededBytes)
-            appContext.getString(R.string.voice_download_error_storage, needed)
-        },
-        problemMessage = { problem, details -> DictionaryImportMessages.format(appContext, problem, details) },
-    )
+    private val appContext = context.applicationContext
+    private val client = ImportDeployClient(appContext, storage)
 
     /** Outlives the settings screen, which may close long before a large model has arrived. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -100,7 +68,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
                     task?.takeIf { it.isActive } ?: run {
                         progress.value = null
                         scope
-                            .async { detached { fetchAndInstall().also { onInstalled(it) } } }
+                            .async { client.detached { fetchAndInstall().also { onInstalled(it) } } }
                             .also { task = it }
                     }
                 }
@@ -112,7 +80,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
             }
         }
 
-    override fun cancel() = cancelDeploy()
+    override fun cancel() = client.cancelCurrent()
 
     private suspend fun fetchAndInstall(): VoiceModel {
         val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
@@ -126,7 +94,8 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
             }
         val total = files.sumOf { it.bytes }
         if (storage.importStagingDir.usableSpace < total + SPARE_BYTES) {
-            throw VoiceDownloadException(storageErrorMessage(total + SPARE_BYTES))
+            val needed = Formatter.formatShortFileSize(appContext, total + SPARE_BYTES)
+            throw VoiceDownloadException(appContext.getString(R.string.voice_download_error_storage, needed))
         }
         val batch =
             buildList {
@@ -165,7 +134,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
                 staged[spec.name] = file
             }
             progress.value = TransferProgress(total, total)
-            return installDirectory { dir ->
+            return DeviceSpeech.installDirectory(appContext) { dir ->
                 for ((name, file) in staged) Files.move(file.toPath(), dir.resolve(name).toPath())
                 dir.resolve("NOTICE").writeText(ATTRIBUTION_NOTICE)
             }
@@ -177,7 +146,6 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
     private suspend fun fetch(
         name: String,
         maxBytes: Long,
-        onBytes: (Long) -> Unit = {},
     ): File {
         val request =
             DeployRequest(
@@ -189,7 +157,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
         val file = storage.downloadFile(request.requestId)
         var complete = false
         try {
-            when (val outcome = awaitDeploy(request) { onBytes(it.bytes) }) {
+            when (val outcome = client.await(request) {}) {
                 is DeployWait.Finished -> {
                     if (outcome.status.state == RequestState.SUCCEEDED) {
                         complete = true
@@ -222,7 +190,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
         val dir = storage.downloadDir(request.requestId)
         var complete = false
         try {
-            when (val outcome = awaitDeploy(request, onProgress)) {
+            when (val outcome = client.await(request, onProgress)) {
                 is DeployWait.Finished -> {
                     if (outcome.status.state == RequestState.SUCCEEDED) {
                         complete = true
@@ -255,7 +223,7 @@ internal class VoiceModelDownloadGatewayImpl internal constructor(
                 DictionaryImportProblemKind.DOWNLOAD_SERVER,
                 DictionaryImportProblemKind.DOWNLOAD_NOT_FOUND,
                 DictionaryImportProblemKind.DOWNLOAD_TIMEOUT,
-                -> problemMessage(problem, details)
+                -> DictionaryImportMessages.format(appContext, problem, details)
                 else -> null
             },
         )

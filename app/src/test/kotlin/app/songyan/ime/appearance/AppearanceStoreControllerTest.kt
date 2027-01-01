@@ -214,4 +214,30 @@ class AppearanceStoreControllerTest {
             }.code,
         )
     }
+
+    @Test
+    fun selectExportAndRemoveLookUpByIdWithoutScanningDirectory() {
+        var listCalls = 0
+        val countingStore =
+            object : AppearanceStore(directory.absolutePath) {
+                override fun list(onError: ((AppearanceError) -> Unit)?): List<AppearanceDocument> {
+                    listCalls += 1
+                    return super.list(onError)
+                }
+            }
+        val targetedController = AppearanceStoreController(countingStore)
+        val user = AppearancePresets.androidDefault.duplicate(" mine")
+        countingStore.save(user)
+        File(directory, "corrupt-other" + AppearanceDocument.FILE_EXTENSION).writeText("{ broken")
+
+        val selected = targetedController.select(user.id, dynamicColor = false)
+        assertEquals(user.id, selected.document.id)
+
+        val exported = targetedController.export(user.id)
+        assertEquals(user, AppearanceDocument.decode(exported))
+
+        targetedController.remove(user.id)
+        assertEquals(0, listCalls)
+        assertNull(countingStore.readById(user.id))
+    }
 }

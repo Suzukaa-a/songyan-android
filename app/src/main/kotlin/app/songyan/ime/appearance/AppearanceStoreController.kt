@@ -96,10 +96,8 @@ class AppearanceStoreController(
      */
     fun import(text: String): AppearanceDocument {
         val decoded = AppearanceDocument.decodeImported(unwrapJsonPayload(text))
-        var document = decoded
-        while (store.exists(document.id)) {
-            document = decoded.duplicate("")
-        }
+        val taken = list().map { it.id }.toSet()
+        val document = if (decoded.id in taken) decoded.duplicate("") else decoded
         store.save(document)
         return document
     }
@@ -125,12 +123,8 @@ class AppearanceStoreController(
 
     /** Removes a user appearance; a built-in is refused. */
     fun remove(id: String) {
-        if (AppearancePresets.ALL_BUILT_IN.any { it.id == id }) {
-            throw AppearanceError(AppearanceErrorCode.READ_ONLY_BUILTIN, id)
-        }
-        if (!store.exists(id)) {
-            throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
-        }
+        val document = store.readById(id) ?: throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
+        if (AppearancePresets.isBuiltIn(document)) throw AppearanceError(AppearanceErrorCode.READ_ONLY_BUILTIN, id)
         store.remove(id)
     }
 }

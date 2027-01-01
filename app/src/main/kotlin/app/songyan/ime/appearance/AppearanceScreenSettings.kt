@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -29,21 +28,18 @@ class AppearanceScreenSettings(
     private val scope: CoroutineScope,
     private val context: Context,
 ) : AppearanceSettingsSource {
-    private val mutable = MutableStateFlow(buildState(repository.state.value, repository.appearances.value))
+    private val mutable = MutableStateFlow(AppearanceSettingsState())
     override val state: StateFlow<AppearanceSettingsState> = mutable.asStateFlow()
 
     init {
-        // Reactively mirror repository state and appearances without triggering disk scans.
-        scope.launch {
-            combine(repository.state, repository.appearances) { current, documents ->
-                buildState(current, documents)
-            }.collect { mutable.value = it }
-        }
+        // Rebuild the list whenever the applied appearance or a choice changes.
+        scope.launch { repository.state.collect { load() } }
     }
 
     override fun refresh() {
         scope.launch {
             runCatching { repository.refresh() }
+            load()
         }
     }
 
@@ -51,16 +47,19 @@ class AppearanceScreenSettings(
         runCatching {
             if (repository.state.value.dynamicColor) repository.setDynamicColor(false)
             repository.select(id)
+            load()
         }.isSuccess
 
     override suspend fun setDynamicColor(enabled: Boolean): Boolean =
         runCatching {
             repository.setDynamicColor(enabled)
+            load()
         }.isSuccess
 
     override suspend fun updateCandidateBar(bar: CandidateBarDefinition): Boolean =
         runCatching {
             repository.editCandidateBar(bar, context.getString(R.string.appearance_copy_suffix))
+            load()
         }.isSuccess
 
     override suspend fun updateSkin(
@@ -69,6 +68,7 @@ class AppearanceScreenSettings(
     ): Boolean =
         runCatching {
             repository.editSkin(skin, context.getString(R.string.appearance_copy_suffix), nameOverride)
+            load()
         }.isSuccess
 
     override suspend fun importFrom(uri: Uri): AppearanceImportOutcome =
@@ -92,6 +92,7 @@ class AppearanceScreenSettings(
     private suspend fun importTextInternal(text: String): AppearanceImportOutcome =
         try {
             val document = repository.import(text)
+            load()
             AppearanceImportOutcome.Imported(document.name)
         } catch (error: AppearanceError) {
             rejected(error)
@@ -118,6 +119,7 @@ class AppearanceScreenSettings(
     override suspend fun delete(id: String): Boolean =
         runCatching {
             repository.delete(id)
+            load()
         }.isSuccess
 
     private fun rejected(error: AppearanceError): AppearanceImportOutcome.Rejected {
@@ -139,26 +141,28 @@ class AppearanceScreenSettings(
         return AppearanceImportOutcome.Rejected(reason, error.path.takeIf { it != "$" })
     }
 
-    private fun buildState(
-        current: AppearanceState,
-        documents: List<AppearanceDocument>,
-    ): AppearanceSettingsState =
-        AppearanceSettingsState(
-            appearances =
-                documents.map { document ->
-                    AppearanceOption(
-                        id = document.id,
-                        name = document.name.takeUnless { AppearancePresets.isBuiltIn(document) },
-                        builtIn = AppearancePresets.isBuiltIn(document),
-                        skin = document.skin,
-                    )
-                },
-            inUseId = current.document.id,
-            dynamicColor = current.dynamicColor,
-            dynamicColorAvailable = repository.dynamicColorAvailable,
-            candidateBar = current.document.candidateBar,
-            skin = current.document.skin,
-            inUseName = current.document.name,
-            available = true,
-        )
+    private suspend fun load() {
+        val documents = runCatching { repository.loadAppearances() }.getOrNull() ?: repository.appearances.value
+        // A slower list read must not publish controls from an older applied appearance.
+        val current = repository.state.value
+        mutable.value =
+            AppearanceSettingsState(
+                appearances =
+                    documents.map { document ->
+                        AppearanceOption(
+                            id = document.id,
+                            name = document.name.takeUnless { AppearancePresets.isBuiltIn(document) },
+                            builtIn = AppearancePresets.isBuiltIn(document),
+                            skin = document.skin,
+                        )
+                    },
+                inUseId = current.document.id,
+                dynamicColor = current.dynamicColor,
+                dynamicColorAvailable = repository.dynamicColorAvailable,
+                candidateBar = current.document.candidateBar,
+                skin = current.document.skin,
+                inUseName = current.document.name,
+                available = true,
+            )
+    }
 }

@@ -47,14 +47,13 @@ data class AppearancePalettes(
  */
 class AppearanceRepository internal constructor(
     private val context: Context,
-    private val preferences: AppearancePreferenceSource,
+    private val preferences: AppearancePreferences,
     private val controller: AppearanceStoreController,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + io + LogAndContinue)
     private val started = AtomicBoolean(false)
     private val mutex = Mutex()
-    private var initialLoadCompleted = false
 
     private val mutableState =
         MutableStateFlow(
@@ -102,64 +101,31 @@ class AppearanceRepository internal constructor(
                 preferences.themeMode.catch { emit(ThemeMode.SYSTEM) },
             ) { dynamicColor, themeMode -> dynamicColor to themeMode }
                 .distinctUntilChanged()
-                .collect { (dynamicColor, themeMode) ->
-                    val changed =
-                        mutex.withLock {
-                            if (!initialLoadCompleted) {
-                                val loaded = withContext(io) { controller.read(dynamicColor, themeMode) }
-                                publishLocked(loaded, reloadAppearances = true)
-                                initialLoadCompleted = true
-                                true
-                            } else {
-                                val current = mutableState.value
-                                if (current.dynamicColor == dynamicColor && current.themeMode == themeMode) {
-                                    false
-                                } else {
-                                    publishLocked(current.copy(dynamicColor = dynamicColor, themeMode = themeMode))
-                                    true
-                                }
-                            }
-                        }
-                    if (changed) broadcastAppearanceChanged()
-                }
+                .collect { (dynamicColor, themeMode) -> publish(controller.read(dynamicColor, themeMode)) }
         }
     }
 
-    /** Re-reads the stored appearance and full appearance list, e.g. on an explicit refresh. */
+    /** Re-reads the stored appearance, e.g. after an import wrote a new document. */
     suspend fun refresh() {
-        mutex.withLock {
-            val current = mutableState.value
-            val loaded = withContext(io) { controller.read(current.dynamicColor, current.themeMode) }
-            publishLocked(loaded, reloadAppearances = true)
-        }
-        broadcastAppearanceChanged()
+        val current = state.value
+        publish(withContext(io) { controller.read(current.dynamicColor, current.themeMode) })
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
-        mutex.withLock {
-            preferences.setDynamicColor(enabled)
-            publishLocked(mutableState.value.copy(dynamicColor = enabled))
-        }
-        broadcastAppearanceChanged()
+        preferences.setDynamicColor(enabled)
+        publish(state.value.copy(dynamicColor = enabled), reloadAppearances = false)
     }
 
     /** Stores the light/dark choice; the keyboard picks it up on its next palette resolution. */
     suspend fun setThemeMode(mode: ThemeMode) {
-        mutex.withLock {
-            preferences.setThemeMode(mode)
-            publishLocked(mutableState.value.copy(themeMode = mode))
-        }
-        broadcastAppearanceChanged()
+        preferences.setThemeMode(mode)
+        publish(state.value.copy(themeMode = mode), reloadAppearances = false)
     }
 
     /** Applies a stored appearance by id; throws [AppearanceError] when the id is unknown. */
     suspend fun select(id: String) {
-        mutex.withLock {
-            val current = mutableState.value
-            val selected = withContext(io) { controller.select(id, current.dynamicColor, current.themeMode) }
-            publishLocked(selected)
-        }
-        broadcastAppearanceChanged()
+        val current = state.value
+        publish(withContext(io) { controller.select(id, current.dynamicColor, current.themeMode) })
     }
 
     /** Stores [bar] on the applied appearance (a user copy when it is a built-in) and applies it. */
@@ -167,15 +133,9 @@ class AppearanceRepository internal constructor(
         bar: app.songyan.ime.candidate.CandidateBarDefinition,
         copySuffix: String,
     ) {
-        mutex.withLock {
-            val current = mutableState.value
-            val updated = withContext(io) { controller.editCandidateBar(current.document, bar, copySuffix) }
-            publishLocked(
-                next = current.copy(document = updated),
-                appearancesUpdate = { upsertAppearance(it, updated) },
-            )
-        }
-        broadcastAppearanceChanged()
+        val current = state.value
+        val updated = withContext(io) { controller.editCandidateBar(current.document, bar, copySuffix) }
+        publish(current.copy(document = updated))
     }
 
     /**
@@ -187,30 +147,16 @@ class AppearanceRepository internal constructor(
         copySuffix: String,
         nameOverride: String? = null,
     ) {
-        mutex.withLock {
-            val current = mutableState.value
-            if (current.dynamicColor) preferences.setDynamicColor(false)
-            val updated = withContext(io) { controller.editSkin(current.document, skin, copySuffix, nameOverride) }
-            publishLocked(
-                next = current.copy(document = updated, dynamicColor = false),
-                appearancesUpdate = { upsertAppearance(it, updated) },
-            )
-        }
-        broadcastAppearanceChanged()
+        val current = state.value
+        if (current.dynamicColor) preferences.setDynamicColor(false)
+        val updated = withContext(io) { controller.editSkin(current.document, skin, copySuffix, nameOverride) }
+        publish(current.copy(document = updated, dynamicColor = false))
     }
 
-    /** Stores an imported appearance file as a user appearance; the list updates incrementally. */
+    /** Stores an imported appearance file as a user appearance; the list refreshes with it. */
     suspend fun import(text: String): AppearanceDocument {
-        val document =
-            mutex.withLock {
-                val imported = withContext(io) { controller.import(text) }
-                publishLocked(
-                    next = mutableState.value,
-                    appearancesUpdate = { upsertAppearance(it, imported) },
-                )
-                imported
-            }
-        broadcastAppearanceChanged()
+        val document = withContext(io) { controller.import(text) }
+        publish(state.value)
         return document
     }
 
@@ -218,69 +164,37 @@ class AppearanceRepository internal constructor(
 
     /** Removes a user appearance; the default appearance takes over when it was the applied one. */
     suspend fun delete(id: String) {
-        mutex.withLock {
-            withContext(io) { controller.remove(id) }
-            val current = mutableState.value
-            val next =
-                if (current.document.id == id) {
-                    withContext(io) {
-                        controller.select(
-                            AppearancePresets.androidDefault.id,
-                            current.dynamicColor,
-                            current.themeMode,
-                        )
-                    }
-                } else {
-                    current
-                }
-            publishLocked(
-                next = next,
-                appearancesUpdate = { removeAppearance(it, id) },
-            )
+        withContext(io) { controller.remove(id) }
+        val current = state.value
+        if (current.document.id == id) {
+            select(AppearancePresets.androidDefault.id)
+        } else {
+            publish(current)
         }
-        broadcastAppearanceChanged()
     }
 
-    /** Reads the stored appearance list; blocking, kept for callers needing an explicit disk scan. */
+    /** Reads the stored appearance list; blocking, used by the settings bridge on its own scope. */
     suspend fun loadAppearances(): List<AppearanceDocument> = withContext(io) { controller.list() }
 
-    private suspend fun publishLocked(
+    private suspend fun publish(
         next: AppearanceState,
-        appearancesUpdate: ((List<AppearanceDocument>) -> List<AppearanceDocument>)? = null,
-        reloadAppearances: Boolean = false,
+        reloadAppearances: Boolean = true,
     ) {
-        mutableState.value = next
-        installRegistry(next)
-        mutablePalettes.value =
-            withContext(io) {
-                AppearancePalettes(
-                    light = KeyboardPalette.resolve(context, dark = false),
-                    dark = KeyboardPalette.resolve(context, dark = true),
-                )
+        mutex.withLock {
+            mutableState.value = next
+            installRegistry(next)
+            mutablePalettes.value =
+                withContext(io) {
+                    AppearancePalettes(
+                        light = KeyboardPalette.resolve(context, dark = false),
+                        dark = KeyboardPalette.resolve(context, dark = true),
+                    )
+                }
+            if (reloadAppearances) {
+                // A user file that fails to decode must not blank the list the screen already shows.
+                runCatching { withContext(io) { controller.list() } }.getOrNull()?.let { mutableAppearances.value = it }
             }
-        if (reloadAppearances) {
-            // A user file that fails to decode must not blank the list the screen already shows.
-            runCatching { withContext(io) { controller.list() } }.getOrNull()?.let { mutableAppearances.value = it }
-        } else if (appearancesUpdate != null) {
-            mutableAppearances.value = appearancesUpdate(mutableAppearances.value)
         }
-    }
-
-    private fun upsertAppearance(
-        current: List<AppearanceDocument>,
-        document: AppearanceDocument,
-    ): List<AppearanceDocument> {
-        if (AppearancePresets.isBuiltIn(document)) return current
-        val users = current.filterNot { AppearancePresets.isBuiltIn(it) || it.id == document.id } + document
-        return AppearancePresets.ALL_BUILT_IN + users.sortedBy { it.name }
-    }
-
-    private fun removeAppearance(
-        current: List<AppearanceDocument>,
-        id: String,
-    ): List<AppearanceDocument> = current.filterNot { it.id == id && !AppearancePresets.isBuiltIn(it) }
-
-    private fun broadcastAppearanceChanged() {
         context.sendBroadcast(Intent(ACTION_APPEARANCE_CHANGED).setPackage(context.packageName))
     }
 

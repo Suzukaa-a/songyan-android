@@ -108,22 +108,13 @@ open class AppearanceStore(
 
     /** Reads one appearance by [id]: checks built-ins first, then reads only `<id>.songyanappearance.json`. */
     @Throws(AppearanceError::class)
-    open fun readById(id: String): AppearanceDocument? {
+    fun readById(id: String): AppearanceDocument? {
         AppearancePresets.ALL_BUILT_IN.firstOrNull { it.id == id }?.let { return it }
-        if (!isSafeId(id)) return null
+        if (id.isEmpty() || !id.all { it in SAFE_ID_CHARS }) return null
         val file = directory.resolve(id + AppearanceDocument.FILE_EXTENSION)
         if (!Files.isRegularFile(file)) return null
         return readProject(file)
     }
-
-    /** Checks whether [id] exists as a built-in or as `<id>.songyanappearance.json` without decoding it. */
-    open fun exists(id: String): Boolean {
-        if (AppearancePresets.ALL_BUILT_IN.any { it.id == id }) return true
-        if (!isSafeId(id)) return false
-        return Files.isRegularFile(directory.resolve(id + AppearanceDocument.FILE_EXTENSION))
-    }
-
-    private fun isSafeId(id: String): Boolean = id.isNotEmpty() && id.all { it in SAFE_ID_CHARS }
 
     /** One stored project; the file name must match the document identity. */
     @Throws(AppearanceError::class)
@@ -196,7 +187,7 @@ open class AppearanceStore(
      * built-in default plus the error, because a broken file must never keep the keyboard from
      * painting (the caller is the paint path, not a diagnostic screen).
      */
-    open fun read(): AppearanceReadResult =
+    fun read(): AppearanceReadResult =
         try {
             if (!Files.exists(activePath)) {
                 AppearanceReadResult(

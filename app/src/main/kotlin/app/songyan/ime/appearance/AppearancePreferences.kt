@@ -20,16 +20,6 @@ private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDa
     corruptionHandler = preferencesCorruptionHandler("appearance"),
 )
 
-/** Internal preference contract for [AppearanceRepository] so JVM tests can drive preference flows in memory. */
-internal interface AppearancePreferenceSource {
-    val dynamicColor: Flow<Boolean>
-    val themeMode: Flow<ThemeMode>
-
-    suspend fun setDynamicColor(value: Boolean)
-
-    suspend fun setThemeMode(mode: ThemeMode)
-}
-
 /**
  * Appearance choices that are not part of a skin file.
  *
@@ -39,28 +29,28 @@ internal interface AppearancePreferenceSource {
  */
 class AppearancePreferences(
     context: Context,
-) : AppearancePreferenceSource {
+) {
     private val appContext = context.applicationContext
 
     /** Whether the keyboard follows the wallpaper palette; only effective on Android 12+. */
-    override val dynamicColor: Flow<Boolean> =
+    val dynamicColor: Flow<Boolean> =
         appContext.appearanceDataStore.data
             .orDefaultsOnIoError()
             .map { it[KEY_DYNAMIC_COLOR] ?: defaultDynamicColor() }
             .distinctUntilChanged()
 
     /** The light/dark choice, shared by the settings app and the keyboard. */
-    override val themeMode: Flow<ThemeMode> =
+    val themeMode: Flow<ThemeMode> =
         appContext.appearanceDataStore.data
             .orDefaultsOnIoError()
             .map(::storedThemeMode)
             .distinctUntilChanged()
 
-    override suspend fun setDynamicColor(value: Boolean) {
+    suspend fun setDynamicColor(value: Boolean) {
         appContext.appearanceDataStore.edit { it[KEY_DYNAMIC_COLOR] = value }
     }
 
-    override suspend fun setThemeMode(mode: ThemeMode) {
+    suspend fun setThemeMode(mode: ThemeMode) {
         appContext.appearanceDataStore.edit { it[KEY_THEME_MODE] = mode.name }
     }
 

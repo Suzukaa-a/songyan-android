@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
  * [LayoutParams.WRAP_CONTENT] and hides all floating chrome; when floating it hosts [panelContainer]
  * (keyboard + extension panels) and a bottom handle strip inside an elevated rounded card.
  */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "RtlHardcoded")
 class FloatingKeyboardContainer(
     context: Context,
     keyboardView: View,
@@ -81,7 +81,7 @@ class FloatingKeyboardContainer(
     private val resizeGrip: GripView
     private val dockButton: ImageButton
     private val handleStrip: FrameLayout
-    private val card =
+    internal val card =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
@@ -187,6 +187,7 @@ class FloatingKeyboardContainer(
 
         handleStrip =
             FrameLayout(context).apply {
+                layoutDirection = LAYOUT_DIRECTION_LTR
                 visibility = GONE
                 addView(
                     dragGrip,
@@ -215,7 +216,7 @@ class FloatingKeyboardContainer(
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ),
         )
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
         refreshAppearance(palette)
     }
 

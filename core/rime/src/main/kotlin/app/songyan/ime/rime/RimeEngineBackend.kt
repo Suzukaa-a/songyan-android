@@ -1728,16 +1728,6 @@ class RimeEngineBackend internal constructor(
         pendingPrediction.getAndSet(job)?.cancel()
     }
 
-    /**
-     * Binds a user action (candidate tap, Space, Backspace, syllable lock) deterministically to
-     * the exact generation currently displayed on screen and cancels any in-flight Stage 2.
-     */
-    fun bindUserActionToDisplayedNativeGeneration(): Long {
-        cancelPendingPrediction()
-        val nativeGen = engine.bumpNativeImeGenerationHint()
-        return nativeImeScheduler.bindUserActionToDisplayedGeneration(nativeGen)
-    }
-
     suspend fun bindNativeImeMiddleware(isT9Layout: Boolean): Boolean {
         cancelPendingPrediction()
         lastStage1KeystrokeMs.set(0L)

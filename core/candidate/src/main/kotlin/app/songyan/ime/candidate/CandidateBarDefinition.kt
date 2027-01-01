@@ -4,8 +4,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 
 /**
@@ -287,8 +285,12 @@ data class CandidateBarDefinition(
                 throw CandidateBarError(CandidateBarErrorCode.UNSUPPORTED_VERSION, "$.formatVersion")
             }
 
-            val defaults = defaultWireForm()
-            val merged = mergeIntoDefaults(source, defaults)
+            val defaults =
+                StrictJson.defaultWireForm(
+                    serializer(),
+                    CandidateBarDefinition(id = "", name = ""),
+                )
+            val merged = StrictJson.mergeIntoDefaults(source, defaults)
             val decoded =
                 try {
                     StrictJson.decoder.decodeFromJsonElement(serializer(), merged)
@@ -298,38 +300,5 @@ data class CandidateBarDefinition(
             decoded.validate()
             return decoded
         }
-
-        /** The wire form of a struct-default document, minus the identity fields a document must supply. */
-        private fun defaultWireForm(): JsonObject {
-            val full =
-                StrictJson.encoder
-                    .encodeToJsonElement(
-                        serializer(),
-                        CandidateBarDefinition(id = "", name = ""),
-                    ).jsonObject
-            return buildJsonObject {
-                for ((key, value) in full) {
-                    if (key == "id" || key == "name") continue
-                    put(key, value)
-                }
-            }
-        }
-
-        /** Input overrides defaults field by field; nested objects merge recursively, exactly as the iOS reader does. */
-        private fun mergeIntoDefaults(
-            input: JsonObject,
-            base: JsonObject,
-        ): JsonObject =
-            buildJsonObject {
-                for ((key, value) in base) put(key, input[key] ?: value)
-                for ((key, value) in input) {
-                    val baseValue = base[key]
-                    if (value is JsonObject && baseValue is JsonObject) {
-                        put(key, mergeIntoDefaults(value, baseValue))
-                    } else {
-                        put(key, value)
-                    }
-                }
-            }
     }
 }

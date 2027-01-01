@@ -11,6 +11,18 @@ data class PinnedArchive(
     val bytes: Long = 0,
 )
 
+/**
+ * One file of a [DeployMode.DOWNLOAD_FILES] batch: its file name inside
+ * [app.songyan.ime.storage.AppStorage.downloadDir], where to download it, the SHA-256 its bytes
+ * must have (empty when unverified, such as a license text), and the maximum size in bytes.
+ */
+data class DownloadFileSpec(
+    val name: String,
+    val url: String,
+    val sha256: String = "",
+    val bytes: Long,
+)
+
 /** What the :deploy process should do for one request. */
 enum class DeployMode(
     val wireName: String,
@@ -49,6 +61,12 @@ enum class DeployMode(
      */
     DOWNLOAD_FILE("download-file"),
 
+    /**
+     * Download a batch of files from HTTPS links into [app.songyan.ime.storage.AppStorage.downloadDir],
+     * verifying each file's SHA-256 while streaming when supplied; the caller installs them.
+     */
+    DOWNLOAD_FILES("download-files"),
+
     /** Put the source deleted last back as a stored source (not active). */
     RESTORE_SOURCE("restore-source"),
 
@@ -66,6 +84,9 @@ enum class DeployMode(
 
     ;
 
+    /** Download requests run beside the deploy queue and leave the active input method ready. */
+    val isDownload: Boolean get() = this == DOWNLOAD_FILE || this == DOWNLOAD_FILES
+
     companion object {
         fun fromWire(value: String?): DeployMode? = entries.firstOrNull { it.wireName == value }
     }
@@ -73,8 +94,9 @@ enum class DeployMode(
 
 /**
  * One deployment request. Requests run one after another in arrival order, except
- * [DeployMode.DOWNLOAD_FILE], which runs beside them; each one ends with its own terminal status under [requestId], so a waiter is never answered with another request's
- * result.
+ * [DeployMode.DOWNLOAD_FILE] and [DeployMode.DOWNLOAD_FILES], which run beside them; each one ends
+ * with its own terminal status under [requestId], so a waiter is never answered with another
+ * request's result.
  */
 data class DeployRequest(
     val requestId: String,
@@ -104,6 +126,8 @@ data class DeployRequest(
     val advertisedSchemas: List<String> = emptyList(),
     /** The picked file's name, which names a package that has no configuration of its own. */
     val packageName: String? = null,
+    /** The files of a [DeployMode.DOWNLOAD_FILES] batch, downloaded sequentially into the request's download dir. */
+    val downloadFiles: List<DownloadFileSpec> = emptyList(),
 ) {
     /**
      * Whether running this request right after [earlier] would redo the same work: identical
@@ -148,6 +172,30 @@ data class DeployRequest(
             return decoded
         }
 
+        /** The batch download files as one line per file ("name", "url", digest and size in tab-separated columns). */
+        fun downloadFilesExtra(files: List<DownloadFileSpec>): String =
+            files.joinToString("\n") { "${it.name}\t${it.url}\t${it.sha256}\t${it.bytes}" }
+
+        /** Decodes [DeployContract.EXTRA_DOWNLOAD_FILES]; empty when absent, null when malformed. */
+        private fun downloadFiles(stringExtra: (String) -> String?): List<DownloadFileSpec>? {
+            val raw = stringExtra(DeployContract.EXTRA_DOWNLOAD_FILES)?.takeIf { it.isNotBlank() } ?: return emptyList()
+            val decoded = ArrayList<DownloadFileSpec>()
+            val names = HashSet<String>()
+            for (line in raw.split('\n')) {
+                val columns = line.split('\t')
+                if (columns.size != 4) return null
+                val name = columns[0]
+                if (!PACKAGE_FILE_NAME.matches(name) || !names.add(name)) return null
+                val url = columns[1]
+                if (!url.startsWith("https://") || url.any { it.isWhitespace() }) return null
+                val sha256 = columns[2]
+                if (sha256.isNotEmpty() && !SHA256.matches(sha256)) return null
+                val bytes = columns[3].toLongOrNull()?.takeIf { it > 0 } ?: return null
+                decoded += DownloadFileSpec(name, url, sha256, bytes)
+            }
+            return decoded
+        }
+
         /** A newline-separated list of values matching [pattern]; empty when absent, null when invalid. */
         private fun lines(
             stringExtra: (String) -> String?,
@@ -176,6 +224,7 @@ data class DeployRequest(
             if (!isValidRequestId(requestId)) return null
             val id = requestId!!
             val pinnedArchives = pinnedArchives(stringExtra) ?: return null
+            val downloadFiles = downloadFiles(stringExtra) ?: return null
             val advertised = lines(stringExtra, DeployContract.EXTRA_SCHEMA_IDS, SCHEMA_ID) ?: return null
             return when (val parsed = DeployMode.fromWire(mode) ?: return null) {
                 DeployMode.BUILTIN -> DeployRequest(id, parsed, force = force)
@@ -209,6 +258,11 @@ data class DeployRequest(
                             val limit = stringExtra(DeployContract.EXTRA_MAX_BYTES)?.toLongOrNull()?.takeIf { it > 0 }
                             DeployRequest(id, parsed, url = url, maxBytes = limit)
                         }
+
+                DeployMode.DOWNLOAD_FILES ->
+                    downloadFiles
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { DeployRequest(id, parsed, downloadFiles = it) }
 
                 DeployMode.IMPORT_SCHEME_URL -> {
                     val url = stringExtra(DeployContract.EXTRA_URL)?.takeIf { it.isNotBlank() }

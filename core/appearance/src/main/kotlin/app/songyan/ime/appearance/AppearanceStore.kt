@@ -1,5 +1,6 @@
 package app.songyan.ime.appearance
 
+import app.songyan.ime.candidate.StrictJson
 import kotlinx.serialization.Serializable
 import java.io.IOException
 import java.nio.file.Files
@@ -156,7 +157,7 @@ class AppearanceStore(
         // document can never reach the keyboard.
         val validated = AppearanceDocument.decode(document.encode())
         val text =
-            StrictJsonShared.encoder.encodeToString(
+            StrictJson.encoder.encodeToString(
                 AppearanceSnapshot.serializer(),
                 AppearanceSnapshot.of(validated),
             )
@@ -211,7 +212,7 @@ class AppearanceStore(
                 ?: throw AppearanceError(AppearanceErrorCode.UNREADABLE_SOURCE, file.fileName.toString())
         val snapshot =
             try {
-                StrictJsonShared.decoder.decodeFromString(AppearanceSnapshot.serializer(), text)
+                StrictJson.decoder.decodeFromString(AppearanceSnapshot.serializer(), text)
             } catch (error: IllegalArgumentException) {
                 throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
             }

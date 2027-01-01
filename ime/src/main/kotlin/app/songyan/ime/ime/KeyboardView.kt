@@ -1500,6 +1500,8 @@ class KeyboardView(
         timers.removeCallbacks(accessibleRepeat)
     }
 
+    override val activateOnHoverExit: Boolean = true
+
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
         // Touch exploration moving on is the accessibility equivalent of lifting the finger.
         stopAccessibilityRepeat()

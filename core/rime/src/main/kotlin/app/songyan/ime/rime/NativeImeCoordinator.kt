@@ -75,8 +75,6 @@ data class NativeImeSnapshot(
  * - Stage 2 ([beginPendingStage2] / [acceptStage2] / [isStillValidForMainThreadDelivery]) runs
  *   latest-wins and silently drops stale results on both the engine dispatcher and main-thread
  *   delivery so candidates never jump under the user's thumb.
- * - User actions ([bindUserActionToDisplayedGeneration]) bind deterministically to the exact
- *   generation currently displayed on screen and invalidate any in-flight Stage 2 for it.
  */
 class NativeImeTwoStageScheduler {
     data class Stage1Decision(
@@ -241,31 +239,6 @@ class NativeImeTwoStageScheduler {
             generation == displayedGenerationValue &&
                 generation == latestHintGeneration &&
                 displayedLmRescored
-        }
-
-    /** Releases the in-flight marker when native `rb_ime_rescore_if_current` aborted early. */
-    fun finishStage2Dropped(
-        generation: Long,
-        epoch: Long? = null,
-    ) {
-        synchronized(lock) {
-            if (epoch != null && epoch != sessionEpochValue) return
-            if (inFlightRescoreGeneration == generation) {
-                inFlightRescoreGeneration = null
-            }
-        }
-    }
-
-    /**
-     * Binds a user action (candidate tap, Space, Backspace, syllable lock) deterministically to
-     * the exact generation displayed on screen while bumping the hint to cancel in-flight Stage 2.
-     */
-    fun bindUserActionToDisplayedGeneration(nativeGeneration: Long = 0L): Long =
-        synchronized(lock) {
-            val bound = displayedGenerationValue
-            latestHintGeneration = maxOf(latestHintGeneration + 1L, nativeGeneration)
-            pendingRescoreGeneration = null
-            bound
         }
 
     /**

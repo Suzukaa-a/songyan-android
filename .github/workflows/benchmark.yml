@@ -12,12 +12,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: benchmark
+  cancel-in-progress: false
+
 jobs:
   # The keyboard's show, key and commit times on a release-like build must stay within the budgets
   # in scripts/check-perf-budget.py.
   benchmark:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.local/ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESS: "1"
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -34,12 +43,24 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370" "cmake;3.31.6"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Install ccache
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+      - name: Restore ccache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .local/ccache
+          key: ccache-v1-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.os }}-
+      # Reads the emulator jobs' x86_64 engine cache; this job never saves it.
+      - name: Restore engine cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             .local/native-cache
             .local/cmake-deps
-          key: native-benchmark-${{ runner.os }}-ndk30.0.16248370-${{ hashFiles('native/*.env', 'native/patches/**', 'native/scripts/**', 'native/src/*.h', 'native/levers/include/**', 'native/android/engine/**') }}
+            .local/script-vendor
+          key: native-emulator-${{ runner.os }}-latest
+          restore-keys: native-emulator-${{ runner.os }}-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -52,7 +73,10 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: false
+          # A freshly booted Google APIs image can show "Pixel Launcher isn't responding" over the
+          # keyboard; hide error dialogs as in the emulator jobs.
           script: |
+            adb shell settings put global hide_error_dialogs 1
             ./gradlew --console=plain -Psongyan.abis=x86_64 :benchmark:connectedBenchmarkReleaseAndroidTest
             python3 scripts/check-perf-budget.py benchmark/build/outputs/connected_android_test_additional_output/benchmarkRelease/connected/*/*benchmarkData.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

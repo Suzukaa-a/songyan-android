@@ -217,4 +217,60 @@ class DeployRequestTest {
             DeployRequestStore.parse(DeployRequestStore.toJson(status))?.missingFeatures,
         )
     }
+
+    @Test
+    fun aBatchDownloadRequestRoundTripsAndRejectsUnsafeInputs() {
+        val hash = "a".repeat(64)
+        val files =
+            listOf(
+                DownloadFileSpec("MODEL_LICENSE", "https://example.com/LICENSE", "", 65_536L),
+                DownloadFileSpec("voice.syav", "https://example.com/voice.syav", hash, 1024L),
+            )
+        val encoded = DeployRequest.downloadFilesExtra(files)
+        val decoded =
+            DeployRequest.from(
+                "r1",
+                DeployMode.DOWNLOAD_FILES.wireName,
+                false,
+                extras(DeployContract.EXTRA_DOWNLOAD_FILES to encoded),
+            )
+        assertEquals(DeployRequest("r1", DeployMode.DOWNLOAD_FILES, downloadFiles = files), decoded)
+
+        assertNull(DeployRequest.from("r1", DeployMode.DOWNLOAD_FILES.wireName, false, extras()))
+        assertNull(
+            DeployRequest.from(
+                "r1",
+                DeployMode.DOWNLOAD_FILES.wireName,
+                false,
+                extras(DeployContract.EXTRA_DOWNLOAD_FILES to ""),
+            ),
+        )
+
+        val invalid =
+            listOf(
+                "../escape\thttps://example.com/a\t$hash\t10",
+                "sub/file\thttps://example.com/a\t$hash\t10",
+                ".hidden\thttps://example.com/a\t$hash\t10",
+                "..\thttps://example.com/a\t$hash\t10",
+                "a.bin\thttps://example.com/a\t$hash\t10\na.bin\thttps://example.com/b\t$hash\t10",
+                "a.bin\thttp://example.com/a\t$hash\t10",
+                "a.bin\thttps://example.com/a b\t$hash\t10",
+                "a.bin\thttps://example.com/a\tnot-a-sha256\t10",
+                "a.bin\thttps://example.com/a\t${"A".repeat(64)}\t10",
+                "a.bin\thttps://example.com/a\t$hash\t0",
+                "a.bin\thttps://example.com/a\t$hash\t-5",
+                "a.bin\thttps://example.com/a\t$hash",
+            )
+        for (raw in invalid) {
+            assertNull(
+                "should reject: $raw",
+                DeployRequest.from(
+                    "r1",
+                    DeployMode.DOWNLOAD_FILES.wireName,
+                    false,
+                    extras(DeployContract.EXTRA_DOWNLOAD_FILES to raw),
+                ),
+            )
+        }
+    }
 }

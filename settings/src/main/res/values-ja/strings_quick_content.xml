@@ -44,6 +44,7 @@
     <string name="quick_content_symbols_summary">記号 %1$d 個 · 分類 %2$d 個</string>
     <string name="quick_content_symbols_recent">最近使った記号 %1$d 個</string>
     <string name="quick_content_symbols_clear_recent">最近使った記号を消去</string>
+    <string name="quick_content_symbols_recent_cleared">最近使った記号を消去しました。</string>
     <string name="quick_content_phrases_import">定型文をインポート</string>
     <string name="quick_content_phrases_export">定型文をエクスポート</string>
     <string name="quick_content_phrases_import_title">すべての定型文を置き換えますか？</string>
@@ -52,6 +53,9 @@
     <string name="quick_content_phrases_imported">定型文を %1$d 件インポートしました。</string>
     <string name="quick_content_phrases_exported">定型文をエクスポートしました。</string>
     <string name="quick_content_symbols_import">記号ライブラリをインポート</string>
+    <string name="quick_content_symbols_import_title">記号ライブラリを置き換えますか？</string>
+    <string name="quick_content_symbols_import_body">インポートすると現在の記号ライブラリが置き換わります。先にバックアップをエクスポートできます。</string>
+    <string name="quick_content_symbols_import_confirm">インポートして置き換える</string>
     <string name="quick_content_symbols_export">現在の記号ライブラリをエクスポート</string>
     <string name="quick_content_symbols_restore">内蔵の記号ライブラリに戻す</string>
     <string name="quick_content_symbols_restore_title">内蔵の記号ライブラリに戻しますか？</string>

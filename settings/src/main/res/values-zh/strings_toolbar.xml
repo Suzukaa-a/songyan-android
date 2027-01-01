@@ -6,6 +6,8 @@
     <string name="toolbar_limit">这台设备的工具栏最多显示 %1$d 个</string>
     <string name="toolbar_over_width">超出宽度，不显示</string>
     <string name="toolbar_reset">恢复默认</string>
+    <string name="toolbar_reset_done">工具栏已恢复默认。</string>
+    <string name="toolbar_undo">撤销</string>
     <string name="toolbar_more">%1$s的更多操作</string>
     <string name="toolbar_move_up">上移</string>
     <string name="toolbar_move_down">下移</string>

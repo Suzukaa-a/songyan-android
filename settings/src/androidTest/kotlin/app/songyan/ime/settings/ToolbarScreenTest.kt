@@ -119,6 +119,33 @@ class ToolbarScreenTest {
         compose.onNodeWithTag(toolbarSwitchTag(ToolbarItem.CLIPBOARD)).assertIsOn()
     }
 
+    @Test fun restoreDefaultsOffersUndoAndManualEditDismissesSnackbar() {
+        show()
+        compose.onNodeWithTag(toolbarSwitchTag(ToolbarItem.CLIPBOARD)).performScrollTo().performClick()
+        compose.onNodeWithTag(toolbarMenuTag(ToolbarItem.SETTINGS)).performScrollTo().performClick()
+        compose.onNodeWithText(str(R.string.toolbar_move_up)).performClick()
+        compose.waitForIdle()
+        val customized = stored()
+
+        compose.onNodeWithTag(TOOLBAR_RESET_TAG).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(ToolbarLayout.DEFAULT, stored())
+        compose.onNodeWithText(str(R.string.toolbar_reset_done)).assertExists()
+        compose.onNodeWithText(str(R.string.toolbar_undo)).performClick()
+        compose.waitForIdle()
+        assertEquals(customized, stored())
+        compose.onNodeWithTag(toolbarSwitchTag(ToolbarItem.CLIPBOARD)).assertIsOff()
+
+        // A manual edit dismisses the active reset snackbar.
+        compose.onNodeWithTag(TOOLBAR_RESET_TAG).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.toolbar_undo)).assertExists()
+        compose.onNodeWithTag(toolbarSwitchTag(ToolbarItem.EMOJI)).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(str(R.string.toolbar_undo)).assertDoesNotExist()
+        assertEquals(false, ToolbarItem.EMOJI in stored().shown)
+    }
+
     @Test fun itemsPastTheLimitAreMarkedNotShown() {
         // 132 dp holds three slots, one of them the hide button: two items fit.
         show(132f)

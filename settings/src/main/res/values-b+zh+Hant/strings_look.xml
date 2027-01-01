@@ -69,6 +69,9 @@
     <string name="appearance_color_alpha">不透明度</string>
     <string name="appearance_action_edit">編輯</string>
     <string name="appearance_editor_reset">還原</string>
+    <string name="appearance_editor_reset_title">還原更改？</string>
+    <string name="appearance_editor_reset_body">尚未儲存的外觀修改將被還原。</string>
+    <string name="appearance_editor_reset_confirm">還原</string>
     <string name="appearance_editor_discard_title">放棄未儲存的更改？</string>
     <string name="appearance_editor_discard_body">當前外觀修改尚未儲存。</string>
     <string name="appearance_editor_discard_confirm">放棄</string>

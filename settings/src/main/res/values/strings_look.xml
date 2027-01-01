@@ -69,6 +69,9 @@
     <string name="appearance_color_alpha">Opacity</string>
     <string name="appearance_action_edit">Edit</string>
     <string name="appearance_editor_reset">Reset</string>
+    <string name="appearance_editor_reset_title">Reset changes?</string>
+    <string name="appearance_editor_reset_body">Your unsaved appearance edits will be reverted.</string>
+    <string name="appearance_editor_reset_confirm">Reset</string>
     <string name="appearance_editor_discard_title">Discard changes?</string>
     <string name="appearance_editor_discard_body">Your appearance edits have not been saved.</string>
     <string name="appearance_editor_discard_confirm">Discard</string>

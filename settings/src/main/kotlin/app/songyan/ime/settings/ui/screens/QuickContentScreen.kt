@@ -93,6 +93,8 @@ fun QuickContentScreen(
     var clipboardPreview by rememberSaveable { mutableStateOf<String?>(null) }
     // The picked phrase file waits here for the user to confirm that it replaces the current phrases.
     var pendingPhraseImport by rememberSaveable { mutableStateOf<String?>(null) }
+    // The picked symbol file waits here for the user to confirm that it replaces the current catalog.
+    var pendingSymbolImport by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmRestoreSymbols by rememberSaveable { mutableStateOf(false) }
     val resolver = LocalContext.current.contentResolver
     val jsonTypes = arrayOf("application/json", "text/plain", "application/octet-stream")
@@ -106,7 +108,7 @@ fun QuickContentScreen(
         }
     val symbolsImporter =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) viewModel.importSymbols(resolver, uri)
+            if (uri != null) pendingSymbolImport = uri.toString()
         }
     val symbolsExporter =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -122,6 +124,7 @@ fun QuickContentScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val deletedText = stringResource(R.string.quick_content_deleted)
+    val recentClearedText = stringResource(R.string.quick_content_symbols_recent_cleared)
     val undoText = stringResource(R.string.quick_content_undo)
 
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -134,12 +137,15 @@ fun QuickContentScreen(
         }
     }
 
-    fun undoable(restore: () -> Unit) {
+    fun undoable(
+        message: String = deletedText,
+        restore: () -> Unit,
+    ) {
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val result =
                 snackbar.showSnackbar(
-                    message = deletedText,
+                    message = message,
                     actionLabel = undoText,
                     duration = SnackbarDuration.Long,
                 )
@@ -372,7 +378,11 @@ fun QuickContentScreen(
                 item {
                     ActionRow(
                         label = stringResource(R.string.quick_content_symbols_clear_recent),
-                        onClick = viewModel::clearRecentSymbols,
+                        onClick = {
+                            viewModel.clearRecentSymbols { previous ->
+                                undoable(recentClearedText) { viewModel.restoreRecentSymbols(previous) }
+                            }
+                        },
                     )
                 }
             }
@@ -411,6 +421,29 @@ fun QuickContentScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingPhraseImport = null }) {
+                    Text(stringResource(R.string.quick_content_cancel))
+                }
+            },
+        )
+    }
+
+    pendingSymbolImport?.let { picked ->
+        AlertDialog(
+            onDismissRequest = { pendingSymbolImport = null },
+            title = { Text(stringResource(R.string.quick_content_symbols_import_title)) },
+            text = { Text(stringResource(R.string.quick_content_symbols_import_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.importSymbols(resolver, android.net.Uri.parse(picked))
+                        pendingSymbolImport = null
+                    },
+                ) {
+                    Text(stringResource(R.string.quick_content_symbols_import_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSymbolImport = null }) {
                     Text(stringResource(R.string.quick_content_cancel))
                 }
             },

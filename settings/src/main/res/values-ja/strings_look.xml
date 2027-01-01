@@ -68,6 +68,9 @@
     <string name="appearance_color_alpha">透過度</string>
     <string name="appearance_action_edit">編集</string>
     <string name="appearance_editor_reset">リセット</string>
+    <string name="appearance_editor_reset_title">変更をリセットしますか？</string>
+    <string name="appearance_editor_reset_body">保存していない外観の編集内容は元に戻ります。</string>
+    <string name="appearance_editor_reset_confirm">リセット</string>
     <string name="appearance_editor_discard_title">変更を破棄しますか？</string>
     <string name="appearance_editor_discard_body">現在の外観編集は保存されていません。</string>
     <string name="appearance_editor_discard_confirm">破棄</string>

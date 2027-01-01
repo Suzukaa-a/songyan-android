@@ -1,14 +1,8 @@
 package app.songyan.ime.deploy.net
 
 import app.songyan.ime.packages.HotwordsContract
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.runInterruptible
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InterruptedIOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.time.Instant
@@ -198,40 +192,53 @@ open class HotwordsFetcher(
         val payloadUri =
             runCatching { URI("$base/${manifest.file}") }.getOrNull()
                 ?: return HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.VERIFY, "invalid payload file")
-        val enUri =
-            manifest.enFile?.let { enFile ->
-                runCatching { URI("$base/$enFile") }.getOrNull()
-                    ?: return HotwordsFetchOutcome.Failed(
-                        HotwordsFetchOutcome.FailureKind.VERIFY,
-                        "invalid en payload file",
-                    )
-            }
-
-        val (gzBytes, enGzBytes) =
+        val gzResp =
             try {
-                if (enUri == null) {
-                    fetchPayload(payloadUri, "payload", cancelled) to null
-                } else {
-                    runBlocking {
-                        coroutineScope {
-                            val zhDeferred =
-                                async {
-                                    runInterruptible(Dispatchers.IO) {
-                                        fetchPayload(payloadUri, "payload", cancelled)
-                                    }
-                                }
-                            val enDeferred =
-                                async {
-                                    runInterruptible(Dispatchers.IO) {
-                                        fetchPayload(enUri, "en payload", cancelled)
-                                    }
-                                }
-                            zhDeferred.await() to enDeferred.await()
-                        }
-                    }
+                transport.get(payloadUri, null, HotwordsContract.MAX_GZ_BYTES)
+            } catch (e: Exception) {
+                return HotwordsFetchOutcome.Failed(
+                    HotwordsFetchOutcome.FailureKind.NETWORK,
+                    e.message ?: e.javaClass.simpleName,
+                )
+            }
+        val gzStatus = gzResp.status
+        val gzBytes = gzResp.bodyBytes
+        if (gzStatus !in 200..299) {
+            return HotwordsFetchOutcome.Failed(
+                HotwordsFetchOutcome.FailureKind.NETWORK,
+                "payload HTTP $gzStatus",
+            )
+        }
+
+        val enGzBytes: ByteArray? =
+            manifest.enFile?.let { enFile ->
+                if (cancelled()) {
+                    return HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.NETWORK, "cancelled")
                 }
-            } catch (e: PayloadFetchFailure) {
-                return e.outcome
+                val enUri =
+                    runCatching { URI("$base/$enFile") }.getOrNull()
+                        ?: return HotwordsFetchOutcome.Failed(
+                            HotwordsFetchOutcome.FailureKind.VERIFY,
+                            "invalid en payload file",
+                        )
+                val enResp =
+                    try {
+                        transport.get(enUri, null, HotwordsContract.MAX_GZ_BYTES)
+                    } catch (e: Exception) {
+                        return HotwordsFetchOutcome.Failed(
+                            HotwordsFetchOutcome.FailureKind.NETWORK,
+                            e.message ?: e.javaClass.simpleName,
+                        )
+                    }
+                val enStatus = enResp.status
+                val enBody = enResp.bodyBytes
+                if (enStatus !in 200..299) {
+                    return HotwordsFetchOutcome.Failed(
+                        HotwordsFetchOutcome.FailureKind.NETWORK,
+                        "en payload HTTP $enStatus",
+                    )
+                }
+                enBody
             }
 
         return when (val verified = HotwordsContract.verifyPayload(manifest, gzBytes, enGzBytes)) {
@@ -247,54 +254,12 @@ open class HotwordsFetcher(
                 HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.VERIFY, verified.reason)
         }
     }
-
-    private fun fetchPayload(
-        uri: URI,
-        label: String,
-        cancelled: () -> Boolean,
-    ): ByteArray {
-        if (cancelled()) {
-            throw PayloadFetchFailure(
-                HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.NETWORK, "cancelled"),
-            )
-        }
-        val resp =
-            try {
-                transport.get(uri, null, HotwordsContract.MAX_GZ_BYTES)
-            } catch (e: Exception) {
-                throw PayloadFetchFailure(
-                    HotwordsFetchOutcome.Failed(
-                        HotwordsFetchOutcome.FailureKind.NETWORK,
-                        e.message ?: e.javaClass.simpleName,
-                    ),
-                )
-            }
-        if (cancelled()) {
-            throw PayloadFetchFailure(
-                HotwordsFetchOutcome.Failed(HotwordsFetchOutcome.FailureKind.NETWORK, "cancelled"),
-            )
-        }
-        if (resp.status !in 200..299) {
-            throw PayloadFetchFailure(
-                HotwordsFetchOutcome.Failed(
-                    HotwordsFetchOutcome.FailureKind.NETWORK,
-                    "$label HTTP ${resp.status}",
-                ),
-            )
-        }
-        return resp.bodyBytes
-    }
-
-    private class PayloadFetchFailure(
-        val outcome: HotwordsFetchOutcome.Failed,
-    ) : RuntimeException(outcome.detail)
 }
 
-internal class UrlConnectionHotwordsTransport(
+private class UrlConnectionHotwordsTransport(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 30_000,
     private val maxRedirects: Int = 5,
-    private val requireHttps: Boolean = true,
 ) : HotwordsHttpTransport {
     override fun get(
         uri: URI,
@@ -304,7 +269,7 @@ internal class UrlConnectionHotwordsTransport(
         var current = uri
         var hops = 0
         while (true) {
-            if (requireHttps && !current.scheme.equals("https", ignoreCase = true)) {
+            if (!current.scheme.equals("https", ignoreCase = true)) {
                 throw IOException("HTTPS required: $current")
             }
             val conn = (current.toURL().openConnection() as HttpURLConnection)
@@ -320,9 +285,6 @@ internal class UrlConnectionHotwordsTransport(
                 val status = conn.responseCode
                 if (status in setOf(301, 302, 303, 307, 308)) {
                     val loc = conn.getHeaderField("Location")
-                    if (!UrlConnectionTransport.drainAndClose(conn, status)) {
-                        conn.disconnect()
-                    }
                     if (loc.isNullOrBlank() || ++hops > maxRedirects) {
                         throw IOException("Too many redirects")
                     }
@@ -332,7 +294,6 @@ internal class UrlConnectionHotwordsTransport(
                 val etag = conn.getHeaderField("ETag")
                 val body =
                     if (status == 304) {
-                        runCatching { conn.inputStream?.close() }
                         ByteArray(0)
                     } else {
                         val stream = if (status in 200..299) conn.inputStream else conn.errorStream
@@ -347,9 +308,8 @@ internal class UrlConnectionHotwordsTransport(
                     override val etag: String? = etag
                     override val bodyBytes: ByteArray = body
                 }
-            } catch (t: Throwable) {
+            } finally {
                 conn.disconnect()
-                throw t
             }
         }
     }
@@ -362,9 +322,6 @@ internal class UrlConnectionHotwordsTransport(
         val buf = ByteArray(8192)
         var total = 0
         while (true) {
-            if (Thread.currentThread().isInterrupted) {
-                throw InterruptedIOException("cancelled")
-            }
             val n = input.read(buf)
             if (n < 0) break
             total += n

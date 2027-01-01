@@ -7,17 +7,8 @@ import app.songyan.ime.deploy.DownloadProgress
 import app.songyan.ime.packages.DictionaryImportBuilder
 import app.songyan.ime.packages.DictionaryImportError
 import app.songyan.ime.packages.DictionarySourceFile
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.io.FileOutputStream
-import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.ConnectException
@@ -28,8 +19,6 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.net.UnknownHostException
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** One HTTP response as the fetcher needs it; abstracted so redirects and limits are JVM-testable. */
@@ -99,125 +88,42 @@ class DictionaryLinkFetcher(
         val deadline = clock() + totalTimeMs
         val fetched = ArrayList<DictionarySourceFile>()
         val seen = HashSet<String>()
+        val pending = ArrayDeque<Pair<String, URI>>()
+        pending += rootName to root
         seen += rootName
-        val remainingBudget = AtomicLong(DictionaryImportBuilder.MAX_BYTE_COUNT)
-        val fileCount = AtomicInteger(1)
-
-        val rootTarget = File(directory, rootName)
-        rootTarget.parentFile?.mkdirs()
-        try {
-            download(
-                start = root,
-                target = rootTarget,
-                budget = DictionaryImportBuilder.MAX_BYTE_COUNT,
-                deadline = deadline,
-                cancelled = cancelled,
-                sharedBudget = remainingBudget,
-            )
-        } catch (e: Throwable) {
-            rootTarget.delete()
-            throw e
-        }
-        val rootSource = DictionarySourceFile(rootName, rootTarget)
-        fetched += rootSource
-        var wave = discoverDependencies(rootSource, root, seen)
-        if (wave.isEmpty()) return fetched
-
-        runBlocking {
-            val semaphore = Semaphore(MAX_CONCURRENT_DICTIONARY_FETCHES)
-            val abort = AtomicBoolean(false)
-            while (wave.isNotEmpty()) {
-                if (fetched.size + wave.size > DictionaryImportBuilder.MAX_FILE_COUNT) {
-                    throw problem(DictionaryImportProblemKind.TOO_MANY_FILES)
+        var budget = DictionaryImportBuilder.MAX_BYTE_COUNT
+        while (pending.isNotEmpty()) {
+            val (path, uri) = pending.removeFirst()
+            if (fetched.size >= DictionaryImportBuilder.MAX_FILE_COUNT) {
+                throw problem(DictionaryImportProblemKind.TOO_MANY_FILES)
+            }
+            val target = File(directory, path)
+            target.parentFile?.mkdirs()
+            budget -= download(uri, target, budget, deadline, cancelled)
+            val source = DictionarySourceFile(path, target)
+            fetched += source
+            val dependencies =
+                try {
+                    DictionaryImportBuilder.inspect(source).dependencies
+                } catch (_: DictionaryImportError) {
+                    // The importer reports the real reason with the whole set; nothing more to fetch.
+                    emptyList()
                 }
-                val currentWave = wave
-                val waveResults =
-                    coroutineScope {
-                        currentWave
-                            .map { (path, uri) ->
-                                async(Dispatchers.IO) {
-                                    semaphore.withPermit {
-                                        if (fileCount.incrementAndGet() > DictionaryImportBuilder.MAX_FILE_COUNT) {
-                                            abort.set(true)
-                                            throw problem(DictionaryImportProblemKind.TOO_MANY_FILES)
-                                        }
-                                        val target = File(directory, path)
-                                        target.parentFile?.mkdirs()
-                                        try {
-                                            download(
-                                                start = uri,
-                                                target = target,
-                                                budget = DictionaryImportBuilder.MAX_BYTE_COUNT,
-                                                deadline = deadline,
-                                                cancelled = { cancelled() || abort.get() },
-                                                sharedBudget = remainingBudget,
-                                            )
-                                        } catch (e: DictionaryImportProblemException) {
-                                            target.delete()
-                                            if (e.kind == DictionaryImportProblemKind.CANCELLED &&
-                                                abort.get() &&
-                                                !cancelled()
-                                            ) {
-                                                throw CancellationException("sibling fetch failed", e)
-                                            }
-                                            abort.set(true)
-                                            throw e
-                                        } catch (e: CancellationException) {
-                                            target.delete()
-                                            throw e
-                                        } catch (e: Throwable) {
-                                            target.delete()
-                                            abort.set(true)
-                                            throw e
-                                        }
-                                        val source = DictionarySourceFile(path, target)
-                                        source to inspectDependencies(source)
-                                    }
-                                }
-                            }.awaitAll()
+            for (name in dependencies) {
+                val dependencyPath =
+                    if (DictionaryImportFiles.isDictionaryName(
+                            name,
+                        )
+                    ) {
+                        name
+                    } else {
+                        DictionaryImportBuilder.dependencyPath(name)
                     }
-                val nextWave = ArrayList<Pair<String, URI>>()
-                for ((source, dependencies) in waveResults) {
-                    fetched += source
-                    nextWave += resolveDependencies(dependencies, root, seen)
-                }
-                wave = nextWave
+                if (!DictionaryImportFiles.isSafeDictionaryName(dependencyPath) || !seen.add(dependencyPath)) continue
+                pending += dependencyPath to root.resolve(encodePath(dependencyPath))
             }
         }
         return fetched
-    }
-
-    private fun inspectDependencies(source: DictionarySourceFile): List<String> =
-        try {
-            DictionaryImportBuilder.inspect(source).dependencies
-        } catch (_: DictionaryImportError) {
-            // The importer reports the real reason with the whole set; nothing more to fetch.
-            emptyList()
-        }
-
-    private fun discoverDependencies(
-        source: DictionarySourceFile,
-        root: URI,
-        seen: MutableSet<String>,
-    ): List<Pair<String, URI>> = resolveDependencies(inspectDependencies(source), root, seen)
-
-    private fun resolveDependencies(
-        dependencies: List<String>,
-        root: URI,
-        seen: MutableSet<String>,
-    ): List<Pair<String, URI>> {
-        val discovered = ArrayList<Pair<String, URI>>()
-        for (name in dependencies) {
-            val dependencyPath =
-                if (DictionaryImportFiles.isDictionaryName(name)) {
-                    name
-                } else {
-                    DictionaryImportBuilder.dependencyPath(name)
-                }
-            if (!DictionaryImportFiles.isSafeDictionaryName(dependencyPath) || !seen.add(dependencyPath)) continue
-            discovered += dependencyPath to root.resolve(encodePath(dependencyPath))
-        }
-        return discovered
     }
 
     /**
@@ -468,7 +374,6 @@ class DictionaryLinkFetcher(
 
     companion object {
         private const val BUFFER_BYTES = 64 * 1024
-        private const val MAX_CONCURRENT_DICTIONARY_FETCHES = 4
         private const val HTTP_GONE = 410
         private const val MAX_RESUME_FAILURES = 5
         private const val RESUME_STEP_MS = 250L
@@ -579,103 +484,13 @@ class UrlConnectionTransport(
             override val status: Int = status
             override val location: String? = connection.getHeaderField("Location")
             override val contentLength: Long = connection.contentLengthLong
-
-            @Volatile
-            private var openedStream: TrackingInputStream? = null
-            private val closed = AtomicBoolean(false)
-
-            override val body: InputStream by lazy {
-                TrackingInputStream(connection.inputStream).also { openedStream = it }
-            }
+            override val body: InputStream by lazy { connection.inputStream }
 
             // If-Range compares strong validators only; a weak one would silently restart every time.
             override val etag: String? = connection.getHeaderField("ETag")?.takeUnless { it.startsWith("W/") }
 
             override fun close() {
-                if (!closed.compareAndSet(false, true)) return
-                val stream = openedStream
-                if (stream != null) {
-                    val closedCleanly = runCatching { stream.close() }.isSuccess
-                    if (!closedCleanly || !stream.eofReached || stream.errored) {
-                        connection.disconnect()
-                    }
-                    return
-                }
-                val canDrain =
-                    status in 300..399 ||
-                        status >= 400 ||
-                        (contentLength in 0L..MAX_DRAIN_BYTES)
-                if (!canDrain || !drainAndClose(connection, status)) {
-                    connection.disconnect()
-                }
-            }
-        }
-    }
-
-    private class TrackingInputStream(
-        input: InputStream,
-    ) : FilterInputStream(input) {
-        @Volatile
-        var eofReached: Boolean = false
-            private set
-
-        @Volatile
-        var errored: Boolean = false
-            private set
-
-        override fun read(): Int =
-            try {
-                val value = super.read()
-                if (value < 0) eofReached = true
-                value
-            } catch (e: IOException) {
-                errored = true
-                throw e
-            }
-
-        override fun read(
-            b: ByteArray,
-            off: Int,
-            len: Int,
-        ): Int =
-            try {
-                val count = super.read(b, off, len)
-                if (count < 0) eofReached = true
-                count
-            } catch (e: IOException) {
-                errored = true
-                throw e
-            }
-    }
-
-    companion object {
-        private const val MAX_DRAIN_BYTES = 16L * 1024
-
-        internal fun drainAndClose(
-            connection: HttpURLConnection,
-            status: Int,
-        ): Boolean {
-            val stream =
-                if (status >= 400) {
-                    connection.errorStream
-                } else {
-                    runCatching { connection.inputStream }.getOrNull() ?: connection.errorStream
-                } ?: return true
-            return try {
-                stream.use { input ->
-                    val buffer = ByteArray(4096)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) return@use true
-                        total += read
-                        if (total > MAX_DRAIN_BYTES) return@use false
-                    }
-                    @Suppress("UNREACHABLE_CODE")
-                    false
-                }
-            } catch (_: IOException) {
-                false
+                connection.disconnect()
             }
         }
     }

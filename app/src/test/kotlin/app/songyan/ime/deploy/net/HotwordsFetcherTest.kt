@@ -6,11 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URI
 import java.util.Base64
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 class HotwordsFetcherTest {
     private val mldsa65PubB64 =
@@ -124,7 +119,7 @@ class HotwordsFetcherTest {
 
     @Test
     fun mirrorFallbackDownloadsAndVerifiesHybridSignature() {
-        val seen = CopyOnWriteArrayList<URI>()
+        val seen = mutableListOf<URI>()
         val transport =
             HotwordsHttpTransport { uri, _, _ ->
                 seen += uri
@@ -367,134 +362,6 @@ class HotwordsFetcherTest {
             fixtureFetcher().fetchIfNewer(LocalHotwords(fixtureZhSha, "old-english", null, "2026-12-01T00:00:00Z"))
         val updated = outcome as HotwordsFetchOutcome.Updated
         assertEquals(null, updated.enDictBytes)
-    }
-
-    @Test
-    fun dualPayloadDownloadsChineseAndEnglishConcurrently() {
-        val (edAnchors, signedManifest, zhGz, enGz) = buildDualPayloadFixture()
-        val inFlight = AtomicInteger(0)
-        val maxInFlight = AtomicInteger(0)
-        val bothInFlight = CountDownLatch(2)
-
-        val transport =
-            HotwordsHttpTransport { uri, _, _ ->
-                when {
-                    uri.path.endsWith("hotwords-manifest.json") -> resp(200, signedManifest, etag = "\"v2\"")
-                    uri.path.endsWith("songyan_hotwords.dict.yaml.gz") -> {
-                        val active = inFlight.incrementAndGet()
-                        maxInFlight.accumulateAndGet(active, ::maxOf)
-                        bothInFlight.countDown()
-                        assertTrue("zh and en must run concurrently", bothInFlight.await(5, TimeUnit.SECONDS))
-                        inFlight.decrementAndGet()
-                        resp(200, zhGz)
-                    }
-                    uri.path.endsWith("songyan_en_hotwords.dict.yaml.gz") -> {
-                        val active = inFlight.incrementAndGet()
-                        maxInFlight.accumulateAndGet(active, ::maxOf)
-                        bothInFlight.countDown()
-                        assertTrue("zh and en must run concurrently", bothInFlight.await(5, TimeUnit.SECONDS))
-                        inFlight.decrementAndGet()
-                        resp(200, enGz)
-                    }
-                    else -> resp(404)
-                }
-            }
-
-        val outcome =
-            HotwordsFetcher(
-                transport = transport,
-                baseUrls = listOf("https://mirror.example/hw"),
-                anchors = edAnchors,
-            ).fetchIfNewer(LocalHotwords(null, null, null, null))
-
-        assertTrue("Expected Updated, got $outcome", outcome is HotwordsFetchOutcome.Updated)
-        assertEquals(2, maxInFlight.get())
-    }
-
-    @Test
-    fun dualPayloadCancelsSiblingWhenOneFails() {
-        val (edAnchors, signedManifest, zhGz, _) = buildDualPayloadFixture()
-        val bothStarted = CountDownLatch(2)
-        val zhInterrupted = AtomicBoolean(false)
-
-        val transport =
-            HotwordsHttpTransport { uri, _, _ ->
-                when {
-                    uri.path.endsWith("hotwords-manifest.json") -> resp(200, signedManifest, etag = "\"v2\"")
-                    uri.path.endsWith("songyan_en_hotwords.dict.yaml.gz") -> {
-                        bothStarted.countDown()
-                        bothStarted.await(5, TimeUnit.SECONDS)
-                        resp(500)
-                    }
-                    uri.path.endsWith("songyan_hotwords.dict.yaml.gz") -> {
-                        try {
-                            bothStarted.countDown()
-                            bothStarted.await(5, TimeUnit.SECONDS)
-                            Thread.sleep(5_000)
-                        } catch (e: InterruptedException) {
-                            zhInterrupted.set(true)
-                            throw e
-                        }
-                        resp(200, zhGz)
-                    }
-                    else -> resp(404)
-                }
-            }
-
-        val startMs = System.nanoTime() / 1_000_000
-        val outcome =
-            HotwordsFetcher(
-                transport = transport,
-                baseUrls = listOf("https://mirror.example/hw"),
-                anchors = edAnchors,
-            ).fetchIfNewer(LocalHotwords(null, null, null, null))
-        val elapsedMs = System.nanoTime() / 1_000_000 - startMs
-
-        assertTrue("Expected Failed, got $outcome", outcome is HotwordsFetchOutcome.Failed)
-        assertEquals("en payload HTTP 500", (outcome as HotwordsFetchOutcome.Failed).detail)
-        assertTrue("sibling payload download must be interrupted promptly", zhInterrupted.get())
-        assertTrue("should fail fast instead of waiting 5s (took ${elapsedMs}ms)", elapsedMs < 2_000)
-    }
-
-    private data class DualPayloadFixture(
-        val anchors: HotwordsContract.TrustAnchors,
-        val manifestBytes: ByteArray,
-        val zhGz: ByteArray,
-        val enGz: ByteArray,
-    )
-
-    private fun buildDualPayloadFixture(): DualPayloadFixture {
-        val kp =
-            java.security.KeyPairGenerator
-                .getInstance("Ed25519")
-                .generateKeyPair()
-        val rawPub =
-            kp.public.encoded
-                .takeLast(32)
-                .toByteArray()
-        val edAnchors = HotwordsContract.TrustAnchors("", Base64.getEncoder().encodeToString(rawPub))
-
-        val zhBytes = "---\nname: dicts/songyan_hotwords\n...\n七日世界\tqi ri shi jie\t4000\n".toByteArray(Charsets.UTF_8)
-        val enBytes = "---\nname: dicts/songyan_en_hotwords\n...\nComfyUI\tcomfyui\t3500\n".toByteArray(Charsets.UTF_8)
-        val zhGz = gzip(zhBytes)
-        val enGz = gzip(enBytes)
-        val zhSha = HotwordsContract.sha256Hex(zhBytes)
-        val enSha = HotwordsContract.sha256Hex(enBytes)
-
-        val unsigned =
-            """{"dict_sha256":"$zhSha","en_dict_sha256":"$enSha","en_entry_count":1,""" +
-                """"en_file":"songyan_en_hotwords.dict.yaml.gz",""" +
-                """"en_gz_sha256":"${HotwordsContract.sha256Hex(enGz)}","en_gz_size_bytes":${enGz.size},""" +
-                """"entry_count":1,"file":"songyan_hotwords.dict.yaml.gz",""" +
-                """"gz_sha256":"${HotwordsContract.sha256Hex(zhGz)}","gz_size_bytes":${zhGz.size},""" +
-                """"id":"songyan_hotwords","min_scheme_version":"1.0.0","schema_version":1,""" +
-                """"sig_algs":["Ed25519"],"updated_at":"2026-12-08T12:00:00Z"}"""
-        val signer = java.security.Signature.getInstance("Ed25519")
-        signer.initSign(kp.private)
-        signer.update(unsigned.toByteArray(Charsets.UTF_8))
-        val sigB64 = Base64.getEncoder().encodeToString(signer.sign())
-        val signedManifest = (unsigned.dropLast(1) + ""","ed25519_sig":"$sigB64"}""").toByteArray(Charsets.UTF_8)
-        return DualPayloadFixture(edAnchors, signedManifest, zhGz, enGz)
     }
 
     private fun gzip(bytes: ByteArray): ByteArray {

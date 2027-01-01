@@ -3,7 +3,6 @@ package app.songyan.ime.deploy.net
 import app.songyan.ime.content.DictionaryImportProblemException
 import app.songyan.ime.content.DictionaryImportProblemKind
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -12,11 +11,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
 class DictionaryLinkFetcherTest {
     private val directory: File = Files.createTempDirectory("downloads").toFile()
@@ -35,7 +29,7 @@ class DictionaryLinkFetcherTest {
     private class Server(
         val routes: Map<String, HttpResponse>,
     ) : HttpTransport {
-        val requested = CopyOnWriteArrayList<String>()
+        val requested = mutableListOf<String>()
 
         override fun get(uri: URI): HttpResponse {
             requested += uri.toString()
@@ -458,200 +452,6 @@ class DictionaryLinkFetcherTest {
             }
         val fetcher = DictionaryLinkFetcher(slow, archiveTotalTimeMs = 1_000, clock = { now })
         assertEquals(10L, fetcher.fetchFile(MODEL, File(directory, "slow.bin"), 1000))
-    }
-
-    @Test
-    fun importedTablesDownloadConcurrentlyUpToFourInDeterministicDiscoveryOrder() {
-        val deps = (0 until 8).map { "t$it" }
-        val rootBody =
-            buildString {
-                append("---\nname: root\nimport_tables:\n")
-                deps.forEach { append("  - $it\n") }
-                append("...\n你好\tni hao\t1\n")
-            }
-        val bodies = linkedMapOf("https://a.example/dicts/root.dict.yaml" to rootBody)
-        for (dep in deps) {
-            val nested =
-                when (dep) {
-                    "t0" -> "import_tables:\n  - nested_a\n"
-                    "t1" -> "import_tables:\n  - nested_b\n"
-                    else -> ""
-                }
-            bodies["https://a.example/dicts/$dep.dict.yaml"] = "---\nname: $dep\n$nested...\n词\tci\t1\n"
-        }
-        bodies["https://a.example/dicts/nested_a.dict.yaml"] = "---\nname: nested_a\n...\n甲\tjia\t1\n"
-        bodies["https://a.example/dicts/nested_b.dict.yaml"] = "---\nname: nested_b\n...\n乙\tyi\t1\n"
-
-        val inFlight = AtomicInteger(0)
-        val maxInFlight = AtomicInteger(0)
-        val fourStarted = CountDownLatch(4)
-        val transport =
-            HttpTransport { uri ->
-                val url = uri.toString()
-                if (!url.endsWith("root.dict.yaml")) {
-                    val active = inFlight.incrementAndGet()
-                    maxInFlight.accumulateAndGet(active, ::maxOf)
-                    fourStarted.countDown()
-                    fourStarted.await(5, TimeUnit.SECONDS)
-                    // Earlier tables sleep longer so completion order differs from discovery order.
-                    if (url.endsWith("t0.dict.yaml") || url.endsWith("t1.dict.yaml")) {
-                        Thread.sleep(50)
-                    } else {
-                        Thread.sleep(10)
-                    }
-                }
-                val text = bodies[url] ?: return@HttpTransport Response(404)
-                object : HttpResponse {
-                    override val status: Int = 200
-                    override val location: String? = null
-                    override val contentLength: Long = text.toByteArray().size.toLong()
-                    override val body: InputStream = ByteArrayInputStream(text.toByteArray())
-
-                    override fun close() {
-                        if (!url.endsWith("root.dict.yaml")) inFlight.decrementAndGet()
-                    }
-                }
-            }
-
-        val files = DictionaryLinkFetcher(transport).fetch("https://a.example/dicts/root.dict.yaml", directory)
-
-        assertEquals("must download up to 4 dependencies concurrently", 4, maxInFlight.get())
-        assertEquals(
-            listOf(
-                "root.dict.yaml",
-                "t0.dict.yaml",
-                "t1.dict.yaml",
-                "t2.dict.yaml",
-                "t3.dict.yaml",
-                "t4.dict.yaml",
-                "t5.dict.yaml",
-                "t6.dict.yaml",
-                "t7.dict.yaml",
-                "nested_a.dict.yaml",
-                "nested_b.dict.yaml",
-            ),
-            files.map { it.path },
-        )
-    }
-
-    @Test
-    fun concurrentDictionaryFetchesEnforceMaxFileCountAndMaxByteCountAtomically() {
-        val tooManyRoot =
-            buildString {
-                append("---\nname: root\nimport_tables:\n")
-                for (i in 0 until 128) append("  - t$i\n")
-                append("...\n")
-            }
-        val manyServer = Server(mapOf("https://a.example/root.dict.yaml" to Response(200, tooManyRoot)))
-        assertEquals(
-            DictionaryImportProblemKind.TOO_MANY_FILES,
-            problemOf { DictionaryLinkFetcher(manyServer).fetch("https://a.example/root.dict.yaml", directory) },
-        )
-
-        val bigRoot = "---\nname: root\nimport_tables:\n  - a\n  - b\n  - c\n  - d\n...\n"
-        val twentyMiB = 20L * 1024 * 1024
-        val bigTransport =
-            HttpTransport { uri ->
-                if (uri.toString().endsWith("root.dict.yaml")) {
-                    Response(200, bigRoot)
-                } else {
-                    // Announce unknown length (-1) and stream 20 MiB per file so 4 * 20 MiB > 64 MiB shared cap.
-                    object : HttpResponse {
-                        override val status: Int = 200
-                        override val location: String? = null
-                        override val contentLength: Long = -1L
-                        override val body: InputStream =
-                            object : InputStream() {
-                                private var remaining = twentyMiB
-
-                                override fun read(): Int = throw UnsupportedOperationException()
-
-                                override fun read(
-                                    b: ByteArray,
-                                    off: Int,
-                                    len: Int,
-                                ): Int {
-                                    if (remaining <= 0L) return -1
-                                    val n = minOf(len.toLong(), remaining).toInt()
-                                    remaining -= n
-                                    return n
-                                }
-                            }
-
-                        override fun close() = Unit
-                    }
-                }
-            }
-        assertEquals(
-            DictionaryImportProblemKind.FILE_TOO_LARGE,
-            problemOf {
-                DictionaryLinkFetcher(bigTransport).fetch(
-                    "https://a.example/root.dict.yaml",
-                    Files.createTempDirectory("big-dict").toFile(),
-                )
-            },
-        )
-    }
-
-    @Test
-    fun failingDependencyCancelsSiblingDictionaryDownloads() {
-        val root = "---\nname: root\nimport_tables:\n  - bad\n  - slow\n...\n"
-        val bothStarted = CountDownLatch(2)
-        val slowCompleted = AtomicBoolean(false)
-        val transport =
-            HttpTransport { uri ->
-                val url = uri.toString()
-                when {
-                    url.endsWith("root.dict.yaml") -> Response(200, root)
-                    url.endsWith("bad.dict.yaml") -> {
-                        bothStarted.countDown()
-                        bothStarted.await(5, TimeUnit.SECONDS)
-                        Response(503)
-                    }
-                    else -> {
-                        bothStarted.countDown()
-                        bothStarted.await(5, TimeUnit.SECONDS)
-                        object : HttpResponse {
-                            override val status: Int = 200
-                            override val location: String? = null
-                            override val contentLength: Long = 100L * 1024
-                            override val body: InputStream =
-                                object : InputStream() {
-                                    private var chunks = 0
-
-                                    override fun read(): Int = throw UnsupportedOperationException()
-
-                                    override fun read(
-                                        b: ByteArray,
-                                        off: Int,
-                                        len: Int,
-                                    ): Int {
-                                        if (chunks >= 100) {
-                                            slowCompleted.set(true)
-                                            return -1
-                                        }
-                                        Thread.sleep(25)
-                                        chunks++
-                                        return minOf(len, 1024)
-                                    }
-                                }
-
-                            override fun close() = Unit
-                        }
-                    }
-                }
-            }
-
-        assertEquals(
-            DictionaryImportProblemKind.DOWNLOAD_SERVER,
-            problemOf {
-                DictionaryLinkFetcher(transport).fetch(
-                    "https://a.example/root.dict.yaml",
-                    Files.createTempDirectory("cancel-dict").toFile(),
-                )
-            },
-        )
-        assertFalse("sibling download should be cancelled early", slowCompleted.get())
     }
 
     private companion object {

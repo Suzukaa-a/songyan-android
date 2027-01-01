@@ -56,39 +56,92 @@ class FloatingKeyboardPolicyTest {
     }
 
     @Test
-    fun `resize width anchors left edge and clamps to bounds`() {
+    fun `resize width anchors left edge in LTR and right edge in RTL while clamping to bounds`() {
         val start = FloatingGeometry(xDp = 40f, yDp = 300f, widthDp = 320f)
-        val wider =
-            FloatingKeyboardPolicy.clampGeometry(
-                start.copy(widthDp = 380f),
+        val ltrWider =
+            FloatingKeyboardPolicy.resizeGeometry(
+                start = start,
+                deltaXDp = 60f,
+                isRtl = false,
                 displayWidthDp = 800f,
                 displayHeightDp = 1200f,
                 cardHeightDp = 300f,
             )
-        assertEquals(40f, wider.xDp, 0.01f)
-        assertEquals(380f, wider.widthDp, 0.01f)
+        assertEquals(40f, ltrWider.xDp, 0.01f)
+        assertEquals(380f, ltrWider.widthDp, 0.01f)
 
-        val narrower =
-            FloatingKeyboardPolicy.clampGeometry(
-                start.copy(widthDp = 220f),
+        val ltrNarrower =
+            FloatingKeyboardPolicy.resizeGeometry(
+                start = start,
+                deltaXDp = -100f,
+                isRtl = false,
                 displayWidthDp = 800f,
                 displayHeightDp = 1200f,
                 cardHeightDp = 300f,
             )
-        assertEquals(FloatingKeyboardPolicy.MIN_WIDTH_DP, narrower.widthDp, 0.01f)
+        assertEquals(40f, ltrNarrower.xDp, 0.01f)
+        assertEquals(FloatingKeyboardPolicy.MIN_WIDTH_DP, ltrNarrower.widthDp, 0.01f)
+
+        // In RTL, dragging the bottom-left handle outward (negative dx) widens and keeps right edge fixed.
+        val rtlStart = FloatingGeometry(xDp = 200f, yDp = 300f, widthDp = 320f)
+        val rtlRightEdge = rtlStart.xDp + rtlStart.widthDp
+        val rtlWider =
+            FloatingKeyboardPolicy.resizeGeometry(
+                start = rtlStart,
+                deltaXDp = -60f,
+                isRtl = true,
+                displayWidthDp = 800f,
+                displayHeightDp = 1200f,
+                cardHeightDp = 300f,
+            )
+        assertEquals(380f, rtlWider.widthDp, 0.01f)
+        assertEquals(140f, rtlWider.xDp, 0.01f)
+        assertEquals(rtlRightEdge, rtlWider.xDp + rtlWider.widthDp, 0.01f)
+
+        // In RTL, dragging inward past MIN_WIDTH_DP clamps width and keeps right edge anchored.
+        val rtlNarrower =
+            FloatingKeyboardPolicy.resizeGeometry(
+                start = rtlStart,
+                deltaXDp = 100f,
+                isRtl = true,
+                displayWidthDp = 800f,
+                displayHeightDp = 1200f,
+                cardHeightDp = 300f,
+            )
+        assertEquals(FloatingKeyboardPolicy.MIN_WIDTH_DP, rtlNarrower.widthDp, 0.01f)
+        assertEquals(rtlRightEdge - FloatingKeyboardPolicy.MIN_WIDTH_DP, rtlNarrower.xDp, 0.01f)
+        assertEquals(rtlRightEdge, rtlNarrower.xDp + rtlNarrower.widthDp, 0.01f)
+
+        // RTL resize stays inside safe horizontal insets even when dragged far left.
+        val safe = FloatingSafeArea(leftDp = 24f, topDp = 32f, rightDp = 16f, bottomDp = 48f)
+        val rtlClamped =
+            FloatingKeyboardPolicy.resizeGeometry(
+                start = FloatingGeometry(xDp = 50f, yDp = 300f, widthDp = 300f),
+                deltaXDp = -200f,
+                isRtl = true,
+                displayWidthDp = 411f,
+                displayHeightDp = 891f,
+                cardHeightDp = 300f,
+                safeArea = safe,
+            )
+        assertTrue(rtlClamped.xDp >= safe.leftDp - 0.01f)
+        assertTrue(rtlClamped.xDp + rtlClamped.widthDp <= 411f - safe.rightDp + 0.01f)
     }
 
     @Test
-    fun `shouldDock requires dragging 24dp below the card lowest clamped position`() {
+    fun `shouldDock activates inside proximity band above bottom inset without docking at default position`() {
         val displayH = 891f
         val bottomInset = 48f
         val lowestBottom = displayH - bottomInset
-        // Default position (32dp above lowest) and lowest position itself do not dock.
+        val dockThreshold = lowestBottom - FloatingKeyboardPolicy.SNAP_DOCK_ZONE_DP
+        // Default position (32dp above lowest) and just above the proximity band do not dock.
         assertFalse(FloatingKeyboardPolicy.shouldDock(lowestBottom - 32f, displayH, bottomInset))
-        assertFalse(FloatingKeyboardPolicy.shouldDock(lowestBottom, displayH, bottomInset))
-        assertFalse(FloatingKeyboardPolicy.shouldDock(lowestBottom + 20f, displayH, bottomInset))
-        assertTrue(FloatingKeyboardPolicy.shouldDock(lowestBottom + 24f, displayH, bottomInset))
-        assertTrue(FloatingKeyboardPolicy.shouldDock(lowestBottom + 40f, displayH, bottomInset))
+        assertFalse(FloatingKeyboardPolicy.shouldDock(dockThreshold - 1f, displayH, bottomInset))
+        // Entering the proximity band above bottomInsetDp or reaching lowestBottom docks.
+        assertTrue(FloatingKeyboardPolicy.shouldDock(dockThreshold, displayH, bottomInset))
+        assertTrue(FloatingKeyboardPolicy.shouldDock(lowestBottom - 4f, displayH, bottomInset))
+        assertTrue(FloatingKeyboardPolicy.shouldDock(lowestBottom, displayH, bottomInset))
+        assertTrue(FloatingKeyboardPolicy.shouldDock(lowestBottom + 10f, displayH, bottomInset))
     }
 
     @Test

@@ -37,7 +37,7 @@ data class FloatingSafeArea(
 object FloatingKeyboardPolicy {
     const val MIN_WIDTH_DP = 280f
     const val MAX_WIDTH_FRACTION = 0.90f
-    const val SNAP_DOCK_OVERSHOOT_DP = 24f
+    const val SNAP_DOCK_ZONE_DP = 20f
 
     fun clampWidthDp(
         widthDp: Float,
@@ -96,11 +96,34 @@ object FloatingKeyboardPolicy {
         )
     }
 
+    fun resizeGeometry(
+        start: FloatingGeometry,
+        deltaXDp: Float,
+        isRtl: Boolean,
+        displayWidthDp: Float,
+        displayHeightDp: Float,
+        cardHeightDp: Float,
+        safeArea: FloatingSafeArea = FloatingSafeArea(),
+    ): FloatingGeometry {
+        val safeW = (displayWidthDp - safeArea.leftDp - safeArea.rightDp).coerceAtLeast(0f)
+        val requestedWidthDp = if (isRtl) start.widthDp - deltaXDp else start.widthDp + deltaXDp
+        val clampedWidthDp =
+            clampWidthDp(requestedWidthDp, displayWidthDp).let { if (safeW > 0f) min(it, safeW) else it }
+        val xDp = if (isRtl) start.xDp + (start.widthDp - clampedWidthDp) else start.xDp
+        return clampGeometry(
+            start.copy(xDp = xDp, widthDp = clampedWidthDp),
+            displayWidthDp,
+            displayHeightDp,
+            cardHeightDp,
+            safeArea,
+        )
+    }
+
     fun shouldDock(
         unclampedBottomDp: Float,
         displayHeightDp: Float,
         bottomInsetDp: Float,
-    ): Boolean = unclampedBottomDp >= displayHeightDp - bottomInsetDp + SNAP_DOCK_OVERSHOOT_DP
+    ): Boolean = unclampedBottomDp >= displayHeightDp - bottomInsetDp - SNAP_DOCK_ZONE_DP
 
     fun encode(positions: FloatingPositions): String =
         buildList {

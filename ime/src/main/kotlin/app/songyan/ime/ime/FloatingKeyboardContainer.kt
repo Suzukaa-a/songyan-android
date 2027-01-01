@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * [LayoutParams.WRAP_CONTENT] and hides all floating chrome; when floating it hosts [panelContainer]
  * (keyboard + extension panels) and a bottom handle strip inside an elevated rounded card.
  */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "RtlHardcoded")
 class FloatingKeyboardContainer(
     context: Context,
     keyboardView: View,
@@ -58,7 +58,7 @@ class FloatingKeyboardContainer(
 
     private val cardBackground = KeyboardBackgroundDrawable(palette)
     private val snapPreviewDrawable = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE }
-    private val snapPreview =
+    internal val snapPreview =
         View(context).apply {
             background = snapPreviewDrawable
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -72,11 +72,11 @@ class FloatingKeyboardContainer(
             clipToPadding = false
         }
 
-    private val dragGrip: GripView
-    private val resizeGrip: GripView
-    private val dockButton: ImageButton
-    private val handleStrip: FrameLayout
-    private val card =
+    internal val dragGrip: GripView
+    internal val resizeGrip: GripView
+    internal val dockButton: ImageButton
+    internal val handleStrip: LinearLayout
+    internal val card =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
@@ -103,9 +103,7 @@ class FloatingKeyboardContainer(
     init {
         clipChildren = false
         clipToPadding = false
-        val gripPx = dp(36f)
-        val dockPx = dp(34f)
-        val stripPx = dp(32f)
+        val controlPx = dp(HANDLE_TARGET_DP)
 
         val pillRect = RectF()
         dragGrip =
@@ -126,7 +124,9 @@ class FloatingKeyboardContainer(
                 val w = minOf(48f * density, width * 0.55f)
                 val h = 5f * density
                 if (w > 0f) {
-                    pillRect.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
+                    val stripW = (parent as? View)?.width?.takeIf { it > 0 }?.toFloat() ?: width.toFloat()
+                    val centerX = dragPillCenterX(stripW, left.toFloat(), width.toFloat(), w)
+                    pillRect.set(centerX - w / 2f, (height - h) / 2f, centerX + w / 2f, (height + h) / 2f)
                     canvas.drawRoundRect(pillRect, h / 2f, h / 2f, paint)
                 }
             }
@@ -146,7 +146,20 @@ class FloatingKeyboardContainer(
                     dx,
                     _,
                     ->
-                    gestureStart?.let { applyGeometry(clamp(it.copy(widthDp = it.widthDp + dx / density)), true) }
+                    gestureStart?.let { start ->
+                        applyGeometry(
+                            FloatingKeyboardPolicy.resizeGeometry(
+                                start = start,
+                                deltaXDp = dx / density,
+                                isRtl = isLayoutRtl(),
+                                displayWidthDp = displayWDp(),
+                                displayHeightDp = displayHDp(),
+                                cardHeightDp = cardHDp(),
+                                safeArea = safeArea,
+                            ),
+                            notifyBounds = true,
+                        )
+                    }
                 },
                 ::endResize,
             ) { canvas, paint, active ->
@@ -156,13 +169,20 @@ class FloatingKeyboardContainer(
                 paint.strokeWidth = 2f * density
                 paint.color = if (active) palette.accent else palette.muted
                 paint.alpha = if (active) 235 else 150
-                val x = width - 6f * density
-                val y = height - 6f * density
+                val bracket =
+                    cornerBracket(
+                        width = width.toFloat(),
+                        height = height.toFloat(),
+                        inset = 12f * density,
+                        arm = 12f * density,
+                        radius = 4f * density,
+                        isRtl = layoutDirection == LAYOUT_DIRECTION_RTL,
+                    )
                 cornerPath.reset()
-                cornerPath.moveTo(x, y - 12f * density)
-                cornerPath.lineTo(x, y - 4f * density)
-                cornerPath.quadTo(x, y, x - 4f * density, y)
-                cornerPath.lineTo(x - 12f * density, y)
+                cornerPath.moveTo(bracket.startX, bracket.startY)
+                cornerPath.lineTo(bracket.cornerX, bracket.beforeCornerY)
+                cornerPath.quadTo(bracket.cornerX, bracket.cornerY, bracket.afterCornerX, bracket.cornerY)
+                cornerPath.lineTo(bracket.endX, bracket.endY)
                 canvas.drawPath(cornerPath, paint)
             }
         addAction(resizeGrip, R.string.ime_floating_action_wider) { step(0f, 0f, 24f) }
@@ -173,7 +193,7 @@ class FloatingKeyboardContainer(
                 contentDescription = context.getString(R.string.ime_floating_dock)
                 setImageResource(R.drawable.ic_floating_dock)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                dp(6f).let { setPadding(it, it, it, it) }
+                dp(12f).let { setPadding(it, it, it, it) }
                 val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
                 background = a.getDrawable(0)
                 a.recycle()
@@ -181,36 +201,27 @@ class FloatingKeyboardContainer(
             }
 
         handleStrip =
-            FrameLayout(context).apply {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 visibility = GONE
-                addView(
-                    dragGrip,
-                    LayoutParams(LayoutParams.MATCH_PARENT, stripPx, Gravity.CENTER).apply {
-                        leftMargin = gripPx
-                        rightMargin = gripPx + dockPx
-                    },
-                )
-                addView(
-                    dockButton,
-                    LayoutParams(dockPx, stripPx, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                        rightMargin = gripPx
-                    },
-                )
-                addView(resizeGrip, LayoutParams(gripPx, stripPx, Gravity.END or Gravity.BOTTOM))
+                addView(dragGrip, LinearLayout.LayoutParams(0, controlPx, 1f))
+                addView(dockButton, LinearLayout.LayoutParams(controlPx, controlPx))
+                addView(resizeGrip, LinearLayout.LayoutParams(controlPx, controlPx))
             }
 
         panelContainer.addView(keyboardView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         card.addView(panelContainer, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        card.addView(handleStrip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, stripPx))
+        card.addView(handleStrip, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, controlPx))
         addView(
             snapPreview,
             LayoutParams(
                 LayoutParams.MATCH_PARENT,
-                dp(24f),
+                dp(FloatingKeyboardPolicy.SNAP_DOCK_ZONE_DP),
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
             ),
         )
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT))
         refreshAppearance(palette)
     }
 
@@ -263,7 +274,8 @@ class FloatingKeyboardContainer(
         currentLandscape = null
         needsRestore = floating
         if (floating) {
-            card.setPadding(dp(8f), dp(6f), dp(8f), dp(4f))
+            card.setPadding(0, 0, 0, 0)
+            panelContainer.setPadding(dp(8f), dp(6f), dp(8f), 0)
             cardBackground.cornerRadiusPx = 24f * density
             card.background = cardBackground
             card.elevation = 10f * density
@@ -271,6 +283,7 @@ class FloatingKeyboardContainer(
             updateSnapPreviewMargins()
         } else {
             card.setPadding(0, 0, 0, 0)
+            panelContainer.setPadding(0, 0, 0, 0)
             card.background = null
             card.elevation = 0f
             card.translationX = 0f
@@ -305,12 +318,19 @@ class FloatingKeyboardContainer(
 
     private fun updateSnapPreviewMargins() {
         val params = snapPreview.layoutParams as LayoutParams
-        val side = dp(24f)
-        val bottom = dp(safeArea.bottomDp + 6f)
-        if (params.leftMargin != side || params.rightMargin != side || params.bottomMargin != bottom) {
-            params.setMargins(side, 0, side, bottom)
+        val left = dp(safeArea.leftDp + 16f)
+        val right = dp(safeArea.rightDp + 16f)
+        val bottom = dp(safeArea.bottomDp)
+        if (params.leftMargin != left || params.rightMargin != right || params.bottomMargin != bottom) {
+            params.setMargins(left, 0, right, bottom)
             snapPreview.layoutParams = params
         }
+    }
+
+    override fun onRtlPropertiesChanged(layoutDirection: Int) {
+        super.onRtlPropertiesChanged(layoutDirection)
+        dragGrip.invalidate()
+        resizeGrip.invalidate()
     }
 
     override fun onMeasure(
@@ -447,16 +467,30 @@ class FloatingKeyboardContainer(
         if (cancelled) start?.let { applyGeometry(it, notifyBounds = true) } else persistGeometry()
     }
 
+    private fun isLayoutRtl(): Boolean = layoutDirection == LAYOUT_DIRECTION_RTL
+
     private fun step(
         dxDp: Float,
         dyDp: Float,
         dwDp: Float,
     ) {
         val current = currentGeometry ?: return
-        applyGeometry(
-            clamp(FloatingGeometry(current.xDp + dxDp, current.yDp + dyDp, current.widthDp + dwDp)),
-            notifyBounds = true,
-        )
+        val next =
+            if (dwDp != 0f) {
+                val rtl = isLayoutRtl()
+                FloatingKeyboardPolicy.resizeGeometry(
+                    start = current,
+                    deltaXDp = if (rtl) -dwDp else dwDp,
+                    isRtl = rtl,
+                    displayWidthDp = displayWDp(),
+                    displayHeightDp = displayHDp(),
+                    cardHeightDp = cardHDp(),
+                    safeArea = safeArea,
+                )
+            } else {
+                clamp(FloatingGeometry(current.xDp + dxDp, current.yDp + dyDp, current.widthDp))
+            }
+        applyGeometry(next, notifyBounds = true)
         persistGeometry()
     }
 
@@ -481,7 +515,7 @@ class FloatingKeyboardContainer(
 
     private fun dp(value: Float): Int = (value * density).roundToInt()
 
-    private class GripView(
+    internal class GripView(
         context: Context,
         description: String,
         private val onStart: () -> Unit,
@@ -542,6 +576,55 @@ class FloatingKeyboardContainer(
                 }
             }
             return super.onTouchEvent(event)
+        }
+    }
+
+    internal data class CornerBracket(
+        val startX: Float,
+        val startY: Float,
+        val cornerX: Float,
+        val beforeCornerY: Float,
+        val cornerY: Float,
+        val afterCornerX: Float,
+        val endX: Float,
+        val endY: Float,
+    )
+
+    companion object {
+        internal const val HANDLE_TARGET_DP = 48f
+
+        internal fun dragPillCenterX(
+            stripWidth: Float,
+            gripLeft: Float,
+            gripWidth: Float,
+            pillWidth: Float,
+        ): Float {
+            val desired = stripWidth / 2f - gripLeft
+            val half = pillWidth / 2f
+            return desired.coerceIn(half, (gripWidth - half).coerceAtLeast(half))
+        }
+
+        internal fun cornerBracket(
+            width: Float,
+            height: Float,
+            inset: Float,
+            arm: Float,
+            radius: Float,
+            isRtl: Boolean,
+        ): CornerBracket {
+            val cornerX = if (isRtl) inset else width - inset
+            val cornerY = height - inset
+            val dir = if (isRtl) 1f else -1f
+            return CornerBracket(
+                startX = cornerX,
+                startY = cornerY - arm,
+                cornerX = cornerX,
+                beforeCornerY = cornerY - radius,
+                cornerY = cornerY,
+                afterCornerX = cornerX + dir * radius,
+                endX = cornerX + dir * arm,
+                endY = cornerY,
+            )
         }
     }
 }

@@ -136,31 +136,48 @@ class DictionaryLinkFetcher(
         target: File,
         maxBytes: Long,
         cancelled: () -> Boolean = { false },
+        expectedSha256: String? = null,
         progress: DownloadProgress = DownloadProgress.NONE,
     ): Long {
         val uri = normalize(url) ?: throw problem(DictionaryImportProblemKind.UNSUPPORTED_URL)
         target.parentFile?.mkdirs()
-        val part = PartialFile()
+        val part = PartialFile(expectedSha256?.let { MessageDigest.getInstance("SHA-256") })
         var failures = 0
-        while (true) {
-            val before = part.bytes
-            try {
-                return download(uri, target, maxBytes, clock() + archiveTotalTimeMs, cancelled, progress, part = part)
-            } catch (e: DictionaryImportProblemException) {
-                if (e.kind !in BROKEN_CONNECTION || part.etag == null) throw e
-                failures = if (part.bytes > before) 1 else failures + 1
-                if (failures > MAX_RESUME_FAILURES) throw e
-                // Short steps keep Cancel responsive while a phone moves between networks.
-                repeat(failures * failures * 4) {
-                    if (cancelled()) throw problem(DictionaryImportProblemKind.CANCELLED)
-                    pause(RESUME_STEP_MS)
+        try {
+            while (true) {
+                val before = part.bytes
+                try {
+                    return download(
+                        uri,
+                        target,
+                        maxBytes,
+                        clock() + archiveTotalTimeMs,
+                        cancelled,
+                        progress,
+                        expectedSha256,
+                        part = part,
+                    )
+                } catch (e: DictionaryImportProblemException) {
+                    if (e.kind !in BROKEN_CONNECTION || part.etag == null) throw e
+                    failures = if (part.bytes > before) 1 else failures + 1
+                    if (failures > MAX_RESUME_FAILURES) throw e
+                    // Short steps keep Cancel responsive while a phone moves between networks.
+                    repeat(failures * failures * 4) {
+                        if (cancelled()) throw problem(DictionaryImportProblemKind.CANCELLED)
+                        pause(RESUME_STEP_MS)
+                    }
                 }
             }
+        } catch (e: Throwable) {
+            target.delete()
+            throw e
         }
     }
 
     /** What an interrupted download already has on disk. */
-    private class PartialFile {
+    private class PartialFile(
+        val digest: MessageDigest? = null,
+    ) {
         var bytes = 0L
         var etag: String? = null
     }
@@ -260,11 +277,17 @@ class DictionaryLinkFetcher(
                 if (part != null && !resumed) {
                     part.bytes = 0
                     part.etag = it.etag
+                    part.digest?.reset()
                 }
                 val kept = part?.bytes ?: 0L
                 if (it.contentLength > budget - kept) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
                 val expected = it.contentLength.takeIf { length -> length > 0 }?.plus(kept)
-                val digest = expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
+                val digest =
+                    if (part != null) {
+                        part.digest
+                    } else {
+                        expectedSha256?.let { MessageDigest.getInstance("SHA-256") }
+                    }
                 val size =
                     copyCapped(
                         it.body,
@@ -308,8 +331,8 @@ class DictionaryLinkFetcher(
                     if (read < 0) break
                     total += read
                     if (total > budget) throw problem(DictionaryImportProblemKind.FILE_TOO_LARGE)
-                    digest?.update(buffer, 0, read)
                     output.write(buffer, 0, read)
+                    digest?.update(buffer, 0, read)
                     if (part != null) {
                         part.bytes = total
                         limit = clock() + archiveTotalTimeMs

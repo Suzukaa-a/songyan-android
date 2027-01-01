@@ -94,7 +94,7 @@ class DeployService : Service() {
                 DeployMode.IMPORT_SCHEME ->
                     R.string.deploy_notification_scheme_title to R.string.deploy_notification_scheme_text
 
-                DeployMode.DOWNLOAD_FILE ->
+                DeployMode.DOWNLOAD_FILE, DeployMode.DOWNLOAD_FILES ->
                     R.string.deploy_notification_download_title to R.string.deploy_notification_download_text
 
                 else -> R.string.deploy_notification_title to R.string.deploy_notification_text

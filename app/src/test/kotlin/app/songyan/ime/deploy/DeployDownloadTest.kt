@@ -9,9 +9,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.UnknownHostException
+import java.security.MessageDigest
 
 /** The download request the engine feature screen uses: the file lands where the settings side picks it up. */
 class DeployDownloadTest {
@@ -96,5 +98,98 @@ class DeployDownloadTest {
                     app.songyan.ime.content.DictionaryImportProblemKind.DOWNLOAD_FAILED,
                 ),
             )
+        }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
+
+    @Test
+    fun aBatchDownloadVerifiesDigestsReportsAggregateProgressAndStagesIntoDownloadDir() =
+        runTest {
+            val license = "AGPL-3.0-only"
+            val vocab = "vocab-bytes"
+            val model = "acoustic-model-bytes"
+            val routes =
+                mapOf(
+                    "https://example.com/LICENSE" to license,
+                    "https://example.com/voice.syav" to vocab,
+                    "https://example.com/mandarin.syad" to model,
+                )
+            val batch =
+                listOf(
+                    DownloadFileSpec("MODEL_LICENSE", "https://example.com/LICENSE", "", 65_536L),
+                    DownloadFileSpec(
+                        "voice.syav",
+                        "https://example.com/voice.syav",
+                        sha256(vocab),
+                        vocab.length.toLong(),
+                    ),
+                    DownloadFileSpec(
+                        "mandarin.syad",
+                        "https://example.com/mandarin.syad",
+                        sha256(model),
+                        model.length.toLong(),
+                    ),
+                )
+            val reports = mutableListOf<Pair<Long, Long?>>()
+            val status =
+                pipeline { uri -> Body(200, routes.getValue(uri.toString())) }
+                    .run(
+                        DeployRequest("batch1", DeployMode.DOWNLOAD_FILES, downloadFiles = batch),
+                        progress = DownloadProgress { bytes, total -> reports += bytes to total },
+                    )
+
+            assertEquals(RequestState.SUCCEEDED, status.state)
+            val dir = storage.downloadDir("batch1")
+            assertEquals(license, File(dir, "MODEL_LICENSE").readText())
+            assertEquals(vocab, File(dir, "voice.syav").readText())
+            assertEquals(model, File(dir, "mandarin.syad").readText())
+
+            val expectedActualTotal = (license.length + vocab.length + model.length).toLong()
+            assertEquals(expectedActualTotal to expectedActualTotal, reports.last())
+            assertTrue(
+                "progress increases monotonically across files",
+                reports.zipWithNext().all { (a, b) -> a.first <= b.first },
+            )
+        }
+
+    @Test
+    fun aBatchDownloadDeletesAllStagedFilesOnChecksumMismatchOrCancel() =
+        runTest {
+            val ok = "ok-content"
+            val bad = "tampered-content"
+            val routes =
+                mapOf(
+                    "https://example.com/a.bin" to ok,
+                    "https://example.com/b.bin" to bad,
+                )
+            val batch =
+                listOf(
+                    DownloadFileSpec("a.bin", "https://example.com/a.bin", sha256(ok), ok.length.toLong()),
+                    DownloadFileSpec("b.bin", "https://example.com/b.bin", sha256("expected"), bad.length.toLong()),
+                )
+
+            val failedStatus =
+                pipeline { uri -> Body(200, routes.getValue(uri.toString())) }
+                    .run(DeployRequest("batch-bad", DeployMode.DOWNLOAD_FILES, downloadFiles = batch))
+
+            assertEquals(RequestState.FAILED, failedStatus.state)
+            assertEquals("CHECKSUM_MISMATCH", failedStatus.problem)
+            assertFalse("entire batch dir is removed on failure", storage.downloadDir("batch-bad").exists())
+
+            var cancelAfterFirst = false
+            val cancelledStatus =
+                pipeline { uri ->
+                    val body = routes.getValue(uri.toString())
+                    if (uri.toString().endsWith("a.bin")) cancelAfterFirst = true
+                    Body(200, body)
+                }.run(
+                    DeployRequest("batch-cancel", DeployMode.DOWNLOAD_FILES, downloadFiles = batch),
+                    cancelled = { cancelAfterFirst },
+                )
+
+            assertEquals(RequestState.FAILED, cancelledStatus.state)
+            assertEquals(DeployPipeline.CANCELLED, cancelledStatus.problem)
+            assertFalse("entire batch dir is removed on cancel", storage.downloadDir("batch-cancel").exists())
         }
 }

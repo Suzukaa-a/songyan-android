@@ -81,13 +81,6 @@ class RimeEngine private constructor(
             if (engine == 0L) "-" else RimeNative.nativeEngineVersion(engine) ?: "-"
         }
 
-    /** Current schema id, or null when idle/unknown. */
-    suspend fun currentSchemaId(): String? = dispatcher.onEngine { readCurrentSchemaId().ifEmpty { null } }
-
-    /** Runtime registry lookup after start, not a symbol-name heuristic. */
-    suspend fun componentAvailable(name: String): Boolean =
-        dispatcher.onEngine { RimeNative.nativeComponentAvailable(name) }
-
     /** Components the built-in Basic package relies on, probed in the live registry. */
     suspend fun availableComponents(): Map<String, Boolean> =
         dispatcher.onEngine {
@@ -524,23 +517,6 @@ class RimeEngine private constructor(
             RimeNative.nativeDisplayContextJson(session)
         }
 
-    /** Read-only verification of the active schema's rewrite capability. */
-    suspend fun rewriteVerification(): RimeRewriteVerification =
-        dispatcher.onEngine {
-            if (engine == 0L || session == 0L) return@onEngine RimeRewriteVerification.Unavailable
-            val json =
-                RimeNative.nativeRewriteVerificationJson(session)
-                    ?: return@onEngine RimeRewriteVerification.Unavailable
-            RimeRewriteVerification.fromJson(json)
-        }
-
-    /** Read-only page-slot select metadata for cross-page browsing. */
-    suspend fun pageSelectMetadata(): RimePageSelectMetadata? =
-        dispatcher.onEngine {
-            if (engine == 0L || session == 0L) return@onEngine null
-            RimeNative.nativeContextMetadataJson(session)?.let { RimePageSelectMetadata.fromJson(it) }
-        }
-
     /** A config scalar of one deployed schema, or null when absent. */
     suspend fun schemaValue(
         schemaId: String,
@@ -556,19 +532,7 @@ class RimeEngine private constructor(
         keys: List<String>,
     ): Map<String, String>? = dispatcher.onEngine { readSchemaValues(schemaId, keys) }
 
-    /** A config scalar list of one deployed schema; null when absent or not a list. */
-    suspend fun schemaStringList(
-        schemaId: String,
-        key: String,
-    ): List<String>? = dispatcher.onEngine { readSchemaStringList(schemaId, key) }
-
     // ---- maintenance (deployment process only) -----------------------------
-
-    /** Runs librime's native user-data sync, then restores a working session. */
-    suspend fun syncUserData(): RimeSnapshot =
-        dispatcher.onEngine {
-            syncUserDataOnEngine()
-        }
 
     /** Runs a maintenance pass; [fullCheck] recompiles changed dictionaries. */
     suspend fun redeploy(fullCheck: Boolean = true): RimeSnapshot =
@@ -597,24 +561,9 @@ class RimeEngine private constructor(
 
     // ---- learning backup (levers) -----------------------------------------
 
-    /** Whether the levers support compiled into this library is available. */
-    suspend fun leversAvailable(): Boolean = dispatcher.onEngine { RimeNative.nativeLeversAvailable() }
-
     /** Declared user dictionaries that already have learning data on disk. */
     suspend fun userDictNames(): List<String> =
         dispatcher.onEngine { RimeNative.nativeUserDictList()?.filterNotNull().orEmpty() }
-
-    /** Exports one user dictionary into the sync directory; the caller reads the file. */
-    suspend fun backupUserDict(name: String): Boolean =
-        dispatcher.onEngine {
-            RimeNative.nativeLeversPrepareInstallation() && RimeNative.nativeBackupUserDict(name)
-        }
-
-    /** Merges one staged `.userdb.txt` back into the live user dictionary. */
-    suspend fun restoreUserDict(path: String): Boolean =
-        dispatcher.onEngine {
-            RimeNative.nativeLeversPrepareInstallation() && RimeNative.nativeRestoreUserDict(path)
-        }
 
     /**
      * Exports every user dictionary in this engine's user directory as a librime text snapshot

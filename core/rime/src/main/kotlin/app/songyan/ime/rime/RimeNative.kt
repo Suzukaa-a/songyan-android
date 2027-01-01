@@ -193,8 +193,6 @@ internal object RimeNative {
 
     // ---- maintenance -------------------------------------------------------
 
-    external fun nativeSyncUserData(engine: Long): Boolean
-
     external fun nativeStartMaintenance(
         engine: Long,
         full: Boolean,
@@ -227,8 +225,6 @@ internal object RimeNative {
     external fun nativeHighlightedSyllablesJson(session: Long): String?
 
     external fun nativeDisplayContextJson(session: Long): String?
-
-    external fun nativeRewriteVerificationJson(session: Long): String?
 
     external fun nativeContextMetadataJson(session: Long): String?
 
@@ -266,8 +262,6 @@ internal object RimeNative {
         expectedSpelling: String,
         reducedCode: String,
     ): Int
-
-    external fun nativeGrammarDiagnosticsReset(enabled: Boolean)
 
     external fun nativeGrammarDiagnosticsJson(): String?
 

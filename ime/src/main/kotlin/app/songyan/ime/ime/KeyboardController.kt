@@ -3,6 +3,7 @@ package app.songyan.ime.ime
 import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Color
 import android.os.Handler
@@ -257,6 +258,9 @@ class KeyboardController(
 
     /** The catalog the emoji search looks in, once loaded. */
     internal var emojiCatalog: EmojiCatalog? = null
+
+    /** The editor emoji metadata version that [emojiCatalog] was loaded for, or null. */
+    internal var emojiCatalogVersion: Int? = null
 
     /** The symbols and phrases the symbol and phrase searches look in, once loaded. */
     internal var searchContent: QuickContentPanelContent? = null
@@ -2003,14 +2007,17 @@ class KeyboardController(
      * The composition, the candidates and the open panel are untouched, and the next draw rebuilds
      * what it needs, so the keyboard looks and types the same afterwards.
      */
-    fun trimMemory() {
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
         if (retired) return
         KeyboardPages.trim()
         KeyboardPalettes.trim()
         candidates.trimMemory()
-        panels?.trimMemory()
+        panels?.trimMemory(level)
         if (panelSearch == null) {
-            emojiCatalog = null
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                emojiCatalog = null
+                emojiCatalogVersion = null
+            }
             searchContent = null
         }
         render()

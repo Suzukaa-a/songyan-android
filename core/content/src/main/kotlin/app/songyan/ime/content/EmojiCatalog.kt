@@ -1,5 +1,7 @@
 package app.songyan.ime.content
 
+import java.util.Locale
+
 /** One emoji of the catalog: the base form, its skin-tone variants and the words that find it. */
 data class EmojiEntry(
     val emoji: String,
@@ -7,7 +9,18 @@ data class EmojiEntry(
     val enKeywords: List<String> = emptyList(),
     /** Skin-tone forms of [emoji], light to dark; empty when the emoji has none. */
     val variants: List<String> = emptyList(),
-)
+) {
+    /**
+     * Pre-lowercased [enKeywords] for zero-allocation search matching. Reuses [enKeywords] directly
+     * when already lowercase (such as entries produced by [EmojiCatalog.parse]).
+     */
+    internal val lowerEnKeywords: List<String> =
+        if (enKeywords.all { word -> word.none { it.isUpperCase() } }) {
+            enKeywords
+        } else {
+            enKeywords.map { it.lowercase(Locale.ROOT) }
+        }
+}
 
 /** A browsing category of the emoji panel; [id] is the Unicode group name. */
 data class EmojiCategory(
@@ -55,16 +68,28 @@ class EmojiCatalog(
         query: String,
         limit: Int = DEFAULT_SEARCH_LIMIT,
     ): List<EmojiEntry> {
-        val needle = query.trim().lowercase()
+        val needle = query.trim().lowercase(Locale.ROOT)
         if (needle.isEmpty() || limit <= 0) return emptyList()
         if (needle.length == 1 && needle[0].code < ASCII_LIMIT) return emptyList()
-        val ranked = ArrayList<Pair<Int, EmojiEntry>>()
+        val exact = ArrayList<EmojiEntry>()
+        val prefix = ArrayList<EmojiEntry>()
+        val contains = ArrayList<EmojiEntry>()
         for (entry in all) {
-            val rank = rank(entry, needle)
-            if (rank >= 0) ranked += rank to entry
+            when (rank(entry, needle)) {
+                0 -> exact += entry
+                1 -> prefix += entry
+                2 -> contains += entry
+            }
         }
-        // A stable sort keeps the catalog order inside a tier.
-        return ranked.sortedBy { it.first }.take(limit).map { it.second }
+        // Emitting exact -> prefix -> contains preserves tier priority and catalog order inside a tier.
+        val result = ArrayList<EmojiEntry>(minOf(limit, exact.size + prefix.size + contains.size))
+        for (bucket in arrayOf(exact, prefix, contains)) {
+            for (entry in bucket) {
+                if (result.size >= limit) return result
+                result += entry
+            }
+        }
+        return result
     }
 
     private fun rank(
@@ -83,13 +108,12 @@ class EmojiCatalog(
                 word.contains(needle) -> offer(2)
             }
         }
-        for (word in entry.enKeywords) {
-            val lower = word.lowercase()
+        for (word in entry.lowerEnKeywords) {
             when {
-                lower == needle -> offer(0)
-                lower.startsWith(needle) -> offer(1)
+                word == needle -> offer(0)
+                word.startsWith(needle) -> offer(1)
                 // Inside an English word a short fragment is noise (`an` in `banana`).
-                needle.length >= MIN_CONTAINS_LENGTH && lower.contains(needle) -> offer(2)
+                needle.length >= MIN_CONTAINS_LENGTH && word.contains(needle) -> offer(2)
             }
         }
         return best
@@ -129,7 +153,7 @@ class EmojiCatalog(
                             EmojiEntry(
                                 emoji = emoji,
                                 zhKeywords = words(fields.getOrNull(1)),
-                                enKeywords = words(fields.getOrNull(2)),
+                                enKeywords = lowerWords(fields.getOrNull(2)),
                                 variants =
                                     fields
                                         .getOrNull(3)
@@ -145,5 +169,10 @@ class EmojiCatalog(
         }
 
         private fun words(field: String?): List<String> = field.orEmpty().split('|').filter { it.isNotBlank() }
+
+        private fun lowerWords(field: String?): List<String> =
+            field.orEmpty().split('|').mapNotNull { word ->
+                word.takeIf { it.isNotBlank() }?.lowercase(Locale.ROOT)
+            }
     }
 }

@@ -1,5 +1,6 @@
 package app.songyan.ime.ime.panels
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.view.View
 import app.songyan.ime.content.EmojiCatalog
@@ -391,7 +392,8 @@ class QuickContentPanels(
     }
 
     /** The emoji catalog for the editor's renderer, for the keyboard's own emoji search. */
-    suspend fun emojiCatalog(): EmojiCatalog = emojiSource.catalog(callbacks.emojiMetadataVersion())
+    suspend fun emojiCatalog(metadataVersion: Int = callbacks.emojiMetadataVersion()): EmojiCatalog =
+        emojiSource.catalog(metadataVersion)
 
     /** The symbols and phrases for the keyboard's own search: what the panels hold, or a fresh read. */
     suspend fun content(): QuickContentPanelContent = content ?: dataSource.loadContent()
@@ -416,11 +418,16 @@ class QuickContentPanels(
     }
 
     /**
-     * Releases what hidden panels and the emoji catalog hold; each is loaded again when its panel
-     * opens. The open panel keeps its data, so trimming never changes what the user sees. A panel
-     * that never opened holds nothing and is not built just to be released.
+     * Releases what hidden panels hold; each is loaded again when its panel opens. The open panel
+     * keeps its data, so trimming never changes what the user sees. A panel that never opened holds
+     * nothing and is not built just to be released.
+     *
+     * On [ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN], the parsed base emoji catalog and the most
+     * recent version entry are retained to avoid re-parsing and re-filtering on the next open. On
+     * [ComponentCallbacks2.TRIM_MEMORY_BACKGROUND] and higher levels, all cached emoji catalogs are
+     * released when the emoji panel is hidden.
      */
-    fun trimMemory() {
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
         content = null
         val visible = visiblePanel
         // A hidden page loads its categories again from the request of its own next opening.
@@ -432,9 +439,9 @@ class QuickContentPanels(
         for (panel in initializedPanels) {
             if (panel === visible) panel.releaseLayoutCache() else panel.releaseData()
         }
-        // The catalog also serves the keyboard's own emoji search, so it goes unless the panel shows it.
+        // The catalog also serves the keyboard's own emoji search, so it is kept while the panel shows it.
         val emojiPanel = emoji.initializedValue
-        if (emojiPanel == null || visible !== emojiPanel) emojiSource.release()
+        if (emojiPanel == null || visible !== emojiPanel) emojiSource.trimMemory(level)
     }
 
     /** Leaves the keyboard surface and opens the app's settings, where the empty list is filled. */

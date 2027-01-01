@@ -105,4 +105,55 @@ class EmojiCatalogTest {
         assertTrue("a filtered catalog still searches", kept.search("挥手").isNotEmpty())
         assertTrue(kept.search("香蕉").isEmpty())
     }
+
+    @Test
+    fun parsePreNormalizesEnglishKeywordsToLowercase() {
+        val mixedCase =
+            """
+            @Flags
+            🇺🇸	美国	Flag: United States|USA|America	
+            @Symbols
+            🏧	ATM	ATM Sign|Automated Teller Machine	
+            """.trimIndent()
+        val parsed = EmojiCatalog.parse(mixedCase.lineSequence())
+        val allEnKeywords = parsed.categories.flatMap { it.emojis }.flatMap { it.enKeywords }
+        assertTrue(allEnKeywords.isNotEmpty())
+        assertTrue(
+            "parsed English keywords must be pre-lowercased: $allEnKeywords",
+            allEnKeywords.all { it == it.lowercase() },
+        )
+        for (entry in parsed.categories.flatMap { it.emojis }) {
+            assertTrue("parsed entries reuse enKeywords directly", entry.lowerEnKeywords === entry.enKeywords)
+        }
+        assertEquals(listOf("🇺🇸"), parsed.search("usa").map { it.emoji })
+        assertEquals(listOf("🇺🇸"), parsed.search("USA").map { it.emoji })
+        assertEquals(listOf("🇺🇸"), parsed.search("United").map { it.emoji })
+        assertEquals(listOf("🏧"), parsed.search("atm").map { it.emoji })
+        assertEquals(listOf("🏧"), parsed.search("TELLER").map { it.emoji })
+    }
+
+    @Test
+    fun directEmojiEntryConstructionMatchesEnglishKeywordsCaseInsensitively() {
+        val direct =
+            EmojiCatalog(
+                listOf(
+                    EmojiCategory(
+                        "Direct",
+                        listOf(
+                            EmojiEntry("a", enKeywords = listOf("SuperCry")),
+                            EmojiEntry("b", enKeywords = listOf("CryBaby")),
+                            EmojiEntry("c", enKeywords = listOf("CRY")),
+                        ),
+                    ),
+                ),
+            )
+        val entries = direct.categories.single().emojis
+        assertEquals(
+            listOf("supercry", "crybaby", "cry"),
+            entries.flatMap { it.lowerEnKeywords },
+        )
+        assertEquals(listOf("c", "b", "a"), direct.search("cry").map { it.emoji })
+        assertEquals(listOf("c", "b", "a"), direct.search("CRY").map { it.emoji })
+        assertEquals(listOf("c", "b", "a"), direct.search("Cry").map { it.emoji })
+    }
 }

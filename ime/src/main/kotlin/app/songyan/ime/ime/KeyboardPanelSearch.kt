@@ -106,23 +106,28 @@ internal fun KeyboardController.beginPanelSearch(kind: PanelSearchKind) {
         symbolMarksOverride = null
         render()
         syncBackOwnership()
+        if (kind == PanelSearchKind.EMOJI) {
+            val targetVersion = policy.emojiMetaVersion
+            if (emojiCatalog != null && emojiCatalogVersion == targetVersion) {
+                refreshPanelSearch()
+                return@enqueue
+            }
+            scope.launch {
+                val loaded = quick.emojiCatalog(targetVersion)
+                enqueue {
+                    emojiCatalog = loaded
+                    emojiCatalogVersion = targetVersion
+                    refreshPanelSearch()
+                }
+            }
+            return@enqueue
+        }
         // The data is read off the main thread; what the panels already loaded is reused.
         scope.launch {
-            when (kind) {
-                PanelSearchKind.EMOJI -> {
-                    val loaded = quick.emojiCatalog()
-                    enqueue {
-                        emojiCatalog = loaded
-                        refreshPanelSearch()
-                    }
-                }
-                PanelSearchKind.SYMBOLS, PanelSearchKind.PHRASES -> {
-                    val loaded = quick.content()
-                    enqueue {
-                        searchContent = loaded
-                        refreshPanelSearch()
-                    }
-                }
+            val loaded = quick.content()
+            enqueue {
+                searchContent = loaded
+                refreshPanelSearch()
             }
         }
     }

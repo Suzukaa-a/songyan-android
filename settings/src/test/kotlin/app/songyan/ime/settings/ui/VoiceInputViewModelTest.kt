@@ -13,10 +13,17 @@ import app.songyan.ime.settings.state.InMemorySettingsPreferences
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
+import app.songyan.ime.settings.state.VoiceModelDownloadState
+import app.songyan.ime.voice.VoiceInstallError
+import app.songyan.ime.voice.VoiceInstallException
 import app.songyan.ime.voice.VoiceModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -29,6 +36,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.zip.ZipException
 
 /**
  * 设置 → 语音输入: only stored scripts that declare audio input and can run on this host are offered,
@@ -369,21 +378,61 @@ class VoiceInputViewModelTest {
         override suspend fun cancel(id: String) = Unit
     }
 
-    private class FakeDownload : VoiceModelDownloadGateway {
+    private class FakeDownload(
+        initialState: VoiceModelDownloadState = VoiceModelDownloadState.Idle,
+    ) : VoiceModelDownloadGateway {
+        private val mutableState = MutableStateFlow(initialState)
+        override val state: StateFlow<VoiceModelDownloadState> = mutableState.asStateFlow()
+
         var result = CompletableDeferred<VoiceModel>()
         var cancelled = 0
-        override var running = false
+        var retried = 0
+        var dismissed = 0
+
+        fun emitState(next: VoiceModelDownloadState) {
+            mutableState.value = next
+        }
 
         override suspend fun download(
             onInstalled: suspend (VoiceModel) -> Unit,
             onProgress: (TransferProgress) -> Unit,
         ): VoiceModel {
-            onProgress(TransferProgress(3, 10))
-            return result.await().also { onInstalled(it) }
+            val transfer = TransferProgress(3, 10)
+            mutableState.value = VoiceModelDownloadState.Running(transfer)
+            onProgress(transfer)
+            return try {
+                val model = result.await()
+                onInstalled(model)
+                mutableState.value = VoiceModelDownloadState.Succeeded(model)
+                model
+            } catch (cancelled: CancellationException) {
+                mutableState.value = VoiceModelDownloadState.Idle
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value =
+                    VoiceModelDownloadState.Failed(
+                        reason = (error as? VoiceDownloadException)?.reason,
+                        retryable = true,
+                    )
+                throw error
+            }
+        }
+
+        override fun retry() {
+            retried++
+            mutableState.value = VoiceModelDownloadState.Running(TransferProgress(0, 10))
+        }
+
+        override fun dismiss() {
+            dismissed++
+            if (mutableState.value !is VoiceModelDownloadState.Running) {
+                mutableState.value = VoiceModelDownloadState.Idle
+            }
         }
 
         override fun cancel() {
             cancelled++
+            mutableState.value = VoiceModelDownloadState.Idle
             result.cancel()
         }
     }
@@ -464,9 +513,76 @@ class VoiceInputViewModelTest {
     @Test
     fun returningToThePageShowsTheDownloadStillRunning() =
         runTest(dispatcher) {
-            val gateway = FakeDownload().apply { running = true }
+            val gateway = FakeDownload(VoiceModelDownloadState.Running(TransferProgress(3, 10)))
             val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
             advanceUntilIdle()
+            assertTrue(model.uiState.value.downloading)
             assertEquals(TransferProgress(3, 10), model.uiState.value.transfer)
+        }
+
+    @Test
+    fun returningToThePageAfterBackgroundFailureShowsReasonAndSupportsRetryAndDismiss() =
+        runTest(dispatcher) {
+            val gateway =
+                FakeDownload(
+                    VoiceModelDownloadState.Failed(reason = "Network connection lost", retryable = true),
+                )
+            val model = VoiceInputViewModel(registry, preferences, voiceDownload = gateway)
+            advanceUntilIdle()
+
+            assertFalse(model.uiState.value.downloading)
+            assertEquals(VoiceModelError.DOWNLOAD, model.uiState.value.modelError)
+            assertEquals("Network connection lost", model.uiState.value.downloadProblem)
+            assertTrue(model.uiState.value.downloadRetryable)
+
+            model.retryDownload()
+            advanceUntilIdle()
+            assertEquals(1, gateway.retried)
+            assertTrue(model.uiState.value.downloading)
+            assertEquals(null, model.uiState.value.modelError)
+
+            gateway.emitState(VoiceModelDownloadState.Failed(reason = "Storage full", retryable = true))
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.DOWNLOAD, model.uiState.value.modelError)
+            assertEquals("Storage full", model.uiState.value.downloadProblem)
+
+            model.dismissError()
+            advanceUntilIdle()
+            assertEquals(1, gateway.dismissed)
+            assertEquals(VoiceModelDownloadState.Idle, gateway.state.value)
+            assertEquals(null, model.uiState.value.modelError)
+            assertEquals(null, model.uiState.value.downloadProblem)
+        }
+
+    @Test
+    fun zipImportErrorsAreClassifiedAndDismissible() =
+        runTest(dispatcher) {
+            val model = VoiceInputViewModel(registry, preferences)
+            advanceUntilIdle()
+
+            model.installWith(use = false) {
+                throw VoiceInstallException(VoiceInstallError.INVALID_PACKAGE, "Incomplete voice package")
+            }
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.INVALID_PACKAGE, model.uiState.value.modelError)
+
+            model.dismissError()
+            assertEquals(null, model.uiState.value.modelError)
+
+            model.installWith(use = false) {
+                throw VoiceInstallException(VoiceInstallError.UNSUPPORTED_MODEL, "Unsupported speech model")
+            }
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.UNSUPPORTED_MODEL, model.uiState.value.modelError)
+
+            model.installWith(use = false) {
+                throw VoiceInstallException(VoiceInstallError.STORAGE_OR_READ, "Cannot open voice package")
+            }
+            advanceUntilIdle()
+            assertEquals(VoiceModelError.STORAGE_OR_READ, model.uiState.value.modelError)
+
+            assertEquals(VoiceModelError.INVALID_PACKAGE, classifyVoiceInstallError(ZipException("corrupt")))
+            assertEquals(VoiceModelError.STORAGE_OR_READ, classifyVoiceInstallError(IOException("disk full")))
+            assertEquals(VoiceModelError.STORAGE_OR_READ, classifyVoiceInstallError(SecurityException("denied")))
         }
 }

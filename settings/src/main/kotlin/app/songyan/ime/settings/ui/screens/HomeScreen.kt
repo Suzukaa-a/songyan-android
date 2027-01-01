@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.EngineStatus
+import app.songyan.ime.settings.state.VoiceModelDownloadState
 import app.songyan.ime.settings.state.displayPercent
 import app.songyan.ime.settings.state.hasProgress
 import app.songyan.ime.settings.ui.SearchResult
@@ -72,6 +73,7 @@ import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.components.StatusCard
 import app.songyan.ime.settings.ui.components.StatusLine
+import app.songyan.ime.settings.ui.components.VoiceModelDownloadCard
 import app.songyan.ime.settings.ui.components.importCardOf
 import app.songyan.ime.settings.ui.text
 
@@ -89,6 +91,9 @@ fun HomeScreen(
     onRetryImport: (ImportKind) -> Unit,
     onDismissDictionaryImport: () -> Unit,
     onDismissSchemeImport: () -> Unit,
+    onCancelVoiceDownload: () -> Unit = {},
+    onRetryVoiceDownload: () -> Unit = {},
+    onDismissVoiceDownload: () -> Unit = {},
     onAnswerSchemeLearning: (Boolean) -> Unit = {},
     onUpdateSongyanPinyin: (app.songyan.ime.settings.state.StoredSourceInfo) -> Unit = {},
     onDismissSongyanPinyinUpdate: (String) -> Unit = {},
@@ -259,6 +264,26 @@ fun HomeScreen(
                         },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         onAnswerOffer = onAnswerSchemeLearning,
+                    )
+                }
+            }
+            val voiceDownload = state.voiceModelDownload
+            if (voiceDownload is VoiceModelDownloadState.Running || voiceDownload is VoiceModelDownloadState.Failed) {
+                // Deterministic order: dictionary/scheme import card first, voice download card next
+                // with compact spacing when both are visible.
+                item(key = "voice_download_card") {
+                    VoiceModelDownloadCard(
+                        state = voiceDownload,
+                        onCancel = onCancelVoiceDownload,
+                        onRetry = onRetryVoiceDownload,
+                        onDismiss = onDismissVoiceDownload,
+                        modifier =
+                            Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = if (importCard != null) 0.dp else 8.dp,
+                                bottom = 8.dp,
+                            ),
                     )
                 }
             }

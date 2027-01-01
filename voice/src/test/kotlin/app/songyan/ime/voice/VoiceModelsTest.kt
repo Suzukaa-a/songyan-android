@@ -133,4 +133,50 @@ class VoiceModelsTest {
         models.remove()
         assertEquals("x", kept.readText())
     }
+
+    @Test
+    fun installClassifiesInvalidPackageAndUnsupportedModelErrors() {
+        val models = VoiceModels(root.newFolder())
+
+        val incomplete =
+            assertThrows(VoiceInstallException::class.java) {
+                models.install(archive(base.drop(1))) { _, _ -> true }
+            }
+        assertEquals(VoiceInstallError.INVALID_PACKAGE, incomplete.error)
+
+        val unexpected =
+            assertThrows(VoiceInstallException::class.java) {
+                models.install(archive(base + "unexpected.bin")) { _, _ -> true }
+            }
+        assertEquals(VoiceInstallError.INVALID_PACKAGE, unexpected.error)
+
+        val unsupportedModel =
+            assertThrows(VoiceInstallException::class.java) {
+                models.install(archive(base)) { _, _ -> false }
+            }
+        assertEquals(VoiceInstallError.UNSUPPORTED_MODEL, unsupportedModel.error)
+
+        val badEditor =
+            ByteArrayOutputStream()
+                .apply {
+                    ZipOutputStream(this).use { zip ->
+                        for (name in base + "voice.sypost") {
+                            zip.putNextEntry(ZipEntry(name))
+                            zip.write(
+                                when (name) {
+                                    "voice.sypost" -> byteArrayOf(83, 89, 80, 84, 1, 0, 0, 0)
+                                    else -> byteArrayOf(1)
+                                },
+                            )
+                            zip.closeEntry()
+                        }
+                    }
+                }.toByteArray()
+                .inputStream()
+        val unsupportedEditor =
+            assertThrows(VoiceInstallException::class.java) {
+                models.install(badEditor) { _, _ -> true }
+            }
+        assertEquals(VoiceInstallError.UNSUPPORTED_MODEL, unsupportedEditor.error)
+    }
 }

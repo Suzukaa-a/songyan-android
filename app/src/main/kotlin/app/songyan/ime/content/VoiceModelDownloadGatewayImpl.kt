@@ -10,6 +10,7 @@ import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
+import app.songyan.ime.settings.state.VoiceModelDownloadState
 import app.songyan.ime.storage.AppStorage
 import app.songyan.ime.userconfig.UserOverrides
 import app.songyan.ime.voice.DeviceSpeech
@@ -23,7 +24,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -40,6 +43,113 @@ internal data class VoiceManifestFile(
 )
 
 /**
+ * Process-scoped state machine for a single voice model download. Retains terminal failures across
+ * screen lifecycles until the user retries, starts a fresh download, or dismisses, while keeping
+ * manual cancellation as a clean transition back to [VoiceModelDownloadState.Idle].
+ */
+internal class VoiceModelDownloadCoordinator(
+    private val scope: CoroutineScope,
+    private val execute: suspend (onProgress: (TransferProgress) -> Unit) -> VoiceModel,
+    private val onCancel: () -> Unit,
+) {
+    private val lock = Any()
+    private val mutableState = MutableStateFlow<VoiceModelDownloadState>(VoiceModelDownloadState.Idle)
+    val state: StateFlow<VoiceModelDownloadState> = mutableState.asStateFlow()
+
+    private var task: Deferred<VoiceModel>? = null
+    private var lastOnInstalled: suspend (VoiceModel) -> Unit = {}
+    private var cancelRequested = false
+
+    val running: Boolean get() = synchronized(lock) { task?.isActive == true }
+
+    suspend fun download(
+        onInstalled: suspend (VoiceModel) -> Unit,
+        onProgress: (TransferProgress) -> Unit = {},
+    ): VoiceModel =
+        coroutineScope {
+            val active = startOrJoin(onInstalled)
+            val listener =
+                launch {
+                    state
+                        .mapNotNull { (it as? VoiceModelDownloadState.Running)?.transfer }
+                        .collect { onProgress(it) }
+                }
+            try {
+                active.await()
+            } finally {
+                listener.cancel()
+            }
+        }
+
+    fun retry() {
+        val callback = synchronized(lock) { lastOnInstalled }
+        startOrJoin(callback)
+    }
+
+    fun dismiss() {
+        synchronized(lock) {
+            if (task?.isActive == true) return
+            mutableState.value = VoiceModelDownloadState.Idle
+        }
+    }
+
+    fun cancel() {
+        synchronized(lock) {
+            if (task?.isActive != true) return
+            cancelRequested = true
+        }
+        onCancel()
+    }
+
+    private fun startOrJoin(onInstalled: suspend (VoiceModel) -> Unit): Deferred<VoiceModel> =
+        synchronized(lock) {
+            task?.takeIf { it.isActive } ?: run {
+                cancelRequested = false
+                lastOnInstalled = onInstalled
+                mutableState.value = VoiceModelDownloadState.Running(transfer = null)
+                scope
+                    .async {
+                        try {
+                            val model =
+                                execute { transfer ->
+                                    synchronized(lock) {
+                                        if (!cancelRequested && mutableState.value is VoiceModelDownloadState.Running) {
+                                            mutableState.value = VoiceModelDownloadState.Running(transfer)
+                                        }
+                                    }
+                                }
+                            onInstalled(model)
+                            synchronized(lock) {
+                                mutableState.value = VoiceModelDownloadState.Succeeded(model)
+                            }
+                            model
+                        } catch (cancelled: CancellationException) {
+                            synchronized(lock) {
+                                mutableState.value = VoiceModelDownloadState.Idle
+                            }
+                            throw cancelled
+                        } catch (error: Exception) {
+                            val wasCancelled =
+                                synchronized(lock) {
+                                    if (cancelRequested) {
+                                        mutableState.value = VoiceModelDownloadState.Idle
+                                        true
+                                    } else {
+                                        val reason = (error as? VoiceDownloadException)?.reason
+                                        mutableState.value =
+                                            VoiceModelDownloadState.Failed(reason = reason, retryable = true)
+                                        false
+                                    }
+                                }
+                            if (wasCancelled) throw CancellationException("download cancelled", error)
+                            throw error
+                        }
+                    }.also { task = it }
+            }
+        }
+}
+
+/**
  * Fetches the voice model through the :deploy process, one file per request, checks each against the
  * published manifest and hands them to [DeviceSpeech.installDirectory].
  */
@@ -53,36 +163,29 @@ internal class VoiceModelDownloadGatewayImpl(
 
     /** Outlives the settings screen, which may close long before a large model has arrived. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val progress = MutableStateFlow<TransferProgress?>(null)
-    private var task: Deferred<VoiceModel>? = null
+    private val coordinator =
+        VoiceModelDownloadCoordinator(
+            scope = scope,
+            execute = { onProgress -> client.detached { fetchAndInstall(onProgress) } },
+            onCancel = { client.cancelCurrent() },
+        )
 
-    override val running: Boolean get() = synchronized(this) { task?.isActive == true }
+    override val state: StateFlow<VoiceModelDownloadState> get() = coordinator.state
+
+    override val running: Boolean get() = coordinator.running
 
     override suspend fun download(
         onInstalled: suspend (VoiceModel) -> Unit,
         onProgress: (TransferProgress) -> Unit,
-    ): VoiceModel =
-        coroutineScope {
-            val download =
-                synchronized(this@VoiceModelDownloadGatewayImpl) {
-                    task?.takeIf { it.isActive } ?: run {
-                        progress.value = null
-                        scope
-                            .async { client.detached { fetchAndInstall().also { onInstalled(it) } } }
-                            .also { task = it }
-                    }
-                }
-            val listener = launch { progress.filterNotNull().collect { onProgress(it) } }
-            try {
-                download.await()
-            } finally {
-                listener.cancel()
-            }
-        }
+    ): VoiceModel = coordinator.download(onInstalled, onProgress)
 
-    override fun cancel() = client.cancelCurrent()
+    override fun retry() = coordinator.retry()
 
-    private suspend fun fetchAndInstall(): VoiceModel {
+    override fun dismiss() = coordinator.dismiss()
+
+    override fun cancel() = coordinator.cancel()
+
+    private suspend fun fetchAndInstall(onProgress: (TransferProgress) -> Unit): VoiceModel {
         val fetched = LinkedHashMap<String, File>()
         try {
             val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
@@ -104,16 +207,16 @@ internal class VoiceModelDownloadGatewayImpl(
             fetched["MODEL_LICENSE"] = fetch("LICENSE", MAX_METADATA_BYTES)
             var done = 0L
             for (spec in files) {
-                progress.value = TransferProgress(done, total)
+                onProgress(TransferProgress(done, total))
                 val base = done
-                val file = fetch(spec.name, spec.bytes) { progress.value = TransferProgress(base + it, total) }
+                val file = fetch(spec.name, spec.bytes) { onProgress(TransferProgress(base + it, total)) }
                 fetched[spec.name] = file
                 if (file.length() != spec.bytes || UserOverrides.sha256(file) != spec.sha256) {
                     throw failure(DictionaryImportProblemKind.CHECKSUM_MISMATCH)
                 }
                 done += spec.bytes
             }
-            progress.value = TransferProgress(total, total)
+            onProgress(TransferProgress(total, total))
             return DeviceSpeech.installDirectory(appContext) { dir ->
                 for ((name, file) in fetched) Files.move(file.toPath(), dir.resolve(name).toPath())
                 dir.resolve("NOTICE").writeText(ATTRIBUTION_NOTICE)

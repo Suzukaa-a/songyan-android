@@ -58,6 +58,7 @@ import app.songyan.ime.settings.ui.components.SettingsScaffold
 import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
+import app.songyan.ime.settings.ui.components.VoiceModelRecoveryCard
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceChoice
 import app.songyan.ime.voice.VoiceEnding
@@ -144,6 +145,8 @@ fun VoiceInputScreen(
                 onRetry = viewModel::refresh,
                 onDownload = { offering = false },
                 onCancelDownload = viewModel::cancelDownload,
+                onRetryDownload = viewModel::retryDownload,
+                onDismissError = viewModel::dismissError,
                 onImport = {
                     picker.launch(
                         arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
@@ -202,6 +205,8 @@ internal fun LazyListScope.voiceInputSection(
     onRemove: () -> Unit,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
+    onRetryDownload: () -> Unit = {},
+    onDismissError: () -> Unit = {},
 ) {
     // Turning recognition on asks for the microphone itself. This is for a choice already made that
     // cannot work without it, and it goes first when that choice is in use.
@@ -280,17 +285,26 @@ internal fun LazyListScope.voiceInputSection(
             onClick = onImport,
         )
     }
-    if (state.modelError != null) {
+    state.modelError?.let { error ->
         item(key = "device-error") {
-            if (state.modelError == VoiceModelError.DOWNLOAD) {
-                DetailRow(
-                    title = stringResource(R.string.voice_download_error),
+            if (error == VoiceModelError.DOWNLOAD) {
+                VoiceModelRecoveryCard(
+                    headline = stringResource(R.string.voice_download_error),
                     body = state.downloadProblem ?: stringResource(R.string.voice_download_retry),
+                    primaryActionLabel =
+                        stringResource(R.string.action_retry).takeIf { state.downloadRetryable },
+                    onPrimaryAction = onRetryDownload.takeIf { state.downloadRetryable },
+                    onDismiss = onDismissError,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             } else {
-                DetailRow(
-                    title = stringResource(R.string.voice_model_error),
-                    body = stringResource(R.string.voice_model_retry),
+                VoiceModelRecoveryCard(
+                    headline = stringResource(R.string.voice_model_error),
+                    body = stringResource(voiceModelErrorBody(error)),
+                    primaryActionLabel = stringResource(R.string.voice_model_choose_another_zip),
+                    onPrimaryAction = onImport,
+                    onDismiss = onDismissError,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
@@ -364,6 +378,15 @@ internal fun LazyListScope.voiceInputSection(
         }
     }
 }
+
+private fun voiceModelErrorBody(error: VoiceModelError): Int =
+    when (error) {
+        VoiceModelError.INVALID_PACKAGE -> R.string.voice_model_error_invalid_package
+        VoiceModelError.UNSUPPORTED_MODEL -> R.string.voice_model_error_unsupported
+        VoiceModelError.STORAGE_OR_READ -> R.string.voice_model_error_storage_read
+        VoiceModelError.DOWNLOAD -> R.string.voice_download_retry
+        VoiceModelError.UNAVAILABLE -> R.string.voice_model_retry
+    }
 
 private fun endingLabel(ending: VoiceEnding): Int =
     when (ending) {

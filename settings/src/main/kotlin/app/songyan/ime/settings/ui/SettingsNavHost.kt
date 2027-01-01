@@ -334,6 +334,9 @@ private fun NavGraphBuilder.settingsGraph(
                 onRetryImport = { kind -> retryImport(viewModel, kind) },
                 onDismissDictionaryImport = viewModel::dismissDictionaryImport,
                 onDismissSchemeImport = viewModel::dismissSchemeImport,
+                onCancelVoiceDownload = viewModel::cancelVoiceModelDownload,
+                onRetryVoiceDownload = viewModel::retryVoiceModelDownload,
+                onDismissVoiceDownload = viewModel::dismissVoiceModelDownload,
                 onAnswerSchemeLearning = { accept ->
                     if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                 },
@@ -1251,6 +1254,9 @@ private fun SettingsPanes(
                             onRetryImport = { kind -> retryImport(viewModel, kind) },
                             onDismissDictionaryImport = viewModel::dismissDictionaryImport,
                             onDismissSchemeImport = viewModel::dismissSchemeImport,
+                            onCancelVoiceDownload = viewModel::cancelVoiceModelDownload,
+                            onRetryVoiceDownload = viewModel::retryVoiceModelDownload,
+                            onDismissVoiceDownload = viewModel::dismissVoiceModelDownload,
                             onAnswerSchemeLearning = { accept ->
                                 if (accept) viewModel.mergePackageLearning() else viewModel.declinePackageLearning()
                             },

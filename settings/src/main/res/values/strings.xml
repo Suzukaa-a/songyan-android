@@ -518,6 +518,7 @@
     <string name="voice_download_confirm_title">Download the voice model?</string>
     <string name="voice_download_confirm_body">This downloads about 694 MB. Wi-Fi is recommended. You can leave this page while it downloads.</string>
     <string name="voice_download_confirm">Download</string>
+    <string name="voice_download_running">Downloading voice model…</string>
     <string name="voice_download_error">Could not download the voice model</string>
     <string name="voice_download_retry">Check the network and available storage, then try again.</string>
     <string name="voice_import">Import voice model</string>
@@ -528,6 +529,10 @@
     <string name="voice_remove_confirm">Remove the offline model from this device?</string>
     <string name="voice_model_error">Could not update the voice model</string>
     <string name="voice_model_retry">Check the ZIP file and available storage, then try again.</string>
+    <string name="voice_model_choose_another_zip">Choose another ZIP</string>
+    <string name="voice_model_error_invalid_package">This ZIP file is incomplete or invalid. Choose a valid Songyan Voice package.</string>
+    <string name="voice_model_error_unsupported">This voice model is not supported by this version of Songyan.</string>
+    <string name="voice_model_error_storage_read">Could not read the ZIP file or write to storage. Check the file and available storage.</string>
     <string name="voice_gestures">Microphone gestures</string>
     <string name="voice_how_to">Hold to speak and release to finish. Slide down to cancel or up to keep recording, then tap to finish.</string>
 </resources>

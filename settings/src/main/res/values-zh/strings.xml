@@ -518,6 +518,7 @@
     <string name="voice_download_confirm_title">下载语音模型？</string>
     <string name="voice_download_confirm_body">需要下载约 694 MB，建议连接 Wi-Fi。下载时可以离开此页面。</string>
     <string name="voice_download_confirm">下载</string>
+    <string name="voice_download_running">正在下载语音模型…</string>
     <string name="voice_download_error">语音模型下载失败</string>
     <string name="voice_download_retry">请检查网络和剩余存储空间，再试一次。</string>
     <string name="voice_import">导入语音模型</string>
@@ -528,6 +529,10 @@
     <string name="voice_remove_confirm">要从设备上移除离线模型吗？</string>
     <string name="voice_model_error">语音模型更新失败</string>
     <string name="voice_model_retry">请检查 ZIP 文件和剩余存储空间，再试一次。</string>
+    <string name="voice_model_choose_another_zip">选择其他 ZIP</string>
+    <string name="voice_model_error_invalid_package">此 ZIP 文件不完整或无效。请选择有效的松烟语音模型包。</string>
+    <string name="voice_model_error_unsupported">当前版本的松烟不支持此语音模型。</string>
+    <string name="voice_model_error_storage_read">无法读取该 ZIP 文件或写入存储空间。请检查文件和剩余空间。</string>
     <string name="voice_gestures">麦克风手势</string>
     <string name="voice_how_to">长按说话，松开结束。下滑取消，上滑保持听写，点按结束。</string>
 </resources>

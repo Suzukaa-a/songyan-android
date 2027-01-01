@@ -14,6 +14,7 @@ import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
+import androidx.core.graphics.ColorUtils
 import app.songyan.ime.content.QuickContentPanelLayout
 import app.songyan.ime.ime.AccessibleCanvasView
 import app.songyan.ime.ime.FeedbackKind
@@ -853,13 +854,16 @@ abstract class QuickContentPanelView(
     /** One compact button centred in the safe content area, directly below the wrapped empty copy. */
     private fun emptyActionRect(): Rect = computeEmptyStateLayout().actionBox.toRect()
 
-    /** The item under the finger gets a state layer, so every panel answers a touch immediately. */
+    /**
+     * The item under the finger gets a state layer, so every panel answers a touch immediately. The layer
+     * is drawn over the item, so it is a translucent text color: an opaque fill would hide the label.
+     */
     private fun drawPressed(canvas: Canvas) {
         val index = pressedItem
         if (index !in 0 until itemCount || !itemEnabled(index)) return
         val box = itemBounds(index)
         if (box.isEmpty) return
-        paint.color = palette.pressed
+        paint.color = ColorUtils.setAlphaComponent(palette.text, PRESS_LAYER_ALPHA)
         paint.style = Paint.Style.FILL
         rect.set(
             box.left + PRESS_INSET_DP * density,
@@ -1190,6 +1194,9 @@ abstract class QuickContentPanelView(
 
         /** How far the pressed layer retreats inside an item so neighbours stay distinct. */
         private const val PRESS_INSET_DP = 2f
+
+        /** The pressed layer's opacity: 12 %. */
+        private const val PRESS_LAYER_ALPHA = 31
 
         /** Gap between a symbol cap and its grid box, so neighbours never touch; text never reaches the cap's edge. */
         private const val SYMBOL_CAP_INSET_DP = 2f

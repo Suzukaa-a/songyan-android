@@ -182,6 +182,9 @@ class PhraseClipboardPanelView(
         selectRail(index)
     }
 
+    /** Before the first [update] nothing is known to be empty, so the panel claims nothing. */
+    private val loaded: Boolean get() = railLabels.isNotEmpty()
+
     private fun section(): Section = sections.getOrElse(selectedRail) { Section.PHRASES }
 
     private fun cells(): List<String> =
@@ -202,7 +205,7 @@ class PhraseClipboardPanelView(
 
     /** Only the phrases have a search term to look for; the other sections keep the whole height. */
     override fun bottomKeys(): List<BottomKey> =
-        if (section() == Section.PHRASES) {
+        if (loaded && section() == Section.PHRASES) {
             listOf(
                 BottomKey(
                     keyNames.chinese().getString(R.string.ime_back_chinese),
@@ -404,14 +407,16 @@ class PhraseClipboardPanelView(
         paint.color = palette.text
         paint.textAlign = Paint.Align.CENTER
         val room = rect.width() - CELL_TEXT_PADDING_DP * density
-        paint.textSize =
-            PanelText.fitSize(PHRASE_TEXT_SP * textScale, PanelText.MIN_FIT_SIZE_SP * textScale, room) { size ->
-                paint.textSize = size
-                paint.measureText(text)
-            }
+        // Cut at the smallest size first, so the sizes are tried on what is shown, not on a whole long phrase.
+        paint.textSize = PanelText.MIN_FIT_SIZE_SP * textScale
         val fitted =
             PanelText.ellipsize(text, room.coerceAtLeast(1f)) { measured ->
                 paint.measureText(measured)
+            }
+        paint.textSize =
+            PanelText.fitSize(PHRASE_TEXT_SP * textScale, PanelText.MIN_FIT_SIZE_SP * textScale, room) { size ->
+                paint.textSize = size
+                paint.measureText(fitted)
             }
         canvas.drawText(
             fitted,
@@ -499,10 +504,10 @@ class PhraseClipboardPanelView(
     }
 
     override fun emptyMessage(): String =
-        when (section()) {
-            Section.QUICK -> ""
-            Section.PHRASES -> context.getString(R.string.ime_panel_phrases_empty)
-            Section.CLIPBOARD ->
+        when {
+            !loaded || section() == Section.QUICK -> ""
+            section() == Section.PHRASES -> context.getString(R.string.ime_panel_phrases_empty)
+            else ->
                 if (clipboardEnabled) {
                     context.getString(R.string.ime_panel_clipboard_empty)
                 } else {
@@ -511,10 +516,10 @@ class PhraseClipboardPanelView(
         }
 
     override fun emptyActionLabel(): String =
-        when (section()) {
-            Section.QUICK -> ""
-            Section.PHRASES -> context.getString(R.string.ime_panel_add_phrase)
-            Section.CLIPBOARD ->
+        when {
+            !loaded || section() == Section.QUICK -> ""
+            section() == Section.PHRASES -> context.getString(R.string.ime_panel_add_phrase)
+            else ->
                 context.getString(
                     if (clipboardEnabled) R.string.ime_panel_open_settings else R.string.ime_panel_clipboard_enable,
                 )

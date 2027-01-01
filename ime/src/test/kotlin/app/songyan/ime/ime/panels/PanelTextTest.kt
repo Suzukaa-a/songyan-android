@@ -55,6 +55,24 @@ class PanelTextTest {
     }
 
     @Test
+    fun aLongClipIsCutWithoutMeasuringAllOfIt() {
+        var measuredChars = 0
+        val shown =
+            PanelText.ellipsize("字".repeat(4096), 260f) {
+                measuredChars += it.length
+                measure(it, 13f)
+            }
+        assertEquals("字".repeat(19) + "…", shown)
+        assertTrue("measured $measuredChars characters", measuredChars < 300)
+    }
+
+    @Test
+    fun theCutNeverSplitsAnEmoji() {
+        assertEquals("字😀…", PanelText.ellipsize("字😀😀😀", 65f) { measure(it, 13f) })
+        assertEquals("😀…", PanelText.ellipsize("😀😀😀", 20f) { measure(it, 13f) })
+    }
+
+    @Test
     fun emptyTextStaysEmpty() {
         assertEquals("", PanelText.ellipsize("", 20f) { measure(it, 13f) })
     }

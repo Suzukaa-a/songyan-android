@@ -60,6 +60,9 @@
 - 更新应用或输入方案后，9 键、14 键或 18 键可能直接输出数字。
 - 使用自定义布局时，键盘可能一直停在「正在准备…」。
 - 使用 TalkBack 时，刚打开的表情、符号和常用语面板可能读不出内容。
+- 剪贴板里有长文字时，打开「常用语与剪贴板」会卡顿。
+- 刚打开「常用语与剪贴板」时，会闪一下「还没有常用语」。
+- 在面板里按住分类或按钮时，上面的文字会消失。
 - 使用 TalkBack 时，手指滑过候选词和工具栏按钮后抬起，会误触。
 - 万象拼音不能使用 9 键，「添加键盘」里也没有标准 26 键。
 - 更新带语法模型的输入方案后，键盘可能继续使用旧模型。
@@ -147,6 +150,9 @@
 - 9-, 14- and 18-key keyboards could type digits after an app or input scheme update.
 - Custom layouts could leave the keyboard stuck on "Preparing…".
 - With TalkBack, the emoji, symbol and phrase panels could be unreadable right after opening.
+- Opening Phrases and clipboard lagged when the clipboard held long text.
+- Opening Phrases and clipboard briefly said there were no phrases.
+- Holding a tab or button in a panel hid its label.
 - With TalkBack, lifting your finger from a candidate or toolbar button activated it.
 - Wanxiang Pinyin could not use the 9-key layout, and its standard 26-key layout was missing from Add keyboard.
 - The keyboard could keep using an old grammar model after its input scheme was updated.

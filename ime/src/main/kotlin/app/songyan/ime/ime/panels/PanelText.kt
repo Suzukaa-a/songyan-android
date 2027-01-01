@@ -31,18 +31,29 @@ internal object PanelText {
     /**
      * [text] cut to [availablePx] with a trailing ellipsis. The cut keeps at least one character,
      * so a label never becomes a bare "…" on a very narrow slot.
+     *
+     * The cut is searched from the front: a clipboard entry can hold thousands of characters, and this
+     * runs while drawing, so the cost has to follow the slot's width instead of the text's length.
      */
     fun ellipsize(
         text: String,
         availablePx: Float,
         measure: (String) -> Float,
     ): String {
-        if (text.isEmpty() || availablePx <= 0f) return text
-        if (measure(text) <= availablePx) return text
-        val ellipsis = ELLIPSIS
-        var end = text.length - 1
-        while (end > 1 && measure(text.substring(0, end) + ellipsis) > availablePx) end--
-        return text.substring(0, end) + ellipsis
+        if (text.length < 2 || availablePx <= 0f) return text
+        var tooLong = minOf(FIRST_PROBE_CHARS, text.length)
+        while (measure(text.substring(0, tooLong)) <= availablePx) {
+            if (tooLong == text.length) return text
+            tooLong = minOf(tooLong * 2, text.length)
+        }
+        var end = 1
+        while (tooLong - end > 1) {
+            val middle = (end + tooLong) / 2
+            if (measure(text.substring(0, middle) + ELLIPSIS) <= availablePx) end = middle else tooLong = middle
+        }
+        // Never half an emoji.
+        if (Character.isHighSurrogate(text[end - 1])) end += if (end > 1) -1 else 1
+        return text.substring(0, end) + ELLIPSIS
     }
 
     /**
@@ -168,6 +179,8 @@ internal object PanelText {
     private val WHITESPACE = Regex("\\s+")
 
     private const val ELLIPSIS = "\u2026"
+
+    private const val FIRST_PROBE_CHARS = 32
 
     private fun isKatakana(c: Char): Boolean = c in '\u30A0'..'\u30FF'
 

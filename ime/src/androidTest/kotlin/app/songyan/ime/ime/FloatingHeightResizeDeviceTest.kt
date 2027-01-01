@@ -34,18 +34,20 @@ class FloatingHeightResizeDeviceTest {
     ) {
         val w = dp(widthDp)
         val h = dp(heightDp)
-        container.measure(
-            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
-        )
-        container.layout(0, 0, w, h)
+        val widthSpec = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY)
+        val heightSpec = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+        repeat(2) {
+            container.forceLayout()
+            container.measure(widthSpec, heightSpec)
+            container.layout(0, 0, w, h)
+        }
     }
 
     private fun cardView(container: FloatingKeyboardContainer): View = container.panelContainer.parent as View
 
     @Test
     fun bottomAnchoredResizeKeepsBottomFixedAndCommitsUpdatedGeometry() {
-        val keyboard = View(context).apply { minimumHeight = dp(240f) }
+        val keyboard = View(context)
         var committed: FloatingGeometry? = null
         val container =
             FloatingKeyboardContainer(context, keyboard).apply {
@@ -56,6 +58,7 @@ class FloatingHeightResizeDeviceTest {
                     FloatingPositions(portrait = FloatingGeometry(xDp = 24f, yDp = 420f, widthDp = 340f)),
                 )
             }
+        keyboard.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(240f))
         layoutContainer(container, widthDp = 411f, heightDp = 891f)
         val card = cardView(container)
         val startTopPx = card.translationY
@@ -76,7 +79,7 @@ class FloatingHeightResizeDeviceTest {
 
     @Test
     fun bottomAnchoredResizeClampsAtTopSafeInsetAndCancelRestoresStartPosition() {
-        val keyboard = View(context).apply { minimumHeight = dp(240f) }
+        val keyboard = View(context)
         val container =
             FloatingKeyboardContainer(context, keyboard).apply {
                 floating = true
@@ -85,6 +88,7 @@ class FloatingHeightResizeDeviceTest {
                     FloatingPositions(portrait = FloatingGeometry(xDp = 24f, yDp = 68f, widthDp = 340f)),
                 )
             }
+        keyboard.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(240f))
         layoutContainer(container, widthDp = 411f, heightDp = 891f)
         val card = cardView(container)
         val startTopPx = card.translationY

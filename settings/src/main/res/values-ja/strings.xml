@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name_settings">松煙</string>
-    <string name="app_label">松煙</string>
     <string name="action_back">戻る</string>
 
     <!-- Home status -->
@@ -143,9 +142,7 @@
     <string name="licenses_no_text">このコンポーネントには、アプリに同梱された個別のライセンスファイルがありません。</string>
     <string name="licenses_retry">再試行</string>
     <string name="options_key_height_section">キーボードの高さ</string>
-    <string name="options_key_height_compact">低め</string>
     <string name="options_key_height_standard">標準</string>
-    <string name="options_key_height_tall">高め</string>
     <string name="options_one_hand_section">片手モード</string>
     <string name="options_one_hand_off">オフ</string>
     <string name="options_one_hand_width_title">キーボードの幅</string>
@@ -229,12 +226,10 @@
     <string name="features_grammar_off">文法モデルを使わない</string>
     <string name="features_grammar_import">文法モデルをインポート（.sygr / .gram）</string>
     <string name="features_grammar_unsupported">この入力方式は文法モデルに対応していません。</string>
-    <string name="features_grammar_dialog_title">文法モデルを選択</string>
     <string name="features_neural_section">言語モデル</string>
     <string name="features_neural_title">言語モデル</string>
     <string name="features_neural_off">オフ</string>
     <string name="features_neural_import">言語モデルを読み込む</string>
-    <string name="features_neural_dialog_title">言語モデルを選択</string>
     <string name="features_neural_prediction_title">次の語句を予測</string>
     <string name="features_neural_prediction_body">オフにすると確定後の予測を出さず、入力中の候補並べ替えのみ行います。</string>
     <string name="features_lua_section">Lua 機能</string>
@@ -373,7 +368,6 @@
     <string name="row_extensions_subtitle">ほかのアプリがキーボードに追加する機能</string>
     <string name="extensions_title">拡張機能</string>
     <string name="extensions_body">拡張機能は別にインストールするアプリです。オンにすると使えます。</string>
-    <string name="extensions_loading">インストール済みの拡張機能を探しています…</string>
     <string name="extensions_empty_title">拡張機能がインストールされていません</string>
     <string name="extensions_empty_body">拡張機能アプリをインストールしてから、ここに戻ってオンにしてください。</string>
     <string name="extensions_not_available">このバージョンでは拡張機能を利用できません。</string>
@@ -384,8 +378,6 @@
     <string name="extensions_unknown">未確認</string>
     <string name="extensions_version">バージョン %1$s</string>
     <string name="extensions_signer">署名フィンガープリント %1$s</string>
-    <string name="extensions_permissions">権限：%1$s</string>
-    <string name="extensions_tools">テキストツール：%1$s</string>
     <string name="extensions_panel">独自パネルを提供</string>
     <string name="extensions_voice">音声入力を提供</string>
     <string name="extensions_last_call">最終使用：%1$s · %2$s 秒</string>
@@ -489,7 +481,6 @@
     <string name="songyan_pinyin_full_shape_body">英数字を既定で全角入力します。</string>
     <string name="songyan_pinyin_quick_datetime_title">日付・時刻・曜日のクイック入力</string>
     <string name="songyan_pinyin_quick_datetime_body">短いキーワードで現在の日付・時刻・曜日を入力できます。</string>
-    <string name="songyan_pinyin_models_body">松煙ピンインで使う文法モデルと言語モデルを選びます。</string>
     <string name="songyan_pinyin_coexistence_note">これらの設定は独立して保存され、手動で編集したカスタム設定は変更されません。</string>
     <string name="songyan_pinyin_reset">初期値に戻す</string>
     <string name="songyan_pinyin_saved_applied">設定を保存して適用しました。</string>

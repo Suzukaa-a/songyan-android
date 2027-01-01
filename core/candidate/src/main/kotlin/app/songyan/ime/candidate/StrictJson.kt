@@ -1,7 +1,10 @@
 package app.songyan.ime.candidate
 
+import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Strict JSON discipline shared by the candidate-area, skin and appearance documents.
@@ -44,4 +47,36 @@ object StrictJson {
             if (value is JsonObject) rejectUnknownFields(value, path + "." + key, allowed, onUnknown)
         }
     }
+
+    /** The wire form of a struct-default document, minus [excludedKeys] that a document must supply. */
+    fun <T> defaultWireForm(
+        serializer: SerializationStrategy<T>,
+        defaultValue: T,
+        excludedKeys: Set<String> = setOf("id", "name"),
+    ): JsonObject {
+        val full = encoder.encodeToJsonElement(serializer, defaultValue).jsonObject
+        return buildJsonObject {
+            for ((key, value) in full) {
+                if (key in excludedKeys) continue
+                put(key, value)
+            }
+        }
+    }
+
+    /** Input overrides defaults field by field; nested objects merge recursively, exactly as the iOS reader does. */
+    fun mergeIntoDefaults(
+        input: JsonObject,
+        base: JsonObject,
+    ): JsonObject =
+        buildJsonObject {
+            for ((key, value) in base) put(key, input[key] ?: value)
+            for ((key, value) in input) {
+                val baseValue = base[key]
+                if (value is JsonObject && baseValue is JsonObject) {
+                    put(key, mergeIntoDefaults(value, baseValue))
+                } else {
+                    put(key, value)
+                }
+            }
+        }
 }

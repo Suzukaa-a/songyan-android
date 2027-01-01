@@ -157,6 +157,11 @@ fun ScriptsScreen(
             if (uri != null) viewModel.addFromFile(context, uri)
         }
 
+    if (state.loading) {
+        LoadingScreen(title = stringResource(R.string.scripts_title), onBack = onBack)
+        return
+    }
+
     SettingsScaffold(
         title = stringResource(R.string.scripts_title),
         onBack = onBack,
@@ -167,10 +172,6 @@ fun ScriptsScreen(
             }
         },
     ) { innerPadding ->
-        if (state.loading) {
-            LoadingScreen(title = stringResource(R.string.scripts_title), onBack = onBack)
-            return@SettingsScaffold
-        }
         if (state.entries.isEmpty()) {
             ScriptsEmpty(
                 context,

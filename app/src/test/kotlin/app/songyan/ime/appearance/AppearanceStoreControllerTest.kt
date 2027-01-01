@@ -214,4 +214,21 @@ class AppearanceStoreControllerTest {
             }.code,
         )
     }
+
+    @Test
+    fun selectExportAndRemoveLookUpByIdWithCorruptSiblingFile() {
+        val store = AppearanceStore(directory.absolutePath)
+        val user = AppearancePresets.androidDefault.duplicate(" mine")
+        store.save(user)
+        File(directory, "corrupt-other" + AppearanceDocument.FILE_EXTENSION).writeText("{ broken")
+
+        val selected = controller.select(user.id, dynamicColor = false)
+        assertEquals(user.id, selected.document.id)
+
+        val exported = controller.export(user.id)
+        assertEquals(user, AppearanceDocument.decode(exported))
+
+        controller.remove(user.id)
+        assertNull(store.readById(user.id))
+    }
 }

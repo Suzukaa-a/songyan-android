@@ -2,6 +2,8 @@ package app.songyan.ime.appearance
 
 import app.songyan.ime.candidate.StrictJson
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -103,6 +105,16 @@ class AppearanceStore(
         }
         // A saved copy of a built-in is not listed twice.
         return builtIns + documents.filterNot { AppearancePresets.isBuiltIn(it) }.sortedBy { it.name }
+    }
+
+    /** Reads one appearance by [id]: checks built-ins first, then reads only `<id>.songyanappearance.json`. */
+    @Throws(AppearanceError::class)
+    fun readById(id: String): AppearanceDocument? {
+        AppearancePresets.ALL_BUILT_IN.firstOrNull { it.id == id }?.let { return it }
+        if (id.isEmpty() || !id.all { it in SAFE_ID_CHARS }) return null
+        val file = directory.resolve(id + AppearanceDocument.FILE_EXTENSION)
+        if (!Files.isRegularFile(file)) return null
+        return readProject(file)
     }
 
     /** One stored project; the file name must match the document identity. */
@@ -210,26 +222,35 @@ class AppearanceStore(
         val text =
             readBounded(file, SNAPSHOT_MAX_BYTES)
                 ?: throw AppearanceError(AppearanceErrorCode.UNREADABLE_SOURCE, file.fileName.toString())
-        val snapshot =
+        val root =
             try {
-                StrictJson.decoder.decodeFromString(AppearanceSnapshot.serializer(), text)
+                StrictJson.decoder.parseToJsonElement(text) as? JsonObject
             } catch (error: IllegalArgumentException) {
                 throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
+            } ?: throw AppearanceError(AppearanceErrorCode.MALFORMED_JSON, "$")
+        for ((key, _) in root) {
+            if (key !in SNAPSHOT_TOP_LEVEL_FIELDS) {
+                throw AppearanceError(AppearanceErrorCode.UNKNOWN_FIELD, "$." + key)
             }
-        // Strict decoding of the embedded document rejects unknown fields, wrong versions and mixed
-        // identities. The image payload was verified when the snapshot was applied; decoding it again on
-        // every read would cost the keyboard a pass over up to a megabyte.
-        val decoded = AppearanceDocument.decode(snapshot.document.encode(verifyImage = false), verifyImage = false)
-        if (decoded != snapshot.document.normalized()) {
-            throw AppearanceError(AppearanceErrorCode.INCONSISTENT_SNAPSHOT, "$.document")
         }
-        if (snapshot.selectedID != snapshot.document.id) {
+        val selectedID =
+            (root["selectedID"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$.selectedID")
+        val documentNode =
+            root["document"] as? JsonObject
+                ?: throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$.document")
+        // Strict decoding of the embedded document node rejects unknown fields, wrong versions and
+        // mixed identities in a single pass without re-encoding. The image payload was verified
+        // when the snapshot was applied; decoding it again on every read would cost the keyboard
+        // a pass over up to a megabyte.
+        val decoded = AppearanceDocument.decode(documentNode, verifyImage = false)
+        if (selectedID != decoded.id) {
             throw AppearanceError(AppearanceErrorCode.INCONSISTENT_SNAPSHOT, "$.selectedID")
         }
-        if (!snapshot.document.identityIsConsistent) {
+        if (!decoded.identityIsConsistent) {
             throw AppearanceError(AppearanceErrorCode.INCONSISTENT_SNAPSHOT, "$.document")
         }
-        return snapshot
+        return AppearanceSnapshot(selectedID = selectedID, document = decoded)
     }
 
     private fun readBounded(
@@ -280,6 +301,8 @@ class AppearanceStore(
 
         /** Byte budget of the applied snapshot: a project with an image plus the snapshot's own fields. */
         const val SNAPSHOT_MAX_BYTES: Int = AppearanceDocument.MAX_BYTES_WITH_IMAGE + 64 * 1024
+
+        private val SNAPSHOT_TOP_LEVEL_FIELDS = setOf("selectedID", "document")
 
         private const val SAFE_ID_CHARS: String =
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"

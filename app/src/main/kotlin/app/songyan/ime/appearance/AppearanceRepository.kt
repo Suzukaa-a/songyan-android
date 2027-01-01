@@ -113,13 +113,13 @@ class AppearanceRepository internal constructor(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         preferences.setDynamicColor(enabled)
-        publish(state.value.copy(dynamicColor = enabled))
+        publish(state.value.copy(dynamicColor = enabled), reloadAppearances = false)
     }
 
     /** Stores the light/dark choice; the keyboard picks it up on its next palette resolution. */
     suspend fun setThemeMode(mode: ThemeMode) {
         preferences.setThemeMode(mode)
-        publish(state.value.copy(themeMode = mode))
+        publish(state.value.copy(themeMode = mode), reloadAppearances = false)
     }
 
     /** Applies a stored appearance by id; throws [AppearanceError] when the id is unknown. */
@@ -176,7 +176,10 @@ class AppearanceRepository internal constructor(
     /** Reads the stored appearance list; blocking, used by the settings bridge on its own scope. */
     suspend fun loadAppearances(): List<AppearanceDocument> = withContext(io) { controller.list() }
 
-    private suspend fun publish(next: AppearanceState) {
+    private suspend fun publish(
+        next: AppearanceState,
+        reloadAppearances: Boolean = true,
+    ) {
         mutex.withLock {
             mutableState.value = next
             installRegistry(next)
@@ -187,8 +190,10 @@ class AppearanceRepository internal constructor(
                         dark = KeyboardPalette.resolve(context, dark = true),
                     )
                 }
-            // A user file that fails to decode must not blank the list the screen already shows.
-            runCatching { withContext(io) { controller.list() } }.getOrNull()?.let { mutableAppearances.value = it }
+            if (reloadAppearances) {
+                // A user file that fails to decode must not blank the list the screen already shows.
+                runCatching { withContext(io) { controller.list() } }.getOrNull()?.let { mutableAppearances.value = it }
+            }
         }
         context.sendBroadcast(Intent(ACTION_APPEARANCE_CHANGED).setPackage(context.packageName))
     }

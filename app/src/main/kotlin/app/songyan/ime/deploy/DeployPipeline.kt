@@ -119,11 +119,24 @@ class DeployPipeline(
                             request.maxBytes?.coerceAtMost(VoicePackage.MAX_FILE_BYTES)
                                 ?: RecipeResourceBudget.MODEL_FILE.toLong(),
                             cancelled,
-                            progress,
+                            progress = progress,
                         )
                         RequestStatus(RequestState.SUCCEEDED)
                     } catch (e: Throwable) {
                         target.delete()
+                        throw e
+                    }
+                }
+
+                DeployMode.DOWNLOAD_FILES -> {
+                    val files = request.downloadFiles
+                    if (files.isEmpty()) return failed(DictionaryImportProblemKind.UNSUPPORTED_URL.name)
+                    val dir = storage.downloadDir(request.requestId)
+                    try {
+                        downloadBatch(files, dir, cancelled, progress)
+                        RequestStatus(RequestState.SUCCEEDED)
+                    } catch (e: Throwable) {
+                        dir.deleteRecursively()
                         throw e
                     }
                 }
@@ -514,6 +527,39 @@ class DeployPipeline(
         // differs from the catalogue estimate flush immediately and switch the UI to importing.
         progress.update(offset, offset)
         return files
+    }
+
+    /**
+     * Downloads a batch of files sequentially into [dir], verifying each file's SHA-256 while
+     * streaming when supplied. [progress] counts the batch as one continuous download.
+     */
+    private fun downloadBatch(
+        files: List<DownloadFileSpec>,
+        dir: File,
+        cancelled: () -> Boolean,
+        progress: DownloadProgress,
+    ) {
+        val total = files.sumOf { it.bytes }.takeIf { it > 0 }
+        var offset = 0L
+        for (file in files) {
+            if (cancelled()) throw DictionaryImportProblemException(DictionaryImportProblemKind.CANCELLED)
+            val target = File(dir, file.name)
+            val size =
+                fetcher.fetchFile(
+                    url = file.url,
+                    target = target,
+                    maxBytes = file.bytes.coerceAtMost(VoicePackage.MAX_FILE_BYTES),
+                    cancelled = cancelled,
+                    progress =
+                        DownloadProgress { bytes, _ ->
+                            progress.update(offset + bytes, total)
+                        },
+                    expectedSha256 = file.sha256.ifEmpty { null },
+                )
+            offset += size
+            progress.update(offset, total)
+        }
+        progress.update(offset, offset)
     }
 
     /**

@@ -3,6 +3,7 @@ package app.songyan.ime.deploy.net
 import app.songyan.ime.content.DictionaryImportProblemException
 import app.songyan.ime.content.DictionaryImportProblemKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -11,6 +12,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
+import java.security.MessageDigest
 
 class DictionaryLinkFetcherTest {
     private val directory: File = Files.createTempDirectory("downloads").toFile()
@@ -375,7 +377,74 @@ class DictionaryLinkFetcherTest {
         target: File = File(directory, "model.bin"),
         cancelled: () -> Boolean = { false },
         pause: (Long) -> Unit = {},
-    ): Long = DictionaryLinkFetcher(server, pause = pause).fetchFile(MODEL, target, 1000, cancelled)
+        expectedSha256: String? = null,
+    ): Long =
+        DictionaryLinkFetcher(server, pause = pause).fetchFile(
+            MODEL,
+            target,
+            1000,
+            cancelled,
+            expectedSha256 = expectedSha256,
+        )
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
+
+    @Test
+    fun aSingleFileVerifiesItsStreamingDigestAndRefusesMismatches() {
+        val content = "0123456789abcdef"
+        val goodTarget = File(directory, "verified.bin")
+        val size =
+            DictionaryLinkFetcher(Server(mapOf(MODEL to Response(200, content))))
+                .fetchFile(MODEL, goodTarget, maxBytes = 100, expectedSha256 = sha256(content))
+        assertEquals(content.length.toLong(), size)
+        assertEquals(content, goodTarget.readText())
+
+        val badTarget = File(directory, "tampered.bin")
+        assertEquals(
+            DictionaryImportProblemKind.CHECKSUM_MISMATCH,
+            problemOf {
+                DictionaryLinkFetcher(Server(mapOf(MODEL to Response(200, content))))
+                    .fetchFile(MODEL, badTarget, maxBytes = 100, expectedSha256 = sha256("other"))
+            },
+        )
+        assertFalse("a mismatched file is deleted", badTarget.exists())
+    }
+
+    @Test
+    fun aResumedFileComputesTheExactDigestAcrossHttp206Chunks() {
+        val content = "0123456789abcdefghij"
+        val target = File(directory, "resumed-verified.bin")
+        val server = FlakyServer(content, ArrayDeque(listOf(4, 6)))
+
+        assertEquals(content.length.toLong(), fetchFile(server, target, expectedSha256 = sha256(content)))
+        assertEquals(content, target.readText())
+        assertEquals(listOf(0L, 4L, 10L), server.offsets)
+
+        val badTarget = File(directory, "resumed-bad.bin")
+        val badServer = FlakyServer(content, ArrayDeque(listOf(4, 6)))
+        assertEquals(
+            DictionaryImportProblemKind.CHECKSUM_MISMATCH,
+            problemOf { fetchFile(badServer, badTarget, expectedSha256 = sha256("wrong")) },
+        )
+        assertFalse(badTarget.exists())
+    }
+
+    @Test
+    fun aRestartedFileResetsItsDigestOnHttp200() {
+        val content = "0123456789abcdefghij"
+        val digest = sha256(content)
+
+        val changedTarget = File(directory, "changed-etag.bin")
+        val changed = FlakyServer(content, ArrayDeque(listOf(5)), ArrayDeque(listOf("\"v1\"", "\"v2\"")))
+        assertEquals(content.length.toLong(), fetchFile(changed, changedTarget, expectedSha256 = digest))
+        assertEquals(content, changedTarget.readText())
+
+        val noRangesTarget = File(directory, "no-ranges.bin")
+        val noRanges = FlakyServer(content, ArrayDeque(listOf(5)), resumable = false)
+        assertEquals(content.length.toLong(), fetchFile(noRanges, noRangesTarget, expectedSha256 = digest))
+        assertEquals(content, noRangesTarget.readText())
+    }
 
     @Test
     fun aBrokenModelDownloadContinuesWhereItStopped() {

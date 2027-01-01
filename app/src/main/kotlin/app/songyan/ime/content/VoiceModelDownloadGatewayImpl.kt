@@ -6,12 +6,12 @@ import app.songyan.ime.R
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployMode
 import app.songyan.ime.deploy.DeployRequest
+import app.songyan.ime.deploy.DownloadFileSpec
 import app.songyan.ime.deploy.RequestState
 import app.songyan.ime.settings.state.TransferProgress
 import app.songyan.ime.settings.state.VoiceDownloadException
 import app.songyan.ime.settings.state.VoiceModelDownloadGateway
 import app.songyan.ime.storage.AppStorage
-import app.songyan.ime.userconfig.UserOverrides
 import app.songyan.ime.voice.DeviceSpeech
 import app.songyan.ime.voice.VoiceModel
 import app.songyan.ime.voice.VoicePackage
@@ -40,16 +40,48 @@ internal data class VoiceManifestFile(
 )
 
 /**
- * Fetches the voice model through the :deploy process, one file per request, checks each against the
- * published manifest and hands them to [DeviceSpeech.installDirectory].
+ * Fetches the voice model manifest and downloads the license and all model files in one verified
+ * batch through the :deploy process, then hands them to [DeviceSpeech.installDirectory].
  */
-internal class VoiceModelDownloadGatewayImpl(
-    context: Context,
+internal class VoiceModelDownloadGatewayImpl internal constructor(
     private val storage: AppStorage,
     private val baseUrl: String = DEFAULT_BASE_URL,
+    private val awaitDeploy: suspend (DeployRequest, (TransferProgress) -> Unit) -> DeployWait,
+    private val detached: suspend (suspend () -> VoiceModel) -> VoiceModel,
+    private val cancelDeploy: () -> Unit,
+    private val installDirectory: suspend ((File) -> Unit) -> VoiceModel,
+    private val storageErrorMessage: (Long) -> String?,
+    private val problemMessage: (DictionaryImportProblemKind, List<String>) -> String?,
 ) : VoiceModelDownloadGateway {
-    private val appContext = context.applicationContext
-    private val client = ImportDeployClient(appContext, storage)
+    constructor(
+        context: Context,
+        storage: AppStorage,
+        baseUrl: String = DEFAULT_BASE_URL,
+    ) : this(
+        appContext = context.applicationContext,
+        storage = storage,
+        baseUrl = baseUrl,
+        client = ImportDeployClient(context.applicationContext, storage),
+    )
+
+    private constructor(
+        appContext: Context,
+        storage: AppStorage,
+        baseUrl: String,
+        client: ImportDeployClient,
+    ) : this(
+        storage = storage,
+        baseUrl = baseUrl,
+        awaitDeploy = client::await,
+        detached = { block -> client.detached(block) },
+        cancelDeploy = client::cancelCurrent,
+        installDirectory = { populate -> DeviceSpeech.installDirectory(appContext, populate) },
+        storageErrorMessage = { neededBytes ->
+            val needed = Formatter.formatShortFileSize(appContext, neededBytes)
+            appContext.getString(R.string.voice_download_error_storage, needed)
+        },
+        problemMessage = { problem, details -> DictionaryImportMessages.format(appContext, problem, details) },
+    )
 
     /** Outlives the settings screen, which may close long before a large model has arrived. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -68,7 +100,7 @@ internal class VoiceModelDownloadGatewayImpl(
                     task?.takeIf { it.isActive } ?: run {
                         progress.value = null
                         scope
-                            .async { client.detached { fetchAndInstall().also { onInstalled(it) } } }
+                            .async { detached { fetchAndInstall().also { onInstalled(it) } } }
                             .also { task = it }
                     }
                 }
@@ -80,46 +112,65 @@ internal class VoiceModelDownloadGatewayImpl(
             }
         }
 
-    override fun cancel() = client.cancelCurrent()
+    override fun cancel() = cancelDeploy()
 
     private suspend fun fetchAndInstall(): VoiceModel {
-        val fetched = LinkedHashMap<String, File>()
-        try {
-            val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
-            val files =
-                try {
-                    parseManifest(manifest.readText())
-                } catch (error: IOException) {
-                    throw VoiceDownloadException(null, error)
-                } finally {
-                    manifest.delete()
-                }
-            val total = files.sumOf { it.bytes }
-            if (storage.importStagingDir.usableSpace < total + SPARE_BYTES) {
-                val needed = Formatter.formatShortFileSize(appContext, total + SPARE_BYTES)
-                throw VoiceDownloadException(appContext.getString(R.string.voice_download_error_storage, needed))
+        val manifest = fetch("manifest.json", MAX_METADATA_BYTES)
+        val files =
+            try {
+                parseManifest(manifest.readText())
+            } catch (error: IOException) {
+                throw VoiceDownloadException(null, error)
+            } finally {
+                manifest.delete()
             }
-            // The large file comes last: once the user leaves the app, Android 12+ refuses to start
-            // the download service again, so nothing may be left to request after it.
-            fetched["MODEL_LICENSE"] = fetch("LICENSE", MAX_METADATA_BYTES)
-            var done = 0L
+        val total = files.sumOf { it.bytes }
+        if (storage.importStagingDir.usableSpace < total + SPARE_BYTES) {
+            throw VoiceDownloadException(storageErrorMessage(total + SPARE_BYTES))
+        }
+        val batch =
+            buildList {
+                add(
+                    DownloadFileSpec(
+                        name = MODEL_LICENSE_FILE,
+                        url = baseUrl + "LICENSE",
+                        sha256 = "",
+                        bytes = MAX_METADATA_BYTES,
+                    ),
+                )
+                for (spec in files) {
+                    add(
+                        DownloadFileSpec(
+                            name = spec.name,
+                            url = baseUrl + spec.name,
+                            sha256 = spec.sha256,
+                            bytes = spec.bytes,
+                        ),
+                    )
+                }
+            }
+        val batchTotal = batch.sumOf { it.bytes }
+        progress.value = TransferProgress(0L, batchTotal)
+        val batchDir = fetchFiles(batch) { progress.value = it }
+        try {
+            val staged = LinkedHashMap<String, File>()
+            val license = File(batchDir, MODEL_LICENSE_FILE)
+            if (!license.isFile) throw failure(DictionaryImportProblemKind.DOWNLOAD_FAILED)
+            staged[MODEL_LICENSE_FILE] = license
             for (spec in files) {
-                progress.value = TransferProgress(done, total)
-                val base = done
-                val file = fetch(spec.name, spec.bytes) { progress.value = TransferProgress(base + it, total) }
-                fetched[spec.name] = file
-                if (file.length() != spec.bytes || UserOverrides.sha256(file) != spec.sha256) {
+                val file = File(batchDir, spec.name)
+                if (!file.isFile || file.length() != spec.bytes) {
                     throw failure(DictionaryImportProblemKind.CHECKSUM_MISMATCH)
                 }
-                done += spec.bytes
+                staged[spec.name] = file
             }
             progress.value = TransferProgress(total, total)
-            return DeviceSpeech.installDirectory(appContext) { dir ->
-                for ((name, file) in fetched) Files.move(file.toPath(), dir.resolve(name).toPath())
+            return installDirectory { dir ->
+                for ((name, file) in staged) Files.move(file.toPath(), dir.resolve(name).toPath())
                 dir.resolve("NOTICE").writeText(ATTRIBUTION_NOTICE)
             }
         } finally {
-            fetched.values.forEach { it.delete() }
+            batchDir.deleteRecursively()
         }
     }
 
@@ -138,7 +189,7 @@ internal class VoiceModelDownloadGatewayImpl(
         val file = storage.downloadFile(request.requestId)
         var complete = false
         try {
-            when (val outcome = client.await(request) { onBytes(it.bytes) }) {
+            when (val outcome = awaitDeploy(request) { onBytes(it.bytes) }) {
                 is DeployWait.Finished -> {
                     if (outcome.status.state == RequestState.SUCCEEDED) {
                         complete = true
@@ -158,6 +209,39 @@ internal class VoiceModelDownloadGatewayImpl(
         }
     }
 
+    private suspend fun fetchFiles(
+        files: List<DownloadFileSpec>,
+        onProgress: (TransferProgress) -> Unit,
+    ): File {
+        val request =
+            DeployRequest(
+                requestId = DeployContract.newRequestId(),
+                mode = DeployMode.DOWNLOAD_FILES,
+                downloadFiles = files,
+            )
+        val dir = storage.downloadDir(request.requestId)
+        var complete = false
+        try {
+            when (val outcome = awaitDeploy(request, onProgress)) {
+                is DeployWait.Finished -> {
+                    if (outcome.status.state == RequestState.SUCCEEDED) {
+                        complete = true
+                        return dir
+                    }
+                    val problem = DictionaryImportProblems.kindNamed(outcome.status.problem)
+                    if (problem == DictionaryImportProblemKind.CANCELLED) {
+                        throw CancellationException("download cancelled")
+                    }
+                    throw failure(problem, outcome.status.paths)
+                }
+                DeployWait.Unavailable -> throw failure(DictionaryImportProblemKind.DEPLOY_UNAVAILABLE)
+                DeployWait.TimedOut -> throw failure(DictionaryImportProblemKind.DOWNLOAD_TIMEOUT)
+            }
+        } finally {
+            if (!complete) dir.deleteRecursively()
+        }
+    }
+
     /** Problems whose wording names a dictionary keep the page's own general advice. */
     private fun failure(
         problem: DictionaryImportProblemKind?,
@@ -171,13 +255,14 @@ internal class VoiceModelDownloadGatewayImpl(
                 DictionaryImportProblemKind.DOWNLOAD_SERVER,
                 DictionaryImportProblemKind.DOWNLOAD_NOT_FOUND,
                 DictionaryImportProblemKind.DOWNLOAD_TIMEOUT,
-                -> DictionaryImportMessages.format(appContext, problem, details)
+                -> problemMessage(problem, details)
                 else -> null
             },
         )
 
     internal companion object {
         const val DEFAULT_BASE_URL = "https://huggingface.co/Suzukaa-a/songyan-asr/resolve/main/"
+        private const val MODEL_LICENSE_FILE = "MODEL_LICENSE"
         private const val MAX_METADATA_BYTES = 65_536L
         private const val SPARE_BYTES = 64L * 1024 * 1024
         private val SHA256 = Regex("[0-9a-f]{64}")

@@ -186,6 +186,12 @@ class AppStorage(
      */
     fun downloadFile(requestId: String): File = File(importStagingDir, "$DOWNLOAD_PREFIX$requestId.bin")
 
+    /**
+     * A directory of files the deploy process downloaded in one batch. The waiting settings code
+     * moves the files out and deletes it; [purgeAbandonedRequests] sweeps it if the caller dies.
+     */
+    fun downloadDir(requestId: String): File = File(importStagingDir, "$DOWNLOAD_PREFIX$requestId")
+
     /** Drops downloads and picked files whose caller died before handing them over. */
     fun purgeAbandonedRequests(maxAgeMs: Long) {
         val oldest = System.currentTimeMillis() - maxAgeMs

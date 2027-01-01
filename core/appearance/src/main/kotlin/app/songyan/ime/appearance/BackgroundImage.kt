@@ -47,6 +47,9 @@ object BackgroundImage {
         return null
     }
 
+    @Volatile
+    internal var inspectHookForTest: ((Boolean) -> Unit)? = null
+
     /**
      * Checks a data URL: canonical base64, magic bytes matching the declared type, decoded size and
      * pixel limits, and a complete file. [verifyContent] false checks only the URL shape.
@@ -55,6 +58,7 @@ object BackgroundImage {
         dataUrl: String,
         verifyContent: Boolean = true,
     ): Result {
+        inspectHookForTest?.invoke(verifyContent)
         val (mime, payload) = split(dataUrl) ?: return Result.Failure(Problem.MALFORMED_DATA_URL)
         if (!verifyContent) return Result.Ok(mime, 0, 0, 0)
         val bytes = decode(payload)

@@ -194,6 +194,16 @@ data class AppearanceDocument(
         ): AppearanceDocument {
             val size = checkSize(text)
             val source = parseObject(text)
+            val document = decode(source, verifyImage)
+            if (size > MAX_BYTES && !document.usesImage) throw AppearanceError(AppearanceErrorCode.OVERSIZE, "$")
+            return document
+        }
+
+        /** Strict decode of an already parsed JSON object; the caller owns the file size limit. */
+        fun decode(
+            source: JsonObject,
+            verifyImage: Boolean = true,
+        ): AppearanceDocument {
             for ((key, _) in source) {
                 if (key !in TOP_LEVEL_FIELDS) {
                     throw AppearanceError(AppearanceErrorCode.UNKNOWN_FIELD, "$." + key)
@@ -205,7 +215,9 @@ data class AppearanceDocument(
                 throw AppearanceError(AppearanceErrorCode.UNSUPPORTED_VERSION, "$.formatVersion")
             }
             val id = (source["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (id.isNullOrEmpty()) throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$.id")
+            if (id.isNullOrEmpty() || !id.all { it in ID_CHARS }) {
+                throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$.id")
+            }
             val name = (source["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (name.isNullOrBlank()) throw AppearanceError(AppearanceErrorCode.INVALID_VALUE, "$.name")
 
@@ -228,8 +240,9 @@ data class AppearanceDocument(
                 }
             }
             // Each child keeps its own package's strict decoding (unknown fields, invalid values, versions).
+            // SkinDefinition.decode and CandidateBarDefinition.decode already validate their respective
+            // trees (including BackgroundImage.inspect when verifyImage is true), so no second pass is needed.
             val skin = SkinDefinition.decode(skinNode, verifyImage)
-            if (size > MAX_BYTES && !skin.usesImage) throw AppearanceError(AppearanceErrorCode.OVERSIZE, "$")
             val bar =
                 try {
                     CandidateBarDefinition.decode(
@@ -272,7 +285,6 @@ data class AppearanceDocument(
                     skin = skin,
                     candidateBar = bar,
                 )
-            document.validate(verifyImage)
             return document.normalized()
         }
 

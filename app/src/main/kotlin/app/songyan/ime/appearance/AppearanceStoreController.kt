@@ -48,7 +48,7 @@ class AppearanceStoreController(
         themeMode: ThemeMode = ThemeMode.SYSTEM,
     ): AppearanceState {
         val document =
-            list().firstOrNull { it.id == id }
+            store.readById(id)
                 ?: throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
         store.apply(document)
         return AppearanceState(document = document, dynamicColor = dynamicColor, themeMode = themeMode)
@@ -96,8 +96,10 @@ class AppearanceStoreController(
      */
     fun import(text: String): AppearanceDocument {
         val decoded = AppearanceDocument.decodeImported(unwrapJsonPayload(text))
-        val taken = list().map { it.id }.toSet()
-        val document = if (decoded.id in taken) decoded.duplicate("") else decoded
+        var document = decoded
+        while (store.exists(document.id)) {
+            document = decoded.duplicate("")
+        }
         store.save(document)
         return document
     }
@@ -116,15 +118,19 @@ class AppearanceStoreController(
     /** The exported text of one stored appearance; the same strict form the importer reads. */
     fun export(id: String): String {
         val document =
-            list().firstOrNull { it.id == id }
+            store.readById(id)
                 ?: throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
         return document.encode()
     }
 
     /** Removes a user appearance; a built-in is refused. */
     fun remove(id: String) {
-        val document = list().firstOrNull { it.id == id } ?: throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
-        if (AppearancePresets.isBuiltIn(document)) throw AppearanceError(AppearanceErrorCode.READ_ONLY_BUILTIN, id)
+        if (AppearancePresets.ALL_BUILT_IN.any { it.id == id }) {
+            throw AppearanceError(AppearanceErrorCode.READ_ONLY_BUILTIN, id)
+        }
+        if (!store.exists(id)) {
+            throw AppearanceError(AppearanceErrorCode.NOT_FOUND, id)
+        }
         store.remove(id)
     }
 }

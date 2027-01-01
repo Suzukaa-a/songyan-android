@@ -2,7 +2,10 @@ package app.songyan.ime.ime
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,11 +24,13 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AccessibleCanvasViewTest {
-    private class FakeView(
+    private open class FakeView(
         context: Context,
         private val emptyIndices: Set<Int> = emptySet(),
+        private val disabledIndices: Set<Int> = emptySet(),
     ) : AccessibleCanvasView(context) {
         var clicked = -1
+        val activations = mutableListOf<Int>()
         private val labels = listOf("q", "空格", "换行")
 
         override val itemCount: Int get() = labels.size
@@ -39,24 +44,53 @@ class AccessibleCanvasViewTest {
 
         override fun itemLabel(index: Int): String = labels[index]
 
+        override fun itemEnabled(index: Int): Boolean = index !in disabledIndices
+
         override fun activateItem(index: Int) {
             clicked = index
+            activations += index
         }
 
         override fun itemAt(
             x: Float,
             y: Float,
         ): Int = (x / 100).toInt().coerceIn(0, labels.lastIndex)
+
+        fun sendHover(
+            action: Int,
+            x: Float,
+            y: Float,
+        ): Boolean {
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, action, x, y, 0)
+            return try {
+                dispatchHoverEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
     }
 
-    @Test
-    fun providerExposesOneNodePerItem() {
-        val view = FakeView(ApplicationProvider.getApplicationContext())
+    private class LiftToActivateFakeView(
+        context: Context,
+        emptyIndices: Set<Int> = emptySet(),
+        disabledIndices: Set<Int> = emptySet(),
+    ) : FakeView(context, emptyIndices = emptyIndices, disabledIndices = disabledIndices) {
+        override val activateOnHoverExit: Boolean = true
+    }
+
+    private fun layoutView(view: View) {
         view.measure(
             View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
         )
         view.layout(0, 0, 300, 100)
+    }
+
+    @Test
+    fun providerExposesOneNodePerItem() {
+        val view = FakeView(ApplicationProvider.getApplicationContext())
+        layoutView(view)
 
         val provider = view.accessibilityNodeProvider
         assertNotNull("canvas views must publish a virtual node provider", provider)
@@ -81,11 +115,7 @@ class AccessibleCanvasViewTest {
     @Test
     fun emptyBoundsNodeIsMarkedNotVisibleToUser() {
         val view = FakeView(ApplicationProvider.getApplicationContext(), emptyIndices = setOf(2))
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, 300, 100)
+        layoutView(view)
 
         val provider = requireNotNull(view.accessibilityNodeProvider)
         val clipped = requireNotNull(provider.createAccessibilityNodeInfo(2))
@@ -93,5 +123,91 @@ class AccessibleCanvasViewTest {
         clipped.getBoundsInParent(bounds)
         assertTrue("clipped node has empty bounds: $bounds", bounds.isEmpty)
         assertFalse("clipped node must not report isVisibleToUser", clipped.isVisibleToUser)
+    }
+
+    @Test
+    fun hoverExitDoesNotActivateByDefault() {
+        val view = FakeView(ApplicationProvider.getApplicationContext())
+        layoutView(view)
+        view.touchExplorationOverride = true
+        val events = mutableListOf<Pair<Int, Int>>()
+        view.accessibilityEventObserver = { id, type -> events += id to type }
+
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_ENTER, 150f, 50f))
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_EXIT, 150f, 50f))
+
+        assertTrue("hover exit must not activate by default", view.activations.isEmpty())
+        assertEquals(
+            listOf(
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_EXIT,
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun hoverExitActivatesEnabledItemWhenOptedIn() {
+        val view = LiftToActivateFakeView(ApplicationProvider.getApplicationContext())
+        layoutView(view)
+        view.touchExplorationOverride = true
+        val events = mutableListOf<Pair<Int, Int>>()
+        view.accessibilityEventObserver = { id, type -> events += id to type }
+
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_ENTER, 150f, 50f))
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_EXIT, 150f, 50f))
+
+        assertEquals(listOf(1), view.activations)
+        assertEquals(
+            listOf(
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
+                1 to AccessibilityEvent.TYPE_VIEW_CLICKED,
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_EXIT,
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun hoverExitSkipsDisabledItemWhenOptedIn() {
+        val view = LiftToActivateFakeView(ApplicationProvider.getApplicationContext(), disabledIndices = setOf(1))
+        layoutView(view)
+        view.touchExplorationOverride = true
+        val events = mutableListOf<Pair<Int, Int>>()
+        view.accessibilityEventObserver = { id, type -> events += id to type }
+
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_ENTER, 150f, 50f))
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_EXIT, 150f, 50f))
+
+        assertTrue("disabled item must not activate on hover exit", view.activations.isEmpty())
+        assertEquals(
+            listOf(
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_EXIT,
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun hoverExitSkipsDisabledViewWhenOptedIn() {
+        val view = LiftToActivateFakeView(ApplicationProvider.getApplicationContext())
+        layoutView(view)
+        view.isEnabled = false
+        view.touchExplorationOverride = true
+        val events = mutableListOf<Pair<Int, Int>>()
+        view.accessibilityEventObserver = { id, type -> events += id to type }
+
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_ENTER, 150f, 50f))
+        assertTrue(view.sendHover(MotionEvent.ACTION_HOVER_EXIT, 150f, 50f))
+
+        assertTrue("disabled view must not activate on hover exit", view.activations.isEmpty())
+        assertEquals(
+            listOf(
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_ENTER,
+                1 to AccessibilityEvent.TYPE_VIEW_HOVER_EXIT,
+            ),
+            events,
+        )
     }
 }

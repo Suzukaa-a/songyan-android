@@ -29,6 +29,9 @@ abstract class AccessibleCanvasView(
         y: Float,
     ): Int
 
+    /** Whether lifting the finger during touch exploration activates the last hovered item. */
+    protected open val activateOnHoverExit: Boolean = false
+
     /** A dimmed item is announced as unavailable and takes no click. */
     protected open fun itemEnabled(index: Int): Boolean = true
 
@@ -75,6 +78,9 @@ abstract class AccessibleCanvasView(
 
     /** Lets a test stand in for the system setting, which an app cannot switch on. */
     internal var touchExplorationOverride: Boolean? = null
+
+    /** Lets a test observe virtual accessibility events without system TalkBack enabled. */
+    internal var accessibilityEventObserver: ((id: Int, type: Int) -> Unit)? = null
     private val provider =
         object : AccessibilityNodeProvider() {
             override fun createAccessibilityNodeInfo(id: Int): AccessibilityNodeInfo? {
@@ -209,6 +215,7 @@ abstract class AccessibleCanvasView(
         id: Int,
         type: Int,
     ) {
+        accessibilityEventObserver?.invoke(id, type)
         if (!manager.isEnabled) return
         val event = AccessibilityEvent.obtain(type)
         event.setSource(this, id)
@@ -219,10 +226,13 @@ abstract class AccessibleCanvasView(
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
-        if (!manager.isTouchExplorationEnabled) return super.dispatchHoverEvent(event)
+        if (!touchExploring) return super.dispatchHoverEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT &&
+            activateOnHoverExit &&
+            isEnabled &&
             hovered >= 0 &&
-            itemAt(event.x, event.y) == hovered
+            itemAt(event.x, event.y) == hovered &&
+            itemEnabled(hovered)
         ) {
             activateItem(hovered)
             emit(hovered, AccessibilityEvent.TYPE_VIEW_CLICKED)

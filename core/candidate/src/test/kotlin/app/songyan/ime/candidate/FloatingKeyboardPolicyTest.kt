@@ -110,4 +110,66 @@ class FloatingKeyboardPolicyTest {
         assertEquals(FloatingPositions(), FloatingKeyboardPolicy.decode(""))
         assertEquals(FloatingPositions(), FloatingKeyboardPolicy.decode(null))
     }
+
+    @Test
+    fun `bottom-anchored height resize shifts yDp to keep bottom edge fixed on grow and shrink`() {
+        val safe = FloatingSafeArea(leftDp = 0f, topDp = 24f, rightDp = 0f, bottomDp = 16f)
+        val start = FloatingGeometry(xDp = 30f, yDp = 400f, widthDp = 340f)
+        val startHeight = 280f
+        val anchorBottom = start.yDp + startHeight
+
+        val taller =
+            FloatingKeyboardPolicy.adjustGeometryForHeightResize(
+                geometry = start,
+                anchorBottomDp = anchorBottom,
+                newCardHeightDp = 340f,
+                displayWidthDp = 411f,
+                displayHeightDp = 891f,
+                safeArea = safe,
+            )
+        assertEquals(340f, taller.yDp, 0.01f)
+        assertEquals(anchorBottom, taller.yDp + 340f, 0.01f)
+
+        val shorter =
+            FloatingKeyboardPolicy.adjustGeometryForHeightResize(
+                geometry = taller,
+                anchorBottomDp = anchorBottom,
+                newCardHeightDp = 240f,
+                displayWidthDp = 411f,
+                displayHeightDp = 891f,
+                safeArea = safe,
+            )
+        assertEquals(440f, shorter.yDp, 0.01f)
+        assertEquals(anchorBottom, shorter.yDp + 240f, 0.01f)
+    }
+
+    @Test
+    fun `bottom-anchored height resize clamps at top safe inset and recovers exact yDp on shrink`() {
+        val safe = FloatingSafeArea(leftDp = 0f, topDp = 48f, rightDp = 0f, bottomDp = 16f)
+        val start = FloatingGeometry(xDp = 30f, yDp = 64f, widthDp = 340f)
+        val startHeight = 280f
+        val anchorBottom = start.yDp + startHeight
+
+        val clamped =
+            FloatingKeyboardPolicy.adjustGeometryForHeightResize(
+                geometry = start,
+                anchorBottomDp = anchorBottom,
+                newCardHeightDp = 340f,
+                displayWidthDp = 411f,
+                displayHeightDp = 891f,
+                safeArea = safe,
+            )
+        assertEquals(safe.topDp, clamped.yDp, 0.01f)
+
+        val restored =
+            FloatingKeyboardPolicy.adjustGeometryForHeightResize(
+                geometry = clamped,
+                anchorBottomDp = anchorBottom,
+                newCardHeightDp = startHeight,
+                displayWidthDp = 411f,
+                displayHeightDp = 891f,
+                safeArea = safe,
+            )
+        assertEquals(start.yDp, restored.yDp, 0.01f)
+    }
 }

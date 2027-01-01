@@ -950,6 +950,13 @@ class SongyanInputMethodService : InputMethodService() {
         pad.onFloatingPositionsChanged = { positions ->
             floatingWrapper.updateSavedPositions(positions)
         }
+        pad.onFloatingHeightResizeEvent = { event ->
+            when (event) {
+                KeyboardController.FloatingHeightResizeEvent.BEGIN -> floatingWrapper.beginBottomAnchoredResize()
+                KeyboardController.FloatingHeightResizeEvent.COMMIT -> floatingWrapper.commitBottomAnchoredResize()
+                KeyboardController.FloatingHeightResizeEvent.CANCEL -> floatingWrapper.cancelBottomAnchoredResize()
+            }
+        }
         floatingWrapper.updateSavedPositions(pad.floatingPositions)
         floatingWrapper.floating = pad.floatingEnabled
         viewOwners.install(container)

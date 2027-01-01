@@ -288,9 +288,13 @@ class KeyboardController(
                 val height = KeyHeight.fromPercent(percent)
                 applyKeyHeight(height.wire)
                 scope.launch { preferences?.setKeyHeight(height.wire) }
+                onFloatingHeightResizeEvent?.invoke(FloatingHeightResizeEvent.COMMIT)
             },
             onShownChanged = {
                 val resizing = heightResizeOverlay.visibility == View.VISIBLE
+                if (resizing) {
+                    onFloatingHeightResizeEvent?.invoke(FloatingHeightResizeEvent.BEGIN)
+                }
                 content.importantForAccessibility =
                     if (resizing) {
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -304,6 +308,9 @@ class KeyboardController(
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }
                 syncBackOwnership()
+            },
+            onCancel = {
+                onFloatingHeightResizeEvent?.invoke(FloatingHeightResizeEvent.CANCEL)
             },
         )
 
@@ -652,11 +659,17 @@ class KeyboardController(
     var floatingPositions: FloatingPositions = FloatingPositions()
         internal set
 
+    /** Lifecycle events emitted by [heightResizeOverlay] for floating bottom-anchored resizing. */
+    enum class FloatingHeightResizeEvent { BEGIN, COMMIT, CANCEL }
+
     /** Notified whenever [floatingEnabled] changes so the IME service can switch insets and window chrome. */
     var onFloatingStateChanged: ((Boolean) -> Unit)? = null
 
     /** Notified whenever saved [floatingPositions] change from preferences. */
     var onFloatingPositionsChanged: ((FloatingPositions) -> Unit)? = null
+
+    /** Notified when live height resize begins, commits, or cancels so floating mode can anchor its bottom edge. */
+    var onFloatingHeightResizeEvent: ((FloatingHeightResizeEvent) -> Unit)? = null
 
     /** Exits floating mode (from the dock button or snap-to-dock zone) and persists the change. */
     fun exitFloatingMode() {
@@ -1125,7 +1138,7 @@ class KeyboardController(
         }
 
     /** Every panel covers the bar and the keys through this one host. */
-    private val panelHost =
+    internal val panelHost =
         KeyboardPanelHost(content, keyboard, barRow).apply {
             // Any panel close returns the key area: the back handler must stop owning Back.
             onHidden = { callbacks.panelsChanged(false) }

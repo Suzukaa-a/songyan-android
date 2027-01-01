@@ -96,6 +96,26 @@ object FloatingKeyboardPolicy {
         )
     }
 
+    /**
+     * Adjusts [geometry] for a live card height change while keeping the bottom edge anchored at
+     * [anchorBottomDp] until clamped by [safeArea] or display bounds.
+     */
+    fun adjustGeometryForHeightResize(
+        geometry: FloatingGeometry,
+        anchorBottomDp: Float,
+        newCardHeightDp: Float,
+        displayWidthDp: Float,
+        displayHeightDp: Float,
+        safeArea: FloatingSafeArea = FloatingSafeArea(),
+    ): FloatingGeometry =
+        clampGeometry(
+            geometry.copy(yDp = anchorBottomDp - newCardHeightDp),
+            displayWidthDp = displayWidthDp,
+            displayHeightDp = displayHeightDp,
+            cardHeightDp = newCardHeightDp,
+            safeArea = safeArea,
+        )
+
     fun shouldDock(
         unclampedBottomDp: Float,
         displayHeightDp: Float,

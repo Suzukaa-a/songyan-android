@@ -56,6 +56,9 @@ class FloatingKeyboardContainer(
     private var gestureStart: FloatingGeometry? = null
     private var draggingCard = false
     private var inSnapZone = false
+    private var bottomAnchoredResize = false
+    private var resizeStartGeometry: FloatingGeometry? = null
+    private var resizeAnchorBottomDp: Float? = null
 
     private val cardBackground =
         KeyboardBackgroundDrawable(palette).apply { onBottomToneChanged = ::tintHandles }
@@ -268,10 +271,46 @@ class FloatingKeyboardContainer(
         return true
     }
 
+    /**
+     * Activates bottom-edge anchor mode for live keyboard height resizing so upward drags grow the
+     * card upward while keeping its bottom edge stationary until top safe insets clamp it.
+     */
+    fun beginBottomAnchoredResize() {
+        if (!floating) return
+        bottomAnchoredResize = true
+        val current = currentGeometry
+        resizeStartGeometry = current
+        resizeAnchorBottomDp = current?.let { it.yDp + cardHDp() }
+    }
+
+    /** Ends bottom-edge anchor mode and persists the updated [FloatingGeometry]. */
+    fun commitBottomAnchoredResize() {
+        if (!bottomAnchoredResize) return
+        bottomAnchoredResize = false
+        resizeStartGeometry = null
+        resizeAnchorBottomDp = null
+        if (floating) persistGeometry()
+    }
+
+    /** Ends bottom-edge anchor mode and restores the pre-resize [FloatingGeometry.yDp]. */
+    fun cancelBottomAnchoredResize() {
+        if (!bottomAnchoredResize) return
+        val start = resizeStartGeometry
+        bottomAnchoredResize = false
+        resizeStartGeometry = null
+        resizeAnchorBottomDp = null
+        if (floating && start != null) {
+            applyGeometry(start, notifyBounds = true)
+        }
+    }
+
     private fun applyFloatingMode() {
         draggingCard = false
         inSnapZone = false
         gestureStart = null
+        bottomAnchoredResize = false
+        resizeStartGeometry = null
+        resizeAnchorBottomDp = null
         snapPreview.visibility = GONE
         currentGeometry = null
         currentLandscape = null
@@ -368,8 +407,30 @@ class FloatingKeyboardContainer(
             needsRestore = false
             updateSnapPreviewMargins()
             restoreForOrientation()
+            if (bottomAnchoredResize) {
+                resizeStartGeometry = currentGeometry
+                resizeAnchorBottomDp = currentGeometry?.let { it.yDp + cardHDp() }
+            }
         } else {
-            currentGeometry?.let { applyGeometry(clamp(it), !draggingCard) }
+            currentGeometry?.let { current ->
+                val next =
+                    if (bottomAnchoredResize) {
+                        val anchor =
+                            resizeAnchorBottomDp
+                                ?: (current.yDp + cardHDp()).also { resizeAnchorBottomDp = it }
+                        FloatingKeyboardPolicy.adjustGeometryForHeightResize(
+                            geometry = current,
+                            anchorBottomDp = anchor,
+                            newCardHeightDp = cardHDp(),
+                            displayWidthDp = displayWDp(),
+                            displayHeightDp = displayHDp(),
+                            safeArea = safeArea,
+                        )
+                    } else {
+                        clamp(current)
+                    }
+                applyGeometry(next, !draggingCard)
+            }
         }
         if (!draggingCard) onCardBoundsChanged()
     }
@@ -449,6 +510,9 @@ class FloatingKeyboardContainer(
             cancelled -> start?.let { applyGeometry(it, notifyBounds = true) }
             dock -> onDockRequested()
             else -> {
+                if (bottomAnchoredResize) {
+                    resizeAnchorBottomDp = currentGeometry?.let { it.yDp + cardHDp() }
+                }
                 onCardBoundsChanged()
                 persistGeometry()
             }

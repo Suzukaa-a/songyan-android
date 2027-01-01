@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -123,6 +125,30 @@ class ScriptsScreenTest {
     }
 
     // --- the empty page and the ways in ---
+
+    @Test
+    fun loadingShowsSingleTopBarBackButtonAndProgressIndicator() {
+        val gate = CompletableDeferred<Unit>()
+        val registry = FakeScriptRegistry().apply { reloadGate = gate }
+        val viewModel = ScriptsViewModel(registry, Dispatchers.Unconfined)
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                ScriptsScreen(onBack = {}, onOpen = {}, onOpenConfirmation = {}, viewModel = viewModel)
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onAllNodes(hasText(str(R.string.scripts_title))).assertCountEquals(1)
+        compose.onAllNodes(hasContentDescription(str(R.string.action_back))).assertCountEquals(1)
+        val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        compose.onAllNodes(progress).assertCountEquals(1)
+        compose.onNode(progress).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.scripts_empty_title)).assertDoesNotExist()
+
+        compose.runOnIdle { gate.complete(Unit) }
+        waitForOne(hasText(str(R.string.scripts_empty_title)))
+        compose.onAllNodes(progress).assertCountEquals(0)
+    }
 
     @Test
     fun theEmptyPageOffersTheGuideForAiAndTheMinimalExample() {

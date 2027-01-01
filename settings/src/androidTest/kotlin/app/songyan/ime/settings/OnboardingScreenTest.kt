@@ -76,8 +76,19 @@ class OnboardingScreenTest {
     fun beforeTheSchemesAreReadNoStepIsShown() {
         show(ImeStatus(enabled = true, selected = true), schemeReady = false, loaded = false)
         compose.onNodeWithText(str(R.string.onboarding_intro)).assertExists()
+        compose
+            .onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertIsDisplayed()
         compose.onNodeWithText(str(R.string.onboarding_step_download_title)).assertDoesNotExist()
         compose.onNodeWithText(str(R.string.schemes_recommended_confirm)).assertDoesNotExist()
+    }
+
+    @Test
+    fun readFailureShowsRetryInsteadOfProgressWhenNotLoaded() {
+        show(ImeStatus.failed(), schemeReady = false, loaded = false)
+        compose.onNodeWithText(str(R.string.onboarding_status_read_failed)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.onboarding_refresh)).assertIsDisplayed()
+        compose.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertDoesNotExist()
     }
 
     @Test

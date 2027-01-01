@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -295,18 +297,26 @@ class KeyboardPreferences(
      * deployment that builds it.
      */
     private suspend fun mirrorCompanionRequests() {
-        val data = appContext.keyboardDataStore.data.first()
-        val keyboards = UserKeyboards.decode(data[KEY_MY_KEYBOARDS])
-        val requests =
-            CompanionRequests(
-                UserKeyboards.Stored(keyboards, data[KEY_MY_KEYBOARD_SCHEMES].orEmpty()),
-                data[KEY_MENU_HIDDEN_SCHEMAS].orEmpty(),
-                data[KEY_MENU_HIDDEN_LAYOUTS].orEmpty(),
-                ownFolds(keyboards),
-            )
-        withContext(Dispatchers.IO) {
-            runCatching { CompanionRequests.mirror(AppStorage(appContext.filesDir).keyboardCompanionsFile, requests) }
-                .onFailure { Log.w(TAG, "cannot mirror the keyboard list", it) }
+        // Reading and writing as one step: a layout edit and a new keyboard list mirror at the same
+        // time, and the one that read the older list must not write last.
+        companionMirrorLock.withLock {
+            val data = appContext.keyboardDataStore.data.first()
+            val keyboards = UserKeyboards.decode(data[KEY_MY_KEYBOARDS])
+            val requests =
+                CompanionRequests(
+                    UserKeyboards.Stored(keyboards, data[KEY_MY_KEYBOARD_SCHEMES].orEmpty()),
+                    data[KEY_MENU_HIDDEN_SCHEMAS].orEmpty(),
+                    data[KEY_MENU_HIDDEN_LAYOUTS].orEmpty(),
+                    ownFolds(keyboards),
+                )
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    CompanionRequests.mirror(
+                        AppStorage(appContext.filesDir).keyboardCompanionsFile,
+                        requests,
+                    )
+                }.onFailure { Log.w(TAG, "cannot mirror the keyboard list", it) }
+            }
         }
         DeploymentStarter.completeCompanionsIfPending(appContext)
     }
@@ -917,6 +927,10 @@ class KeyboardPreferences(
 
     companion object {
         private const val TAG = "KeyboardPreferences"
+
+        /** One file for the process, and several instances of this class write it. */
+        private val companionMirrorLock = Mutex()
+
         const val DEFAULT_LAYOUT_ID = "qwerty26"
         const val DEFAULT_SCHEMA_ID = "songyan_quanpin"
         const val ONE_HAND_OFF = "off"

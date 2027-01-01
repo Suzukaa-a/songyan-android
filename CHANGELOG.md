@@ -73,6 +73,7 @@
 - 用松烟拼音时，第一个字只打声母（如「hyongdeya」），首选会漏掉这个字。
 - 连续退格后点选候选词，可能选中另一个词。
 - 连续更改输入方案或「Rime 配置」时，后一次更改可能失败，要重试才能生效。
+- 改完键盘布局马上添加键盘，新键盘可能一直用不了。
 - 切换输入框后，候选词可能受上一个输入框影响。
 - 展开多行候选时，后面的候选可能不再加载。
 - 忘记一个词后再选一次，会恢复以前的选词偏好。
@@ -163,6 +164,7 @@
 - With Songyan Pinyin, the first suggestion could drop the first word when only its initial was typed, as in "hyongdeya".
 - Tapping a suggestion after several backspaces could insert a different word.
 - Changing the input scheme or Rime configuration twice in a row could make the second change fail until you tried again.
+- A keyboard added right after editing a layout could stay unusable.
 - Suggestions could be affected by the text field you just left.
 - Expanded suggestions could stop loading.
 - Choosing a forgotten word again restored its old ranking.

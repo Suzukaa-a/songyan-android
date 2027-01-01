@@ -264,7 +264,9 @@ class KeyNamesDeviceTest {
             val english = context(Locale.ENGLISH)
             val symbols = SymbolPanelView(english).bottomKeyLabels()
             assertEquals(listOf("返回", "搜索", "空格", "⌫"), symbols)
-            assertEquals(listOf("返回", "搜索"), PhraseClipboardPanelView(english).bottomKeyLabels())
+            val phrases = PhraseClipboardPanelView(english)
+            phrases.update(phrases = emptyList(), clipboard = emptyList(), clipboardEnabled = false)
+            assertEquals(listOf("返回", "搜索"), phrases.bottomKeyLabels())
             val emoji = EmojiPanelView(english).bottomKeyLabels()
             assertEquals(listOf("返回", "搜索", "⌫"), emoji)
         }

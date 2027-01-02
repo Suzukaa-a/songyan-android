@@ -110,6 +110,30 @@ class DictionaryImportTest {
     }
 
     @Test
+    fun canonicalSyllableSetIsHashBackedAndRoundTripsIdentically() {
+        val syllables = DictionaryImportBuilder.SYLLABLES
+        assertTrue("SYLLABLES must be backed by a HashSet or LinkedHashSet", syllables is HashSet)
+        assertTrue(syllables.isNotEmpty())
+        val vRestoringPrefixes = listOf("jv", "qv", "xv", "yv")
+        val rows = StringBuilder()
+        val expectedLines = ArrayList<String>(syllables.size)
+        for (syllable in syllables) {
+            assertTrue(syllable, syllable.isNotEmpty() && syllable.all { it in 'a'..'z' })
+            assertFalse("lone r must not be in SYLLABLES", syllable == "r")
+            for (prefix in vRestoringPrefixes) {
+                assertFalse("$syllable must not start with $prefix", syllable.startsWith(prefix))
+            }
+            val fast = DictionaryImportBuilder.normalizeSyllable(syllable, "syllables.dict.yaml", 1)
+            val fallback = DictionaryImportBuilder.normalizeSyllableFallback(syllable, "syllables.dict.yaml", 1)
+            assertEquals(syllable, syllable, fast)
+            assertEquals(syllable, fast, fallback)
+            rows.append("一\t").append(syllable).append("\t1\n")
+            expectedLines.add("一\t$syllable\t1")
+        }
+        assertEquals(expectedLines, entryLines(prepare(dictionary(rows.toString()))))
+    }
+
+    @Test
     fun rewritesToneMarksCaseAndUmlautsLikeIos() {
         val cases =
             listOf(
@@ -126,25 +150,43 @@ class DictionaryImportTest {
                 Triple("学", "xve", "学\txue\t1"),
                 Triple("与", "yv", "与\tyu\t1"),
                 Triple("儿", "r", "儿\ter\t1"),
+                Triple("儿", "r2", "儿\ter\t1"),
+                Triple("儿", "R", "儿\ter\t1"),
+                Triple("绝", "jve", "绝\tjue\t1"),
+                Triple("缺", "qve", "缺\tque\t1"),
+                Triple("月", "yve", "月\tyue\t1"),
+                Triple("女", "nu\u0308e", "女\tnve\t1"),
                 Triple("田", "tian2", "田\ttian\t1"),
                 Triple("水", "shui3", "水\tshui\t1"),
                 Triple("中", "zhōng", "中\tzhong\t1"),
                 Triple("鹅", "é", "鹅\te\t1"),
                 Triple("一", "yi1", "一\tyi\t1"),
+                Triple("啊", "a5", "啊\ta\t1"),
                 Triple("女", "nv", "女\tnv\t1"),
                 Triple("绿", "lv", "绿\tlv\t1"),
                 Triple("略", "LU:E", "略\tlve\t1"),
             )
         for ((word, code, expected) in cases) {
             assertEquals(code, expected, entryLines(prepare(dictionary(word + "\t" + code + "\t1\n"))).single())
+            for (token in code.split(' ')) {
+                val fast = DictionaryImportBuilder.normalizeSyllable(token, "words.dict.yaml", 1)
+                val fallback = DictionaryImportBuilder.normalizeSyllableFallback(token, "words.dict.yaml", 1)
+                assertEquals(token, fallback, fast)
+            }
         }
     }
 
     @Test
     fun rejectsReadingsOutsideFullPinyin() {
-        for (code in listOf("tm", "xyz", "m", "ng", "ngo")) {
+        for (code in listOf("tm", "xyz", "m", "ng", "ngo", "1", "a6", "ni12", "u:", "v", "r6")) {
             expectFailure(DictionaryImportError.Reason.UNKNOWN_SYLLABLE) {
                 prepare(dictionary("一\t" + code + "\n"))
+            }
+            expectFailure(DictionaryImportError.Reason.UNKNOWN_SYLLABLE) {
+                DictionaryImportBuilder.normalizeSyllable(code, "words.dict.yaml", 1)
+            }
+            expectFailure(DictionaryImportError.Reason.UNKNOWN_SYLLABLE) {
+                DictionaryImportBuilder.normalizeSyllableFallback(code, "words.dict.yaml", 1)
             }
         }
         expectFailure(DictionaryImportError.Reason.SYLLABLE_COUNT_MISMATCH) {
@@ -604,6 +646,63 @@ class DictionaryImportTest {
         assertEquals(listOf("一\tyi\t1"), entryLines(prepared))
         val commentedHeader = prepare(dictionary("一\tyi\n", header = "name: main # the source\nversion: '1'\n"))
         assertEquals("main", commentedHeader.displayName)
+    }
+
+    @Test
+    fun benchmarksCanonicalAsciiDictionaryImport() {
+        val rowCount = 100_000
+        val canonicalPairs =
+            listOf(
+                "ni hao",
+                "zhong guo",
+                "bei jing",
+                "shang hai",
+                "ren min",
+                "xue xi",
+                "gong zuo",
+                "sheng huo",
+                "shi jian",
+                "wen ti",
+            )
+        val rows =
+            buildString(rowCount * 16) {
+                for (i in 0 until rowCount) {
+                    append("你好\t")
+                    append(canonicalPairs[i % canonicalPairs.size])
+                    append('\t')
+                    append((i % 1000) + 1)
+                    append('\n')
+                }
+            }
+        val bytes = dictionary(rows)
+        val builtin = builtinTemplate()
+        val directory = Files.createTempDirectory("dictionary-import-benchmark").toFile()
+        try {
+            val inputFile = File(directory, "canonical-100k.dict.yaml")
+            inputFile.writeBytes(bytes)
+            val sources = listOf(DictionarySourceFile("canonical-100k.dict.yaml", inputFile))
+
+            // Warm up JIT before timing.
+            val warmup = DictionaryImportBuilder.prepare(sources, builtin, File(directory, "warmup"))
+            assertEquals(rowCount, warmup.entryCount)
+
+            val iterations = 3
+            val durationsMs = LongArray(iterations)
+            for (i in 0 until iterations) {
+                val target = File(directory, "run-$i")
+                val startNanos = System.nanoTime()
+                val prepared = DictionaryImportBuilder.prepare(sources, builtin, target)
+                durationsMs[i] = (System.nanoTime() - startNanos) / 1_000_000L
+                assertEquals(rowCount, prepared.entryCount)
+            }
+            val medianMs = durationsMs.sorted()[iterations / 2]
+            println(
+                "DictionaryImportTest canonical ASCII 100k-row import: " +
+                    "runs=${durationsMs.joinToString(postfix = "ms", separator = "ms, ")}, median=${medianMs}ms",
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     /** A prepared import plus the staged tree read back as path to bytes. */

@@ -768,8 +768,20 @@ object DictionaryImportBuilder {
      * Rewrites one reading the way the iOS importer does: lowercase, decompose tone marks, map
      * `u:` and the umlaut vowels to `v`, drop a trailing tone digit, expand a lone `r` to `er`, and
      * turn `j/q/x/y + v` back into `u`. Anything outside the full-pinyin syllable set is rejected.
+     *
+     * Canonical lowercase ASCII syllables hit [SYLLABLES] directly and skip ICU normalization,
+     * umlaut/tone replacements, and regex stripping.
      */
-    private fun normalizeSyllable(
+    internal fun normalizeSyllable(
+        raw: String,
+        path: String,
+        lineNumber: Int,
+    ): String {
+        if (raw in SYLLABLES) return raw
+        return normalizeSyllableFallback(raw, path, lineNumber)
+    }
+
+    internal fun normalizeSyllableFallback(
         raw: String,
         path: String,
         lineNumber: Int,
@@ -877,7 +889,7 @@ object DictionaryImportBuilder {
     private val COMPATIBILITY_HAN = 0x2F800..0x2FA1D
 
     /** Full-pinyin syllables librime and the built-in schemes can spell. */
-    private val SYLLABLES: Set<String> =
+    internal val SYLLABLES: Set<String> =
         listOf(
             "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang cao",
             "ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui",

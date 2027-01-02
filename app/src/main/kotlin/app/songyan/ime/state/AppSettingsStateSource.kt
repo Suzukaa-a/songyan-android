@@ -438,8 +438,6 @@ class AppSettingsStateSource(
 
     companion object {
         private const val DEFAULT_KEYBOARD_ID = "default"
-
-        /** The deploy components' `android:process` in the manifest. */
     }
 }
 

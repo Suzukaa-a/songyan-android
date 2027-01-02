@@ -99,6 +99,7 @@ class ToolbarView(
             requestLayout()
             invalidate()
             if (value != null) contentDescription = value.text else contentDescription = null
+            announceItemsChanged()
         }
 
     var onAction: (Action) -> Unit = {}
@@ -164,6 +165,7 @@ class ToolbarView(
             chipLayout = null
             requestLayout()
             invalidate()
+            announceItemsChanged()
         }
 
     /** The one-handed state the [Action.ONE_HAND] icon shows: the side it hugs, in the accent while on. */
@@ -172,6 +174,10 @@ class ToolbarView(
             if (field == value) return
             field = value
             invalidate()
+            if (notice == null && chip == null) {
+                val index = entries().indexOf(Action.ONE_HAND)
+                if (index >= 0) announceItemChanged(index)
+            }
         }
 
     /** The entries in order; the owner may leave out what it cannot do. */
@@ -182,6 +188,7 @@ class ToolbarView(
             resetSlots()
             requestLayout()
             invalidate()
+            announceItemsChanged()
         }
 
     /**

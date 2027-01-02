@@ -35,6 +35,12 @@ abstract class AccessibleCanvasView(
     /** A dimmed item is announced as unavailable and takes no click. */
     protected open fun itemEnabled(index: Int): Boolean = true
 
+    /** Whether item [index] can be activated with a click; false for disabled or informational items. */
+    protected open fun itemClickable(index: Int): Boolean = itemEnabled(index)
+
+    /** Role class name announced by accessibility services; defaults to a button. */
+    protected open fun itemClassName(index: Int): CharSequence = "android.widget.Button"
+
     /** True when the item behaves like a long press, i.e. has a discrete action beyond click. */
     protected open fun itemLongClickable(index: Int): Boolean = false
 
@@ -100,11 +106,13 @@ abstract class AccessibleCanvasView(
                     setSource(this@AccessibleCanvasView, id)
                     setParent(this@AccessibleCanvasView)
                     packageName = context.packageName
-                    className = "android.widget.Button"
+                    className = itemClassName(id)
                     contentDescription = itemLabel(id)
                     itemText(id)?.let { text = it }
-                    isEnabled = this@AccessibleCanvasView.isEnabled && itemEnabled(id)
-                    isClickable = true
+                    val enabled = this@AccessibleCanvasView.isEnabled && itemEnabled(id)
+                    val clickable = enabled && itemClickable(id)
+                    isEnabled = enabled
+                    isClickable = clickable
                     val longClickable = itemLongClickable(id)
                     isLongClickable = longClickable
                     isFocusable = true
@@ -119,7 +127,7 @@ abstract class AccessibleCanvasView(
                     val bounds = Rect(parentBounds)
                     bounds.offset(screen[0], screen[1])
                     setBoundsInScreen(bounds)
-                    if (itemEnabled(id)) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                    if (clickable) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
                     if (longClickable) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK)
                     itemCustomActions(id).forEach { addAction(it) }
                     addAction(
@@ -141,7 +149,7 @@ abstract class AccessibleCanvasView(
                 if (id !in 0 until itemCount) return false
                 when (action) {
                     AccessibilityNodeInfo.ACTION_CLICK -> {
-                        if (!itemEnabled(id)) return false
+                        if (!isEnabled || !itemEnabled(id) || !itemClickable(id)) return false
                         activateItem(id)
                         emit(id, AccessibilityEvent.TYPE_VIEW_CLICKED)
                     }
@@ -188,6 +196,7 @@ abstract class AccessibleCanvasView(
      * its cells), so cached labels and bounds from the previous items are not reused.
      */
     protected fun announceItemsChanged() {
+        if (focused >= itemCount) focused = -1
         if (!manager.isEnabled) return
         val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
@@ -201,7 +210,7 @@ abstract class AccessibleCanvasView(
         event.contentChangeTypes = AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE
         event.setSource(this, id)
         event.packageName = context.packageName
-        event.className = "android.widget.Button"
+        event.className = itemClassName(id)
         parent?.requestSendAccessibilityEvent(this, event)
     }
 
@@ -220,7 +229,7 @@ abstract class AccessibleCanvasView(
         val event = AccessibilityEvent.obtain(type)
         event.setSource(this, id)
         event.packageName = context.packageName
-        event.className = "android.widget.Button"
+        event.className = if (id in 0 until itemCount) itemClassName(id) else "android.widget.Button"
         if (id in 0 until itemCount) event.contentDescription = itemLabel(id)
         parent?.requestSendAccessibilityEvent(this, event)
     }
@@ -232,7 +241,8 @@ abstract class AccessibleCanvasView(
             isEnabled &&
             hovered >= 0 &&
             itemAt(event.x, event.y) == hovered &&
-            itemEnabled(hovered)
+            itemEnabled(hovered) &&
+            itemClickable(hovered)
         ) {
             activateItem(hovered)
             emit(hovered, AccessibilityEvent.TYPE_VIEW_CLICKED)

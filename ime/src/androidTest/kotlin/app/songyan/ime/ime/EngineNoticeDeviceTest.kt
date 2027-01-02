@@ -12,6 +12,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -171,9 +173,24 @@ class EngineNoticeDeviceTest {
             controller.keyboard.notice,
         )
         assertEquals(
-            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+            View.IMPORTANT_FOR_ACCESSIBILITY_YES,
             controller.keyboard.importantForAccessibility,
         )
+        main {
+            layout()
+            val provider = controller.keyboard.accessibilityNodeProvider
+            val root = requireNotNull(provider.createAccessibilityNodeInfo(View.NO_ID))
+            assertEquals(1, root.childCount)
+            val noticeNode = requireNotNull(provider.createAccessibilityNodeInfo(0))
+            assertEquals(context.getString(R.string.ime_engine_preparing_hint), noticeNode.contentDescription)
+            assertEquals("android.widget.TextView", noticeNode.className)
+            assertFalse(noticeNode.isClickable)
+            assertFalse(
+                noticeNode.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+            )
+            assertNull(provider.createAccessibilityNodeInfo(1))
+            assertFalse(provider.performAction(0, AccessibilityNodeInfo.ACTION_CLICK, null))
+        }
         touchKeyArea()
         main {
             controller.enqueueKey(

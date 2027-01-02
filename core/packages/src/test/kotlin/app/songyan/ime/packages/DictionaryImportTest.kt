@@ -126,11 +126,18 @@ class DictionaryImportTest {
                 Triple("学", "xve", "学\txue\t1"),
                 Triple("与", "yv", "与\tyu\t1"),
                 Triple("儿", "r", "儿\ter\t1"),
+                Triple("儿", "r2", "儿\ter\t1"),
+                Triple("儿", "R", "儿\ter\t1"),
+                Triple("绝", "jve", "绝\tjue\t1"),
+                Triple("缺", "qve", "缺\tque\t1"),
+                Triple("月", "yve", "月\tyue\t1"),
+                Triple("女", "nu\u0308e", "女\tnve\t1"),
                 Triple("田", "tian2", "田\ttian\t1"),
                 Triple("水", "shui3", "水\tshui\t1"),
                 Triple("中", "zhōng", "中\tzhong\t1"),
                 Triple("鹅", "é", "鹅\te\t1"),
                 Triple("一", "yi1", "一\tyi\t1"),
+                Triple("啊", "a5", "啊\ta\t1"),
                 Triple("女", "nv", "女\tnv\t1"),
                 Triple("绿", "lv", "绿\tlv\t1"),
                 Triple("略", "LU:E", "略\tlve\t1"),
@@ -142,7 +149,7 @@ class DictionaryImportTest {
 
     @Test
     fun rejectsReadingsOutsideFullPinyin() {
-        for (code in listOf("tm", "xyz", "m", "ng", "ngo")) {
+        for (code in listOf("tm", "xyz", "m", "ng", "ngo", "1", "a6", "ni12", "u:", "v", "r6")) {
             expectFailure(DictionaryImportError.Reason.UNKNOWN_SYLLABLE) {
                 prepare(dictionary("一\t" + code + "\n"))
             }

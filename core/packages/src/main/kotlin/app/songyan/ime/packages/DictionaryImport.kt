@@ -774,6 +774,7 @@ object DictionaryImportBuilder {
         path: String,
         lineNumber: Int,
     ): String {
+        if (raw in SYLLABLES) return raw
         var syllable = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFC)
         syllable = syllable.replace("u:", "v")
         for (umlaut in UMLAUT_VOWELS) syllable = syllable.replace(umlaut, 'v')

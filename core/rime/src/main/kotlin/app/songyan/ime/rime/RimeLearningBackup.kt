@@ -31,8 +31,8 @@ object RimeLearningBackup {
 
     /**
      * Merges [snapshots] into [userDataDir]. Every snapshot is checked first (format, a dictionary
-     * the current input methods declare, the same librime version), so a refused batch writes
-     * nothing; [RimeLearningException.Kind.MERGE_UNVERIFIED] means a write was attempted and failed.
+     * the current input methods declare, a librime version this one reads), so a refused batch
+     * writes nothing; [RimeLearningException.Kind.MERGE_UNVERIFIED] means a write was attempted and failed.
      */
     suspend fun merge(
         sharedDataDir: File,
@@ -104,7 +104,13 @@ private const val MAXIMUM_SCHEMAS = 64
 private const val MAXIMUM_TRANSLATORS = 128
 private const val STAGING_DIRECTORY = "learning-backup-work"
 
-/** librime's version string; learning snapshots carry it and must match it. */
+/**
+ * A learning database keeps the version of the librime that created it, across app updates, and
+ * its snapshots carry it. Every listed version writes the same record format.
+ */
+private val READABLE_LEARNING_VERSIONS = setOf("1.17.0", RimeEngine.EXPECTED_RIME_VERSION)
+
+/** librime's version string, which must be the release the bridge was built against. */
 private fun RimeEngine.engineVersionOnEngine(): String {
     val version = RimeNative.nativeEngineVersion(engine)
     if (version.isNullOrEmpty() || version != RimeEngine.EXPECTED_RIME_VERSION) unsupported("engine version")
@@ -205,7 +211,7 @@ internal fun RimeEngine.exportLearningOnEngine(): RimeLearningBackup.Export {
                 } catch (_: RimeLearningException) {
                     backupFailed("exported snapshot unreadable")
                 }
-            if (document.rimeVersion != version) backupFailed("exported snapshot version")
+            if (document.rimeVersion !in READABLE_LEARNING_VERSIONS) backupFailed("exported snapshot version")
             snapshot
         }
     return RimeLearningBackup.Export(version, snapshots)
@@ -216,10 +222,10 @@ internal fun RimeEngine.mergeLearningOnEngine(
     documents: List<RimeUserDbDocument>,
 ) {
     requireEngine()
-    val version = engineVersionOnEngine()
+    engineVersionOnEngine()
     val declared = declaredUserDictionariesOnEngine()
     for (document in documents) {
-        if (document.name !in declared || document.rimeVersion != version) {
+        if (document.name !in declared || document.rimeVersion !in READABLE_LEARNING_VERSIONS) {
             throw RimeLearningException(
                 RimeLearningException.Kind.IDENTITY_MISMATCH,
                 "snapshot not for this input method",

@@ -82,6 +82,36 @@ class RimeLearningMergeTest {
             assertTrue(File(broken, "broken_dict.userdb/CURRENT").isFile)
         }
 
+    /** An app update keeps an installation's databases, which name the librime that created them. */
+    @Test
+    fun learningDataCreatedByAnOlderLibrimeIsExportedAndMerged() =
+        runBlocking {
+            val old = File(root, "user/old")
+            AssetTrees.copy(instrumentation.context.assets, "learning-1.17.0", old)
+            val export = RimeLearningBackup.export(source, compiled, old, appVersion = "test")
+            val snapshot = export.snapshots.single()
+            val text = snapshot.data.decodeToString()
+            assertTrue(text, text.contains("rime_version\t1.17.0"))
+            assertNotNull("你好 missing from the export:\n$text", commits(text, "你好"))
+
+            val target = learn("pinyin", "shi", "实")
+            RimeLearningBackup.merge(source, compiled, target, export.snapshots, appVersion = "test")
+            val merged = exported(target)
+            assertNotNull("你好 missing after the merge:\n$merged", commits(merged, "你好"))
+            assertNotNull(commits(merged, "实"))
+
+            val unknown =
+                RimeLearningSnapshot(snapshot.name, text.replace("\t1.17.0", "\t1.16.0").encodeToByteArray())
+            val refusal =
+                runCatching {
+                    RimeLearningBackup.merge(source, compiled, target, listOf(unknown), appVersion = "test")
+                }.exceptionOrNull()
+            assertEquals(
+                RimeLearningException.Kind.IDENTITY_MISMATCH,
+                (refusal as? RimeLearningException)?.kind,
+            )
+        }
+
     @Test
     fun aDirectoryWithoutUserdbIsAlreadyMerged() =
         runBlocking {

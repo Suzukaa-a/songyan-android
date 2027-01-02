@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.state.ImeStatus
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.StatusCard
 import app.songyan.ime.settings.ui.components.TryOutField
 import app.songyan.ime.settings.ui.components.TryOutKind
 
@@ -32,6 +34,7 @@ fun TryOutScreen(
     ime: ImeStatus,
     onTyped: () -> Unit,
     onEnableIme: () -> Unit,
+    onSelectIme: () -> Unit = {},
     onBack: (() -> Unit)?,
 ) {
     SettingsScaffold(
@@ -53,6 +56,7 @@ fun TryOutScreen(
             when {
                 ime.readFailed || !ime.enabled ->
                     TryOutHint(
+                        headline = stringResource(R.string.home_enable_title),
                         text = stringResource(R.string.tryout_needs_enable),
                         actionLabel = stringResource(R.string.tryout_action),
                         onAction = onEnableIme,
@@ -60,9 +64,10 @@ fun TryOutScreen(
 
                 !ime.selected ->
                     TryOutHint(
+                        headline = stringResource(R.string.home_select_title),
                         text = stringResource(R.string.tryout_needs_select),
-                        actionLabel = null,
-                        onAction = null,
+                        actionLabel = stringResource(R.string.onboarding_step_select_action),
+                        onAction = onSelectIme,
                     )
             }
 
@@ -85,16 +90,18 @@ fun TryOutScreen(
 
 @Composable
 private fun TryOutHint(
+    headline: String,
     text: String,
     actionLabel: String?,
     onAction: (() -> Unit)?,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(text = text, style = MaterialTheme.typography.bodyMedium)
-        if (actionLabel != null && onAction != null) {
-            Button(onClick = onAction) { Text(actionLabel) }
-        }
-    }
+    StatusCard(
+        headline = headline,
+        body = text,
+        actionLabel = actionLabel,
+        onAction = onAction,
+        icon = Icons.Outlined.WarningAmber,
+    )
 }
 
 /** Keep all field kinds discoverable on narrow screens and at larger font sizes. */

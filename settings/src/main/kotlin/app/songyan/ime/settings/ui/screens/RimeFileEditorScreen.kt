@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -52,6 +53,7 @@ import app.songyan.ime.settings.ui.EditorNavigationGuard
 import app.songyan.ime.settings.ui.EditorNotice
 import app.songyan.ime.settings.ui.RimeFileEditorViewModel
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.StateMessage
 
 /**
  * Edits one of the user's configuration files in the app, so no other app is needed. Saving checks
@@ -166,10 +168,14 @@ fun RimeFileEditorScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 if (state.loading || state.saving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (state.failed) {
-                    Text(
-                        text = state.loadFailure ?: stringResource(R.string.rime_editor_load_failed),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(16.dp).testTag(RIME_EDITOR_ERROR_TAG),
+                    StateMessage(
+                        title = stringResource(R.string.rime_editor_load_failed),
+                        body = state.loadFailure,
+                        icon = Icons.Outlined.ErrorOutline,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = viewModel::reload,
+                        isError = true,
+                        modifier = Modifier.testTag(RIME_EDITOR_ERROR_TAG),
                     )
                 } else if (!state.loading) {
                     if (state.fileName.endsWith(".lua") || SCRIPT_ENTRY.containsMatchIn(state.text)) {

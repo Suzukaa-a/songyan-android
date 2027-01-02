@@ -378,14 +378,12 @@ fun StateMessage(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
         )
         if (body != null) {
             Text(
                 text = body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
             )
         }
         if (actionLabel != null && onAction != null) {

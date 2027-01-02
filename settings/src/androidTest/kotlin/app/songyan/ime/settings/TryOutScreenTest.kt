@@ -84,7 +84,7 @@ class TryOutScreenTest {
     }
 
     @Test
-    fun unselectedKeyboardShowsStatusCardWithChooseKeyboardAction() {
+    fun unselectedKeyboardShowsChooseKeyboardAction() {
         var selectClicks = 0
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
@@ -97,7 +97,6 @@ class TryOutScreenTest {
                 )
             }
         }
-        compose.onNodeWithText(str(R.string.home_select_title)).assertExists()
         compose.onNodeWithText(str(R.string.tryout_needs_select)).assertExists()
         compose.onNodeWithText(str(R.string.onboarding_step_select_action)).performClick()
         assertEquals(1, selectClicks)

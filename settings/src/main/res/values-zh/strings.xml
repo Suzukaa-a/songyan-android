@@ -337,7 +337,7 @@
     <string name="content_use_on">在「%1$s」上使用</string>
     <string name="content_used_on">已在「%1$s」上使用。</string>
     <string name="content_use_empty_title">没有可用的键盘</string>
-    <string name="content_use_empty_body">当前没有可用的键盘。请先选择或添加输入方案。</string>
+    <string name="content_use_empty_body">请先选择或添加输入方案。</string>
     <string name="schemes_detail_models">所需语法模型</string>
     <string name="t9_first_quick">快捷符号与分词</string>
     <string name="t9_first_custom">自定义按键</string>

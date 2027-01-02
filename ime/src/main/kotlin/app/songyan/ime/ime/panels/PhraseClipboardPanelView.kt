@@ -241,6 +241,9 @@ class PhraseClipboardPanelView(
         return PanelGeometry.wholeRowHeight(contentHeightDp(), minHeight)
     }
 
+    override fun cellEnabled(index: Int): Boolean =
+        if (section() == Section.QUICK) quickRows.getOrNull(index)?.action != null else true
+
     override fun cellAccessibilityLabel(index: Int): String {
         if (section() == Section.QUICK) {
             val row = quickRows.getOrNull(index) ?: return ""

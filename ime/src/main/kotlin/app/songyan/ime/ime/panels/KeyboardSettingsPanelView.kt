@@ -141,6 +141,8 @@ class KeyboardSettingsPanelView(
         announceItemsChanged()
     }
 
+    override fun cellEnabled(index: Int): Boolean = cells.getOrNull(index)?.enabled ?: false
+
     override fun cellSelected(index: Int): Boolean = cells.getOrNull(index)?.checked ?: false
 
     private fun apply(change: QuickSettingChange) {

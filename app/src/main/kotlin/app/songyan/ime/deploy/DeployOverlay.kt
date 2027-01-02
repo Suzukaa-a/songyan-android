@@ -34,10 +34,36 @@ import java.security.MessageDigest
  * patches ([EngineFeatures]) and the generated compact-layout companions of a package's input
  * methods ([KeyboardCompanions]).
  */
-internal class DeployOverlay(
+internal open class DeployOverlay(
     private val storage: AppStorage,
 ) {
     private val catalog = SourceCatalog(storage)
+
+    /**
+     * A precomputed overlay snapshot for [manifest] and [config], holding [provided] and [excluded]
+     * so a single deployment transaction computes them once and reuses them for [digest] and [write].
+     */
+    data class Prepared(
+        val manifest: SourceManifest,
+        val config: File?,
+        val provided: Map<String, File>,
+        val excluded: Set<String>,
+    ) {
+        fun withoutConfig(): Prepared = copy(config = null, excluded = emptySet())
+    }
+
+    /** Computes [provided] and [excluded] once for reuse across [digest] and [write]. */
+    fun prepare(
+        manifest: SourceManifest,
+        config: File? = null,
+        catalogSnapshot: SourceCatalog.Snapshot? = null,
+    ): Prepared =
+        Prepared(
+            manifest = manifest,
+            config = config,
+            provided = provided(manifest, catalogSnapshot),
+            excluded = config?.let { excluded(manifest, it) }.orEmpty(),
+        )
 
     /**
      * Identity of [manifest]'s overlay with [features]. It is part of the published revision, so a
@@ -49,14 +75,23 @@ internal class DeployOverlay(
         features: EngineFeatureSettings,
         config: File? = null,
         hotwords: HotwordsState? = null,
+    ): String = digest(prepare(manifest, config), features, hotwords)
+
+    /** Identity of [prepared]'s overlay with [features], reusing its precomputed [Prepared.provided] and [Prepared.excluded]. */
+    fun digest(
+        prepared: Prepared,
+        features: EngineFeatureSettings,
+        hotwords: HotwordsState? = null,
     ): String {
+        val manifest = prepared.manifest
+        val config = prepared.config
         val parts = ArrayList<String>()
         parts +=
             "features:" + MessageDigest.getInstance("SHA-256").digest(features.encode().toByteArray()).toHexString()
         parts += "companions:" + CompactSchemaAdapter.DISPLAY_GENERATOR_VERSION
-        config?.let { UserConfigFiles.digest(it, excluded(manifest, it)) }?.let { parts += "config:$it" }
+        config?.let { UserConfigFiles.digest(it, prepared.excluded) }?.let { parts += "config:$it" }
         // The files are other packages' own; their size and time stand for their content.
-        provided(manifest).forEach { (path, file) -> parts += "provided:$path:${file.length()}:${file.lastModified()}" }
+        prepared.provided.forEach { (path, file) -> parts += "provided:$path:${file.length()}:${file.lastModified()}" }
         stackOf(manifest)?.let { stack ->
             val revision = ImportedDictionaryMetadataReader.read(stack)?.revision ?: sha256(File(stack, STACKED_FILE))
             parts += "stack:$revision"
@@ -84,9 +119,20 @@ internal class DeployOverlay(
         config: File? = null,
         features: EngineFeatureSettings = EngineFeatureSettings(),
         hotwords: HotwordsState? = null,
+    ): List<File> = write(sourceDir, prepare(manifest, config), workDir, features, hotwords)
+
+    /** Writes [prepared]'s overlay into [workDir], reusing its precomputed [Prepared.provided] and [Prepared.excluded]. */
+    fun write(
+        sourceDir: File,
+        prepared: Prepared,
+        workDir: File,
+        features: EngineFeatureSettings = EngineFeatureSettings(),
+        hotwords: HotwordsState? = null,
     ): List<File> {
-        val configured = config?.let { UserConfigFiles.copyInto(it, workDir, excluded(manifest, it)) }.orEmpty()
-        for ((path, file) in provided(manifest)) {
+        val manifest = prepared.manifest
+        val config = prepared.config
+        val configured = config?.let { UserConfigFiles.copyInto(it, workDir, prepared.excluded) }.orEmpty()
+        for ((path, file) in prepared.provided) {
             val target = File(workDir, path)
             if (!target.exists()) link(file, target)
         }
@@ -214,13 +260,17 @@ internal class DeployOverlay(
      * are looked up at every deployment, so a package gets them without being imported again.
      * Dependency packages come first, then packages with input methods of their own.
      */
-    fun provided(manifest: SourceManifest): Map<String, File> {
+    open fun provided(
+        manifest: SourceManifest,
+        catalogSnapshot: SourceCatalog.Snapshot? = null,
+    ): Map<String, File> {
         if (manifest.kind != SourceKind.SCHEME) return emptyMap()
         val dir = storage.sourceDir(manifest.sourceId)
         if (!dir.isDirectory) return emptyMap()
+        val snapshot = catalogSnapshot ?: catalog.snapshot()
         val others =
-            catalog.listData() +
-                catalog.list().filter {
+            snapshot.data +
+                snapshot.sources.filter {
                     it.kind == SourceKind.SCHEME &&
                         it.sourceId != manifest.sourceId &&
                         !File(dir, it.primarySchemaId + ".schema.yaml").isFile
@@ -237,7 +287,7 @@ internal class DeployOverlay(
      * this one's). They are left out, so the source's own files are used: a restored backup or a
      * file that changed behind the user's back never runs a script nobody agreed to.
      */
-    fun excluded(
+    open fun excluded(
         manifest: SourceManifest,
         config: File,
     ): Set<String> =

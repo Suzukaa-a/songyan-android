@@ -697,18 +697,26 @@ object SchemePackageImportBuilder {
         target: File,
         provide: (String) -> File?,
         limits: SchemePackageLimits = SchemePackageLimits(),
+    ): Map<String, File> = borrowPlan(target, provide, limits, ::readConfig)
+
+    internal fun borrowPlan(
+        target: File,
+        provide: (String) -> File?,
+        limits: SchemePackageLimits = SchemePackageLimits(),
+        readFile: (File) -> ByteArray?,
     ): Map<String, File> {
         val tried = HashSet<String>()
         var added = 0L
         val own = sortedMapOf<String, File>()
         collectFiles(target, "", own)
         val borrowed = sortedMapOf<String, File>()
+        val cache = HashMap<String, SchemeSourceDependencies.ParseResult>()
         while (true) {
             val files = sortedMapOf<String, File>().apply { putAll(own) }
             files.putAll(borrowed)
             val closure =
                 try {
-                    SchemeSourceDependencies(files.keys) { path -> files[path]?.let(::readConfig) }.closure()
+                    SchemeSourceDependencies(files.keys, cache) { path -> files[path]?.let(readFile) }.closure()
                 } catch (_: SchemeSourceDependencies.Invalid) {
                     return borrowed
                 }

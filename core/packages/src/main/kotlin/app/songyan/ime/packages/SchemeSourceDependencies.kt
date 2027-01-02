@@ -17,6 +17,7 @@ import kotlinx.serialization.json.contentOrNull
  */
 internal class SchemeSourceDependencies(
     private val paths: Set<String>,
+    private val cache: MutableMap<String, ParseResult> = HashMap(),
     private val read: (String) -> ByteArray?,
 ) {
     /** Thrown when a dependency path itself is unsafe or a config cannot be read as UTF-8 / YAML. */
@@ -26,45 +27,80 @@ internal class SchemeSourceDependencies(
         message: String,
     ) : Exception(message)
 
+    internal sealed interface ParseResult {
+        data object Missing : ParseResult
+
+        class Parsed(
+            val file: ParsedFile,
+        ) : ParseResult
+
+        class Failed(
+            val error: Invalid,
+        ) : ParseResult
+    }
+
+    internal sealed interface DefaultSchemaListState {
+        data object NotAMap : DefaultSchemaListState
+
+        data object NoList : DefaultSchemaListState
+
+        class Ids(
+            val ids: List<String>?,
+        ) : DefaultSchemaListState
+    }
+
+    internal sealed interface CustomSchemaListPatch {
+        data object Unknown : CustomSchemaListPatch
+
+        data object KeepOriginal : CustomSchemaListPatch
+
+        class Replace(
+            val ids: List<String>?,
+        ) : CustomSchemaListPatch
+    }
+
+    internal class ParsedFile(
+        val required: List<String> = emptyList(),
+        val conditionalIncludes: List<String> = emptyList(),
+        val optional: List<String> = emptyList(),
+        val lookups: List<String> = emptyList(),
+        val relaxedDictionaries: List<String> = emptyList(),
+        val luaModules: List<String> = emptyList(),
+        val defaultSchemaList: DefaultSchemaListState = DefaultSchemaListState.NotAMap,
+        val customSchemaListPatch: CustomSchemaListPatch = CustomSchemaListPatch.Unknown,
+        val customLeavesEngineAlone: Boolean = false,
+    )
+
     /**
      * Schema ids the source enables through `default.yaml` (with a literal `default.custom.yaml`
      * replacement applied), or null when the list cannot be read literally.
      */
     fun listedSchemaIds(): List<String>? {
-        val defaults = paths.takeIf { DEFAULT_CONFIG in it }?.let { read(DEFAULT_CONFIG) } ?: return null
-        val root = parseConfig(DEFAULT_CONFIG, defaults) ?: return null
-        var list: List<*>? = root["schema_list"] as? List<*>
-        val customBytes = if (DEFAULT_CUSTOM in paths) read(DEFAULT_CUSTOM) else null
-        if (customBytes != null) {
-            val custom = runCatching { parseConfig(DEFAULT_CUSTOM, customBytes) }.getOrNull()
-            val patch = custom?.get("patch").asStringMap()
-            val patches = custom?.get("__patch") as? List<*>
-            list =
-                when {
-                    patch != null && custom?.get("__patch") == null && patch["schema_list"] is List<*> ->
-                        patch["schema_list"] as List<*>
-
-                    custom != null &&
-                        custom["patch"] == null &&
-                        patches != null &&
-                        patches.all {
-                            (it as? Map<*, *>)?.let { item -> item.size == 1 && item["patch/+"] is Map<*, *> } ==
-                                true
-                        } -> {
-                        var replaced = list
-                        for (item in patches) {
-                            val replacement = ((item as Map<*, *>)["patch/+"] as Map<*, *>)["schema_list"]
-                            if (replacement is List<*>) replaced = replacement
-                        }
-                        replaced
-                    }
-
-                    else -> null
-                }
+        if (DEFAULT_CONFIG !in paths) return null
+        val defaultFile =
+            when (val result = parseFile(DEFAULT_CONFIG)) {
+                ParseResult.Missing -> return null
+                is ParseResult.Failed -> throw result.error
+                is ParseResult.Parsed -> result.file
+            }
+        val baseIds =
+            when (val state = defaultFile.defaultSchemaList) {
+                DefaultSchemaListState.NotAMap -> return null
+                DefaultSchemaListState.NoList -> null
+                is DefaultSchemaListState.Ids -> state.ids
+            }
+        if (DEFAULT_CUSTOM !in paths) return baseIds
+        val customPatch =
+            when (val result = parseFile(DEFAULT_CUSTOM)) {
+                ParseResult.Missing -> return baseIds
+                is ParseResult.Failed -> CustomSchemaListPatch.Unknown
+                is ParseResult.Parsed -> result.file.customSchemaListPatch
+            }
+        return when (customPatch) {
+            CustomSchemaListPatch.Unknown -> null
+            CustomSchemaListPatch.KeepOriginal -> baseIds
+            is CustomSchemaListPatch.Replace -> customPatch.ids
         }
-        if (list == null) return null
-        val ids = list.map { (it as? Map<*, *>)?.get("schema") as? String ?: return null }
-        return ids.distinct()
     }
 
     /**
@@ -168,55 +204,189 @@ internal class SchemeSourceDependencies(
             }
             val path = pending.removeAt(pending.size - 1)
             if (!visited.add(path)) continue
-            val data = read(path) ?: continue
-            val yaml = path.endsWith(".yaml")
-            val lua = path == RIME_LUA || (path.startsWith("lua/") && path.endsWith(".lua"))
-            val opencc = path.startsWith("opencc/") && path.endsWith(".json")
-            if (!yaml && !lua && !opencc) continue
-            val text = decodeUtf8(data) ?: throw Invalid(path, true, "$path is not UTF-8")
-            when {
-                yaml -> {
-                    val source = if (path.endsWith(DICTIONARY_SUFFIX)) dictionaryHeader(text) else text
-                    val root = parseYaml(path, source) ?: continue
-                    visitConfig(
-                        root,
-                        relaxedDictionaryNamespaces(path, root),
-                        lookupNamespaces(path, root),
-                        ::require,
-                        ::requireSoft,
-                        ::requireLookup,
-                    )
-                    luaReferences(root, ::require, ::requireModule)
+            val parsed =
+                when (val result = parseFile(path)) {
+                    ParseResult.Missing -> continue
+                    is ParseResult.Failed -> throw result.error
+                    is ParseResult.Parsed -> result.file
                 }
-
-                lua -> {
-                    for (module in LuaRequireScanner.modules(text)) {
-                        if (module !in LUA_STANDARD_MODULES) requireModule(module)
-                    }
-                }
-
-                else -> {
-                    val element =
-                        try {
-                            Json.parseToJsonElement(text)
-                        } catch (error: Exception) {
-                            throw Invalid(path, false, "$path is not JSON: ${error.message}")
-                        }
-                    openccFiles(element) { require("opencc/$it") }
+            parsed.required.forEach(::require)
+            for (file in parsed.conditionalIncludes) {
+                if (file in paths) require(file)
+            }
+            parsed.optional.forEach(::requireSoft)
+            parsed.lookups.forEach(::requireLookup)
+            if (parsed.relaxedDictionaries.isNotEmpty()) {
+                val relaxedActive = customAllowsRelaxedDictionaries(path)
+                for (dict in parsed.relaxedDictionaries) {
+                    if (relaxedActive) requireSoft(dict) else require(dict)
                 }
             }
+            parsed.luaModules.forEach(::requireModule)
         }
         val absent = optional - missing
         val direct = absent.filter { it in softPending }
         return Closure(missing.toList(), absent.toList(), direct, lookups.filter { it in absent })
     }
 
-    private fun parseConfig(
+    private fun parseFile(path: String): ParseResult =
+        cache.getOrPut(path) {
+            val data = read(path) ?: return@getOrPut ParseResult.Missing
+            val yaml = path.endsWith(".yaml")
+            val lua = path == RIME_LUA || (path.startsWith("lua/") && path.endsWith(".lua"))
+            val opencc = path.startsWith("opencc/") && path.endsWith(".json")
+            if (!yaml && !lua && !opencc) return@getOrPut ParseResult.Parsed(ParsedFile())
+            val text =
+                decodeUtf8(data)
+                    ?: return@getOrPut ParseResult.Failed(Invalid(path, true, "$path is not UTF-8"))
+            try {
+                ParseResult.Parsed(
+                    when {
+                        yaml -> parseYamlFile(path, text)
+                        lua ->
+                            ParsedFile(
+                                luaModules = LuaRequireScanner.modules(text).filter { it !in LUA_STANDARD_MODULES },
+                            )
+                        else -> {
+                            val element =
+                                try {
+                                    Json.parseToJsonElement(text)
+                                } catch (error: Exception) {
+                                    throw Invalid(path, false, "$path is not JSON: ${error.message}")
+                                }
+                            val required = ArrayList<String>()
+                            openccFiles(element) { required += "opencc/$it" }
+                            ParsedFile(required = required)
+                        }
+                    },
+                )
+            } catch (error: Invalid) {
+                ParseResult.Failed(error)
+            }
+        }
+
+    private fun parseYamlFile(
         path: String,
-        data: ByteArray,
-    ): Map<String, Any?>? {
-        val text = decodeUtf8(data) ?: throw Invalid(path, true, "$path is not UTF-8")
-        return parseYaml(path, text).asStringMap()
+        text: String,
+    ): ParsedFile {
+        val source = if (path.endsWith(DICTIONARY_SUFFIX)) dictionaryHeader(text) else text
+        val root = parseYaml(path, source)
+        val required = ArrayList<String>()
+        val conditionalIncludes = ArrayList<String>()
+        val optional = ArrayList<String>()
+        val lookups = ArrayList<String>()
+        val relaxedDictionaries = ArrayList<String>()
+        val luaModules = ArrayList<String>()
+
+        if (root != null) {
+            visitConfig(
+                root = root,
+                relaxed = candidateRelaxedDictionaryNamespaces(path, root),
+                lookup = lookupNamespaces(path, root),
+                require = { required += it },
+                requireConditional = { conditionalIncludes += it },
+                requireOptional = { optional += it },
+                requireLookup = { lookups += it },
+                requireRelaxed = { relaxedDictionaries += it },
+            )
+            luaReferences(
+                root = root,
+                require = { required += it },
+                requireModule = { luaModules += it },
+            )
+        }
+
+        val rootMap = root.asStringMap()
+        val defaultSchemaList =
+            if (path == DEFAULT_CONFIG) {
+                if (rootMap == null) {
+                    DefaultSchemaListState.NotAMap
+                } else {
+                    val list = rootMap["schema_list"] as? List<*>
+                    if (list == null) {
+                        DefaultSchemaListState.NoList
+                    } else {
+                        DefaultSchemaListState.Ids(extractSchemaIds(list))
+                    }
+                }
+            } else {
+                DefaultSchemaListState.NotAMap
+            }
+
+        val customSchemaListPatch =
+            if (path == DEFAULT_CUSTOM) {
+                extractCustomSchemaListPatch(rootMap)
+            } else {
+                CustomSchemaListPatch.Unknown
+            }
+
+        val customLeavesEngineAlone =
+            if (path.endsWith(".custom.yaml")) {
+                if (text.isBlank()) {
+                    true
+                } else {
+                    (root as? Map<*, *>)?.let(::customPatchLeavesEngineAlone) == true
+                }
+            } else {
+                false
+            }
+
+        return ParsedFile(
+            required = required,
+            conditionalIncludes = conditionalIncludes,
+            optional = optional,
+            lookups = lookups,
+            relaxedDictionaries = relaxedDictionaries,
+            luaModules = luaModules,
+            defaultSchemaList = defaultSchemaList,
+            customSchemaListPatch = customSchemaListPatch,
+            customLeavesEngineAlone = customLeavesEngineAlone,
+        )
+    }
+
+    private fun extractSchemaIds(list: List<*>): List<String>? {
+        val ids = list.map { (it as? Map<*, *>)?.get("schema") as? String ?: return null }
+        return ids.distinct()
+    }
+
+    private fun extractCustomSchemaListPatch(custom: Map<String, Any?>?): CustomSchemaListPatch {
+        val patch = custom?.get("patch").asStringMap()
+        val patches = custom?.get("__patch") as? List<*>
+        return when {
+            patch != null && custom?.get("__patch") == null && patch["schema_list"] is List<*> ->
+                CustomSchemaListPatch.Replace(extractSchemaIds(patch["schema_list"] as List<*>))
+
+            custom != null &&
+                custom["patch"] == null &&
+                patches != null &&
+                patches.all {
+                    (it as? Map<*, *>)?.let { item -> item.size == 1 && item["patch/+"] is Map<*, *> } == true
+                } -> {
+                var replaced: List<*>? = null
+                for (item in patches) {
+                    val replacement = ((item as Map<*, *>)["patch/+"] as Map<*, *>)["schema_list"]
+                    if (replacement is List<*>) replaced = replacement
+                }
+                if (replaced != null) {
+                    CustomSchemaListPatch.Replace(extractSchemaIds(replaced))
+                } else {
+                    CustomSchemaListPatch.KeepOriginal
+                }
+            }
+
+            else -> CustomSchemaListPatch.Unknown
+        }
+    }
+
+    private fun customAllowsRelaxedDictionaries(schemaPath: String): Boolean {
+        if (!schemaPath.endsWith(SCHEMA_SUFFIX)) return false
+        val customPath = schemaPath.removeSuffix(SCHEMA_SUFFIX) + ".custom.yaml"
+        if (customPath !in paths) return true
+        return when (val result = parseFile(customPath)) {
+            ParseResult.Missing -> false
+            is ParseResult.Failed -> if (result.error.encoding) false else throw result.error
+            is ParseResult.Parsed -> result.file.customLeavesEngineAlone
+        }
     }
 
     private fun parseYaml(
@@ -234,8 +404,10 @@ internal class SchemeSourceDependencies(
         relaxed: Set<String>,
         lookup: Set<String>,
         require: (String) -> Unit,
+        requireConditional: (String) -> Unit,
         requireOptional: (String) -> Unit,
         requireLookup: (String) -> Unit,
+        requireRelaxed: (String) -> Unit,
     ) {
         var budget = MAX_NODES
         val stack = ArrayDeque<Pair<Any?, String?>>()
@@ -248,17 +420,18 @@ internal class SchemeSourceDependencies(
                     for ((key, value) in node) {
                         val childTop = top ?: (key as? String) ?: ""
                         when (key) {
-                            "__include" -> reference(value, require)
+                            "__include" -> reference(value, require, requireConditional)
                             "__patch" ->
                                 if (value is List<*>) {
                                     value.forEach {
                                         reference(
                                             it,
                                             require,
+                                            requireConditional,
                                         )
                                     }
                                 } else {
-                                    reference(value, require)
+                                    reference(value, require, requireConditional)
                                 }
                             "dictionary" ->
                                 scalar(value)?.let { name ->
@@ -268,7 +441,7 @@ internal class SchemeSourceDependencies(
                                         if (top != null && top in lookup) {
                                             requireLookup(name + DICTIONARY_SUFFIX)
                                         } else if (top != null && top in relaxed) {
-                                            requireOptional(name + DICTIONARY_SUFFIX)
+                                            requireRelaxed(name + DICTIONARY_SUFFIX)
                                         } else {
                                             require(name + DICTIONARY_SUFFIX)
                                         }
@@ -302,6 +475,7 @@ internal class SchemeSourceDependencies(
     private fun reference(
         value: Any?,
         require: (String) -> Unit,
+        requireConditional: (String) -> Unit,
     ) {
         val text = scalar(value) ?: return
         val colon = text.indexOf(':')
@@ -309,7 +483,7 @@ internal class SchemeSourceDependencies(
         val name = text.substring(0, colon)
         val file = if (name.endsWith(".yaml")) name else "$name.yaml"
         if (!SchemeSourceCheck.safe(file)) throw Invalid(file, false, "unsafe dependency path: $file")
-        if (!text.contains('?') || file in paths) require(file)
+        if (text.contains('?')) requireConditional(file) else require(file)
     }
 
     /** Lua components named in parsed scalars; comments often mention the legacy syntax. */
@@ -363,7 +537,7 @@ internal class SchemeSourceDependencies(
      * translator for such a namespace at run time is not proven either way, which is why the edge is
      * optional and still reported, never ignored.
      */
-    private fun relaxedDictionaryNamespaces(
+    private fun candidateRelaxedDictionaryNamespaces(
         schemaPath: String,
         root: Any?,
     ): Set<String> {
@@ -399,13 +573,6 @@ internal class SchemeSourceDependencies(
                     active += namespace
                 }
             }
-        }
-        // A sibling custom file can mount the component, or hide a patch behind a form this checker
-        // cannot model; then inactivity is not proven.
-        val customPath = schemaPath.removeSuffix(SCHEMA_SUFFIX) + ".custom.yaml"
-        if (customPath in paths) {
-            val custom = read(customPath) ?: return emptySet()
-            if (!customPatchLeavesEngineAlone(customPath, custom)) return emptySet()
         }
         return document.keys.mapNotNull { it as? String }.toSet() - active
     }
@@ -443,13 +610,7 @@ internal class SchemeSourceDependencies(
     }
 
     /** Only a literal patch that leaves engine alone keeps a custom file's effect provable. */
-    private fun customPatchLeavesEngineAlone(
-        customPath: String,
-        data: ByteArray,
-    ): Boolean {
-        val text = decodeUtf8(data) ?: return false
-        if (text.isBlank()) return true
-        val root = parseYaml(customPath, text) as? Map<*, *> ?: return false
+    private fun customPatchLeavesEngineAlone(root: Map<*, *>): Boolean {
         for ((key, value) in root) {
             when (key) {
                 "patch" -> {

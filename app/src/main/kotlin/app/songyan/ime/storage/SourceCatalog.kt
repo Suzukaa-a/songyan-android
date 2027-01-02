@@ -189,6 +189,24 @@ class SourceCatalog(
     }
 
     /**
+     * A single-pass view of all readable stored manifests, partitioned into input sources and
+     * dependency packages without scanning [AppStorage.sourcesDir] or reading `songyan-source.json`
+     * more than once.
+     */
+    data class Snapshot(
+        val all: List<SourceManifest>,
+        val sources: List<SourceManifest>,
+        val data: List<SourceManifest>,
+    )
+
+    /** Reads every stored manifest once and partitions input sources from dependency packages. */
+    fun snapshot(): Snapshot {
+        val all = listAll()
+        val (data, sources) = all.partition { it.kind == SourceKind.DATA }
+        return Snapshot(all = all, sources = sources, data = data)
+    }
+
+    /**
      * Every stored source that offers input methods, with a readable manifest: built-in first, then
      * by id. Dependency packages are not input sources; see [listData].
      */

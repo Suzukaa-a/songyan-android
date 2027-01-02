@@ -86,6 +86,7 @@ class AppSettingsStateSource(
     private val deployStatus = DeployStatusStore(storage)
     private val preferences = KeyboardPreferences(appContext)
     private val catalog = SourceCatalog(storage)
+    private val dependencyCache = DependencyUserCache(storage)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + LogAndContinue)
     private val mutable = MutableStateFlow(SettingsAppState())
     override val state: StateFlow<SettingsAppState> = mutable.asStateFlow()
@@ -126,7 +127,8 @@ class AppSettingsStateSource(
         // The preference follows active.json; align it before showing which one is in use.
         usable?.let { preferences.reconcileWith(it) }
         val activeSchemaId = preferences.activeSchemaId.first()
-        val stored = catalog.list()
+        val snapshot = catalog.snapshot()
+        val stored = snapshot.sources
         // A source that lists fine but lost files its manifest names is as unusable as one without manifest.
         val damaged = catalog.damaged()
         // The internal built-in starter is kept only for automated tests and engine fallback;
@@ -137,7 +139,9 @@ class AppSettingsStateSource(
             visibleActive
                 ?.let { record ->
                     stored.firstOrNull { it.sourceId == record.sourceId }
-                }?.let(::dependencyUser)
+                }?.let { activeManifest ->
+                    dependencyCache.resolve(activeManifest, snapshot)
+                }
         val engine =
             engineStatus(
                 usable = usable != null,
@@ -173,7 +177,7 @@ class AppSettingsStateSource(
             importedDictionary = importedDictionary(stored, usable),
             stackedDictionaries = stackedDictionaries(stored, usable),
             sources =
-                (stored + catalog.listData())
+                (stored + snapshot.data)
                     .filter { it.kind != SourceKind.BUILTIN }
                     .map {
                         sourceInfo(it, visibleActive, activeSchemaId, user)
@@ -300,25 +304,6 @@ class AppSettingsStateSource(
                 }
             InstalledScheme(id = id, name = name)
         }
-
-    /** The package in use, with the files other packages provide to it. */
-    private class DependencyUser(
-        val name: String,
-        val directory: File,
-        val provided: List<File>,
-    )
-
-    private fun dependencyUser(active: SourceManifest): DependencyUser? {
-        if (active.kind != SourceKind.SCHEME) return null
-        val provided = DeployOverlay(storage).provided(active).values.map { it.canonicalFile }
-        return DependencyUser(
-            active.displayName.ifBlank {
-                active.primarySchemaId
-            },
-            storage.sourceDir(active.sourceId),
-            provided,
-        )
-    }
 
     /**
      * Whether [manifest]'s files are read by the package in use: it provides a file the package
@@ -452,6 +437,64 @@ class AppSettingsStateSource(
 
         /** The deploy components' `android:process` in the manifest. */
         private const val DEPLOY_PROCESS_SUFFIX = ":deploy"
+    }
+}
+
+/** The package in use, with the files other packages provide to it. */
+internal data class DependencyUser(
+    val name: String,
+    val directory: File,
+    val provided: List<File>,
+)
+
+/**
+ * Memoizes [DeployOverlay.provided] across settings refreshes while the active scheme and the
+ * ordered `(sourceId, kind, revision)` fingerprint of installed packages remain unchanged.
+ */
+internal class DependencyUserCache(
+    private val storage: AppStorage,
+    private val resolveProvided: (SourceManifest, SourceCatalog.Snapshot) -> Map<String, File> = { manifest, snapshot ->
+        DeployOverlay(storage).provided(manifest, snapshot)
+    },
+) {
+    private data class PackageFingerprint(
+        val sourceId: String,
+        val kind: SourceKind,
+        val revision: String,
+    )
+
+    private data class Key(
+        val activeSourceId: String,
+        val packages: List<PackageFingerprint>,
+    )
+
+    @Volatile
+    private var cached: Pair<Key, List<File>>? = null
+
+    fun resolve(
+        active: SourceManifest,
+        snapshot: SourceCatalog.Snapshot,
+    ): DependencyUser? {
+        if (active.kind != SourceKind.SCHEME) return null
+        val key =
+            Key(
+                activeSourceId = active.sourceId,
+                packages = snapshot.all.map { PackageFingerprint(it.sourceId, it.kind, it.revision) },
+            )
+        val existing = cached
+        val provided =
+            if (existing != null && existing.first == key) {
+                existing.second
+            } else {
+                resolveProvided(active, snapshot).values.map { it.canonicalFile }.also {
+                    cached = key to it
+                }
+            }
+        return DependencyUser(
+            name = active.displayName.ifBlank { active.primarySchemaId },
+            directory = storage.sourceDir(active.sourceId),
+            provided = provided,
+        )
     }
 }
 

@@ -72,7 +72,7 @@ class DeploymentCoordinator(
     private val catalog = SourceCatalog(storage)
     private val publisher = GenerationPublisher(storage, keptSources = ::menuSourceIds)
     private val builder = SourceBuilder(assets)
-    private val overlay = DeployOverlay(storage)
+    internal var overlay: DeployOverlay = DeployOverlay(storage)
     private val featureStore = EngineFeatureStore(storage)
 
     /**
@@ -213,8 +213,9 @@ class DeploymentCoordinator(
         val active = publisher.readActive() ?: return
         if (active.sourceId == SourceIds.BUILTIN) return
         val manifest = catalog.read(active.sourceId)?.takeIf { it.kind == SourceKind.SCHEME } ?: return
-        if (active.stamp == stamp && active.revision == effectiveRevision(manifest)) return
-        redeploySourceLocked(manifest.sourceId)
+        val prepared = overlay.prepare(manifest, appliedConfig(manifest.sourceId))
+        if (active.stamp == stamp && active.revision == effectiveRevision(prepared)) return
+        redeploySourceLocked(manifest.sourceId, prepared)
     }
 
     /** Makes a stored source active, reusing its latest current generation when there is one. */
@@ -225,12 +226,13 @@ class DeploymentCoordinator(
                 return@locked reusable(SourceIds.BUILTIN, effectiveRevision(builtinManifest())) ?: deployBuiltinLocked()
             }
             val manifest = catalog.read(sourceId) ?: throw DeployException("no stored source $sourceId")
-            val revision = effectiveRevision(manifest)
+            val prepared = overlay.prepare(manifest, appliedConfig(sourceId))
+            val revision = effectiveRevision(prepared)
             val active = publisher.usablePublication()
             if (active != null && active.sourceId == sourceId && active.stamp == stamp && active.revision == revision) {
                 return@locked active
             }
-            reusable(sourceId, revision) ?: redeploySourceLocked(sourceId)
+            reusable(sourceId, revision) ?: redeploySourceLocked(sourceId, prepared)
         }
 
     /**
@@ -468,6 +470,13 @@ class DeploymentCoordinator(
         hotwords: HotwordsState? = null,
     ): String = manifest.revision + "+" + overlay.digest(manifest, features, config, hotwords)
 
+    /** The published revision of [prepared]'s manifest, reusing its prepared overlay snapshot. */
+    private fun effectiveRevision(
+        prepared: DeployOverlay.Prepared,
+        features: EngineFeatureSettings = featureStore.read(),
+        hotwords: HotwordsState? = null,
+    ): String = prepared.manifest.revision + "+" + overlay.digest(prepared, features, hotwords)
+
     /**
      * The applied user configuration of [sourceId]'s scope, which every deployment of that source
      * layers over it, or null when there is none.
@@ -546,7 +555,10 @@ class DeploymentCoordinator(
      * Rebuilds a stored source. The dictionary source is regenerated from the originals it keeps,
      * so new built-in templates reach it; a scheme package is deployed from its stored tree.
      */
-    private suspend fun redeploySourceLocked(sourceId: String): PublicationRecord {
+    private suspend fun redeploySourceLocked(
+        sourceId: String,
+        prepared: DeployOverlay.Prepared? = null,
+    ): PublicationRecord {
         if (sourceId == SourceIds.BUILTIN) return deployBuiltinLocked()
         val sourceDir = storage.sourceDir(sourceId)
         val manifest = catalog.read(sourceId) ?: throw DeployException("no readable stored source $sourceId")
@@ -559,7 +571,11 @@ class DeploymentCoordinator(
                 staging.deleteRecursively()
             }
         }
-        return deployTree(sourceDir, manifest)
+        val matchingPrepared =
+            prepared?.takeIf {
+                it.manifest.sourceId == manifest.sourceId && it.manifest.revision == manifest.revision
+            }
+        return deployTree(sourceDir, manifest, prepared = matchingPrepared)
     }
 
     private suspend fun deployBuiltinLocked(): PublicationRecord {
@@ -627,13 +643,15 @@ class DeploymentCoordinator(
         manifest: SourceManifest,
         allCompanions: Boolean = false,
         resume: PublicationRecord? = null,
+        prepared: DeployOverlay.Prepared? = null,
     ): PublicationRecord {
-        val config = appliedConfig(manifest.sourceId)
+        val config = if (prepared != null) prepared.config else appliedConfig(manifest.sourceId)
+        val snapshot = prepared ?: overlay.prepare(manifest, config)
         if (config == null || strictScope == manifest.sourceId) {
-            return deployOnce(sourceDir, manifest, allCompanions, resume, config)
+            return deployOnce(sourceDir, snapshot, allCompanions, resume)
         }
         return try {
-            deployOnce(sourceDir, manifest, allCompanions, resume, config).also {
+            deployOnce(sourceDir, snapshot, allCompanions, resume).also {
                 configStatus(manifest.sourceId).deployedWith()
             }
         } catch (e: CancellationException) {
@@ -644,20 +662,21 @@ class DeploymentCoordinator(
             // The configuration was applied before an app or package update changed what it patches.
             // Rime's own behaviour beats no keyboard: deploy without it, and tell.
             Log.w(TAG, "cannot deploy " + manifest.sourceId + " with the user's configuration; deploying without it", e)
-            deployOnce(sourceDir, manifest, allCompanions, resume = null, config = null).also {
+            deployOnce(sourceDir, snapshot.withoutConfig(), allCompanions, resume = null).also {
                 configStatus(manifest.sourceId).write(UserConfigStatus.skipped(manifest.sourceId, detail = e.message))
             }
         }
     }
 
-    /** [deployTree] with the user's configuration [config], or without it when null. */
+    /** [deployTree] with the user's configuration from [prepared], or without it when null. */
     private suspend fun deployOnce(
         sourceDir: File,
-        manifest: SourceManifest,
+        prepared: DeployOverlay.Prepared,
         allCompanions: Boolean,
         resume: PublicationRecord?,
-        config: File?,
     ): PublicationRecord {
+        val manifest = prepared.manifest
+        val config = prepared.config
         val workDir = storage.deployWorkDir(manifest.sourceId)
         // Read once: the overlay and the revision label must describe the same hotwords state.
         val hotwords = HotwordsStore(storage).read()
@@ -672,7 +691,7 @@ class DeploymentCoordinator(
             // Feature settings changed since the first part: the kept directory no longer matches.
             val kept = done?.let { linkFeatureFiles(workDir) }
             val resumed =
-                kept != null && effectiveRevision(manifest, kept.settings, config, hotwords) == resume?.revision
+                kept != null && effectiveRevision(prepared, kept.settings, hotwords) == resume.revision
             if (resumed && done != null && resume != null) {
                 keepForNextAttempt = {
                     PendingWork.write(workDir, resume.generation, done)
@@ -687,7 +706,7 @@ class DeploymentCoordinator(
                     val linked = linkFeatureFiles(workDir)
                     timer.phase(
                         "overlay",
-                    ) { overlay.write(sourceDir, manifest, workDir, config, linked.settings, hotwords) }
+                    ) { overlay.write(sourceDir, prepared, workDir, linked.settings, hotwords) }
                     timer.phase("seed") { seedCompiled(sourceDir, workDir, manifest.sourceId) }
                     linked
                 }
@@ -699,7 +718,7 @@ class DeploymentCoordinator(
                     .orEmpty()
                     .associateWith { File(workDir, it) }
                     .filterValues { it.isFile }
-            val revision = effectiveRevision(manifest, features.settings, config, hotwords)
+            val revision = effectiveRevision(prepared, features.settings, hotwords)
             requireIdentifier("revision", revision, REVISION_PATTERN)
             // A scheme package gets all asked-for folded keyboards; built-in / dictionary sources
             // already ship the bundled folds and only need companions for custom user-defined folds.

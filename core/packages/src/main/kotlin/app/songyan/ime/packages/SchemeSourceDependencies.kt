@@ -528,7 +528,8 @@ internal class SchemeSourceDependencies(
         /**
          * Engine component classes this checker can reason about. A class outside this set may remap
          * its config namespace the way reverse_lookup_translator does, so nothing is relaxed for a
-         * schema mounting one. Keep in sync with the pinned librime / librime-lua build.
+         * schema mounting one. Keep in sync with the pinned librime / librime-lua build; `predictor`
+         * and `predict_translator` are not in it, but a scheme may mount them and they read no dictionary.
          */
         private val KNOWN_ENGINE_COMPONENTS =
             setOf(

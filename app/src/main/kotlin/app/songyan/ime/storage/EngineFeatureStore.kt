@@ -55,12 +55,6 @@ class EngineFeatureStore(
         }
     }
 
-    /** The stored prediction database [settings] names, or null. */
-    fun predictionDatabase(settings: EngineFeatureSettings): File? {
-        val stored = settings.predictionDatabase ?: return null
-        return storage.predictionDatabaseFile(stored.name).takeIf { it.isFile && it.length() == stored.size }
-    }
-
     /** The stored grammar model named [name] in [settings], or null. */
     fun grammarModel(
         settings: EngineFeatureSettings,
@@ -167,7 +161,6 @@ class EngineFeatureStore(
 
     /** Deletes stored feature files [settings] does not name (and abandoned temporary files). Call inside [lock]. */
     fun deleteUnnamed(settings: EngineFeatureSettings) {
-        val database = settings.predictionDatabase?.name
         for (file in storage.featuresDir.listFiles().orEmpty()) {
             if (
                 !file.isFile ||
@@ -177,7 +170,7 @@ class EngineFeatureStore(
             ) {
                 continue
             }
-            if (file.name != database) file.delete()
+            file.delete()
         }
         val models = settings.grammarModels.map { it.name }.toSet()
         for (file in storage.grammarModelsDir.listFiles().orEmpty()) {

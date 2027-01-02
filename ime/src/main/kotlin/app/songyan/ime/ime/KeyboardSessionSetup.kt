@@ -101,7 +101,9 @@ internal suspend fun KeyboardController.applyEditorMode(
     preserveUserMode: Boolean = false,
 ) {
     val protection = active.setLearningEnabled(!policy.suppressesLearning)
-    privateDirectInput = policy.directInputRequired(protection == InputSession.LearningProtection.ENFORCED)
+    privateDirectInput =
+        active.engine.directInputOnly ||
+        policy.directInputRequired(protection == InputSession.LearningProtection.ENFORCED)
     val defaultMode = policy.modeFor(privateDirectInput)
     // Preserve an explicit English/Chinese toggle when the same editor restarts across a
     // configuration change (e.g. toggling system dark/light mode).

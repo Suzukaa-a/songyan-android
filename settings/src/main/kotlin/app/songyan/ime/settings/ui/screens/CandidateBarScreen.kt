@@ -19,6 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,7 +58,7 @@ fun CandidateBarScreen(
     collapsedComments: Boolean?,
     onCollapsedCommentsChanged: (Boolean) -> Unit,
     onBack: (() -> Unit)?,
-    viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory()),
+    viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
@@ -231,8 +234,9 @@ private fun ValueSlider(
     steps: Int = 0,
 ) {
     var position by remember(stored) { mutableFloatStateOf(stored) }
+    val shown = display(position)
     ListItem(
-        headlineContent = { Text(stringResource(R.string.candidate_bar_value, title, display(position))) },
+        headlineContent = { Text(stringResource(R.string.candidate_bar_value, title, shown)) },
         supportingContent = {
             Slider(
                 value = position,
@@ -240,6 +244,11 @@ private fun ValueSlider(
                 onValueChangeFinished = { onCommit(position) },
                 valueRange = range,
                 steps = steps,
+                modifier =
+                    Modifier.semantics {
+                        contentDescription = title
+                        stateDescription = shown.toString()
+                    },
             )
         },
     )

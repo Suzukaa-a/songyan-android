@@ -53,6 +53,9 @@
 - 剪贴板记录的删除按钮单独分开，删除后 5 秒内可以撤销。
 - 下载语音模型时离开松烟，不会再中断。
 - 下载由多个文件组成的输入方案更快。
+- 下载、导入或更新输入方案后，准备得更快。
+- 更新应用后，输入方案还没准备好时，可以先输入英文。
+- 不再支持输入方案自带的联想词库（predict.db）；这类方案仍可导入和打字，只是上屏后不再联想。
 
 ### 修复
 
@@ -144,6 +147,9 @@
 - Each clipboard item now has a separate Delete button, with five seconds to undo.
 - Leaving Songyan while the voice model downloads no longer interrupts it.
 - Input schemes made of several files download faster.
+- Input schemes get ready faster after a download, an import or an update.
+- After an app update, you can type English until the input scheme is ready.
+- Prediction databases that come with a scheme (predict.db) are no longer supported. Such schemes still import and type, without predictions after a commit.
 
 ### Fixed
 

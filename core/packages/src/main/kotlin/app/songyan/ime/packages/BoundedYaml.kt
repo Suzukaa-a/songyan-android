@@ -23,7 +23,7 @@ import java.util.UUID
  * count instead of banning aliases. Text without any alias token takes the unchanged fast path.
  *
  * [load] reads a document the way the engine does, because validation must not accept a file
- * that librime reads differently (librime 1.17 loads through yaml-cpp's `Node.as<string>()`):
+ * that librime reads differently (librime loads through yaml-cpp's `Node.as<string>()`):
  * - A merge key `<<` stays an ordinary key whose value is the aliased mapping. Yams on iOS merges
  *   it into the parent, but yaml-cpp and the Rime config compiler do not, so a merged key such as
  *   `schema_list` is invisible to the engine and must stay invisible to the validator. The alias

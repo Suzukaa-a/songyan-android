@@ -3,14 +3,13 @@ package app.songyan.ime.settings
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.candidate.CandidateBarDefinition
 import app.songyan.ime.candidate.CandidateBarDefinition.Expanded.Mode
@@ -67,17 +66,7 @@ class CandidateBarScreenTest {
                     collapsedComments = rowComments,
                     onCollapsedCommentsChanged = { rowComments = it },
                     onBack = {},
-                    viewModel =
-                        viewModel(
-                            factory =
-                                object : ViewModelProvider.Factory {
-                                    @Suppress("UNCHECKED_CAST")
-                                    override fun <T : ViewModel> create(
-                                        modelClass: Class<T>,
-                                        extras: CreationExtras,
-                                    ): T = AppearanceViewModel(source) as T
-                                },
-                        ),
+                    viewModel = viewModel { AppearanceViewModel(source) },
                 )
             }
         }
@@ -158,5 +147,22 @@ class CandidateBarScreenTest {
             .assertIsNotEnabled()
             .performClick()
         assertEquals(true, rowComments)
+    }
+
+    @Test
+    fun valueSlidersExposeLocalizedLabelsAndFormattedStates() {
+        show(Source())
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_row_height)) and hasStateDescription("48"),
+            ).assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_cell_padding)) and hasStateDescription("10"),
+            ).assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_cell_spacing)) and hasStateDescription("5"),
+            ).assertExists()
     }
 }

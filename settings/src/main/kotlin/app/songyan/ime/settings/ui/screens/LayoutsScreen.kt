@@ -108,7 +108,7 @@ fun LayoutsScreen(
     onShowSwitchKeyChange: (Boolean) -> Unit = {},
     switchKeyEnabled: Boolean = true,
     onUse: (String) -> Unit = {},
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -312,11 +312,12 @@ fun PagesScreen(
     /** The families the settings app state already resolved; unknown ids keep the id-only rule. */
     families: LayoutFamilyContext = LayoutFamilyContext.UNKNOWN,
     onUse: (String) -> Unit = {},
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var deleting by remember { mutableStateOf<KeyboardPageDefinition?>(null) }
+    var restoringPageId by rememberSaveable { mutableStateOf<String?>(null) }
     val copySuffix = stringResource(R.string.layout_copy_suffix)
     LaunchedEffect(Unit) { viewModel.refresh() }
     LibraryEvents(viewModel, snackbar)
@@ -374,7 +375,7 @@ fun PagesScreen(
                                 onUse = { onUse(page.id) },
                                 onEdit = { onEdit(page.id) },
                                 onCopy = { viewModel.duplicatePage(page.id, pageName + copySuffix) },
-                                onReset = { viewModel.resetPage(page.id) },
+                                onReset = { restoringPageId = page.id },
                                 onDelete = { deleting = page },
                             )
                         },
@@ -416,6 +417,33 @@ fun PagesScreen(
                 ) { Text(stringResource(R.string.action_cancel)) }
             },
         )
+    }
+    restoringPageId?.let { id ->
+        val page = current.page(id)
+        val presetPage = page?.let { presetPageById(it.id) }
+        if (page == null || presetPage == null || page == presetPage) {
+            LaunchedEffect(id, page) { restoringPageId = null }
+        } else {
+            val name = pageDisplayName(page).text()
+            AlertDialog(
+                onDismissRequest = { restoringPageId = null },
+                title = { Text(stringResource(R.string.pages_restore_title)) },
+                text = { Text(stringResource(R.string.pages_restore_body, name)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            viewModel.resetPage(page.id)
+                            restoringPageId = null
+                        },
+                    ) { Text(stringResource(R.string.pages_action_restore)) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { restoringPageId = null },
+                    ) { Text(stringResource(R.string.action_cancel)) }
+                },
+            )
+        }
     }
 }
 
@@ -474,7 +502,7 @@ private fun PageMenu(
             MenuItem(R.string.layouts_action_use, onUse) { open = false }
             if (canEdit) MenuItem(R.string.layouts_action_edit, onEdit) { open = false }
             if (canCopy) MenuItem(R.string.layouts_action_copy, onCopy) { open = false }
-            if (canReset) MenuItem(R.string.layouts_action_restore, onReset) { open = false }
+            if (canReset) MenuItem(R.string.pages_action_restore, onReset) { open = false }
             if (canDelete) MenuItem(R.string.layouts_action_delete, onDelete) { open = false }
         }
     }

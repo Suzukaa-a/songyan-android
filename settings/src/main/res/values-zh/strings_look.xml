@@ -67,6 +67,7 @@
     <string name="appearance_color_saturation">饱和度</string>
     <string name="appearance_color_brightness">明度</string>
     <string name="appearance_color_alpha">不透明度</string>
+    <string name="appearance_color_revert">恢复原色（%1$s）</string>
     <string name="appearance_action_edit">编辑</string>
     <string name="appearance_editor_reset">还原</string>
     <string name="appearance_editor_discard_title">放弃未保存的更改？</string>
@@ -184,6 +185,9 @@
     <string name="pages_note_builtin">内置。复制后才能编辑。</string>
     <string name="pages_note_mine">我的</string>
     <string name="pages_note_fixed">这个页面跟随键盘，不能编辑。</string>
+    <string name="pages_action_restore">恢复内置页面</string>
+    <string name="pages_restore_title">恢复内置页面？</string>
+    <string name="pages_restore_body">你在「%1$s」里的修改会丢失，并恢复为内置页面。</string>
     <string name="pages_delete_title">删除这个页面？</string>
     <string name="pages_delete_body">「%1$s」会从页面库里移除。</string>
     <string name="pages_used_by_one">正在被「%1$s」使用</string>

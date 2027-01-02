@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
@@ -94,6 +95,8 @@ private fun DraggableKeyboardHeightControl(
 
         val minPct = SettingsPreferences.KEY_HEIGHT_MIN_PERCENT.toFloat()
         val maxPct = SettingsPreferences.KEY_HEIGHT_MAX_PERCENT.toFloat()
+        val keyHeightTitle = stringResource(R.string.options_key_height_section)
+        val keyHeightState = stringResource(R.string.options_percent, currentInt)
         Slider(
             value = livePercent,
             onValueChange = { livePercent = it },
@@ -101,7 +104,11 @@ private fun DraggableKeyboardHeightControl(
                 onKeyHeight(SettingsPreferences.keyHeightWire(livePercent.roundToInt()))
             },
             valueRange = minPct..maxPct,
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier.fillMaxWidth().semantics {
+                    contentDescription = keyHeightTitle
+                    stateDescription = keyHeightState
+                },
         )
     }
 }
@@ -576,17 +583,25 @@ private fun BottomGapDialog(
                     onCheckedChange = { autoMode = it },
                 )
                 if (!autoMode) {
+                    val valueLabel =
+                        if (manualValue == 0) {
+                            stringResource(R.string.options_bottom_gap_none)
+                        } else {
+                            stringResource(R.string.options_bottom_gap_value, manualValue)
+                        }
                     Text(
-                        text =
-                            if (manualValue == 0) {
-                                stringResource(R.string.options_bottom_gap_none)
-                            } else {
-                                stringResource(R.string.options_bottom_gap_value, manualValue)
-                            },
+                        text = valueLabel,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(top = 12.dp),
                     )
-                    SteppedSlider(manualValue, range, step) { manualValue = it }
+                    SteppedSlider(
+                        value = manualValue,
+                        range = range,
+                        step = step,
+                        contentDescription = stringResource(R.string.options_bottom_gap_title),
+                        stateDescription = valueLabel,
+                        onChange = { manualValue = it },
+                    )
                 }
             }
         },
@@ -667,8 +682,16 @@ private fun ValueSliderDialog(
         title = { Text(title) },
         text = {
             Column {
-                Text(label(value), style = MaterialTheme.typography.titleMedium)
-                SteppedSlider(value, range, step) { value = it }
+                val valueLabel = label(value)
+                Text(valueLabel, style = MaterialTheme.typography.titleMedium)
+                SteppedSlider(
+                    value = value,
+                    range = range,
+                    step = step,
+                    contentDescription = title,
+                    stateDescription = valueLabel,
+                    onChange = { value = it },
+                )
                 if (resetLabel != null) {
                     TextButton(onClick = {
                         onReset()
@@ -701,12 +724,11 @@ internal fun WidePositionCustomControls(
     val shown = dragging ?: percent
     var text by remember(percent) { mutableStateOf(percent.toString()) }
     val parsed = parseWidePosition(text)
-    val description =
-        stringResource(R.string.options_wide_position_custom) + " " +
-            stringResource(R.string.options_wide_position_value, shown)
+    val customLabel = stringResource(R.string.options_wide_position_custom)
+    val valueLabel = stringResource(R.string.options_wide_position_value, shown)
     Column(modifier = Modifier.padding(start = 56.dp, end = 16.dp)) {
         Text(
-            text = stringResource(R.string.options_wide_position_value, shown),
+            text = valueLabel,
             style = MaterialTheme.typography.titleMedium,
         )
         Slider(
@@ -718,7 +740,11 @@ internal fun WidePositionCustomControls(
             },
             valueRange =
                 SettingsPreferences.WIDE_POSITION_MIN.toFloat()..SettingsPreferences.WIDE_POSITION_MAX.toFloat(),
-            modifier = Modifier.semantics { contentDescription = description },
+            modifier =
+                Modifier.semantics {
+                    contentDescription = customLabel
+                    stateDescription = valueLabel
+                },
         )
         OutlinedTextField(
             value = text,

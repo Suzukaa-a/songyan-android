@@ -42,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -88,7 +91,7 @@ fun SongyanPinyinSettingsScreen(
     onBack: (() -> Unit)?,
     onOpenDictionaries: (() -> Unit)? = null,
     onOpenModels: (() -> Unit)? = null,
-    viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory()),
+    viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory),
 ) {
     LaunchedEffect(sourceId, schemaIds) { viewModel.load(sourceId, schemaIds) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -543,17 +546,19 @@ private fun PerformanceTierSection(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val perfTitle = stringResource(R.string.songyan_pinyin_perf_title)
+            val shownTierLabel = tierLabel(shownTier)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.songyan_pinyin_perf_title),
+                    text = perfTitle,
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = tierLabel(shownTier),
+                    text = shownTierLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -569,7 +574,11 @@ private fun PerformanceTierSection(
                 valueRange = 0f..(PerformanceTier.entries.lastIndex.toFloat()),
                 steps = PerformanceTier.entries.size - 2,
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = perfTitle
+                        stateDescription = shownTierLabel
+                    },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

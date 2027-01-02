@@ -32,14 +32,14 @@ case "${1:-}" in
 esac
 
 if ! command -v opencc >/dev/null 2>&1; then
-  echo "OpenCC is missing (brew install opencc); generation requires the pinned engine build's compatible OpenCC 1.1.9 CLI on PATH" >&2
+  echo "OpenCC is missing (brew install opencc); generation requires the pinned engine build's compatible OpenCC 1.4.2 CLI on PATH" >&2
   exit 1
 fi
 opencc_bin=$(command -v opencc)
 # Both the CLI schema and phrase dictionaries affect the generated wording.
 opencc_version=$("$opencc_bin" --version 2>&1)
-if [[ "$opencc_version" != *"Version: 1.1.9"* ]]; then
-  echo "OpenCC 1.1.9 is required; add the CLI from the pinned engine build to PATH" >&2
+if [[ "$opencc_version" != *"Version: 1.4.2"* ]]; then
+  echo "OpenCC 1.4.2 is required; add the CLI from the pinned engine build to PATH" >&2
   exit 1
 fi
 opencc_config="${OPENCC_DATA_DIR:-$root/core/rime/src/main/assets/rime/opencc}/s2twp.json"
@@ -173,8 +173,15 @@ def convert(texts):
     )
     if result.returncode != 0:
         fail("opencc failed: " + result.stderr.strip())
-    if result.stderr.strip():
-        fail("opencc reported an error: " + result.stderr.strip())
+    # OpenCC 1.4 asks for a match_policy on every group; without one it takes the first match,
+    # as the shipped 1.1 configurations mean.
+    problems = [
+        line
+        for line in result.stderr.splitlines()
+        if line.strip() and not line.startswith("warning: config does not conform to schema")
+    ]
+    if problems:
+        fail("opencc reported a problem: " + "\n".join(problems))
     lines = result.stdout.split("\n")
     if lines and lines[-1] == "":
         lines.pop()

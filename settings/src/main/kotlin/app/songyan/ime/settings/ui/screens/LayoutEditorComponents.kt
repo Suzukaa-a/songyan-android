@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.songyan.ime.layout.LayoutAction
@@ -1052,8 +1053,11 @@ private fun SplitGapControls(
     )
     if (!split.automaticGap) {
         var gap by remember(split.gapFraction) { mutableStateOf(split.gapFraction.toFloat()) }
+        val gapPercent = (gap * 100).roundToInt()
+        val gapTitle = stringResource(R.string.layout_editor_split_gap_section)
+        val gapState = stringResource(R.string.options_percent, gapPercent)
         ListItem(
-            headlineContent = { Text(stringResource(R.string.layout_editor_split_gap, (gap * 100).roundToInt())) },
+            headlineContent = { Text(stringResource(R.string.layout_editor_split_gap, gapPercent)) },
             supportingContent = {
                 Slider(
                     value = gap,
@@ -1066,6 +1070,11 @@ private fun SplitGapControls(
                         onLive(null)
                     },
                     valueRange = 0f..MAX_GAP,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = gapTitle
+                            stateDescription = gapState
+                        },
                 )
             },
         )

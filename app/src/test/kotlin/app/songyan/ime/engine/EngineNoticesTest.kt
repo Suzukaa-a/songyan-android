@@ -49,4 +49,13 @@ class EngineNoticesTest {
             engineNoticeFor(EngineRuntimeState.PREPARING, settingsOffered = true),
         )
     }
+
+    @Test
+    fun keysThatTypeEnglishMeanwhileAreSaidToWork() {
+        assertEquals(
+            EngineNotice(EngineNoticeKind.PREPARING, keysType = true),
+            engineNoticeFor(EngineRuntimeState.PREPARING, settingsOffered = false, keysType = true),
+        )
+        assertNull(engineNoticeFor(EngineRuntimeState.READY, settingsOffered = false, keysType = true))
+    }
 }

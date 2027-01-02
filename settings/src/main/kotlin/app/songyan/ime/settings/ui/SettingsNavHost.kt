@@ -122,9 +122,9 @@ import kotlinx.coroutines.launch
 private fun activityFeaturesModel(): EngineFeaturesViewModel {
     val owner = LocalActivity.current as? ComponentActivity
     return if (owner != null) {
-        viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory())
+        viewModel(viewModelStoreOwner = owner, factory = EngineFeaturesViewModel.Factory)
     } else {
-        viewModel(factory = EngineFeaturesViewModel.Factory())
+        viewModel(factory = EngineFeaturesViewModel.Factory)
     }
 }
 
@@ -383,9 +383,9 @@ private fun NavGraphBuilder.settingsGraph(
         val owner = LocalActivity.current as? ComponentActivity
         val rimeConfigModel: RimeConfigViewModel =
             if (owner != null) {
-                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory())
+                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory)
             } else {
-                viewModel(factory = RimeConfigViewModel.Factory())
+                viewModel(factory = RimeConfigViewModel.Factory)
             }
         val rimeConfig = rimeConfigModel.uiState.collectAsStateWithLifecycle()
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rimeConfigModel.refresh() }
@@ -439,9 +439,9 @@ private fun NavGraphBuilder.settingsGraph(
         val owner = LocalActivity.current as? ComponentActivity
         val rimeConfigModel: RimeConfigViewModel =
             if (owner != null) {
-                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory())
+                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory)
             } else {
-                viewModel(factory = RimeConfigViewModel.Factory())
+                viewModel(factory = RimeConfigViewModel.Factory)
             }
         val rimeConfig = rimeConfigModel.uiState.collectAsStateWithLifecycle()
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { rimeConfigModel.refresh() }
@@ -663,9 +663,9 @@ private fun NavGraphBuilder.settingsGraph(
         val owner = LocalActivity.current as? ComponentActivity
         val rimeConfigModel: RimeConfigViewModel =
             if (owner != null) {
-                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory())
+                viewModel(viewModelStoreOwner = owner, factory = RimeConfigViewModel.Factory)
             } else {
-                viewModel(factory = RimeConfigViewModel.Factory())
+                viewModel(factory = RimeConfigViewModel.Factory)
             }
         RimeFileEditorScreen(
             key = entry.arguments?.getString("key").orEmpty(),
@@ -785,9 +785,9 @@ private fun NavGraphBuilder.settingsGraph(
         if (!state.value.preferencesLoaded) {
             LoadingScreen(stringResource(R.string.row_options_title), topBack(navController))
         } else {
-            val engineOptionsModel: EngineOptionsViewModel = viewModel(factory = EngineOptionsViewModel.Factory())
+            val engineOptionsModel: EngineOptionsViewModel = viewModel(factory = EngineOptionsViewModel.Factory)
             val engineOptions by engineOptionsModel.uiState.collectAsStateWithLifecycle()
-            val shuangpinModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory())
+            val shuangpinModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory)
             val shuangpinState by shuangpinModel.uiState.collectAsStateWithLifecycle()
             val optionsSchema = state.value.inUseSchemeId
             LaunchedEffect(optionsSchema) { engineOptionsModel.show(optionsSchema) }
@@ -949,7 +949,7 @@ private fun NavGraphBuilder.settingsGraph(
         }
     }
     composable(SettingsRoutes.NINE_KEY_EDITOR) {
-        val library: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory())
+        val library: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory)
         val registry by library.registry.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { library.refresh() }
         LaunchedEffect(registry, state.value.inUseSchemeId, state.value.sourcesLoaded) {
@@ -1015,6 +1015,11 @@ private fun NavGraphBuilder.settingsGraph(
             onTyped = viewModel::onTypedInTryOut,
             onEnableIme = {
                 if (openInputMethodSettings(context) == SystemAction.FAILED) {
+                    Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onSelectIme = {
+                if (showInputMethodPicker(context) == SystemAction.FAILED) {
                     Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
                 }
             },
@@ -1169,7 +1174,7 @@ private fun SettingsPanes(
     // One scripts view model for the list, the detail page and the confirmation page: the list
     // loads the catalog once, and the pages opened from it read the same state. A view model of
     // their own would start empty and could not tell "still loading" from "the script is gone".
-    val scriptsViewModel = injectedScriptsViewModel ?: viewModel(factory = ScriptsViewModel.Factory())
+    val scriptsViewModel = injectedScriptsViewModel ?: viewModel(factory = ScriptsViewModel.Factory)
     // A medium window shows one pane of a list-detail scaffold at a time, so the pane count, not
     // the width class, decides whether the list stands beside the page. The scaffold would also
     // focus the first focusable in its current pane whenever it is composed, and on home that is

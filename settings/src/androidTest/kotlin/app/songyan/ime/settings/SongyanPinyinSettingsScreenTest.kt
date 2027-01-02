@@ -1,12 +1,13 @@
 package app.songyan.ime.settings
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.packages.SongyanPinyinPatchContract
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.PerformanceTier
@@ -70,12 +71,8 @@ class SongyanPinyinSettingsScreenTest {
     }
 
     private fun factory(gateway: Gateway) =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(
-                modelClass: Class<T>,
-                extras: CreationExtras,
-            ): T = SongyanPinyinViewModel(gateway) as T
+        viewModelFactory {
+            initializer { SongyanPinyinViewModel(gateway) }
         }
 
     private fun show(gateway: Gateway) {
@@ -144,5 +141,33 @@ class SongyanPinyinSettingsScreenTest {
         compose.onNode(hasText(str(R.string.songyan_pinyin_perf_light))).performClick()
         compose.waitUntil(5_000) { gateway.appliedTiers == listOf(PerformanceTier.LIGHT) }
         assertEquals(listOf(PerformanceTier.LIGHT), gateway.appliedTiers)
+    }
+
+    @Test
+    fun performanceSliderAnnouncesSelectedTierName() {
+        val gateway =
+            Gateway(
+                installedGrammar = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                installedNeural = setOf(SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE),
+            )
+        show(gateway)
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(
+                    hasContentDescription(str(R.string.songyan_pinyin_perf_title)) and
+                        hasStateDescription(str(R.string.songyan_pinyin_perf_off)),
+                ).fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        compose.onNode(hasText(str(R.string.songyan_pinyin_perf_light))).performClick()
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(
+                    hasContentDescription(str(R.string.songyan_pinyin_perf_title)) and
+                        hasStateDescription(str(R.string.songyan_pinyin_perf_light)),
+                ).fetchSemanticsNodes()
+                .isNotEmpty()
+        }
     }
 }

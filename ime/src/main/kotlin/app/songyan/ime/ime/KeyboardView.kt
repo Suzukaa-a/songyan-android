@@ -676,7 +676,7 @@ class KeyboardView(
         }
     }
 
-    override val itemCount: Int get() = keys.size
+    override val itemCount: Int get() = if (notice != null) 1 else keys.size
 
     internal fun update(
         definition: LayoutDefinition,
@@ -890,15 +890,16 @@ class KeyboardView(
 
     /**
      * What stands in place of the keys while the engine cannot take input, or null. Keys are neither
-     * drawn, touched nor announced then, so nothing can be typed; the height stays the key area's.
+     * drawn, touched nor announced then, so nothing can be typed; the notice text is exposed as a
+     * non-clickable informational node while the height stays the key area's.
      */
     var notice: String? = null
         set(value) {
             if (field == value) return
             field = value
             cancelTouches()
-            importantForAccessibility =
-                if (value == null) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            stopAccessibilityRepeat()
+            announceItemsChanged()
             invalidate()
         }
 
@@ -1270,20 +1271,33 @@ class KeyboardView(
         invalidate()
     }
 
-    override fun itemBounds(index: Int): Rect =
-        hitBounds.getOrElse(index) { bounds[index] }.let {
+    override fun itemBounds(index: Int): Rect {
+        if (notice != null) return if (index == 0) Rect(0, 0, width, height) else Rect()
+        return hitBounds.getOrElse(index) { bounds[index] }.let {
             Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
         }
+    }
 
-    override fun itemLabel(index: Int): String = spokenLabels.getOrElse(index) { "" }
+    override fun itemLabel(index: Int): String {
+        notice?.let { return if (index == 0) it else "" }
+        return spokenLabels.getOrElse(index) { "" }
+    }
+
+    override fun itemClickable(index: Int): Boolean = notice == null
+
+    override fun itemClassName(index: Int): CharSequence =
+        if (notice != null) "android.widget.TextView" else super.itemClassName(index)
 
     override fun itemAt(
         x: Float,
         y: Float,
-    ): Int = KeyGeometry.hit(hitBounds, x, y)
+    ): Int {
+        if (notice != null) return if (x >= 0f && x < width && y >= 0f && y < height) 0 else -1
+        return KeyGeometry.hit(hitBounds, x, y)
+    }
 
     override fun activateItem(index: Int) {
-        if (index !in keys.indices) return
+        if (notice != null || index !in keys.indices) return
         // An accessibility or slide activation on a new key ends an open popup without committing it.
         if (popupKey >= 0 && popupOwner == NO_POINTER) dismissPopup(animated = false)
         val snapshot = keySnapshot(index)
@@ -1351,9 +1365,10 @@ class KeyboardView(
         }
     }
 
-    override fun itemLongClickable(index: Int): Boolean = longAction(index) != null
+    override fun itemLongClickable(index: Int): Boolean = notice == null && longAction(index) != null
 
     override fun performItemLongClick(index: Int): Boolean {
+        if (notice != null) return false
         val action = longAction(index) ?: return false
         stopAccessibilityRepeat()
         if (popupKey >= 0) {
@@ -1401,7 +1416,7 @@ class KeyboardView(
      * window is still hidden, backward only once the window has left the first choice.
      */
     override fun hostScrollActions(): List<AccessibilityNodeInfo.AccessibilityAction> {
-        if (railChoices.isEmpty()) return emptyList()
+        if (notice != null || railChoices.isEmpty()) return emptyList()
         return buildList {
             if (railCanScroll(forward = false)) add(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
             if (railCanScroll(forward = true)) add(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
@@ -1413,6 +1428,7 @@ class KeyboardView(
      * were given. A scroll the column cannot take reports failure.
      */
     override fun performHostAction(action: Int): Boolean {
+        if (notice != null) return false
         val forward =
             when (action) {
                 AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> true
@@ -1427,6 +1443,7 @@ class KeyboardView(
     }
 
     override fun itemCustomActions(index: Int): List<AccessibilityNodeInfo.AccessibilityAction> {
+        if (notice != null) return emptyList()
         // A kana key offers each flick direction the row carries as a named action.
         val kanaActions = kana12CustomActions(index)
         if (kanaActions.isNotEmpty()) return kanaActions
@@ -1455,6 +1472,7 @@ class KeyboardView(
         index: Int,
         actionId: Int,
     ): Boolean {
+        if (notice != null) return false
         if (performKana12CustomAction(index, actionId)) return true
         if (actionId == R.id.ime_cursor_left_action || actionId == R.id.ime_cursor_right_action) {
             if (keys.getOrNull(index)?.action?.type != LayoutActionKind.SPACE) return false

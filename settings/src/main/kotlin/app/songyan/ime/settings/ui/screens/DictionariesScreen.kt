@@ -74,7 +74,7 @@ fun DictionariesScreen(
     onCancelImport: (ImportKind) -> Unit,
     onRetryImport: (ImportKind) -> Unit,
     onBack: (() -> Unit)?,
-    hotwordsViewModel: HotwordsViewModel = viewModel(factory = HotwordsViewModel.Factory()),
+    hotwordsViewModel: HotwordsViewModel = viewModel(factory = HotwordsViewModel.Factory),
 ) {
     val hotwords by hotwordsViewModel.uiState.collectAsStateWithLifecycle()
     val hasSongyanPinyin =

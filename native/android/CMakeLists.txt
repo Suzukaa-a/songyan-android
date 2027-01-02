@@ -51,7 +51,7 @@ set(FETCHCONTENT_UPDATES_DISCONNECTED ON)
 file(MAKE_DIRECTORY "${FETCHCONTENT_BASE_DIR}")
 file(LOCK "${FETCHCONTENT_BASE_DIR}/configure.lock" GUARD PROCESS)
 
-foreach(pin_file VERSIONS LUA-VERSIONS GRAMMAR-VERSIONS PREDICT-VERSIONS)
+foreach(pin_file VERSIONS LUA-VERSIONS GRAMMAR-VERSIONS)
   file(STRINGS "${NATIVE_ROOT}/${pin_file}.env" pins REGEX "^[A-Z_0-9]+=")
   foreach(pin IN LISTS pins)
     if(pin MATCHES "^CMAKE_")
@@ -85,14 +85,12 @@ function(fetch_git name repository commit)
   set(${name}_SOURCE_DIR "${${name}_SOURCE_DIR}" PARENT_SCOPE)
 endfunction()
 fetch_git(librime "${LIBRIME_REPO}" "${LIBRIME_COMMIT}")
-fetch_git(glog https://github.com/google/glog.git "${GLOG_COMMIT}")
 fetch_git(leveldb https://github.com/google/leveldb.git "${LEVELDB_COMMIT}")
 fetch_git(marisa-trie https://github.com/s-yata/marisa-trie.git "${MARISA_COMMIT}")
 fetch_git(opencc https://github.com/BYVoid/OpenCC.git "${OPENCC_COMMIT}")
 fetch_git(yaml-cpp https://github.com/jbeder/yaml-cpp.git "${YAMLCPP_COMMIT}")
 fetch_git(librime-lua https://github.com/hchunhui/librime-lua.git "${RIME_LUA_COMMIT}")
 fetch_git(octagram "${OCTAGRAM_REPOSITORY}" "${OCTAGRAM_COMMIT}")
-fetch_git(predict "${PREDICT_REPOSITORY}" "${PREDICT_COMMIT}")
 # Local archives avoid repeated downloads on this machine; hashes still come from iOS.
 foreach(archive boost lua)
   if(archive STREQUAL boost)
@@ -157,11 +155,11 @@ if(NOT EXISTS "${ENGINE_DIR}/.songyan-complete")
     "-DANDROID_ABI=${ANDROID_ABI}" "-DANDROID_PLATFORM=${ANDROID_PLATFORM}" -DANDROID_STL=c++_static
     -DCMAKE_BUILD_TYPE=RelWithDebInfo "-DCMAKE_INSTALL_PREFIX=${engine_work}" "-DENGINE_PREFIX=${engine_work}"
     "-DNATIVE_ROOT=${NATIVE_ROOT}" "-DSONGYAN_PATH_MAP=${SONGYAN_PATH_MAP}" ${engine_launcher}
-    "-Dlibrime_SOURCE_DIR=${librime_SOURCE_DIR}" "-Dglog_SOURCE_DIR=${glog_SOURCE_DIR}"
-    "-Dleveldb_SOURCE_DIR=${leveldb_SOURCE_DIR}" "-Dmarisa-trie_SOURCE_DIR=${marisa-trie_SOURCE_DIR}"
+    "-Dlibrime_SOURCE_DIR=${librime_SOURCE_DIR}" "-Dleveldb_SOURCE_DIR=${leveldb_SOURCE_DIR}"
+    "-Dmarisa-trie_SOURCE_DIR=${marisa-trie_SOURCE_DIR}"
     "-Dopencc_SOURCE_DIR=${opencc_SOURCE_DIR}" "-Dyaml-cpp_SOURCE_DIR=${yaml-cpp_SOURCE_DIR}"
     "-Dlibrime-lua_SOURCE_DIR=${librime-lua_SOURCE_DIR}" "-Doctagram_SOURCE_DIR=${octagram_SOURCE_DIR}"
-    "-Dpredict_SOURCE_DIR=${predict_SOURCE_DIR}" "-Dboost_SOURCE_DIR=${boost_SOURCE_DIR}" "-Dlua_SOURCE_DIR=${lua_SOURCE_DIR}"
+    "-Dboost_SOURCE_DIR=${boost_SOURCE_DIR}" "-Dlua_SOURCE_DIR=${lua_SOURCE_DIR}"
     COMMAND_ERROR_IS_FATAL ANY)
   execute_process(COMMAND "${CMAKE_COMMAND}" --build "${engine_build}" COMMAND_ERROR_IS_FATAL ANY)
   execute_process(COMMAND "${CMAKE_COMMAND}" --install "${engine_build}" COMMAND_ERROR_IS_FATAL ANY)
@@ -176,7 +174,7 @@ file(TOUCH "${ENGINE_DIR}/.songyan-used")
 file(LOCK "${NATIVE_CACHE}/${ENGINE_NAME}.lock" RELEASE)
 
 set(RIME_SOURCE "${ENGINE_DIR}/librime")
-foreach(engine_lib songyan_plugins rime opencc marisa yaml-cpp leveldb glog boost_regex songyan_lua)
+foreach(engine_lib songyan_plugins rime opencc marisa yaml-cpp leveldb boost_regex songyan_lua)
   add_library(engine::${engine_lib} STATIC IMPORTED)
   set_target_properties(engine::${engine_lib} PROPERTIES IMPORTED_LOCATION "${ENGINE_DIR}/lib/lib${engine_lib}.a")
 endforeach()
@@ -223,15 +221,15 @@ add_library(songyan_rime SHARED "${CMAKE_CURRENT_BINARY_DIR}/engine_marker.cc" $
   "${NATIVE_ROOT}/src/rime_bridge.c" "${NATIVE_ROOT}/levers/RimeLeversSupport.c")
 target_include_directories(songyan_rime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/include" "${RIME_SOURCE}/src" "${RIME_SOURCE}/include"
   "${ENGINE_DIR}/include" "${boost_SOURCE_DIR}" "${lua_SOURCE_DIR}/src"
-  "${NATIVE_ROOT}/src" "${NATIVE_ROOT}/levers/include" "${predict_SOURCE_DIR}/src"
+  "${NATIVE_ROOT}/src" "${NATIVE_ROOT}/levers/include"
   "${octagram_SOURCE_DIR}/src" "${NATIVE_ROOT}/src/songyan_lm" "${NATIVE_ROOT}/src/songyan_ime")
-target_compile_definitions(songyan_rime PRIVATE RB_WITH_LUA=1 RB_WITH_GRAMMAR=1 RB_WITH_T9=1 RB_WITH_PREDICT=1
+target_compile_definitions(songyan_rime PRIVATE RB_WITH_LUA=1 RB_WITH_GRAMMAR=1 RB_WITH_T9=1
   RB_WITH_SONGYAN_LM=1 RB_WITH_SONGYAN_IME=1
-  GLOG_USE_GLOG_EXPORT BOOST_DLL_USE_STD_FS Opencc_BUILT_AS_STATIC YAML_CPP_STATIC_DEFINE)
+  BOOST_DLL_USE_STD_FS Opencc_BUILT_AS_STATIC YAML_CPP_STATIC_DEFINE)
 # The plugins register their Rime modules from static initializers, so their archive is
 # linked whole, as their objects were before they moved into the cached engine build.
 target_link_libraries(songyan_rime PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,engine::songyan_plugins>"
-  "$<LINK_GROUP:RESCAN,engine::rime,engine::opencc,engine::marisa,engine::yaml-cpp,engine::leveldb,engine::glog,engine::boost_regex,engine::songyan_lua>"
+  "$<LINK_GROUP:RESCAN,engine::rime,engine::opencc,engine::marisa,engine::yaml-cpp,engine::leveldb,engine::boost_regex,engine::songyan_lua>"
   log android dl m)
 target_link_options(songyan_rime PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,defs"
   "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL" "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map")

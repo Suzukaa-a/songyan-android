@@ -102,7 +102,9 @@
     <string name="ime_engine_needs_scheme_hint">「設定」を開いて入力パックをダウンロードすると、入力できます。</string>
     <string name="ime_engine_preparing">キーボードを準備しています…</string>
     <string name="ime_engine_preparing_hint">準備ができるとキーボードが表示されます。\nそれまではほかの入力メソッドに切り替えられます。</string>
+    <string name="ime_engine_preparing_english">準備中。今は英字のみ入力可</string>
     <string name="ime_engine_failed">キーボードで問題が発生しました</string>
+    <string name="ime_engine_failed_english">今は英字のみ入力可</string>
     <string name="ime_engine_failed_hint">「再試行」をタップするか、ほかの入力メソッドに切り替えてください。</string>
     <string name="ime_engine_retry">再試行</string>
     <string name="ime_engine_settings">設定</string>

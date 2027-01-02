@@ -75,9 +75,8 @@ class EngineFeaturesTest {
     private fun features(
         dirs: Dirs,
         settings: EngineFeatureSettings,
-        database: Boolean = false,
         grammarModels: Set<String> = emptySet(),
-    ) = EngineFeatures(settings, dirs.source, dirs.work, listOf(id), database, grammarModels)
+    ) = EngineFeatures(settings, dirs.source, dirs.work, listOf(id), grammarModels)
 
     private fun report(dirs: Dirs): EngineFeatureReport.SchemaFeatures =
         requireNotNull(
@@ -87,7 +86,7 @@ class EngineFeaturesTest {
     @Test
     fun typoCorrectionAndGenericFuzzyAreRetiredForAllSchemes() =
         runBlocking {
-            // Non-Songyan scheme receives no typo, fuzzy, or legacy prediction patch.
+            // Non-Songyan scheme receives no typo or fuzzy patch.
             val (thirdPartyDirs, thirdPartyEngine) = setUp()
             val thirdPartyChanged =
                 features(thirdPartyDirs, EngineFeatureSettings(fuzzyPinyin = mapOf(id to listOf("z-zh"))))
@@ -97,7 +96,6 @@ class EngineFeaturesTest {
             val thirdPartyReport = report(thirdPartyDirs)
             assertEquals(Availability.UNSUPPORTED, thirdPartyReport.typoCorrection)
             assertEquals(Availability.UNSUPPORTED, thirdPartyReport.fuzzyPinyin)
-            assertEquals(Availability.UNSUPPORTED, thirdPartyReport.prediction)
 
             // Songyan Pinyin also never receives librime enable_correction patches.
             val spSource = temp.newFolder("sp_source")
@@ -113,7 +111,6 @@ class EngineFeaturesTest {
                     spSource,
                     spWork,
                     listOf(spId),
-                    predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(spEngine)
             assertEquals(setOf(spId), changed)
@@ -156,7 +153,6 @@ class EngineFeaturesTest {
                 dirs.source,
                 dirs.work,
                 listOf(spId),
-                predictionDatabase = false,
                 grammarModels = emptySet(),
             ).apply(engine)
 
@@ -170,12 +166,11 @@ class EngineFeaturesTest {
         }
 
     @Test
-    fun thirdPartySchemesNeverReceiveLegacyPredictionOrFuzzyPatches() =
+    fun thirdPartySchemesNeverReceiveTypoCorrectionPatches() =
         runBlocking {
             val (dirs, engine) = setUp()
 
-            features(dirs, EngineFeatureSettings(typoCorrection = true, prediction = true), database = true)
-                .apply(engine)
+            features(dirs, EngineFeatureSettings(typoCorrection = true)).apply(engine)
 
             assertTrue(engine.deployed.isEmpty())
             assertFalse(File(dirs.work, "$id.custom.yaml").exists())
@@ -474,7 +469,6 @@ class EngineFeaturesTest {
                     sourceDir = source,
                     workDir = work,
                     schemaIds = listOf("songyan_pinyin", "songyan_flypy"),
-                    predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(engine)
             // Songyan Pinyin settings never inject a songyan-pinyin-settings block; only the
@@ -512,7 +506,6 @@ class EngineFeaturesTest {
                     sourceDir = dirs.source,
                     workDir = dirs.work,
                     schemaIds = listOf("songyan_pinyin", "songyan_flypy", "songyan_mspy", id),
-                    predictionDatabase = false,
                     grammarModels = emptySet(),
                 ).apply(engine)
 
@@ -554,7 +547,6 @@ class EngineFeaturesTest {
                 sourceDir = dirs.source,
                 workDir = dirs.work,
                 schemaIds = listOf("songyan_pinyin", id),
-                predictionDatabase = false,
                 grammarModels = emptySet(),
             ).apply(engine)
 
@@ -590,7 +582,6 @@ class EngineFeaturesTest {
                 sourceDir = dirs.source,
                 workDir = dirs.work,
                 schemaIds = listOf("songyan_pinyin"),
-                predictionDatabase = false,
                 grammarModels = emptySet(),
             ).apply(engine)
 

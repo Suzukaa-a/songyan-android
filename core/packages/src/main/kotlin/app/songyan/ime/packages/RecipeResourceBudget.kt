@@ -15,9 +15,16 @@ object RecipeResourceBudget {
 
     /**
      * Large binary resources passed by file reference, never loaded as bytes: grammar models
-     * (`*.gram`) and root-level prediction databases (`*.db`, checked by [Prediction]).
+     * (`*.gram`) and root-level databases (`*.db`).
      */
-    fun isModel(path: String): Boolean = path.endsWith(".gram") || Prediction.isDatabasePath(path)
+    fun isModel(path: String): Boolean = path.endsWith(".gram") || isDatabase(path)
+
+    /**
+     * A root-level `*.db`, which schemes ship for librime-predict. The engine has no such plugin, so
+     * the file travels with its package unread: nothing may require, inspect or refuse it.
+     */
+    fun isDatabase(path: String): Boolean =
+        path.endsWith(".db") && path.codePointCount(0, path.length) > 3 && !path.contains('/') && !path.startsWith(".")
 
     fun maximumFileBytes(path: String): Int = if (isModel(path)) MODEL_FILE else SOURCE_FILE
 

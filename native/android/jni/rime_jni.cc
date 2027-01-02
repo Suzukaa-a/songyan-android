@@ -17,7 +17,7 @@
 #endif
 
 // Link shims: a statically linked plugin module is dropped unless something
-// references its registration entry point. All four are C-linkage functions
+// references its registration entry point. All are C-linkage functions
 // defined in native/src/*.cc, so they must not be declared in C++ linkage.
 extern "C" {
 #ifdef RB_WITH_LUA
@@ -25,9 +25,6 @@ void rb_require_lua(void);
 #endif
 #ifdef RB_WITH_GRAMMAR
 void rb_require_grammar(void);
-#endif
-#ifdef RB_WITH_PREDICT
-void rb_require_predict(void);
 #endif
 #ifdef RB_WITH_T9
 void rb_require_t9(void);
@@ -308,9 +305,6 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
 #endif
 #ifdef RB_WITH_GRAMMAR
     rb_require_grammar();
-#endif
-#ifdef RB_WITH_PREDICT
-    rb_require_predict();
 #endif
 #ifdef RB_WITH_T9
     rb_require_t9();

@@ -67,6 +67,7 @@
     <string name="appearance_color_saturation">Saturation</string>
     <string name="appearance_color_brightness">Brightness</string>
     <string name="appearance_color_alpha">Opacity</string>
+    <string name="appearance_color_revert">Revert to original color (%1$s)</string>
     <string name="appearance_action_edit">Edit</string>
     <string name="appearance_editor_reset">Reset</string>
     <string name="appearance_editor_discard_title">Discard changes?</string>
@@ -184,6 +185,9 @@
     <string name="pages_note_builtin">Built in. Make a copy to edit it.</string>
     <string name="pages_note_mine">Mine</string>
     <string name="pages_note_fixed">This page follows the keyboard and cannot be edited.</string>
+    <string name="pages_action_restore">Restore the built-in page</string>
+    <string name="pages_restore_title">Restore built-in page?</string>
+    <string name="pages_restore_body">Your edits to \"%1$s\" will be lost and the built-in page will be restored.</string>
     <string name="pages_delete_title">Delete this page?</string>
     <string name="pages_delete_body">\"%1$s\" is removed from the page library.</string>
     <string name="pages_used_by_one">Used by \"%1$s\"</string>

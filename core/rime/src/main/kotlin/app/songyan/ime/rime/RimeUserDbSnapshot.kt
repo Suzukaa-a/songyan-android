@@ -29,7 +29,7 @@ class RimeLearningException(
         /** A snapshot is malformed or outside the format's bounds; nothing was written. */
         INVALID_SNAPSHOT,
 
-        /** A snapshot belongs to a dictionary the current input methods do not declare, or another librime. */
+        /** A snapshot belongs to a dictionary the current input methods do not declare, or an unknown librime. */
         IDENTITY_MISMATCH,
 
         /** The engine cannot do learning backup at all (no levers, unreadable schema config). */

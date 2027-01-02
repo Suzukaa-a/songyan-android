@@ -6,12 +6,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.RimeConfigEditResult
 import app.songyan.ime.settings.state.RimeConfigFileResult
 import app.songyan.ime.settings.state.RimeConfigGateway
 import app.songyan.ime.settings.state.RimeConfigHolder
 import app.songyan.ime.settings.state.RimeConfigSaveResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -80,33 +82,44 @@ class RimeFileEditorViewModel(
             savedState["externalPending"] = value
         }
 
+    private var loadJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            val restored = drafts?.restore { it.readConfigDraft() }
-            when (val result = gateway.loadFile(key, grammarExample)) {
-                is RimeConfigFileResult.Loaded ->
-                    mutable.update {
-                        it.copy(
-                            loading = false,
-                            title = result.title,
-                            fileName = result.fileName,
-                            text = restored ?: result.text,
-                            baseline = result.text,
-                        )
-                    }
-                is RimeConfigFileResult.Failure ->
-                    mutable.update { it.copy(loading = false, failed = true, loadFailure = result.message) }
-            }
-            onResume()
-        }
+        reload()
         viewModelScope.launch {
             mutable.distinctUntilChangedBy { Triple(it.loading, it.text, it.baseline) }.collectLatest { state ->
-                if (!state.loading) {
+                if (!state.loading && !state.failed) {
                     delay(250)
                     writeDraft(state)
                 }
             }
         }
+    }
+
+    fun reload() {
+        loadJob?.cancel()
+        mutable.update { it.copy(loading = true, failed = false, loadFailure = null) }
+        loadJob =
+            viewModelScope.launch {
+                val restored = drafts?.restore { it.readConfigDraft() }
+                when (val result = gateway.loadFile(key, grammarExample)) {
+                    is RimeConfigFileResult.Loaded ->
+                        mutable.update {
+                            it.copy(
+                                loading = false,
+                                failed = false,
+                                loadFailure = null,
+                                title = result.title,
+                                fileName = result.fileName,
+                                text = restored ?: result.text,
+                                baseline = result.text,
+                            )
+                        }
+                    is RimeConfigFileResult.Failure ->
+                        mutable.update { it.copy(loading = false, failed = true, loadFailure = result.message) }
+                }
+                onResume()
+            }
     }
 
     fun edit(text: String) = mutable.update { it.copy(text = text, error = null, saved = false) }
@@ -118,7 +131,7 @@ class RimeFileEditorViewModel(
 
     fun persistDraft() {
         val state = mutable.value
-        if (!state.loading) writeDraft(state)
+        if (!state.loading && !state.failed) writeDraft(state)
     }
 
     private fun writeDraft(state: RimeFileEditorState) {
@@ -211,27 +224,26 @@ class RimeFileEditorViewModel(
 
     fun noticeShown() = mutable.update { it.copy(notice = null) }
 
-    class Factory(
-        private val key: String,
-        private val grammarExample: Boolean,
-        private val gateway: RimeConfigGateway = RimeConfigHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            val application = extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
-            val savedState = extras.createSavedStateHandle()
-            return RimeFileEditorViewModel(
-                gateway,
-                key,
-                grammarExample,
-                savedState,
-                application?.let {
-                    EditorDraftStore(File(it.applicationInfo.dataDir, "no_backup"), savedState)
-                },
-            ) as T
-        }
+    companion object {
+        fun factory(
+            key: String,
+            grammarExample: Boolean,
+            gateway: RimeConfigGateway = RimeConfigHolder.current,
+        ): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                    val savedState = createSavedStateHandle()
+                    RimeFileEditorViewModel(
+                        gateway,
+                        key,
+                        grammarExample,
+                        savedState,
+                        application?.let {
+                            EditorDraftStore(File(it.applicationInfo.dataDir, "no_backup"), savedState)
+                        },
+                    )
+                }
+            }
     }
 }

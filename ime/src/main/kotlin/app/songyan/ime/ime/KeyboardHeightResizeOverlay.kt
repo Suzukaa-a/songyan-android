@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -39,6 +40,7 @@ internal class KeyboardHeightResizeOverlay(
     private val onCancel: () -> Unit = {},
 ) : FrameLayout(context) {
     private val density = context.resources.displayMetrics.density
+    private val minTarget = (48 * density).roundToInt()
     private var initialPercent: Int = KeyHeight.DEFAULT_PERCENT
     private var currentPercent: Int = KeyHeight.DEFAULT_PERCENT
     private var dragStartRawY: Float = 0f
@@ -52,7 +54,7 @@ internal class KeyboardHeightResizeOverlay(
         }
     private val borderRect = RectF()
 
-    private val topBar =
+    internal val topBar =
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -60,14 +62,18 @@ internal class KeyboardHeightResizeOverlay(
             setPadding(padH, 0, padH, 0)
         }
 
-    private val resetButton =
+    internal val resetButton =
         TextView(context).apply {
             setText(R.string.ime_height_resize_reset)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            minimumWidth = minTarget
+            minimumHeight = minTarget
             val padH = (10 * density).roundToInt()
-            val padV = (6 * density).roundToInt()
-            setPadding(padH, padV, padH, padV)
+            setPadding(padH, 0, padH, 0)
             accessibilityDelegate = buttonRoleDelegate()
             setOnClickListener {
                 updatePercent(KeyHeight.DEFAULT_PERCENT, notify = true)
@@ -139,14 +145,27 @@ internal class KeyboardHeightResizeOverlay(
                 }
         }
 
-    private val doneButton =
+    private val doneLabel =
         TextView(context).apply {
             setText(R.string.ime_height_resize_done)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
             val padH = (12 * density).roundToInt()
             val padV = (6 * density).roundToInt()
             setPadding(padH, padV, padH, padV)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+    internal val doneButton =
+        FrameLayout(context).apply {
+            minimumWidth = minTarget
+            minimumHeight = minTarget
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.ime_height_resize_done)
             accessibilityDelegate = buttonRoleDelegate()
             setOnClickListener {
                 finish()
@@ -184,11 +203,16 @@ internal class KeyboardHeightResizeOverlay(
             ),
         )
 
+        doneButton.addView(
+            doneLabel,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER),
+        )
+
         topBar.addView(
             resetButton,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
             ),
         )
         topBar.addView(
@@ -199,11 +223,11 @@ internal class KeyboardHeightResizeOverlay(
             doneButton,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
             ),
         )
 
-        val barHeight = (44 * density).roundToInt()
+        val barHeight = minTarget
         addView(topBar, LayoutParams(LayoutParams.MATCH_PARENT, barHeight, Gravity.TOP))
         addView(
             hintLabel,
@@ -221,8 +245,8 @@ internal class KeyboardHeightResizeOverlay(
         resetButton.setTextColor(palette.text)
         percentLabel.setTextColor(palette.accent)
         (handlePill.background as? GradientDrawable)?.setColor(palette.accent)
-        doneButton.setTextColor(palette.accentText)
-        doneButton.background =
+        doneLabel.setTextColor(palette.accentText)
+        doneLabel.background =
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 14f * density

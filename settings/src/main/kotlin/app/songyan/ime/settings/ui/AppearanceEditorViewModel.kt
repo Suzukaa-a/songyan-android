@@ -3,7 +3,8 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.settings.state.AppearanceFailure
 import app.songyan.ime.settings.state.AppearanceSettingsHolder
@@ -192,14 +193,11 @@ class AppearanceEditorViewModel(
         mutableFailure.value = null
     }
 
-    /** Builds the view model against the process-wide bridge holder. */
-    class Factory : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return AppearanceEditorViewModel(AppearanceSettingsHolder.current) as T
-        }
+    companion object {
+        /** Builds the view model against the process-wide bridge holder. */
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { AppearanceEditorViewModel(AppearanceSettingsHolder.current) }
+            }
     }
 }

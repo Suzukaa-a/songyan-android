@@ -1,8 +1,10 @@
 package app.songyan.ime.engine
 
 import android.util.Log
+import app.songyan.ime.deploy.DeployAttempts
 import app.songyan.ime.deploy.DeployState
 import app.songyan.ime.deploy.DeployStatusStore
+import app.songyan.ime.keyboard.engine.DirectInputBackend
 import app.songyan.ime.keyboard.engine.EngineBackend
 import app.songyan.ime.packages.ModelFailureEntry
 import app.songyan.ime.packages.ModelLoadFailure
@@ -19,9 +21,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,7 +41,7 @@ enum class EngineRuntimeState {
     /** No published generation yet; recovery deployment is requested. */
     NO_PUBLICATION,
 
-    /** Deployment or engine start is in progress. */
+    /** Deployment or engine start is in progress; a [DirectInputBackend] may type English meanwhile. */
     PREPARING,
 
     /** A prebuilt engine is running and can take input. */
@@ -87,6 +91,9 @@ class ImeEngineRuntime(
     private val startGuard: EngineStartGuard? = null,
     /** Asks the deploy process to make the built-in source active (after a quarantine). */
     private val requestBuiltin: () -> Unit = {},
+    /** Whether the deploy process is alive, so a rebuild it died in can be asked for again. */
+    private val deployAlive: () -> Boolean = { false },
+    private val rebuildCheckMs: Long = REBUILD_CHECK_MS,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : EngineOwnership.Holder {
@@ -128,6 +135,15 @@ class ImeEngineRuntime(
 
     /** The generation whose quarantine already asked for the built-in source; asked once per generation. */
     private var builtinRequestedFor: String? = null
+
+    /** The generation this app version cannot open, while the keyboard types English instead of it. */
+    @Volatile
+    private var unreadableGeneration: String? = null
+
+    /** When the rebuild of [unreadableGeneration] was last asked for; older failures are not about it. */
+    @Volatile
+    private var rebuildRequestedAt = 0L
+    private var rebuildWatch: Job? = null
 
     /** Whether the input view is on screen, where the engine must not change; written on the main thread. */
     @Volatile
@@ -193,6 +209,13 @@ class ImeEngineRuntime(
         reloadLater(settlesSwitch = true)
     }
 
+    /** The user asked for a failed rebuild again; call it before the request is sent. */
+    fun rebuildRetried() {
+        if (closed) return
+        rebuildRequestedAt = System.currentTimeMillis()
+        scope.launch { ownership.withLock { if (unreadableGeneration != null) watchRebuild() } }
+    }
+
     private fun reloadLater(settlesSwitch: Boolean = false) {
         if (closed) return
         scope.launch {
@@ -246,6 +269,8 @@ class ImeEngineRuntime(
             withContext(mainDispatcher) { callbacks.onState(EngineRuntimeState.READY) }
             return
         }
+        // Still the old tables; [watchRebuild] reports how their rebuild goes.
+        if (active.generation == unreadableGeneration) return
         // Validate before releasing anything: an incomplete new generation must not cost the user
         // the engine that is still working.
         val complete = withContext(ioDispatcher) { publisher.isComplete(active) }
@@ -268,7 +293,8 @@ class ImeEngineRuntime(
                     false
                 } else {
                     swapWhileShownOnce = false
-                    callbacks.onState(EngineRuntimeState.PREPARING)
+                    // Direct input keeps typing until the engine is open.
+                    if (unreadableGeneration == null) callbacks.onState(EngineRuntimeState.PREPARING)
                     true
                 }
             }
@@ -301,7 +327,14 @@ class ImeEngineRuntime(
         handle = created
         loadedGeneration = active.generation
         withContext(ioDispatcher) { runCatching { lease.hold(listOf(active.generation)) } }
+        val standingIn = unreadableGeneration != null
+        unreadableGeneration = null
+        rebuildWatch?.cancel()
         withContext(mainDispatcher) {
+            if (standingIn) {
+                withTimeoutOrNull(INPUT_IDLE_TIMEOUT_MS) { callbacks.awaitInputIdle() }
+                callbacks.onEngineReleased()
+            }
             callbacks.onEngine(created.backend)
             callbacks.onState(EngineRuntimeState.READY)
         }
@@ -334,11 +367,13 @@ class ImeEngineRuntime(
                 throw e
             } catch (e: Exception) {
                 if (!stale) throw e
-                // Tables built by an older librime may not load; the rebuild already requested
-                // replaces them, so this is preparation, not a failure.
+                // Tables built by another librime do not load; the rebuild already requested replaces
+                // them. Until then the keyboard types English instead of nothing.
                 Log.w(TAG, "stale generation did not load; waiting for the rebuild", e)
                 withContext(ioDispatcher) { startGuard?.finished() }
-                withContext(mainDispatcher) { callbacks.onState(EngineRuntimeState.PREPARING) }
+                unreadableGeneration = active.generation
+                withContext(mainDispatcher) { callbacks.onEngine(DirectInputBackend()) }
+                watchRebuild()
                 null
             }
         if (createdHandle != null) {
@@ -576,7 +611,46 @@ class ImeEngineRuntime(
     private fun requestRebuildOnce(active: PublicationRecord) {
         if (redeployRequestedFor == active.generation) return
         redeployRequestedFor = active.generation
+        rebuildRequestedAt = System.currentTimeMillis()
         requestFirstDeploy()
+    }
+
+    /**
+     * Follows the rebuild of [unreadableGeneration]. Success arrives as a new generation; a failure,
+     * or a deploy process that died without reporting one, is only visible here.
+     */
+    private suspend fun watchRebuild() {
+        rebuildWatch?.cancel()
+        withContext(mainDispatcher) { callbacks.onState(EngineRuntimeState.PREPARING) }
+        rebuildWatch =
+            scope.launch(ioDispatcher) {
+                var idleChecks = 0
+                var requests = 1
+                while (true) {
+                    delay(rebuildCheckMs)
+                    if (publisher.readActive()?.generation != unreadableGeneration) {
+                        reloadLater()
+                        return@launch
+                    }
+                    if (rebuildFailed()) break
+                    idleChecks = if (deployAlive()) 0 else idleChecks + 1
+                    // One miss can be the moment before the process starts.
+                    if (idleChecks < 2) continue
+                    if (requests == DeployAttempts.LIMIT) break
+                    requests++
+                    idleChecks = 0
+                    rebuildRequestedAt = System.currentTimeMillis()
+                    requestFirstDeploy()
+                }
+                withContext(mainDispatcher) {
+                    if (unreadableGeneration != null) callbacks.onState(EngineRuntimeState.FAILED)
+                }
+            }
+    }
+
+    private fun rebuildFailed(): Boolean {
+        val status = deployStatus.readSnapshot()
+        return status.state == DeployState.FAILED && status.updatedAtEpochMs >= rebuildRequestedAt
     }
 
     private suspend fun releaseCurrent(notify: Boolean) {
@@ -619,7 +693,10 @@ class ImeEngineRuntime(
         if (closed) return
         closed = true
         ownership.unregister(this)
-        ownership.withLock { releaseCurrent(notify = false) }
+        ownership.withLock {
+            rebuildWatch?.cancel()
+            releaseCurrent(notify = false)
+        }
     }
 
     /**
@@ -659,6 +736,8 @@ class ImeEngineRuntime(
 
     companion object {
         private const val TAG = "ImeEngineRuntime"
+
+        private const val REBUILD_CHECK_MS = 2_000L
 
         /** Longest wait for queued key presses before a swap; an engine call is far shorter. */
         private const val INPUT_IDLE_TIMEOUT_MS = 5_000L

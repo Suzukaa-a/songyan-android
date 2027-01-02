@@ -1,5 +1,6 @@
 package app.songyan.ime.packages
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -440,6 +441,22 @@ class SchemePackageImportTest {
         }
         assertReason(SchemePackageImportError.Reason.INVALID_MODEL) {
             prepare(zip(*realisticPackage().toList().toTypedArray(), "models/.gram" to byteArrayOf(1)))
+        }
+    }
+
+    /** The engine reads no prediction database, so a package imports with any, or without the one it names. */
+    @Test
+    fun aPredictionDatabaseNeverDecidesAnImport() {
+        val predicting =
+            "schema:\n  schema_id: rime_ice\n  name: 雾凇拼音\n" +
+                "engine:\n  processors:\n    - predictor\n    - speller\n" +
+                "  translators:\n    - predict_translator\n    - script_translator\n" +
+                "translator:\n  dictionary: rime_ice\npredictor:\n  db: predict.db\n"
+        val files = (realisticPackage() + ("rime_ice.schema.yaml" to predicting.toByteArray())).toList().toTypedArray()
+        assertFalse(File(prepare(zip(*files)).root, "predict.db").exists())
+        for (bytes in listOf("Rime::Predict/1.0", "SQLite format 3", "").map { it.toByteArray() }) {
+            val prepared = prepare(zip(*files, "predict.db" to bytes))
+            assertArrayEquals(bytes, File(prepared.root, "predict.db").readBytes())
         }
     }
 

@@ -872,7 +872,6 @@ class DeploymentCoordinator(
     private class LinkedFeatures(
         val settings: EngineFeatureSettings,
         val files: List<File>,
-        val predictionDatabase: Boolean,
         val grammarModels: Set<String>,
     )
 
@@ -885,11 +884,6 @@ class DeploymentCoordinator(
         featureStore.lock {
             val settings = featureStore.read()
             val files = ArrayList<File>()
-            val database =
-                featureStore.predictionDatabase(settings)?.let { stored ->
-                    File(workDir, EngineFeatureSettings.PREDICTION_DATABASE).also { linkFile(stored, it) }
-                }
-            database?.let { files += it }
             val models = LinkedHashSet<String>()
             for (name in settings.grammar.values
                 .mapNotNull { it.model }
@@ -904,7 +898,7 @@ class DeploymentCoordinator(
                 }
                 models += name
             }
-            LinkedFeatures(settings, files, database != null, models)
+            LinkedFeatures(settings, files, models)
         }
 
     private fun linkFile(
@@ -954,7 +948,6 @@ class DeploymentCoordinator(
                         sourceDir = scope.sourceDir,
                         workDir = scope.workDir,
                         schemaIds = manifest.schemaIds,
-                        predictionDatabase = scope.features.predictionDatabase,
                         grammarModels = scope.features.grammarModels,
                     ).apply(engine)
                 }

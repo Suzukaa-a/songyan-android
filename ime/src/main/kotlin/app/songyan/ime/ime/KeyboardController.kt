@@ -176,11 +176,13 @@ class KeyboardController(
     )
 
     /**
-     * Why the Chinese engine is not taking input, or null while it is. While set, the key area shows
-     * the notice instead of keys and every key press is dropped; see [EngineNotice].
+     * Why the Chinese engine is not taking input, or null while it is; see [EngineNotice].
      */
     internal var engineNotice: EngineNotice? = null
         private set
+
+    /** Whether the notice stands in place of the keys, so every press is dropped. */
+    internal val keysBlocked: Boolean get() = engineNotice?.keysType == false
 
     /** The system's other input methods as last read; refreshed when the menu opens or the notice shows. */
     internal var inputMethodOptions = InputMethodOptions()
@@ -221,21 +223,21 @@ class KeyboardController(
 
     /**
      * Shows the engine's state in place of the keys, or the normal keyboard again when [value] is null.
-     * Nothing is typed while a notice shows, so the engine takes over from an empty composition.
+     * Nothing is composed while a notice shows, so the engine takes over from an empty composition.
      */
     fun setEngineNotice(value: EngineNotice?) {
         if (retired || value == engineNotice) return
-        val wasShowing = engineNotice != null
+        val wasBlocked = keysBlocked
         engineNotice = value
         if (value != null) clearVoiceChoices()
         // The keys of a requested switch stay hidden until the new session draws them and fades
         // them in: until then they are the old input method's.
-        if (value == null && wasShowing && announceWhenReady && ImeMotion.enabled) {
+        if (!keysBlocked && wasBlocked && announceWhenReady && ImeMotion.enabled) {
             switchFade?.cancel()
             keyboard.alpha = 0f
         }
         if (value != null) refreshInputMethodOptions()
-        if (wasShowing != (value != null)) closeAll()
+        if (wasBlocked != keysBlocked) closeAll()
         syncToolbar()
         render()
     }
@@ -425,7 +427,7 @@ class KeyboardController(
         val editor = generation
 
         fun current(): Boolean {
-            if (generation != editor || retired || !ready || preparing || engineNotice != null) return false
+            if (generation != editor || retired || !ready || preparing || keysBlocked) return false
             if (policy.suppressesLearning || privateDirectInput || panelSearch != null) return false
             if (voiceInput.review !== draft || voiceInput.state != VoiceInputController.State.REVIEWING) return false
             if (session !== active || pendingBackend !== active.engine) return false
@@ -1202,7 +1204,7 @@ class KeyboardController(
     ) {
         // No engine, no typing: a press here would reach the editor as raw text. Nor while another
         // package's input method is on its way: the keys on screen would type into the old one.
-        if (engineNotice != null || announceWhenReady) return
+        if (keysBlocked || announceWhenReady) return
         if (retired) {
             if (action.type == LayoutActionKind.BACKSPACE) {
                 BackspaceTrace.record(BackspaceTrace.Event.DROPPED_KEYBOARD_RETIRED)
@@ -1250,7 +1252,7 @@ class KeyboardController(
         backspace: Boolean = false,
         press: suspend () -> Unit,
     ) {
-        if (retired || engineNotice != null || announceWhenReady) return
+        if (retired || keysBlocked || announceWhenReady) return
         toolbar.voiceButton?.onEdit()
         // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
         // in-flight Stage 2 rescore without waiting for the engine dispatcher.
@@ -1285,7 +1287,7 @@ class KeyboardController(
         stillHeld: () -> Boolean,
         step: suspend () -> Unit,
     ) {
-        if (retired || engineNotice != null || announceWhenReady) return
+        if (retired || keysBlocked || announceWhenReady) return
         toolbar.voiceButton?.onEdit()
         // Lock-free main-thread generation bump (< 0.01 ms) immediately cancels any queued or
         // in-flight Stage 2 rescore without waiting for the engine dispatcher.
@@ -1327,7 +1329,7 @@ class KeyboardController(
     internal val hardwareBypass: Boolean
         get() =
             retired ||
-                engineNotice != null ||
+                keysBlocked ||
                 announceWhenReady ||
                 policy.ascii ||
                 policy.numeric ||
@@ -1344,7 +1346,7 @@ class KeyboardController(
         val up = event.action == KeyEvent.ACTION_UP
         val owed = up && event.keyCode in swallowedHardwareDowns
         // enqueuePress would drop these.
-        if (retired || engineNotice != null || announceWhenReady) return false
+        if (retired || keysBlocked || announceWhenReady) return false
         val stroke = HardwareKeyMap.of(event)
         if (!owed && pendingHardwareKeys == 0 && (stroke == null || hardwareBypass)) return false
         ImePerf.keyDown()
@@ -1586,7 +1588,9 @@ class KeyboardController(
         // Fail closed for a truly
         // private editor until the engine proves it can stop learning; a no-suggestions editor is
         // never private, so it starts (and stays) in Chinese.
-        privateDirectInput = value.privateInput && session?.learningProtectionSupported != true
+        privateDirectInput =
+            (session?.engine ?: pendingBackend)?.directInputOnly == true ||
+            (value.privateInput && session?.learningProtectionSupported != true)
         // The word and its context belong to the previous editor's text.
         resetEnglishWord()
         // A new editor always starts on the letters page; a numeric editor then opens its digit pad.

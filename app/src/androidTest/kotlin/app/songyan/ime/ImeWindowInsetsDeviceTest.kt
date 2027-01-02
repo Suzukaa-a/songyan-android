@@ -5,8 +5,12 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.Choreographer
+import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inspector.WindowInspector
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -115,6 +119,39 @@ class ImeWindowInsetsDeviceTest {
         requireNotNull(region) { "no single-rectangle touchable region in:\n$window" }
         assertEquals("touchable region top, $report:\n$window", keyboardTop, region[1])
         assertEquals("touchable region bottom, $report", screenBottom, region[3])
+    }
+
+    /**
+     * The keyboard is drawn at its final height from its first frame. Android 14 can leave a window that
+     * grows while it slides in at its old position, with the bottom row under the navigation bar.
+     */
+    @Test
+    fun theFirstFrameHasTheFinalHeight() {
+        val drawn = mutableListOf<Int>()
+        val watched = mutableSetOf<View>()
+        val frames =
+            object : Choreographer.FrameCallback {
+                // Runs before the frame's layout, so a new window is found before its first draw.
+                override fun doFrame(frameTimeNanos: Long) {
+                    for (view in WindowInspector.getGlobalWindowViews()) {
+                        val type = (view.layoutParams as? WindowManager.LayoutParams)?.type
+                        if (type == WindowManager.LayoutParams.TYPE_INPUT_METHOD && watched.add(view)) {
+                            view.viewTreeObserver.addOnDrawListener { drawn += view.height }
+                        }
+                    }
+                    Choreographer.getInstance().postFrameCallback(this)
+                }
+            }
+        instrumentation.runOnMainSync { Choreographer.getInstance().postFrameCallback(frames) }
+        try {
+            raiseKeyboardInTryOutField()
+            awaitKeysAtImeInset(requireNotNull(host))
+        } finally {
+            instrumentation.runOnMainSync { Choreographer.getInstance().removeFrameCallback(frames) }
+        }
+        var heights = emptyList<Int>()
+        instrumentation.runOnMainSync { heights = drawn.distinct() }
+        assertEquals("the keyboard was drawn at $heights", 1, heights.size)
     }
 
     /** A bottom gap puts the keys higher above the screen's bottom, and the insets and touches still start at the top. */

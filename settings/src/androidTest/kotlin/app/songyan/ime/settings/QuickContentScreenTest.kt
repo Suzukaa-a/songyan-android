@@ -2,9 +2,12 @@ package app.songyan.ime.settings
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -233,5 +236,24 @@ class QuickContentScreenTest {
         compose.waitUntil(5_000) { !has("复制过的话") }
         compose.onNodeWithText(str(R.string.quick_content_undo)).performClick()
         compose.waitUntil(5_000) { has("复制过的话") }
+    }
+
+    @Test
+    fun clipboardLimitDialogSliderExposesLocalizedLabelAndState() {
+        contentStore().setClipboardEnabled(true)
+        show()
+        waitFor { has(str(R.string.quick_content_clipboard_limit_title)) }
+        compose.onNodeWithText(str(R.string.quick_content_clipboard_limit_title)).performClick()
+        compose
+            .onNode(
+                hasAnyAncestor(isDialog()) and
+                    hasContentDescription(str(R.string.quick_content_clipboard_limit_title)) and
+                    hasStateDescription(
+                        str(
+                            R.string.quick_content_clipboard_limit_value,
+                            LocalQuickContentStore.DEFAULT_HISTORY_LIMIT,
+                        ),
+                    ),
+            ).assertExists()
     }
 }

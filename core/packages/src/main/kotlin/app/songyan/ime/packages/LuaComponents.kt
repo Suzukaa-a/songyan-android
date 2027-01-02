@@ -8,10 +8,9 @@ package app.songyan.ime.packages
  * Pure logic, no source or scheme names. Every Lua component stays enabled unless the user turns it
  * off. librime's patch syntax cannot delete a list item, so a switched-off component is removed by
  * assigning the affected `engine/<list>` in a managed Rx block of `<schema>.custom.yaml`, computed
- * from a recorded baseline (the source's own lists, without our managed prediction components).
+ * from a recorded baseline (the source's own lists, without the components of an older managed prediction block).
  * Keys of a custom `patch` map are applied in key order, so `engine/processors` is assigned before
- * `engine/processors/@before 0` from the prediction block: the two managed blocks compose in either
- * order. With nothing switched off the block records only `songyan_lua_managed: false`, which pins
+ * `engine/processors/@before 0` from another managed block: the blocks compose in either order. With nothing switched off the block records only `songyan_lua_managed: false`, which pins
  * no list.
  */
 object LuaComponents {
@@ -53,7 +52,9 @@ object LuaComponents {
         val disabled: Set<String> get() = components.filter { !it.enabled }.map { it.prescription }.toSet()
     }
 
-    fun isLua(prescription: String): Boolean = Prediction.component(prescription) in LUA_KINDS
+    fun isLua(prescription: String): Boolean = kind(prescription) in LUA_KINDS
+
+    private fun kind(prescription: String): String = prescription.substringBefore('@')
 
     /** Reads the compiled schema. Null when unreadable or not the schema asked for (fail closed). */
     fun state(
@@ -96,22 +97,23 @@ object LuaComponents {
     private fun describe(value: Any?): String = if (value === YamsYaml.Null) "<null>" else describeScalar(value)
 
     /**
-     * Our prediction block inserts its components on top of whatever lists are assigned, so they
-     * never belong to a Lua baseline.
+     * Earlier versions could write a `songyan_prediction` block that puts librime-predict's
+     * components on top of whatever lists are assigned. Configurations may still carry it, so its
+     * components stay out of a Lua baseline and of the check against one.
      */
     internal fun withoutManagedPrediction(
         lists: Map<String, List<String>>,
         root: Map<String, Any?>,
     ): Map<String, List<String>> {
-        if (root[Prediction.MARKER_KEY] != true) return lists
+        if (root["songyan_prediction"] != true) return lists
         val result = LinkedHashMap(lists)
         lists["processors"]?.let { items ->
             result["processors"] =
-                items.filter { Prediction.component(it) != Prediction.PROCESSOR }
+                items.filter { kind(it) != "predictor" }
         }
         lists["translators"]?.let { items ->
             result["translators"] =
-                items.filter { Prediction.component(it) != Prediction.TRANSLATOR }
+                items.filter { kind(it) != "predict_translator" }
         }
         return result
     }

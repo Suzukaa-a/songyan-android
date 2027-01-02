@@ -5,9 +5,11 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.songyan.ime.content.QuickInsertDateFormat
 import app.songyan.ime.content.SymbolCatalog
 import app.songyan.ime.content.SymbolCategory
 import app.songyan.ime.content.SymbolItem
+import app.songyan.ime.ime.R
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,6 +194,97 @@ class QuickContentPanelAccessibilityDeviceTest {
             assertFalse("edit panel must not report isScrollable", root.isScrollable)
             assertFalse(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in actionIds)
             assertFalse(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in actionIds)
+        }
+    }
+
+    @Test
+    fun keyboardSettingsPanelExposesDisabledTilesAsNonClickable() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val panel = KeyboardSettingsPanelView(context)
+            panel.update(
+                QuickSettingsState(
+                    oneHandAvailable = false,
+                    soundBlockedBySystem = true,
+                ),
+            )
+            layoutPanel(panel)
+
+            val provider = panel.accessibilityNodeProvider
+            val root = requireNotNull(provider.createAccessibilityNodeInfo(View.NO_ID))
+            for (prefixRes in listOf(R.string.ime_qs_one_hand, R.string.ime_qs_key_sound)) {
+                val prefix = context.getString(prefixRes)
+                val id =
+                    (0 until root.childCount).firstOrNull { index ->
+                        provider
+                            .createAccessibilityNodeInfo(index)
+                            ?.contentDescription
+                            ?.toString()
+                            ?.startsWith(prefix) == true
+                    } ?: -1
+                assertTrue("found disabled tile $prefix", id >= 0)
+                val node = requireNotNull(provider.createAccessibilityNodeInfo(id))
+                assertFalse("$prefix must report isEnabled = false", node.isEnabled)
+                assertFalse("$prefix must report isClickable = false", node.isClickable)
+                assertFalse(
+                    "$prefix must omit ACTION_CLICK",
+                    node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+                )
+                assertFalse(provider.performAction(id, AccessibilityNodeInfo.ACTION_CLICK, null))
+            }
+        }
+    }
+
+    @Test
+    fun phraseClipboardPanelExposesEmptyRepeatRowAsDisabledAndNonClickable() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync {
+            val panel = PhraseClipboardPanelView(context)
+            panel.update(phrases = emptyList(), clipboard = emptyList(), clipboardEnabled = false)
+            panel.updateQuickInsert(
+                QuickInsertState(
+                    repeatPreview = null,
+                    dateRows = listOf(QuickInsertFormatRow(QuickInsertDateFormat.DATE, "2026-09-09")),
+                ),
+            )
+            layoutPanel(panel)
+
+            val provider = panel.accessibilityNodeProvider
+            val quickRailId = indexOfLabel(panel, context.getString(R.string.ime_panel_quick_insert))
+            assertTrue("found quick insert rail", quickRailId >= 0)
+            assertTrue(provider.performAction(quickRailId, AccessibilityNodeInfo.ACTION_CLICK, null))
+
+            val root = requireNotNull(provider.createAccessibilityNodeInfo(View.NO_ID))
+            val repeatPrefix = context.getString(R.string.ime_panel_repeat)
+            val repeatId =
+                (0 until root.childCount).firstOrNull { index ->
+                    provider
+                        .createAccessibilityNodeInfo(index)
+                        ?.contentDescription
+                        ?.toString()
+                        ?.startsWith(repeatPrefix) == true
+                } ?: -1
+            assertTrue("found empty repeat row", repeatId >= 0)
+            val repeatNode = requireNotNull(provider.createAccessibilityNodeInfo(repeatId))
+            assertFalse("empty repeat row must report isEnabled = false", repeatNode.isEnabled)
+            assertFalse("empty repeat row must report isClickable = false", repeatNode.isClickable)
+            assertFalse(
+                "empty repeat row must omit ACTION_CLICK",
+                repeatNode.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+            )
+            assertFalse(provider.performAction(repeatId, AccessibilityNodeInfo.ACTION_CLICK, null))
+
+            val dateId = indexOfLabel(panel, "2026-09-09")
+            assertTrue("found date row", dateId >= 0)
+            val dateNode = requireNotNull(provider.createAccessibilityNodeInfo(dateId))
+            assertTrue("date row must remain enabled", dateNode.isEnabled)
+            assertTrue("date row must remain clickable", dateNode.isClickable)
+            assertTrue(
+                "date row must include ACTION_CLICK",
+                dateNode.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+            )
         }
     }
 }

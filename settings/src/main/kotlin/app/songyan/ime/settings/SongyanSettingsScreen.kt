@@ -36,7 +36,7 @@ fun SongyanSettingsScreen(
         viewModel(
             factory =
                 remember(imeStatusSource) {
-                    SettingsViewModel.Factory(application, imeStatusSource)
+                    SettingsViewModel.factory(application, imeStatusSource)
                 },
         )
     val dynamicColor by ThemePreferencesHolder.current.dynamicColor.collectAsStateWithLifecycle()

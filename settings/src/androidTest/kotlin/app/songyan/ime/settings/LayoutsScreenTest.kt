@@ -248,4 +248,50 @@ class LayoutsScreenTest {
         compose.waitForIdle()
         assertEquals(BuiltinLayouts.phone9, library.registry.value!!.layout("phone9"))
     }
+
+    @Test
+    fun restoringAnEditedBuiltInPageConfirmsBeforeResetting() {
+        val editedPage =
+            KeyboardPagePresets.englishQwerty.copy(
+                rows = KeyboardPagePresets.englishQwerty.rows.reversed(),
+            )
+        val library = InMemoryLayoutLibrarySource(LayoutRegistry.create().withPage(editedPage))
+        val factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(
+                    modelClass: Class<T>,
+                    extras: CreationExtras,
+                ): T = LayoutLibraryViewModel(library) as T
+            }
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel(factory = factory))
+            }
+        }
+        val pageName = str(R.string.page_name_english_qwerty)
+
+        compose
+            .onNodeWithContentDescription(str(R.string.layouts_more_actions, pageName))
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.pages_restore_title)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.pages_restore_body, pageName)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+        assertEquals(editedPage, library.registry.value!!.page(KeyboardPagePresets.ENGLISH_QWERTY_ID))
+
+        compose
+            .onNodeWithContentDescription(str(R.string.layouts_more_actions, pageName))
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.waitForIdle()
+        assertEquals(
+            KeyboardPagePresets.englishQwerty,
+            library.registry.value!!.page(KeyboardPagePresets.ENGLISH_QWERTY_ID),
+        )
+    }
 }

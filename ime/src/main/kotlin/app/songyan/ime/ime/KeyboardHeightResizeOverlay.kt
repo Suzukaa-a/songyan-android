@@ -317,11 +317,9 @@ internal class KeyboardHeightResizeOverlay(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        // Inside the top bar, only touches on the center handle/readout start a drag;
-        // action buttons and remaining top-bar margins never hijack taps into drags.
+        // Let taps on Reset / Done buttons pass through to those views; intercept drags anywhere else.
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            if (isInsideView(topBar, ev) && !isInsideView(heightReadout, ev)) {
-                dragging = false
+            if (isInsideView(resetButton, ev) || isInsideView(doneButton, ev)) {
                 return false
             }
             dragStartRawY = ev.rawY
@@ -336,10 +334,6 @@ internal class KeyboardHeightResizeOverlay(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (isInsideView(topBar, event) && !isInsideView(heightReadout, event)) {
-                    dragging = false
-                    return true
-                }
                 dragStartRawY = event.rawY
                 dragStartPercent = currentPercent
                 dragging = true

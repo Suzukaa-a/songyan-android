@@ -264,7 +264,7 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
-    fun heightResizeOverlayTopBarTargetsAndMarginWork() =
+    fun heightResizeOverlayTopBarTargetsWork() =
         withHost { host ->
             host.start()
             try {
@@ -286,6 +286,10 @@ class KeyboardSettingsPanelDeviceTest {
                     val overlay = host.controller.heightResizeOverlay
                     val density = overlay.resources.displayMetrics.density
                     val minTargetPx = Math.round(48f * density)
+                    assertTrue(
+                        "expected >= ${minTargetPx}px top-bar height, got ${overlay.topBar.height}",
+                        overlay.topBar.height >= minTargetPx,
+                    )
                     for (button in listOf(overlay.resetButton, overlay.doneButton)) {
                         assertTrue(
                             "expected >= ${minTargetPx}px width, got ${button.width}",
@@ -304,50 +308,7 @@ class KeyboardSettingsPanelDeviceTest {
                         "expected Done on the right of height readout",
                         overlay.heightReadout.right <= overlay.doneButton.left,
                     )
-
-                    // Tapping or dragging from the top-bar margin must not intercept or change height.
-                    val marginX = (overlay.topBar.paddingLeft / 2f).coerceAtLeast(1f)
-                    val marginY = overlay.topBar.height / 2f
-                    val down =
-                        android.view.MotionEvent.obtain(
-                            0L,
-                            0L,
-                            android.view.MotionEvent.ACTION_DOWN,
-                            marginX,
-                            marginY,
-                            0,
-                        )
-                    val move =
-                        android.view.MotionEvent.obtain(
-                            0L,
-                            50L,
-                            android.view.MotionEvent.ACTION_MOVE,
-                            marginX,
-                            marginY - 140f,
-                            0,
-                        )
-                    val up =
-                        android.view.MotionEvent.obtain(
-                            0L,
-                            80L,
-                            android.view.MotionEvent.ACTION_UP,
-                            marginX,
-                            marginY - 140f,
-                            0,
-                        )
-                    assertTrue("top-bar margin tap should not be intercepted", !overlay.onInterceptTouchEvent(down))
-                    overlay.dispatchTouchEvent(down)
-                    overlay.dispatchTouchEvent(move)
-                    overlay.dispatchTouchEvent(up)
-                    down.recycle()
-                    move.recycle()
-                    up.recycle()
                 }
-                assertEquals(
-                    "expected top-bar margin touch to keep default height",
-                    KeyHeight.DEFAULT_PERCENT,
-                    KeyboardGeometry.keyHeight.percent,
-                )
 
                 // Adjust height, then tap Reset: height returns to default while overlay stays open.
                 host.main {

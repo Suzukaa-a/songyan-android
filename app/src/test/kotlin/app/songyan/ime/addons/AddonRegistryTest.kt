@@ -6,12 +6,15 @@ import app.songyan.ime.addon.AddonHandshake
 import app.songyan.ime.addon.AddonHostInfo
 import app.songyan.ime.addon.AddonProtocol
 import app.songyan.ime.addon.AddonToolDescriptor
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,12 +33,15 @@ class AddonRegistryTest {
     @get:Rule
     val temporary = TemporaryFolder()
 
-    private fun facts(packageName: String): AddonPackageFacts =
+    private fun facts(
+        packageName: String,
+        versionName: String = "1.0",
+    ): AddonPackageFacts =
         AddonPackageFacts(
             packageName = packageName,
             serviceClassName = packageName + ".AddonService",
             label = packageName.substringAfterLast('.'),
-            versionName = "1.0",
+            versionName = versionName,
             signerSha256 = "AA".repeat(32),
             permissionLabels = listOf("Microphone"),
         )
@@ -67,6 +73,7 @@ class AddonRegistryTest {
 
     private class FakeNegotiator(
         private val answers: Map<String, AddonNegotiation>,
+        private val onNegotiate: (suspend (AddonPackageFacts) -> Unit)? = null,
     ) : AddonNegotiator {
         var calls: Int = 0
             private set
@@ -76,6 +83,7 @@ class AddonRegistryTest {
             hostInfo: AddonHostInfo,
         ): AddonNegotiation {
             calls += 1
+            onNegotiate?.invoke(facts)
             return answers[facts.packageName] ?: AddonNegotiation.Unavailable("no answer")
         }
     }
@@ -303,5 +311,181 @@ class AddonRegistryTest {
                 )
             registry.scan(negotiate = true)
             assertEquals(listOf("app.one"), registry.enabledCompatible().map { it.packageName })
+        }
+
+    @Test
+    fun setEnabledAndRefreshOnKeyboardShowCompleteDuringAnActiveNegotiatingScan() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            val negotiationStarted = CompletableDeferred<Unit>()
+            val releaseNegotiation = CompletableDeferred<Unit>()
+            val negotiator =
+                FakeNegotiator(
+                    answers = mapOf("app.one" to AddonNegotiation.Answered(handshake("uppercase"))),
+                    onNegotiate = {
+                        negotiationStarted.complete(Unit)
+                        releaseNegotiation.await()
+                    },
+                )
+            val registry =
+                registry(
+                    store,
+                    FakeDiscovery(listOf(facts("app.one"))),
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+
+            val scanJob = async { registry.scan(negotiate = true) }
+            negotiationStarted.await()
+            assertTrue(scanJob.isActive)
+
+            assertTrue(registry.setEnabled("app.one", true))
+            val refreshed = registry.refreshOnKeyboardShow()
+            assertTrue(refreshed.single().enabled)
+            assertTrue(scanJob.isActive)
+
+            releaseNegotiation.complete(Unit)
+            val scanned = scanJob.await()
+            assertTrue(scanned.single().enabled)
+            assertEquals(listOf("uppercase"), scanned.single().tools.map { it.id })
+        }
+
+    @Test
+    fun setEnabledAndRecordCallDuringNegotiatingScanSurviveAfterScanFinishes() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            val negotiationStarted = CompletableDeferred<Unit>()
+            val releaseNegotiation = CompletableDeferred<Unit>()
+            val negotiator =
+                FakeNegotiator(
+                    answers = mapOf("app.one" to AddonNegotiation.Answered(handshake("uppercase"))),
+                    onNegotiate = {
+                        negotiationStarted.complete(Unit)
+                        releaseNegotiation.await()
+                    },
+                )
+            val registry =
+                registry(
+                    store,
+                    FakeDiscovery(listOf(facts("app.one"))),
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+            registry.scan(negotiate = false)
+
+            val scanJob = async { registry.scan(negotiate = true) }
+            negotiationStarted.await()
+
+            assertTrue(registry.setEnabled("app.one", true))
+            registry.recordCall("app.one", AddonCallKinds.TEXT, durationMs = 25, error = null)
+            runCurrent()
+
+            releaseNegotiation.complete(Unit)
+            scanJob.await()
+            advanceUntilIdle()
+
+            val entry = registry.entries().single()
+            assertTrue(entry.enabled)
+            assertEquals(listOf("uppercase"), entry.tools.map { it.id })
+            assertEquals(AddonCallKinds.TEXT, entry.lastCall?.kind)
+            assertEquals(25L, entry.lastCall?.durationMs)
+            assertNull(entry.lastCall?.error)
+
+            val stored = store.read()
+            assertEquals(setOf("app.one"), stored.enabled)
+            assertEquals(
+                listOf("uppercase"),
+                stored.cached
+                    .getValue("app.one")
+                    .tools
+                    .map { it.id },
+            )
+            assertEquals(AddonCallKinds.TEXT, stored.calls.getValue("app.one").kind)
+            assertEquals(25L, stored.calls.getValue("app.one").durationMs)
+            assertNull(stored.calls.getValue("app.one").error)
+        }
+
+    @Test
+    fun staleScanDoesNotOverwriteRemovedUpdatedOrAddedExtensionsFromNewerScan() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            var installed =
+                listOf(
+                    facts("app.removed", versionName = "1.0"),
+                    facts("app.updated", versionName = "1.0"),
+                    facts("app.slow", versionName = "1.0"),
+                )
+            val discovery = AddonDiscovery { installed }
+
+            val scanAWaitingOnSlow = CompletableDeferred<Unit>()
+            val releaseScanA = CompletableDeferred<Unit>()
+            var blockedFirstSlowCall = false
+            val negotiator =
+                object : AddonNegotiator {
+                    override suspend fun negotiate(
+                        facts: AddonPackageFacts,
+                        hostInfo: AddonHostInfo,
+                    ): AddonNegotiation =
+                        when (facts.packageName) {
+                            "app.removed" -> AddonNegotiation.Answered(handshake("removed-tool"))
+                            "app.updated" ->
+                                if (facts.versionName == "1.0") {
+                                    AddonNegotiation.Answered(handshake("old-tool"))
+                                } else {
+                                    AddonNegotiation.Answered(handshake("new-tool"))
+                                }
+                            "app.added" -> AddonNegotiation.Answered(handshake("added-tool"))
+                            "app.slow" -> {
+                                if (!blockedFirstSlowCall) {
+                                    blockedFirstSlowCall = true
+                                    scanAWaitingOnSlow.complete(Unit)
+                                    releaseScanA.await()
+                                }
+                                AddonNegotiation.Answered(handshake("slow-tool"))
+                            }
+                            else -> AddonNegotiation.Unavailable("no answer")
+                        }
+                }
+            val registry =
+                registry(
+                    store,
+                    discovery,
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+
+            val scanA = async { registry.scan(negotiate = true) }
+            scanAWaitingOnSlow.await()
+            assertTrue(scanA.isActive)
+
+            installed =
+                listOf(
+                    facts("app.updated", versionName = "2.0"),
+                    facts("app.added", versionName = "1.0"),
+                    facts("app.slow", versionName = "1.0"),
+                )
+            val scanBEntries = registry.scan(negotiate = true)
+            assertEquals(listOf("app.updated", "app.added", "app.slow"), scanBEntries.map { it.packageName })
+
+            releaseScanA.complete(Unit)
+            val finalEntries = scanA.await()
+            assertEquals(finalEntries, registry.entries())
+            assertEquals(listOf("app.updated", "app.added", "app.slow"), finalEntries.map { it.packageName })
+
+            val updated = finalEntries.single { it.packageName == "app.updated" }
+            assertEquals("2.0", updated.facts.versionName)
+            assertEquals(listOf("new-tool"), updated.tools.map { it.id })
+
+            val added = finalEntries.single { it.packageName == "app.added" }
+            assertEquals(listOf("added-tool"), added.tools.map { it.id })
+
+            val slow = finalEntries.single { it.packageName == "app.slow" }
+            assertEquals(listOf("slow-tool"), slow.tools.map { it.id })
+
+            val cached = store.read().cached
+            assertEquals(setOf("app.updated", "app.added", "app.slow"), cached.keys)
+            assertEquals(listOf("new-tool"), cached.getValue("app.updated").tools.map { it.id })
+            assertEquals(listOf("added-tool"), cached.getValue("app.added").tools.map { it.id })
+            assertEquals(listOf("slow-tool"), cached.getValue("app.slow").tools.map { it.id })
         }
 }

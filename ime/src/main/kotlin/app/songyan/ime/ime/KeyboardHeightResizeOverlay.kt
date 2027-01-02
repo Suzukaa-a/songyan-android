@@ -62,24 +62,6 @@ internal class KeyboardHeightResizeOverlay(
             setPadding(padH, 0, padH, 0)
         }
 
-    internal val cancelButton =
-        TextView(context).apply {
-            setText(R.string.ime_height_resize_cancel)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.END
-            minimumWidth = minTarget
-            minimumHeight = minTarget
-            val padH = (8 * density).roundToInt()
-            setPadding(padH, 0, padH, 0)
-            accessibilityDelegate = buttonRoleDelegate()
-            setOnClickListener {
-                cancel()
-            }
-        }
-
     internal val resetButton =
         TextView(context).apply {
             setText(R.string.ime_height_resize_reset)
@@ -90,7 +72,7 @@ internal class KeyboardHeightResizeOverlay(
             ellipsize = TextUtils.TruncateAt.END
             minimumWidth = minTarget
             minimumHeight = minTarget
-            val padH = (8 * density).roundToInt()
+            val padH = (10 * density).roundToInt()
             setPadding(padH, 0, padH, 0)
             accessibilityDelegate = buttonRoleDelegate()
             setOnClickListener {
@@ -227,7 +209,7 @@ internal class KeyboardHeightResizeOverlay(
         )
 
         topBar.addView(
-            cancelButton,
+            resetButton,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -238,21 +220,11 @@ internal class KeyboardHeightResizeOverlay(
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f),
         )
         topBar.addView(
-            resetButton,
+            doneButton,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.MATCH_PARENT,
             ),
-        )
-        topBar.addView(
-            doneButton,
-            LinearLayout
-                .LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                ).apply {
-                    marginStart = (4 * density).roundToInt()
-                },
         )
 
         val barHeight = minTarget
@@ -270,7 +242,6 @@ internal class KeyboardHeightResizeOverlay(
         setBackgroundColor((palette.background and 0x00FFFFFF) or 0x4D000000)
         topBar.setBackgroundColor(palette.background)
         borderPaint.color = palette.accent
-        cancelButton.setTextColor(palette.text)
         resetButton.setTextColor(palette.text)
         percentLabel.setTextColor(palette.accent)
         (handlePill.background as? GradientDrawable)?.setColor(palette.accent)

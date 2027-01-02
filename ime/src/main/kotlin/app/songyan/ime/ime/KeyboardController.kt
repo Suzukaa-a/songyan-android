@@ -1977,7 +1977,7 @@ class KeyboardController(
         candidates.collapse()
         panelSearch = null
         // Last, so the Back ownership it reports already sees everything else closed.
-        heightResizeOverlay.cancel()
+        heightResizeOverlay.finish()
         syncBackOwnership()
     }
 

@@ -195,7 +195,6 @@
     <string name="ime_toolbar_voice_undo">Undo voice input</string>
     <string name="ime_menu_extensions">Extensions</string>
     <string name="ime_menu_extensions_loading">Loading extensions…</string>
-    <string name="ime_height_resize_cancel">Cancel</string>
     <string name="ime_height_resize_reset">Reset</string>
     <string name="ime_height_resize_done">Done</string>
     <string name="ime_height_resize_label">Keyboard height</string>

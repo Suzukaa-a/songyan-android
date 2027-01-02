@@ -103,7 +103,6 @@ class ToolPanelView(
         status.setTextSize(14f)
         status.setTextColor(palette.muted)
         status.setPadding(0, padding(6), 0, padding(6))
-        status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         // Running shows a thin indeterminate bar under the status line, where the eye already is.
         progress.isIndeterminate = true
@@ -329,16 +328,13 @@ class ToolPanelView(
         style: ActionStyle,
         onClick: () -> Unit,
     ) {
-        val minTouchTarget = padding(48)
         actions.addView(
             Button(context).apply {
                 setText(label)
                 isAllCaps = false
                 textSize = 14f
-                minWidth = minTouchTarget
-                minimumWidth = minTouchTarget
-                minHeight = minTouchTarget
-                minimumHeight = minTouchTarget
+                minWidth = 0
+                minHeight = 0
                 setPadding(padding(14), padding(9), padding(14), padding(9))
                 // A themed Button would tint the palette fill grey; this panel paints its own
                 // surface colours so the buttons stay legible on the dark keyboard too.

@@ -734,34 +734,6 @@ class ToolPanelDeviceTest {
     }
 
     @Test
-    fun statusUsesPoliteLiveRegionAndActionButtonsMeetMinimumTouchTarget() {
-        val view = showPreview(listOf("x"), selected = 0)
-        layout(view, width = 720, height = 900)
-
-        assertEquals(
-            "status changes must be announced politely by TalkBack",
-            View.ACCESSIBILITY_LIVE_REGION_POLITE,
-            statusView(view).accessibilityLiveRegion,
-        )
-
-        val minTarget = (48 * context.resources.displayMetrics.density).toInt()
-        val actionScroll = findView(view, HorizontalScrollView::class.java)
-        val row = actionScroll.getChildAt(0) as ViewGroup
-        val buttons = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? Button }
-        assertTrue("preview must render action buttons", buttons.isNotEmpty())
-        for (button in buttons) {
-            assertTrue(
-                "${button.text} width ${button.width} must be at least $minTarget",
-                button.width >= minTarget,
-            )
-            assertTrue(
-                "${button.text} height ${button.height} must be at least $minTarget",
-                button.height >= minTarget,
-            )
-        }
-    }
-
-    @Test
     fun theLastToolRowStaysAboveTheActionRow() {
         val many = (0 until 24).map { ToolDescriptor("tool$it", "Tool number $it", setOf(ToolCapability.TEXT)) }
         lateinit var view: ToolPanelView

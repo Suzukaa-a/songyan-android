@@ -6,12 +6,17 @@ import app.songyan.ime.addon.AddonHandshake
 import app.songyan.ime.addon.AddonHostInfo
 import app.songyan.ime.addon.AddonProtocol
 import app.songyan.ime.addon.AddonToolDescriptor
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The registry: discovery, the enabled switch, the cached handshake that lets a fresh keyboard
@@ -67,6 +73,7 @@ class AddonRegistryTest {
 
     private class FakeNegotiator(
         private val answers: Map<String, AddonNegotiation>,
+        private val onNegotiate: (suspend (AddonPackageFacts) -> Unit)? = null,
     ) : AddonNegotiator {
         var calls: Int = 0
             private set
@@ -76,6 +83,7 @@ class AddonRegistryTest {
             hostInfo: AddonHostInfo,
         ): AddonNegotiation {
             calls += 1
+            onNegotiate?.invoke(facts)
             return answers[facts.packageName] ?: AddonNegotiation.Unavailable("no answer")
         }
     }
@@ -303,5 +311,133 @@ class AddonRegistryTest {
                 )
             registry.scan(negotiate = true)
             assertEquals(listOf("app.one"), registry.enabledCompatible().map { it.packageName })
+        }
+
+    @Test
+    fun setEnabledAndRefreshOnKeyboardShowCompleteDuringAnActiveNegotiatingScan() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            val negotiationStarted = CompletableDeferred<Unit>()
+            val releaseNegotiation = CompletableDeferred<Unit>()
+            val negotiator =
+                FakeNegotiator(
+                    answers = mapOf("app.one" to AddonNegotiation.Answered(handshake("uppercase"))),
+                    onNegotiate = {
+                        negotiationStarted.complete(Unit)
+                        releaseNegotiation.await()
+                    },
+                )
+            val registry =
+                registry(
+                    store,
+                    FakeDiscovery(listOf(facts("app.one"))),
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+
+            val scanJob = async { registry.scan(negotiate = true) }
+            negotiationStarted.await()
+            assertTrue(scanJob.isActive)
+
+            assertTrue(registry.setEnabled("app.one", true))
+            val refreshed = registry.refreshOnKeyboardShow()
+            assertTrue(refreshed.single().enabled)
+            assertTrue(scanJob.isActive)
+
+            releaseNegotiation.complete(Unit)
+            val scanned = scanJob.await()
+            assertTrue(scanned.single().enabled)
+            assertEquals(listOf("uppercase"), scanned.single().tools.map { it.id })
+        }
+
+    @Test
+    fun setEnabledAndRecordCallDuringNegotiatingScanSurviveAfterScanFinishes() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            val negotiationStarted = CompletableDeferred<Unit>()
+            val releaseNegotiation = CompletableDeferred<Unit>()
+            val negotiator =
+                FakeNegotiator(
+                    answers = mapOf("app.one" to AddonNegotiation.Answered(handshake("uppercase"))),
+                    onNegotiate = {
+                        negotiationStarted.complete(Unit)
+                        releaseNegotiation.await()
+                    },
+                )
+            val registry =
+                registry(
+                    store,
+                    FakeDiscovery(listOf(facts("app.one"))),
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+            registry.scan(negotiate = false)
+
+            val scanJob = async { registry.scan(negotiate = true) }
+            negotiationStarted.await()
+
+            assertTrue(registry.setEnabled("app.one", true))
+            registry.recordCall("app.one", AddonCallKinds.TEXT, durationMs = 25, error = null)
+            runCurrent()
+
+            releaseNegotiation.complete(Unit)
+            scanJob.await()
+            advanceUntilIdle()
+
+            val entry = registry.entries().single()
+            assertTrue(entry.enabled)
+            assertEquals(listOf("uppercase"), entry.tools.map { it.id })
+            assertEquals(AddonCallKinds.TEXT, entry.lastCall?.kind)
+            assertEquals(25L, entry.lastCall?.durationMs)
+            assertNull(entry.lastCall?.error)
+
+            val stored = store.read()
+            assertEquals(setOf("app.one"), stored.enabled)
+            assertEquals(
+                listOf("uppercase"),
+                stored.cached
+                    .getValue("app.one")
+                    .tools
+                    .map { it.id },
+            )
+            assertEquals(AddonCallKinds.TEXT, stored.calls.getValue("app.one").kind)
+            assertEquals(25L, stored.calls.getValue("app.one").durationMs)
+            assertNull(stored.calls.getValue("app.one").error)
+        }
+
+    @Test
+    fun negotiatingMultipleExtensionsRunsConcurrentlyUpToConfiguredBound() =
+        runTest {
+            val store = AddonStore(temporary.newFolder("addons").also { it.mkdirs() })
+            val packages = (1..8).map { index -> facts("app.ext$index") }
+            val active = AtomicInteger(0)
+            val peakActive = AtomicInteger(0)
+            val negotiator =
+                FakeNegotiator(
+                    answers = packages.associate { it.packageName to AddonNegotiation.Answered(handshake(it.label)) },
+                    onNegotiate = {
+                        val current = active.incrementAndGet()
+                        peakActive.accumulateAndGet(current, ::maxOf)
+                        try {
+                            delay(1_000L)
+                        } finally {
+                            active.decrementAndGet()
+                        }
+                    },
+                )
+            val registry =
+                registry(
+                    store,
+                    FakeDiscovery(packages),
+                    negotiator,
+                    CoroutineScope(StandardTestDispatcher(testScheduler)),
+                )
+
+            val entries = registry.scan(negotiate = true)
+
+            assertEquals(packages.map { it.packageName }, entries.map { it.packageName })
+            assertEquals(AddonRegistry.DEFAULT_MAX_CONCURRENT_NEGOTIATIONS, peakActive.get())
+            assertEquals(2_000L, currentTime)
+            assertEquals(8, negotiator.calls)
         }
 }

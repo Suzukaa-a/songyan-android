@@ -32,8 +32,10 @@ class ShuangpinHintScreenTest {
             }
         }
 
+        val nameField = hasSetTextAction() and hasText(str(R.string.shuangpin_editor_name))
+
         compose.onNodeWithText(str(R.string.shuangpin_new)).performScrollTo().performClick()
-        compose.onNodeWithText(str(R.string.shuangpin_editor_new_title)).assertIsDisplayed()
+        compose.onNode(nameField).assertIsDisplayed()
 
         // Field 0 is the preset name; fields 1 and 2 are letters Q and W in row 1.
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("iu")
@@ -49,7 +51,7 @@ class ShuangpinHintScreenTest {
         compose.onNodeWithText(str(R.string.shuangpin_cancel)).performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText(str(R.string.shuangpin_editor_new_title)).assertIsDisplayed()
+        compose.onNode(nameField).assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("iu")).assertExists()
         compose.onNode(hasSetTextAction() and hasText("abcdefghijklmnopq")).assertExists()
     }

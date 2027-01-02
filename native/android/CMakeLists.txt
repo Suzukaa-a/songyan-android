@@ -71,6 +71,8 @@ function(fetch_git name repository commit)
       set(FETCHCONTENT_SOURCE_DIR_${upper_name} "${FETCHCONTENT_BASE_DIR}/${name}-src")
     endif()
   endif()
+  # A checkout cached before a pin moved does not have the new commit yet.
+  set(FETCHCONTENT_UPDATES_DISCONNECTED OFF)
   FetchContent_Declare(${name} GIT_REPOSITORY "${repository}" GIT_TAG "${commit}" GIT_SUBMODULES "" SOURCE_SUBDIR _populate_only)
   FetchContent_MakeAvailable(${name})
   # A checkout left on another commit (offline cache, interrupted update) would silently

@@ -1031,7 +1031,7 @@ class SongyanInputMethodService : InputMethodService() {
                 val nextAuto = KeyboardGeometry.autoBottomGapDp(bottomDp, heightDp)
                 KeyboardGeometry.systemBottomInsetDp = bottomDp
                 if (KeyboardGeometry.bottomGapDp == null && prevAuto != nextAuto) {
-                    view.post {
+                    layOutAgainBeforeDrawing(view) {
                         if (controller === pad && KeyboardGeometry.bottomGapDp == null) {
                             pad.refreshAppearance()
                         }
@@ -1050,11 +1050,15 @@ class SongyanInputMethodService : InputMethodService() {
      * keys into it. Another pass lets the wrap-content window grow, and nothing is drawn before it:
      * Android 14 can leave a window that grows while it slides in at its old, lower position.
      */
-    private fun layOutAgainBeforeDrawing(view: View) {
+    private fun layOutAgainBeforeDrawing(
+        view: View,
+        update: () -> Unit = {},
+    ) {
         view.viewTreeObserver.addOnPreDrawListener(
             object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     view.viewTreeObserver.removeOnPreDrawListener(this)
+                    update()
                     view.requestLayout()
                     return false
                 }

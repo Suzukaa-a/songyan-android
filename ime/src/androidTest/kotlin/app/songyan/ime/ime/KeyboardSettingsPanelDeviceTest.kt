@@ -264,6 +264,139 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
+    fun heightResizeOverlayTopBarTargetsMarginAndCancelRevertWork() =
+        withHost { host ->
+            host.start()
+            host.openPanel()
+            host.tile(R.string.ime_qs_key_height)
+            assertTrue(
+                "expected live height resize overlay visible and laid out",
+                host.await {
+                    host.main2 {
+                        val overlay = host.controller.heightResizeOverlay
+                        overlay.visibility == android.view.View.VISIBLE &&
+                            overlay.topBar.height > 0 &&
+                            overlay.cancelButton.width > 0
+                    }
+                },
+            )
+            host.main {
+                val overlay = host.controller.heightResizeOverlay
+                val density = overlay.resources.displayMetrics.density
+                val minTargetPx = Math.round(48f * density)
+                for (button in listOf(overlay.cancelButton, overlay.resetButton, overlay.doneButton)) {
+                    assertTrue(
+                        "expected >= ${minTargetPx}px width, got ${button.width}",
+                        button.width >= minTargetPx,
+                    )
+                    assertTrue(
+                        "expected >= ${minTargetPx}px height, got ${button.height}",
+                        button.height >= minTargetPx,
+                    )
+                }
+
+                // Tapping or dragging from the top-bar margin must not intercept or change height.
+                val marginX = (overlay.topBar.paddingLeft / 2f).coerceAtLeast(1f)
+                val marginY = overlay.topBar.height / 2f
+                val down =
+                    android.view.MotionEvent.obtain(
+                        0L,
+                        0L,
+                        android.view.MotionEvent.ACTION_DOWN,
+                        marginX,
+                        marginY,
+                        0,
+                    )
+                val move =
+                    android.view.MotionEvent.obtain(
+                        0L,
+                        50L,
+                        android.view.MotionEvent.ACTION_MOVE,
+                        marginX,
+                        marginY - 140f,
+                        0,
+                    )
+                val up =
+                    android.view.MotionEvent.obtain(
+                        0L,
+                        80L,
+                        android.view.MotionEvent.ACTION_UP,
+                        marginX,
+                        marginY - 140f,
+                        0,
+                    )
+                assertTrue("top-bar margin tap should not be intercepted", !overlay.onInterceptTouchEvent(down))
+                overlay.dispatchTouchEvent(down)
+                overlay.dispatchTouchEvent(move)
+                overlay.dispatchTouchEvent(up)
+                down.recycle()
+                move.recycle()
+                up.recycle()
+            }
+            assertEquals(
+                "expected top-bar margin touch to keep default height",
+                KeyHeight.DEFAULT_PERCENT,
+                KeyboardGeometry.keyHeight.percent,
+            )
+
+            // Adjust height, then tap Cancel: height reverts and nothing is persisted.
+            host.main {
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected +5% height before Cancel",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+            )
+            host.main {
+                host.controller.heightResizeOverlay.cancelButton
+                    .performClick()
+            }
+            assertTrue(
+                "expected Cancel to hide overlay and revert height",
+                host.await {
+                    host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.GONE } &&
+                        KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT
+                },
+            )
+            assertEquals("", host.keyHeightFlow.value)
+
+            // Re-open, adjust height, then closeAll(): unconfirmed height reverts instead of committing.
+            host.openPanel()
+            host.tile(R.string.ime_qs_key_height)
+            assertTrue(
+                "expected live height resize overlay visible again",
+                host.await {
+                    host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.VISIBLE }
+                },
+            )
+            host.main {
+                host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                    null,
+                )
+            }
+            assertTrue(
+                "expected +5% height before closeAll()",
+                host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+            )
+            host.main {
+                host.controller.closeAll()
+            }
+            assertTrue(
+                "expected closeAll() to hide overlay and revert height",
+                host.await {
+                    host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.GONE } &&
+                        KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT
+                },
+            )
+            assertEquals("", host.keyHeightFlow.value)
+            KeyboardGeometry.keyHeight = KeyHeight.DEFAULT
+        }
+
+    @Test
     fun theLowestKeyboardStillShowsWholeTiles() =
         withHost { host ->
             host.keyHeightFlow.value = KeyHeight.MIN_PERCENT.toString()

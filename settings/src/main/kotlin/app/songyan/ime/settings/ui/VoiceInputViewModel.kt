@@ -5,7 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.script.ScriptRegistry
 import app.songyan.ime.script.ScriptRegistryHolder
 import app.songyan.ime.script.ScriptSourceOrigin
@@ -315,22 +316,19 @@ class VoiceInputViewModel(
             ScriptSourceOrigin.Edited -> VoiceSourceOrigin.Edited
         }
 
-    private companion object {
-        const val ADDON_VOICE_PREFIX = "addon:"
-    }
+    companion object {
+        private const val ADDON_VOICE_PREFIX = "addon:"
 
-    class Factory(
-        private val registry: ScriptRegistry = ScriptRegistryHolder.current,
-        private val preferences: SettingsPreferences = SettingsPreferencesHolder.current,
-        private val addons: AddonSettingsGateway = AddonSettingsHolder.current,
-        private val voiceDownload: VoiceModelDownloadGateway = VoiceModelDownloadHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return VoiceInputViewModel(registry, preferences, addons, voiceDownload) as T
-        }
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    VoiceInputViewModel(
+                        ScriptRegistryHolder.current,
+                        SettingsPreferencesHolder.current,
+                        AddonSettingsHolder.current,
+                        VoiceModelDownloadHolder.current,
+                    )
+                }
+            }
     }
 }

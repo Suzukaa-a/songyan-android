@@ -69,7 +69,7 @@ fun CompositionScreen(
     /** The families the settings app state already resolved; unknown ids keep the id-only rule. */
     families: LayoutFamilyContext = LayoutFamilyContext.UNKNOWN,
     onBack: (() -> Unit)?,
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -213,7 +213,7 @@ fun UseContentScreen(
     onChooseScheme: () -> Unit,
     engine: EngineStatus,
     onBack: () -> Unit,
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.refresh() }

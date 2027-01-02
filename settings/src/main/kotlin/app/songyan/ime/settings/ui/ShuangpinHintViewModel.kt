@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.layout.ShuangpinHintException
 import app.songyan.ime.layout.ShuangpinHintPreset
 import app.songyan.ime.layout.ShuangpinHintPresets
@@ -339,15 +341,14 @@ class ShuangpinHintViewModel(
         return bytes.decodeToString()
     }
 
-    class Factory(
-        private val preferences: SettingsPreferences = SettingsPreferencesHolder.current,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            ShuangpinHintViewModel(preferences, LinkDownloadHolder.current) as T
-    }
+    companion object {
+        private const val MAXIMUM_FILE_BYTES = 256 * 1024
 
-    private companion object {
-        const val MAXIMUM_FILE_BYTES = 256 * 1024
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    ShuangpinHintViewModel(SettingsPreferencesHolder.current, LinkDownloadHolder.current)
+                }
+            }
     }
 }

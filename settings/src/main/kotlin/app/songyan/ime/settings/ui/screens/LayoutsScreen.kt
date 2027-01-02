@@ -108,7 +108,7 @@ fun LayoutsScreen(
     onShowSwitchKeyChange: (Boolean) -> Unit = {},
     switchKeyEnabled: Boolean = true,
     onUse: (String) -> Unit = {},
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -312,7 +312,7 @@ fun PagesScreen(
     /** The families the settings app state already resolved; unknown ids keep the id-only rule. */
     families: LayoutFamilyContext = LayoutFamilyContext.UNKNOWN,
     onUse: (String) -> Unit = {},
-    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory()),
+    viewModel: LayoutLibraryViewModel = viewModel(factory = LayoutLibraryViewModel.Factory),
 ) {
     val registry by viewModel.registry.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }

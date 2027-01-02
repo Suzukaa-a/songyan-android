@@ -8,9 +8,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.candidate.CandidateBarDefinition
 import app.songyan.ime.candidate.CandidateBarDefinition.Expanded.Mode
@@ -67,17 +64,7 @@ class CandidateBarScreenTest {
                     collapsedComments = rowComments,
                     onCollapsedCommentsChanged = { rowComments = it },
                     onBack = {},
-                    viewModel =
-                        viewModel(
-                            factory =
-                                object : ViewModelProvider.Factory {
-                                    @Suppress("UNCHECKED_CAST")
-                                    override fun <T : ViewModel> create(
-                                        modelClass: Class<T>,
-                                        extras: CreationExtras,
-                                    ): T = AppearanceViewModel(source) as T
-                                },
-                        ),
+                    viewModel = viewModel { AppearanceViewModel(source) },
                 )
             }
         }

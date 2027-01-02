@@ -61,7 +61,7 @@ import app.songyan.ime.settings.ui.components.SettingsScaffold
 @Composable
 fun FontsScreen(
     onBack: (() -> Unit)?,
-    viewModel: FontsViewModel = viewModel(factory = FontsViewModel.Factory()),
+    viewModel: FontsViewModel = viewModel(factory = FontsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }

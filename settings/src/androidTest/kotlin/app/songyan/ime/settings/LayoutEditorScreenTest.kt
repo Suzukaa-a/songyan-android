@@ -21,9 +21,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.LayoutActionKind
@@ -56,17 +53,7 @@ class LayoutEditorScreenTest {
                         layoutId = layoutId,
                         onClose = { closed = true },
                         onUse = { used = true },
-                        viewModel =
-                            viewModel(
-                                factory =
-                                    object : ViewModelProvider.Factory {
-                                        @Suppress("UNCHECKED_CAST")
-                                        override fun <T : ViewModel> create(
-                                            modelClass: Class<T>,
-                                            extras: CreationExtras,
-                                        ): T = LayoutEditorViewModel(source, layoutId, newId = { "copy-id" }) as T
-                                    },
-                            ),
+                        viewModel = viewModel { LayoutEditorViewModel(source, layoutId, newId = { "copy-id" }) },
                     )
                 }
             }

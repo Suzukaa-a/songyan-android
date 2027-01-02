@@ -70,7 +70,7 @@ import java.util.UUID
 @Composable
 fun ShuangpinHintScreen(
     onBack: (() -> Unit)?,
-    viewModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory()),
+    viewModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()

@@ -52,7 +52,7 @@ fun EngineFeaturesScreen(
     schemaId: String?,
     schemaName: String?,
     onBack: (() -> Unit)?,
-    viewModel: EngineFeaturesViewModel = viewModel(factory = EngineFeaturesViewModel.Factory()),
+    viewModel: EngineFeaturesViewModel = viewModel(factory = EngineFeaturesViewModel.Factory),
 ) {
     LaunchedEffect(schemaId) { viewModel.show(schemaId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()

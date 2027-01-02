@@ -6,7 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.RimeConfigEditResult
 import app.songyan.ime.settings.state.RimeConfigFileResult
 import app.songyan.ime.settings.state.RimeConfigGateway
@@ -211,27 +212,26 @@ class RimeFileEditorViewModel(
 
     fun noticeShown() = mutable.update { it.copy(notice = null) }
 
-    class Factory(
-        private val key: String,
-        private val grammarExample: Boolean,
-        private val gateway: RimeConfigGateway = RimeConfigHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            val application = extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
-            val savedState = extras.createSavedStateHandle()
-            return RimeFileEditorViewModel(
-                gateway,
-                key,
-                grammarExample,
-                savedState,
-                application?.let {
-                    EditorDraftStore(File(it.applicationInfo.dataDir, "no_backup"), savedState)
-                },
-            ) as T
-        }
+    companion object {
+        fun factory(
+            key: String,
+            grammarExample: Boolean,
+            gateway: RimeConfigGateway = RimeConfigHolder.current,
+        ): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                    val savedState = createSavedStateHandle()
+                    RimeFileEditorViewModel(
+                        gateway,
+                        key,
+                        grammarExample,
+                        savedState,
+                        application?.let {
+                            EditorDraftStore(File(it.applicationInfo.dataDir, "no_backup"), savedState)
+                        },
+                    )
+                }
+            }
     }
 }

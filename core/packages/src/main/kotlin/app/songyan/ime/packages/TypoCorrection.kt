@@ -67,7 +67,7 @@ object TypoCorrection {
         }
         if (compiled.size > RecipeResourceBudget.SOURCE_FILE) return Eligibility.Ineligible(Reason.CONFIG_UNREADABLE)
         val text = decodeUtf8(compiled) ?: return Eligibility.Ineligible(Reason.CONFIG_UNREADABLE)
-        val root = loadMap(text) ?: return Eligibility.Ineligible(Reason.CONFIG_UNREADABLE)
+        val root = YamsYaml.loadMap(text) ?: return Eligibility.Ineligible(Reason.CONFIG_UNREADABLE)
         val schema = root["schema"].asStringMap()
         if (schema?.get("schema_id") as? String != schemaID) {
             return Eligibility.Ineligible(Reason.IDENTITY_MISMATCH)
@@ -108,7 +108,7 @@ object TypoCorrection {
         target: Target,
     ): Boolean? {
         val text = decodeUtf8(compiled) ?: return null
-        val root = loadMap(text) ?: return null
+        val root = YamsYaml.loadMap(text) ?: return null
         val section = root[target.namespace].asStringMap() ?: return null
         return section[CONFIG_LEAF] as? Boolean
     }
@@ -131,7 +131,7 @@ object TypoCorrection {
      */
     fun enabledSchemaResult(compiledDefault: ByteArray): EnabledSchemas {
         val text = decodeUtf8(compiledDefault) ?: return EnabledSchemas.Unreadable
-        val root = loadMap(text) ?: return EnabledSchemas.Unreadable
+        val root = YamsYaml.loadMap(text) ?: return EnabledSchemas.Unreadable
         val list = root["schema_list"] as? List<*> ?: return EnabledSchemas.Unreadable
         val seen = HashSet<String>()
         val ids = mutableListOf<String>()
@@ -160,29 +160,10 @@ object TypoCorrection {
     fun userOwnsSetting(
         customYaml: ByteArray?,
         packageReference: String,
-    ): Boolean {
-        val bytes = customYaml ?: return false
-        val text = decodeUtf8(bytes) ?: return false
-        val marker = "# Rx: " + rx(packageReference) + " {"
-        var inManaged = false
-        for (line in splitLinesKeepingEmpty(text)) {
-            if (line == marker) {
-                inManaged = true
-                continue
-            }
-            if (inManaged) {
-                if (line == RecipePlanSupport.MANAGED_BLOCK_END) {
-                    inManaged = false
-                } else if (line.startsWith(RecipePlanSupport.MANAGED_MARKER_PREFIX)) {
-                    // Our block lost its terminator: never overwrite around another invocation.
-                    return true
-                }
-                continue
-            }
-            if (line.substringBefore("#").contains(CONFIG_LEAF)) return true
+    ): Boolean =
+        RecipePlanSupport.userOwnsSetting(customYaml, rx(packageReference)) { content ->
+            content.contains(CONFIG_LEAF)
         }
-        return inManaged
-    }
 
     /** Targets whose compiled state differs from [desired] and that the user does not manage. */
     fun changes(
@@ -235,11 +216,4 @@ object TypoCorrection {
     }
 
     internal fun validIdentifier(id: String): Boolean = SCHEMA_ID.containsMatchIn(id)
-
-    private fun loadMap(text: String): Map<String, Any?>? =
-        try {
-            YamsYaml.load(text).asStringMap()
-        } catch (_: Exception) {
-            null
-        }
 }

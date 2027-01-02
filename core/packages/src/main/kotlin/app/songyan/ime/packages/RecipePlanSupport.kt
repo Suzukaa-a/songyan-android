@@ -164,4 +164,47 @@ internal object RecipePlanSupport {
         validateYaml(result, "merged custom configuration")
         return result
     }
+
+    /**
+     * Scans UTF-8 lines of [customYaml] outside managed blocks, returning true when any non-comment
+     * content outside the skipped block(s) satisfies [matchesContent], or when a skipped block is
+     * damaged (unclosed at end of file or followed by another `# Rx: ` marker before `# }`).
+     *
+     * When [rx] is non-null, only the block with the exact opening marker `# Rx: <rx> {` is
+     * skipped. When [rx] is null, every managed block (`# Rx: ... {`) is skipped.
+     */
+    internal fun userOwnsSetting(
+        customYaml: ByteArray?,
+        rx: String? = null,
+        matchesContent: (String) -> Boolean,
+    ): Boolean {
+        val bytes = customYaml ?: return false
+        val text = decodeUtf8(bytes) ?: return false
+        val marker = rx?.let { MANAGED_MARKER_PREFIX + it + " {" }
+        var inManaged = false
+        for (line in splitLinesKeepingEmpty(text)) {
+            if (inManaged) {
+                if (line == MANAGED_BLOCK_END) {
+                    inManaged = false
+                } else if (line.startsWith(MANAGED_MARKER_PREFIX)) {
+                    // A managed block lost its terminator: fail closed instead of rewriting around
+                    // another invocation or a repeated opening marker.
+                    return true
+                }
+                continue
+            }
+            val isOpeningMarker =
+                if (marker != null) {
+                    line == marker
+                } else {
+                    line.startsWith(MANAGED_MARKER_PREFIX) && line.endsWith(" {")
+                }
+            if (isOpeningMarker) {
+                inManaged = true
+                continue
+            }
+            if (matchesContent(line.substringBefore('#'))) return true
+        }
+        return inManaged
+    }
 }

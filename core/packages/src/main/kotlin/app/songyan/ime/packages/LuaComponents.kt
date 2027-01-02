@@ -138,24 +138,12 @@ object LuaComponents {
      * True when the user's own custom content (outside this recipe's block and our other managed
      * blocks) edits engine lists; such a schema is left to the user.
      */
-    fun userOwnsSetting(customYaml: ByteArray?): Boolean {
-        val text = customYaml?.let { decodeUtf8(it) } ?: return false
-        var inManaged = false
-        for (line in splitLinesKeepingEmpty(text)) {
-            if (line.startsWith("# Rx: ") && line.endsWith(" {")) {
-                inManaged = true
-                continue
-            }
-            if (inManaged) {
-                if (line == "# }") inManaged = false
-                continue
-            }
-            val content = line.substringBefore('#')
-            if (content.contains("engine/") || content.contains(BASELINE_KEY)) return true
-            if (content.trimFoundationWhitespace().startsWith("engine:")) return true
+    fun userOwnsSetting(customYaml: ByteArray?): Boolean =
+        RecipePlanSupport.userOwnsSetting(customYaml) { content ->
+            content.contains("engine/") ||
+                content.contains(BASELINE_KEY) ||
+                content.trimFoundationWhitespace().startsWith("engine:")
         }
-        return false
-    }
 
     /**
      * One recipe for one input method. Every prescription in [disabled] must be a Lua component of

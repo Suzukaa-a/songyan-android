@@ -907,8 +907,8 @@ class RimeEngineBackend internal constructor(
         engine.setLearningSuppressed(false)
         // The probe below must reach an idle engine: during a composition BackSpace edits it.
         if (mutableSnapshot.value.isComposing) return false
-        // librime-predict turns every commit into a prediction composition, which would take the
-        // BackSpace that drops the commit's learning.
+        // A scheme's prediction script turns every commit into a prediction composition, which would
+        // take the BackSpace that drops the commit's learning.
         if (!predictionWasOn && catchingNonCancellation { engine.option(PREDICTION_OPTION) }.getOrDefault(false)) {
             if (!catchingNonCancellation { engine.setOption(PREDICTION_OPTION, false) }.getOrDefault(false)) {
                 return false
@@ -2280,7 +2280,7 @@ class RimeEngineBackend internal constructor(
     }
 }
 
-/** The `librime-predict` switch; off while learning is suppressed. */
+/** The switch schemes' prediction scripts conventionally check; off while learning is suppressed. */
 private const val PREDICTION_OPTION = "prediction"
 private const val MAX_NEURAL_CONTEXT_CHARS = 96
 private const val NATIVE_IME_PAGE_SIZE = 24

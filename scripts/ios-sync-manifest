@@ -14,7 +14,6 @@ Tools/BuildRimeIOS/scripts/gen-builtin-companions.sh native/scripts/gen-builtin-
 Tools/BuildRime/VERSIONS.env native/VERSIONS.env
 Tools/BuildRimeIOS/GRAMMAR-VERSIONS.env native/GRAMMAR-VERSIONS.env
 Tools/BuildRimeIOS/LUA-VERSIONS.env native/LUA-VERSIONS.env
-Tools/BuildRimeIOS/PREDICT-VERSIONS.env native/PREDICT-VERSIONS.env
 Packages/RimeBridge/Sources/RimeLeversSupport/ native/levers/
 
 # --- Rime data shipped in the APK ----------------------------------------

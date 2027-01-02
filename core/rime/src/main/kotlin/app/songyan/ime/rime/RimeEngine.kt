@@ -371,8 +371,8 @@ class RimeEngine private constructor(
      * Candidate texts for [prefix] looked up on [schemaId] in a second, read-only session (at most
      * [limit]). Null means the schema cannot be selected or the engine is not running.
      *
-     * The lookup session never predicts: librime-predict keeps per-database state shared between
-     * sessions, so a second predicting session would disturb the keyboard's own predictions.
+     * The lookup session never predicts: a prediction script may share its state across
+     * sessions and would disturb the keyboard's own predictions.
      */
     suspend fun wordCompletions(
         prefix: String,
@@ -1173,13 +1173,11 @@ class RimeEngine private constructor(
                 "simplifier",
                 "grammar",
                 "t9_processor",
-                "predictor",
-                "predict_translator",
             )
 
         internal const val ASCII_MODE = "ascii_mode"
 
-        /** The switch librime-predict's `predictor` consults on every context update. */
+        /** The switch schemes' own prediction scripts conventionally check. */
         private const val PREDICTION_OPTION = "prediction"
         private const val TABLE_TRANSLATOR_PREFIX = "table_translator@"
 

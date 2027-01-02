@@ -61,8 +61,8 @@ abstract class RealEngineEditorTestBase {
     protected val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     /**
-     * Commits 你 through the engine, so the pinned predictor offers 好 as its real post-commit
-     * prediction: the fixture is a real scheme with a real predict.db, never a fabricated snapshot.
+     * Commits 你 through the engine, so the scheme's own script offers 好 as a real post-commit
+     * prediction: the fixture is a real scheme on the real engine, never a fabricated snapshot.
      */
     protected fun typePredictionContext(host: Host) {
         val before = host.text()
@@ -1542,7 +1542,7 @@ abstract class RealEngineEditorTestBase {
         const val PICKED_RANK = 4
         const val BUILTIN_ASSET_ROOT = "rime/builtin"
 
-        /** This module's own prediction fixture (a real predict.db and the schema that mounts it). */
+        /** This module's own prediction fixture (a schema that predicts with its own Lua script). */
         const val PREDICTION_FIXTURE = "engine-fixtures/prediction"
         const val PREDICTION_SCHEMA = "prediction_probe"
         const val MAX_FONT_SCALE = 1.3f

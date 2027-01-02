@@ -10,9 +10,9 @@ project(SongyanEngine LANGUAGES C CXX)
 if(NOT ANDROID OR NOT ANDROID_STL STREQUAL "c++_static")
   message(FATAL_ERROR "Use the Android NDK toolchain with ANDROID_STL=c++_static")
 endif()
-foreach(required NATIVE_ROOT ENGINE_PREFIX SONGYAN_PATH_MAP librime_SOURCE_DIR glog_SOURCE_DIR leveldb_SOURCE_DIR
+foreach(required NATIVE_ROOT ENGINE_PREFIX SONGYAN_PATH_MAP librime_SOURCE_DIR leveldb_SOURCE_DIR
     marisa-trie_SOURCE_DIR opencc_SOURCE_DIR yaml-cpp_SOURCE_DIR librime-lua_SOURCE_DIR octagram_SOURCE_DIR
-    predict_SOURCE_DIR boost_SOURCE_DIR lua_SOURCE_DIR)
+    boost_SOURCE_DIR lua_SOURCE_DIR)
   if(NOT DEFINED ${required})
     message(FATAL_ERROR "${required} must be passed by native/android/CMakeLists.txt")
   endif()
@@ -50,18 +50,21 @@ function(install_dependency name)
   if(name STREQUAL opencc)
     # Only the library is needed; OpenCC's data target executes cross-built tools.
     execute_process(COMMAND "${CMAKE_COMMAND}" --build "${build}" --target libopencc COMMAND_ERROR_IS_FATAL ANY)
-    execute_process(COMMAND "${CMAKE_COMMAND}" -DCMAKE_INSTALL_LOCAL_ONLY=TRUE -P "${build}/src/cmake_install.cmake" COMMAND_ERROR_IS_FATAL ANY)
-    file(COPY "${build}/src/Opencc_Export.h" DESTINATION "${PREFIX}/include/opencc")
+    file(GLOB opencc_headers "${opencc_SOURCE_DIR}/src/*.hpp" "${opencc_SOURCE_DIR}/src/opencc.h")
+    file(COPY ${opencc_headers} DESTINATION "${PREFIX}/include/opencc")
+    file(COPY "${build}/src/libopencc.a" DESTINATION "${PREFIX}/lib")
   else()
     execute_process(COMMAND "${CMAKE_COMMAND}" --build "${build}" --target install COMMAND_ERROR_IS_FATAL ANY)
   endif()
 endfunction()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/deps")
-install_dependency(glog -DWITH_GFLAGS=OFF -DWITH_UNWIND=none)
 install_dependency(leveldb -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF)
 install_dependency(marisa-trie -DENABLE_TOOLS=OFF)
 install_dependency(yaml-cpp -DYAML_CPP_BUILD_CONTRIB=OFF -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF)
-install_dependency(opencc -DUSE_SYSTEM_MARISA=ON "-DLIBMARISA=${PREFIX}/lib/libmarisa.a" -DSHARE_INSTALL_PREFIX=share)
+# OpenCC compiles its install directories in, and no prefix map rewrites them; librime always
+# passes it an absolute config path, so "/" stands in for them.
+install_dependency(opencc -DUSE_SYSTEM_MARISA=ON "-DLIBMARISA=${PREFIX}/lib/libmarisa.a" -DBUILD_OPENCC_JIEBA_PLUGIN=OFF
+  -DCMAKE_INSTALL_PREFIX=/)
 
 # The patched librime tree is installed with the archives: the bridge compiles against
 # librime's internal headers, and they must be the patched ones the archive was built from.
@@ -84,7 +87,7 @@ endif()
 file(READ "${RIME_SOURCE}/src/rime/dict/tsv.cc" TSV_SOURCE)
 string(FIND "${TSV_SOURCE}" "strict_formatter_" TSV_PATCH_INDEX)
 if(TSV_PATCH_INDEX EQUAL -1)
-  message(FATAL_ERROR "librime tsv patch did not apply")
+  message(FATAL_ERROR "librime strict userdb backup patch did not apply")
 endif()
 file(READ "${RIME_SOURCE}/src/rime/resource.cc" RESOURCE_SOURCE)
 string(FIND "${RESOURCE_SOURCE}" "IsSafeResourceId" RESOURCE_PATCH_INDEX)
@@ -123,17 +126,14 @@ target_include_directories(songyan_lua PUBLIC "${lua_SOURCE_DIR}/src")
 target_compile_definitions(songyan_lua PRIVATE LUA_COMPAT_5_3)
 target_compile_options(songyan_lua PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/lua-config.h")
 file(GLOB PLUGIN_SOURCES "${librime-lua_SOURCE_DIR}/src/*.cc" "${librime-lua_SOURCE_DIR}/src/lib/*.cc" "${librime-lua_SOURCE_DIR}/src/lib/*.c" "${GRAMMAR_SOURCE}/src/*.cc")
-foreach(name predict_db predict_engine predict_module predict_translator predictor)
-  list(APPEND PLUGIN_SOURCES "${predict_SOURCE_DIR}/src/${name}.cc")
-endforeach()
 # The plugins register their Rime modules from static initializers, so the final library
 # links this archive whole; the compile settings match what the bridge itself uses.
 add_library(songyan_plugins STATIC ${PLUGIN_SOURCES})
 target_include_directories(songyan_plugins PRIVATE "${RIME_SOURCE}/src" "${RIME_SOURCE}/include"
   "${CMAKE_CURRENT_BINARY_DIR}/librime/src" "${PREFIX}/include" "${boost_SOURCE_DIR}"
-  "${NATIVE_ROOT}/src" "${NATIVE_ROOT}/levers/include" "${predict_SOURCE_DIR}/src")
-target_compile_definitions(songyan_plugins PRIVATE RB_WITH_LUA=1 RB_WITH_GRAMMAR=1 RB_WITH_T9=1 RB_WITH_PREDICT=1
-  GLOG_USE_GLOG_EXPORT BOOST_DLL_USE_STD_FS Opencc_BUILT_AS_STATIC YAML_CPP_STATIC_DEFINE)
+  "${NATIVE_ROOT}/src" "${NATIVE_ROOT}/levers/include")
+target_compile_definitions(songyan_plugins PRIVATE RB_WITH_LUA=1 RB_WITH_GRAMMAR=1 RB_WITH_T9=1
+  BOOST_DLL_USE_STD_FS Opencc_BUILT_AS_STATIC YAML_CPP_STATIC_DEFINE)
 target_link_libraries(songyan_plugins PRIVATE songyan_lua)
 
 # librime is EXCLUDE_FROM_ALL (only rime-static is wanted, not its tools or install rules),

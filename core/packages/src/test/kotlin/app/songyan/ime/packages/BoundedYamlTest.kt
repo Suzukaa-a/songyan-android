@@ -47,7 +47,7 @@ class BoundedYamlTest {
     }
 
     /**
-     * librime 1.17 (`ConvertFromYaml`, config_data.cc) iterates yaml-cpp 0.8.0's map, which keeps
+     * librime (`ConvertFromYaml`, config_data.cc) iterates yaml-cpp 0.8.0's map, which keeps
      * both pairs of a repeated key (verified by loading each document below: size 2), and stores
      * them with `ConfigMap::Set` (`map_[key] = element`). The later pair replaces the earlier
      * one whole: there is no deep merge, and a later null or a different node type replaces too.

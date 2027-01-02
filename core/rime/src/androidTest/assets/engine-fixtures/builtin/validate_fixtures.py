@@ -8,11 +8,20 @@ Exit code: 0 all passed; 1 some failed.
 Without pyyaml, the deep YAML parse falls back to structural checks and is explicitly marked SKIP;
 run once under an interpreter with pyyaml for full YAML parse coverage.
 """
+import argparse
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+parser = argparse.ArgumentParser(description="Static self-check of the built-in package and its cross-layout fixtures.")
+parser.add_argument(
+    "--require-yaml",
+    action="store_true",
+    help="fail if pyyaml is unavailable or any YAML check is skipped",
+)
+ARGS = parser.parse_args()
 
 ROOT = Path(__file__).resolve().parents[3]
 BASIC = ROOT / "Resources/BuiltinPackages/Basic"
@@ -42,6 +51,11 @@ try:
     HAVE_YAML = True
 except ImportError:
     HAVE_YAML = False
+
+if ARGS.require_yaml and not HAVE_YAML:
+    check("pyyaml installed", False, "pyyaml is required when --require-yaml is set")
+    print("\nRESULT: 1 FAILURE(S)")
+    sys.exit(1)
 
 
 def load_yaml(path):
@@ -167,7 +181,7 @@ if default_path.exists():
     else:
         note("manifest entrypoints == schema_list", merr or "no pyyaml")
 
-# script_translator does not read enable_sentence (1.17.0: only table_translator reads it);
+# script_translator does not read enable_sentence (1.19.2: only table_translator reads it);
 # the schema should not carry that key, which would mislead nine-key sentence composition.
 for fname, text in schema_text.items():
     check(f"no enable_sentence key {fname}", not re.search(r"(?m)^\s*enable_sentence\s*:", text),
@@ -379,6 +393,8 @@ check("generator idempotent (learning)", before_l == (FIX / "learning_cases.json
 print()
 if skips:
     print(f"NOTE: {len(skips)} check(s) skipped due to missing pyyaml.")
+    if ARGS.require_yaml:
+        failures.append(f"{len(skips)} skipped check(s) under --require-yaml")
 if failures:
     print(f"RESULT: {len(failures)} FAILURE(S)")
     sys.exit(1)

@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.songyan.ime.layout.LayoutAction
@@ -77,7 +79,6 @@ import app.songyan.ime.settings.ui.RailSelection
 import app.songyan.ime.settings.ui.VoiceKeyEditing
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
-import app.songyan.ime.settings.ui.components.SettingsSlider
 import kotlin.math.roundToInt
 
 /**
@@ -1053,22 +1054,27 @@ private fun SplitGapControls(
     if (!split.automaticGap) {
         var gap by remember(split.gapFraction) { mutableStateOf(split.gapFraction.toFloat()) }
         val gapPercent = (gap * 100).roundToInt()
+        val gapTitle = stringResource(R.string.layout_editor_split_gap_section)
+        val gapState = stringResource(R.string.options_percent, gapPercent)
         ListItem(
             headlineContent = { Text(stringResource(R.string.layout_editor_split_gap, gapPercent)) },
             supportingContent = {
-                SettingsSlider(
+                Slider(
                     value = gap,
                     onValueChange = {
                         gap = it
                         onLive(it)
                     },
-                    contentDescription = stringResource(R.string.layout_editor_split_gap_section),
-                    stateDescription = stringResource(R.string.options_percent, gapPercent),
                     onValueChangeFinished = {
                         onChange(split.copy(gapFraction = gap.toDouble()))
                         onLive(null)
                     },
                     valueRange = 0f..MAX_GAP,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = gapTitle
+                            stateDescription = gapState
+                        },
                 )
             },
         )

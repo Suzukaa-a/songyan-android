@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -36,7 +40,6 @@ import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
-import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 
 /** The system's own touch sound and touch vibration switches, re-read when the user comes back. */
@@ -379,17 +382,20 @@ private fun FeedbackSlider(
         supportingContent = {
             Column {
                 Text(stateLabel)
-                SettingsSlider(
+                Slider(
                     value = position,
                     onValueChange = {
                         moved = true
                         position = it
                     },
-                    contentDescription = title,
-                    stateDescription = stateLabel,
                     onValueChangeFinished = { onChange(position) },
                     enabled = enabled,
                     colors = colors,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = title
+                            stateDescription = stateLabel
+                        },
                 )
             }
         },

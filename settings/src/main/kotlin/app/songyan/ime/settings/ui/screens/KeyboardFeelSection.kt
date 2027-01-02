@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.songyan.ime.candidate.KeyboardOneHandLayoutPolicy
@@ -44,7 +48,6 @@ import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
-import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlinx.coroutines.delay
@@ -92,16 +95,20 @@ private fun DraggableKeyboardHeightControl(
 
         val minPct = SettingsPreferences.KEY_HEIGHT_MIN_PERCENT.toFloat()
         val maxPct = SettingsPreferences.KEY_HEIGHT_MAX_PERCENT.toFloat()
-        SettingsSlider(
+        val keyHeightTitle = stringResource(R.string.options_key_height_section)
+        val keyHeightState = stringResource(R.string.options_percent, currentInt)
+        Slider(
             value = livePercent,
             onValueChange = { livePercent = it },
-            contentDescription = stringResource(R.string.options_key_height_section),
-            stateDescription = stringResource(R.string.options_percent, currentInt),
             onValueChangeFinished = {
                 onKeyHeight(SettingsPreferences.keyHeightWire(livePercent.roundToInt()))
             },
             valueRange = minPct..maxPct,
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier.fillMaxWidth().semantics {
+                    contentDescription = keyHeightTitle
+                    stateDescription = keyHeightState
+                },
         )
     }
 }
@@ -717,23 +724,27 @@ internal fun WidePositionCustomControls(
     val shown = dragging ?: percent
     var text by remember(percent) { mutableStateOf(percent.toString()) }
     val parsed = parseWidePosition(text)
+    val customLabel = stringResource(R.string.options_wide_position_custom)
     val valueLabel = stringResource(R.string.options_wide_position_value, shown)
     Column(modifier = Modifier.padding(start = 56.dp, end = 16.dp)) {
         Text(
             text = valueLabel,
             style = MaterialTheme.typography.titleMedium,
         )
-        SettingsSlider(
+        Slider(
             value = shown.toFloat(),
             onValueChange = { dragging = Math.round(it) },
-            contentDescription = stringResource(R.string.options_wide_position_custom),
-            stateDescription = valueLabel,
             onValueChangeFinished = {
                 dragging?.let(onChange)
                 dragging = null
             },
             valueRange =
                 SettingsPreferences.WIDE_POSITION_MIN.toFloat()..SettingsPreferences.WIDE_POSITION_MAX.toFloat(),
+            modifier =
+                Modifier.semantics {
+                    contentDescription = customLabel
+                    stateDescription = valueLabel
+                },
         )
         OutlinedTextField(
             value = text,

@@ -41,9 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -380,16 +377,14 @@ private fun ShuangpinHintEditor(
                     for (letter in row) {
                         val value = hints[letter].orEmpty()
                         val over = value.trim().encodeToByteArray().size > ShuangpinHintPreset.MAXIMUM_HINT_BYTES
-                        val letterUpper = letter.uppercase()
-                        val letterHintLabel = stringResource(R.string.shuangpin_editor_letter_hint, letterUpper)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(vertical = 2.dp),
                         ) {
                             Text(
-                                text = letterUpper,
+                                text = letter.uppercase(),
                                 style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.width(32.dp).clearAndSetSemantics {},
+                                modifier = Modifier.width(32.dp),
                             )
                             OutlinedTextField(
                                 value = value,
@@ -410,7 +405,7 @@ private fun ShuangpinHintEditor(
                                         null
                                     },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                modifier = Modifier.weight(1f).semantics { contentDescription = letterHintLabel },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }

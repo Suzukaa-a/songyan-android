@@ -40,7 +40,6 @@
     <string name="shuangpin_editor_name">Name</string>
     <string name="shuangpin_editor_default_name">My shuangpin hints</string>
     <string name="shuangpin_editor_row">Row %1$d</string>
-    <string name="shuangpin_editor_letter_hint">Hint for %1$s</string>
     <string name="shuangpin_editor_too_long">Too long: at most %1$d bytes.</string>
     <string name="shuangpin_editor_name_required">Enter a name.</string>
     <string name="shuangpin_editor_discard_title">Discard changes?</string>

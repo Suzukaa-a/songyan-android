@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -41,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -66,7 +70,6 @@ import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
-import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import kotlin.math.roundToInt
@@ -543,6 +546,7 @@ private fun PerformanceTierSection(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val perfTitle = stringResource(R.string.songyan_pinyin_perf_title)
             val shownTierLabel = tierLabel(shownTier)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -550,7 +554,7 @@ private fun PerformanceTierSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.songyan_pinyin_perf_title),
+                    text = perfTitle,
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
@@ -559,11 +563,9 @@ private fun PerformanceTierSection(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            SettingsSlider(
+            Slider(
                 value = sliderValue,
                 onValueChange = { sliderValue = it },
-                contentDescription = stringResource(R.string.songyan_pinyin_perf_title),
-                stateDescription = shownTierLabel,
                 onValueChangeFinished = {
                     val chosen = PerformanceTier.fromSliderIndex(sliderValue.roundToInt())
                     sliderValue = chosen.sliderIndex.toFloat()
@@ -572,7 +574,11 @@ private fun PerformanceTierSection(
                 valueRange = 0f..(PerformanceTier.entries.lastIndex.toFloat()),
                 steps = PerformanceTier.entries.size - 2,
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
+                modifier =
+                    Modifier.fillMaxWidth().semantics {
+                        contentDescription = perfTitle
+                        stateDescription = shownTierLabel
+                    },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

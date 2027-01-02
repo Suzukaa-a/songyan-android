@@ -26,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,6 +49,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +72,6 @@ import app.songyan.ime.settings.ui.components.ImeDialog
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
-import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlinx.coroutines.launch
 
@@ -538,18 +541,25 @@ private fun ClipboardLimitDialog(
         title = { Text(stringResource(R.string.quick_content_clipboard_limit_title)) },
         text = {
             Column {
+                val limitTitle = stringResource(R.string.quick_content_clipboard_limit_title)
                 val valueLabel = stringResource(R.string.quick_content_clipboard_limit_value, value)
                 Text(
                     text = valueLabel,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                SteppedSlider(
-                    value = value,
-                    range = min..max,
-                    step = step,
-                    contentDescription = stringResource(R.string.quick_content_clipboard_limit_title),
-                    stateDescription = valueLabel,
-                    onChange = { value = it },
+                Slider(
+                    value = value.toFloat(),
+                    onValueChange = { raw ->
+                        val snapped = ((raw - min) / step).let { kotlin.math.round(it).toInt() } * step + min
+                        value = snapped.coerceIn(min, max)
+                    },
+                    valueRange = min.toFloat()..max.toFloat(),
+                    steps = ((max - min) / step - 1).coerceAtLeast(0),
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = limitTitle
+                            stateDescription = valueLabel
+                        },
                 )
             }
         },

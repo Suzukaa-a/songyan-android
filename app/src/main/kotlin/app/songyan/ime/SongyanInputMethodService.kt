@@ -1010,9 +1010,7 @@ class SongyanInputMethodService : InputMethodService() {
                     view.setPadding(0, 0, 0, 0)
                 }
             } else {
-                // The first bars can arrive after the window took its height, and that layout pass only squeezes
-                // the keys into it. A pass requested afterwards lets the wrap-content window grow.
-                if (view.paddingBottom != bars.bottom) view.post { view.requestLayout() }
+                if (view.paddingBottom != bars.bottom) layOutAgainBeforeDrawing(view)
                 view.setPadding(bars.left, 0, bars.right, bars.bottom)
             }
             val bottomPx = bars.bottom
@@ -1036,6 +1034,23 @@ class SongyanInputMethodService : InputMethodService() {
         renderRuntimeState()
         refreshKeyboardTools()
         return container
+    }
+
+    /**
+     * The first bars can arrive after the window took its height, and that layout pass only squeezes the
+     * keys into it. Another pass lets the wrap-content window grow, and nothing is drawn before it:
+     * Android 14 can leave a window that grows while it slides in at its old, lower position.
+     */
+    private fun layOutAgainBeforeDrawing(view: View) {
+        view.viewTreeObserver.addOnPreDrawListener(
+            object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    view.requestLayout()
+                    return false
+                }
+            },
+        )
     }
 
     // No extract editor for a bar that stands alone or while floating mode is active.

@@ -13,6 +13,7 @@ import app.songyan.ime.settings.state.RimeConfigFileResult
 import app.songyan.ime.settings.state.RimeConfigGateway
 import app.songyan.ime.settings.state.RimeConfigHolder
 import app.songyan.ime.settings.state.RimeConfigSaveResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,33 +82,44 @@ class RimeFileEditorViewModel(
             savedState["externalPending"] = value
         }
 
+    private var loadJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            val restored = drafts?.restore { it.readConfigDraft() }
-            when (val result = gateway.loadFile(key, grammarExample)) {
-                is RimeConfigFileResult.Loaded ->
-                    mutable.update {
-                        it.copy(
-                            loading = false,
-                            title = result.title,
-                            fileName = result.fileName,
-                            text = restored ?: result.text,
-                            baseline = result.text,
-                        )
-                    }
-                is RimeConfigFileResult.Failure ->
-                    mutable.update { it.copy(loading = false, failed = true, loadFailure = result.message) }
-            }
-            onResume()
-        }
+        reload()
         viewModelScope.launch {
             mutable.distinctUntilChangedBy { Triple(it.loading, it.text, it.baseline) }.collectLatest { state ->
-                if (!state.loading) {
+                if (!state.loading && !state.failed) {
                     delay(250)
                     writeDraft(state)
                 }
             }
         }
+    }
+
+    fun reload() {
+        loadJob?.cancel()
+        mutable.update { it.copy(loading = true, failed = false, loadFailure = null) }
+        loadJob =
+            viewModelScope.launch {
+                val restored = drafts?.restore { it.readConfigDraft() }
+                when (val result = gateway.loadFile(key, grammarExample)) {
+                    is RimeConfigFileResult.Loaded ->
+                        mutable.update {
+                            it.copy(
+                                loading = false,
+                                failed = false,
+                                loadFailure = null,
+                                title = result.title,
+                                fileName = result.fileName,
+                                text = restored ?: result.text,
+                                baseline = result.text,
+                            )
+                        }
+                    is RimeConfigFileResult.Failure ->
+                        mutable.update { it.copy(loading = false, failed = true, loadFailure = result.message) }
+                }
+                onResume()
+            }
     }
 
     fun edit(text: String) = mutable.update { it.copy(text = text, error = null, saved = false) }
@@ -119,7 +131,7 @@ class RimeFileEditorViewModel(
 
     fun persistDraft() {
         val state = mutable.value
-        if (!state.loading) writeDraft(state)
+        if (!state.loading && !state.failed) writeDraft(state)
     }
 
     private fun writeDraft(state: RimeFileEditorState) {

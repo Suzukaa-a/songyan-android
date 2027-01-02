@@ -44,17 +44,22 @@ class MethodModelsScreenTest {
         val grammarModels = mutableListOf(StoredFeatureFile(GRAMMAR, "songyan_gram_2m.sygr", 30_000_000))
         val neuralModels = mutableListOf(StoredFeatureFile(NEURAL, "songyan_lm_18m_q4.sylm", 11_000_000))
         var holdChange: CompletableDeferred<Unit>? = null
+        var unavailable = false
         override val available = true
 
         override suspend fun load(schemaId: String) =
-            EngineFeaturesSnapshot(
-                schemaId = schemaId,
-                grammar = Availability.AVAILABLE,
-                grammarModels = grammarModels.toList(),
-                grammarChoice = grammarChoice,
-                neuralModels = neuralModels.toList(),
-                neuralModel = neural,
-            )
+            if (unavailable) {
+                null
+            } else {
+                EngineFeaturesSnapshot(
+                    schemaId = schemaId,
+                    grammar = Availability.AVAILABLE,
+                    grammarModels = grammarModels.toList(),
+                    grammarChoice = grammarChoice,
+                    neuralModels = neuralModels.toList(),
+                    neuralModel = neural,
+                )
+            }
 
         override suspend fun setLuaComponent(
             schemaId: String,
@@ -249,6 +254,16 @@ class MethodModelsScreenTest {
         } finally {
             gate.complete(Unit)
         }
+    }
+
+    @Test
+    fun unavailableModelsStateOffersRetryAndRecovers() {
+        val gateway = Gateway().apply { unavailable = true }
+        show(gateway)
+        compose.waitUntil(5_000) { has(str(R.string.features_unavailable)) }
+        gateway.unavailable = false
+        tap(str(R.string.features_retry))
+        compose.waitUntil(5_000) { has(str(R.string.features_grammar_section)) }
     }
 
     private companion object {

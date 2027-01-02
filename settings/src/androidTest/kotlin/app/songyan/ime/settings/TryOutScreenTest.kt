@@ -82,4 +82,23 @@ class TryOutScreenTest {
         val selection = compose.onNode(field).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
         assertEquals(TextRange(2), selection)
     }
+
+    @Test
+    fun unselectedKeyboardShowsChooseKeyboardAction() {
+        var selectClicks = 0
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                TryOutScreen(
+                    ime = ImeStatus(enabled = true, selected = false),
+                    onTyped = {},
+                    onEnableIme = {},
+                    onSelectIme = { selectClicks++ },
+                    onBack = null,
+                )
+            }
+        }
+        compose.onNodeWithText(str(R.string.tryout_needs_select)).assertExists()
+        compose.onNodeWithText(str(R.string.onboarding_step_select_action)).performClick()
+        assertEquals(1, selectClicks)
+    }
 }

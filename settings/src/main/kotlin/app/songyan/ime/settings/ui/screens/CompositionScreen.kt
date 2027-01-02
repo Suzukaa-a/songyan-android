@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import app.songyan.ime.settings.ui.components.LoadingScreen
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.text
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -274,17 +276,32 @@ fun UseContentScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 16.dp),
         ) {
-            Text(stringResource(R.string.content_use_target), modifier = Modifier.padding(16.dp))
-            targets.forEach { keyboard ->
-                RadioRow(
-                    title = targetName(keyboard),
-                    selected = keyboard.id == selected,
-                    enabled = !saving,
-                    onClick = {
-                        selected = keyboard.id
-                        applied = null
-                    },
+            if (targets.isEmpty()) {
+                StateMessage(
+                    title = stringResource(R.string.content_use_empty_title),
+                    body = stringResource(R.string.content_use_empty_body),
+                    icon = Icons.Outlined.Keyboard,
+                    actionLabel =
+                        stringResource(
+                            if (isPage) R.string.composition_choose_scheme else R.string.schemes_add_title,
+                        ),
+                    onAction = if (isPage) onChooseScheme else onOpenSchemes,
                 )
+            } else {
+                Text(stringResource(R.string.content_use_target), modifier = Modifier.padding(16.dp))
+                Column(modifier = Modifier.selectableGroup()) {
+                    targets.forEach { keyboard ->
+                        RadioRow(
+                            title = targetName(keyboard),
+                            selected = keyboard.id == selected,
+                            enabled = !saving,
+                            onClick = {
+                                selected = keyboard.id
+                                applied = null
+                            },
+                        )
+                    }
+                }
             }
             val keyboard = targets.firstOrNull { it.id == selected }
             if (keyboard != null) {

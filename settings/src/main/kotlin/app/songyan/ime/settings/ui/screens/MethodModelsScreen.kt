@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -47,9 +48,11 @@ import app.songyan.ime.settings.state.InstalledScheme
 import app.songyan.ime.settings.state.StoredFeatureFile
 import app.songyan.ime.settings.ui.EngineFeaturesViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
+import app.songyan.ime.settings.ui.components.InlineLoadingState
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.components.SwitchRow
 
 /**
@@ -128,11 +131,14 @@ fun MethodModelsScreen(
             val snapshot = state.snapshot?.takeIf { it.schemaId == activeSchemaId }
             when {
                 state.loading || (state.snapshot != null && snapshot == null) ->
-                    DetailRow(title = stringResource(R.string.features_loading), body = "")
+                    InlineLoadingState(label = stringResource(R.string.features_loading))
                 snapshot == null ->
-                    DetailRow(
+                    StateMessage(
                         title = stringResource(R.string.models_title),
                         body = stringResource(R.string.features_unavailable),
+                        icon = Icons.Outlined.SyncProblem,
+                        actionLabel = stringResource(R.string.features_retry),
+                        onAction = viewModel::reload,
                     )
                 else ->
                     ModelRows(

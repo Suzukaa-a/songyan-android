@@ -41,6 +41,7 @@ class RimeFileEditorScreenTest {
 
     private class Gateway(
         var text: String = "patch: {}\n",
+        var loadResult: RimeConfigFileResult? = null,
         var save: RimeConfigSaveResult = RimeConfigSaveResult.Saved,
     ) : RimeConfigGateway {
         override val available = true
@@ -58,7 +59,7 @@ class RimeFileEditorScreenTest {
         override suspend fun loadFile(
             key: String,
             grammarExample: Boolean,
-        ): RimeConfigFileResult = RimeConfigFileResult.Loaded("内置全拼", "songyan_quanpin.custom.yaml", text)
+        ): RimeConfigFileResult = loadResult ?: RimeConfigFileResult.Loaded("内置全拼", "songyan_quanpin.custom.yaml", text)
 
         override suspend fun createScript(name: String): RimeScriptCreateResult = RimeScriptCreateResult.Failure(null)
 
@@ -163,5 +164,22 @@ class RimeFileEditorScreenTest {
         compose.onNodeWithTag(RIME_SCRIPT_NAME_TAG).performTextInput("my_filter2")
         compose.onNodeWithText(str(R.string.rime_config_script_create)).assertIsEnabled().performClick()
         assertEquals("my_filter2", created)
+    }
+
+    @Test
+    fun aLoadFailureShowsStateMessageAndRetryRecovers() {
+        val gateway = Gateway(loadResult = RimeConfigFileResult.Failure("file locked"))
+        show(gateway)
+
+        compose.onNodeWithTag(RIME_EDITOR_ERROR_TAG).assertExists()
+        compose.onNodeWithText(str(R.string.rime_editor_load_failed)).assertExists()
+        compose.onNodeWithText("file locked").assertExists()
+
+        gateway.loadResult = null
+        compose.onNodeWithText(str(R.string.action_retry)).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag(RIME_EDITOR_ERROR_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(RIME_EDITOR_FIELD_TAG).assertExists()
     }
 }

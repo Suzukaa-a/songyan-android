@@ -1018,6 +1018,11 @@ private fun NavGraphBuilder.settingsGraph(
                     Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
                 }
             },
+            onSelectIme = {
+                if (showInputMethodPicker(context) == SystemAction.FAILED) {
+                    Toast.makeText(context, openFailed, Toast.LENGTH_SHORT).show()
+                }
+            },
             onBack = topBack(navController),
         )
     }

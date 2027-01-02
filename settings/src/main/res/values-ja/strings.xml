@@ -335,6 +335,8 @@
     <string name="content_use_target">キーボードを選択</string>
     <string name="content_use_on">「%1$s」で使う</string>
     <string name="content_used_on">「%1$s」で使うようにしました。</string>
+    <string name="content_use_empty_title">使えるキーボードがありません</string>
+    <string name="content_use_empty_body">先に入力パックを選ぶか、追加してください。</string>
     <string name="schemes_detail_models">必要な文法モデル</string>
     <string name="t9_first_quick">クイック記号と語の区切り</string>
     <string name="t9_first_custom">カスタムキー</string>

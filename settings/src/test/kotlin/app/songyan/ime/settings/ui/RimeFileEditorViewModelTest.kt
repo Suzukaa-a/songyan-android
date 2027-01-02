@@ -44,6 +44,7 @@ class RimeFileEditorViewModelTest {
         var external: RimeConfigEditResult = RimeConfigEditResult.Failure(null)
         val saved = mutableListOf<String>()
         var grammarExample = false
+        var loadGate: CompletableDeferred<Unit>? = null
         var saveGate: CompletableDeferred<Unit>? = null
 
         override val available = true
@@ -63,6 +64,7 @@ class RimeFileEditorViewModelTest {
             grammarExample: Boolean,
         ): RimeConfigFileResult {
             this.grammarExample = grammarExample
+            loadGate?.await()
             return load
         }
 
@@ -285,5 +287,80 @@ class RimeFileEditorViewModelTest {
             assertEquals(EditorNotice.NoEditor, model.uiState.value.notice)
             model.noticeShown()
             assertNull(model.uiState.value.notice)
+        }
+
+    @Test
+    fun reloadResetsFailureStateAndLoadsTheFileWhenItRecovers() =
+        runTest(dispatcher) {
+            gateway.load = RimeConfigFileResult.Failure("disk busy")
+            val model = model()
+            advanceUntilIdle()
+            assertTrue(model.uiState.value.failed)
+            assertEquals("disk busy", model.uiState.value.loadFailure)
+
+            val gate = CompletableDeferred<Unit>()
+            gateway.loadGate = gate
+            gateway.load =
+                RimeConfigFileResult.Loaded("内置全拼", "songyan_quanpin.custom.yaml", "patch:\n  a: 1\n")
+
+            model.reload()
+            val reloading = model.uiState.value
+            assertTrue(reloading.loading)
+            assertFalse(reloading.failed)
+            assertNull(reloading.loadFailure)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            val recovered = model.uiState.value
+            assertFalse(recovered.loading)
+            assertFalse(recovered.failed)
+            assertNull(recovered.loadFailure)
+            assertEquals("patch:\n  a: 1\n", recovered.text)
+            assertEquals("patch:\n  a: 1\n", recovered.baseline)
+            assertEquals("内置全拼", recovered.title)
+        }
+
+    @Test
+    fun reloadCancelsAnInFlightLoadAndPreservesDraftAcrossTransientFailure() =
+        runTest(dispatcher) {
+            val directory = Files.createTempDirectory("config-draft-retry").toFile()
+            try {
+                val handle = SavedStateHandle()
+                val firstDrafts = EditorDraftStore(directory, handle)
+                val first = RimeFileEditorViewModel(gateway, "songyan_quanpin", false, handle, firstDrafts)
+                first.uiState.first { !it.loading }
+                first.edit("unsaved draft")
+                first.persistDraft()
+                firstDrafts.close().join()
+
+                val restoredHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any?>(it) })
+                val restoredDrafts = EditorDraftStore(directory, restoredHandle)
+                gateway.load = RimeConfigFileResult.Failure("temporary error")
+                val restored =
+                    RimeFileEditorViewModel(gateway, "songyan_quanpin", false, restoredHandle, restoredDrafts)
+                restored.uiState.first { !it.loading }
+                assertTrue(restored.uiState.value.failed)
+
+                // Start a slow failing load and supersede it with reload().
+                val staleGate = CompletableDeferred<Unit>()
+                gateway.loadGate = staleGate
+                restored.reload()
+                runCurrent()
+                assertTrue(restored.uiState.value.loading)
+
+                gateway.loadGate = null
+                gateway.load =
+                    RimeConfigFileResult.Loaded("内置全拼", "songyan_quanpin.custom.yaml", "patch: {}\n")
+                restored.reload()
+                staleGate.complete(Unit)
+                val state = restored.uiState.first { !it.loading }
+                assertFalse(state.failed)
+                assertEquals("unsaved draft", state.text)
+                assertEquals("patch: {}\n", state.baseline)
+                assertTrue(state.dirty)
+                restoredDrafts.close().join()
+            } finally {
+                directory.deleteRecursively()
+            }
         }
 }

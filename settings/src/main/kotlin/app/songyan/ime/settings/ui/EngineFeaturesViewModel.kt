@@ -71,6 +71,9 @@ class EngineFeaturesViewModel(
     fun reload() {
         val id = schemaId ?: return
         reloadJob?.cancel()
+        if (mutable.value.snapshot == null) {
+            mutable.update { it.copy(loading = true) }
+        }
         reloadJob =
             viewModelScope.launch {
                 val snapshot = gateway.load(id)

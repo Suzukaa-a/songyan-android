@@ -11,10 +11,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
@@ -105,12 +104,8 @@ class MethodModelsScreenTest {
     }
 
     private fun factory(gateway: Gateway) =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(
-                modelClass: Class<T>,
-                extras: CreationExtras,
-            ): T = EngineFeaturesViewModel(gateway) as T
+        viewModelFactory {
+            initializer { EngineFeaturesViewModel(gateway) }
         }
 
     private fun show(

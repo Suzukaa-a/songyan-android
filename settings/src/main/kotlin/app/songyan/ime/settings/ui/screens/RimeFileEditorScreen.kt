@@ -69,7 +69,7 @@ fun RimeFileEditorScreen(
     viewModel: RimeFileEditorViewModel =
         viewModel(
             key = "rime-file-$key-$grammarExample",
-            factory = RimeFileEditorViewModel.Factory(key, grammarExample),
+            factory = RimeFileEditorViewModel.factory(key, grammarExample),
         ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

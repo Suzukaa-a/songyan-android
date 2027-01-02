@@ -4,7 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.candidate.CandidateBarDefinition
 import app.songyan.ime.settings.state.AppearanceFailure
 import app.songyan.ime.settings.state.AppearanceImportOutcome
@@ -115,14 +116,11 @@ class AppearanceViewModel(
         mutableFailure.value = null
     }
 
-    /** Builds the view model against the process-wide bridge holder. */
-    class Factory : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return AppearanceViewModel(AppearanceSettingsHolder.current) as T
-        }
+    companion object {
+        /** Builds the view model against the process-wide bridge holder. */
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { AppearanceViewModel(AppearanceSettingsHolder.current) }
+            }
     }
 }

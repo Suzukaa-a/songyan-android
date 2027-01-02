@@ -4,7 +4,8 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.RimeConfigApplyResult
 import app.songyan.ime.settings.state.RimeConfigGateway
 import app.songyan.ime.settings.state.RimeConfigHolder
@@ -163,15 +164,10 @@ class RimeConfigViewModel(
 
     fun dismissMessage() = mutable.update { it.copy(message = null) }
 
-    class Factory(
-        private val gateway: RimeConfigGateway = RimeConfigHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return RimeConfigViewModel(gateway) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { RimeConfigViewModel(RimeConfigHolder.current) }
+            }
     }
 }

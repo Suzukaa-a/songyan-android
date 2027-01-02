@@ -12,9 +12,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.layout.KeyboardPageCategory
 import app.songyan.ime.layout.KeyboardPagePresets
@@ -56,17 +53,7 @@ class PageEditorScreenTest {
                 PageEditorScreen(
                     pageId = page.id,
                     onClose = { closed = true },
-                    viewModel =
-                        viewModel(
-                            factory =
-                                object : ViewModelProvider.Factory {
-                                    @Suppress("UNCHECKED_CAST")
-                                    override fun <T : ViewModel> create(
-                                        modelClass: Class<T>,
-                                        extras: CreationExtras,
-                                    ): T = PageEditorViewModel(source, page.id, newId = { "new-id" }) as T
-                                },
-                        ),
+                    viewModel = viewModel { PageEditorViewModel(source, page.id, newId = { "new-id" }) },
                 )
             }
         }

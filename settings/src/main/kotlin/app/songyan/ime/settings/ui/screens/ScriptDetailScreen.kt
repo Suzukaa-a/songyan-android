@@ -77,7 +77,7 @@ fun ScriptDetailScreen(
     scriptId: String,
     onBack: () -> Unit,
     onOpenConfirmation: (id: String) -> Unit,
-    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory()),
+    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // A page opened from the list can still have the search keyboard up; it would cover the

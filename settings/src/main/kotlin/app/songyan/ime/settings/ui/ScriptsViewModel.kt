@@ -10,7 +10,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.script.ScriptEntry
 import app.songyan.ime.script.ScriptGuide
 import app.songyan.ime.script.ScriptRefusedException
@@ -654,15 +655,10 @@ class ScriptsViewModel(
             }
         }
 
-    class Factory(
-        private val registry: ScriptRegistry = ScriptRegistryHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return ScriptsViewModel(registry) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { ScriptsViewModel(ScriptRegistryHolder.current) }
+            }
     }
 }

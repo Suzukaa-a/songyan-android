@@ -3,6 +3,8 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.HotwordsActionResult
 import app.songyan.ime.settings.state.HotwordsGateway
 import app.songyan.ime.settings.state.HotwordsHolder
@@ -120,10 +122,10 @@ class HotwordsViewModel(
         mutable.update { it.copy(notice = null) }
     }
 
-    class Factory(
-        private val gateway: HotwordsGateway = HotwordsHolder.current,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = HotwordsViewModel(gateway) as T
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { HotwordsViewModel(HotwordsHolder.current) }
+            }
     }
 }

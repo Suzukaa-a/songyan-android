@@ -4,7 +4,8 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.AddonInfo
 import app.songyan.ime.settings.state.AddonSettingsGateway
 import app.songyan.ime.settings.state.AddonSettingsHolder
@@ -111,15 +112,10 @@ class ExtensionsViewModel(
         mutable.update { it.copy(actionFailed = false) }
     }
 
-    class Factory(
-        private val gateway: AddonSettingsGateway = AddonSettingsHolder.current,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return ExtensionsViewModel(gateway) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { ExtensionsViewModel(AddonSettingsHolder.current) }
+            }
     }
 }

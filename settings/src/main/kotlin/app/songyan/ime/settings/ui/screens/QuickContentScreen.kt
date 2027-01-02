@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,6 +68,7 @@ import app.songyan.ime.settings.ui.components.ImeDialog
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlinx.coroutines.launch
 
@@ -538,18 +538,18 @@ private fun ClipboardLimitDialog(
         title = { Text(stringResource(R.string.quick_content_clipboard_limit_title)) },
         text = {
             Column {
+                val valueLabel = stringResource(R.string.quick_content_clipboard_limit_value, value)
                 Text(
-                    text = stringResource(R.string.quick_content_clipboard_limit_value, value),
+                    text = valueLabel,
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Slider(
-                    value = value.toFloat(),
-                    onValueChange = { raw ->
-                        val snapped = ((raw - min) / step).let { kotlin.math.round(it).toInt() } * step + min
-                        value = snapped.coerceIn(min, max)
-                    },
-                    valueRange = min.toFloat()..max.toFloat(),
-                    steps = ((max - min) / step - 1).coerceAtLeast(0),
+                SteppedSlider(
+                    value = value,
+                    range = min..max,
+                    step = step,
+                    contentDescription = stringResource(R.string.quick_content_clipboard_limit_title),
+                    stateDescription = valueLabel,
+                    onChange = { value = it },
                 )
             }
         },

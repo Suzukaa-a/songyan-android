@@ -10,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +36,7 @@ import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 
 /** The system's own touch sound and touch vibration switches, re-read when the user comes back. */
@@ -368,23 +368,25 @@ private fun FeedbackSlider(
         } else {
             SliderDefaults.colors()
         }
+    val stateLabel =
+        if (followingSystem) {
+            stringResource(R.string.options_follow_system)
+        } else {
+            stringResource(R.string.options_percent, (position * 100).toInt())
+        }
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = {
             Column {
-                Text(
-                    if (followingSystem) {
-                        stringResource(R.string.options_follow_system)
-                    } else {
-                        stringResource(R.string.options_percent, (position * 100).toInt())
-                    },
-                )
-                Slider(
+                Text(stateLabel)
+                SettingsSlider(
                     value = position,
                     onValueChange = {
                         moved = true
                         position = it
                     },
+                    contentDescription = title,
+                    stateDescription = stateLabel,
                     onValueChangeFinished = { onChange(position) },
                     enabled = enabled,
                     colors = colors,

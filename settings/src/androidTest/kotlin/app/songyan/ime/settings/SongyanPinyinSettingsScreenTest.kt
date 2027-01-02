@@ -1,5 +1,7 @@
 package app.songyan.ime.settings
 
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
@@ -144,5 +146,33 @@ class SongyanPinyinSettingsScreenTest {
         compose.onNode(hasText(str(R.string.songyan_pinyin_perf_light))).performClick()
         compose.waitUntil(5_000) { gateway.appliedTiers == listOf(PerformanceTier.LIGHT) }
         assertEquals(listOf(PerformanceTier.LIGHT), gateway.appliedTiers)
+    }
+
+    @Test
+    fun performanceSliderAnnouncesSelectedTierName() {
+        val gateway =
+            Gateway(
+                installedGrammar = setOf(SongyanPinyinPatchContract.SONGYAN_GRAM_12M_FILE),
+                installedNeural = setOf(SongyanPinyinPatchContract.SONGYAN_LM_18M_FILE),
+            )
+        show(gateway)
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(
+                    hasContentDescription(str(R.string.songyan_pinyin_perf_title)) and
+                        hasStateDescription(str(R.string.songyan_pinyin_perf_off)),
+                ).fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        compose.onNode(hasText(str(R.string.songyan_pinyin_perf_light))).performClick()
+        compose.waitUntil(5_000) {
+            compose
+                .onAllNodes(
+                    hasContentDescription(str(R.string.songyan_pinyin_perf_title)) and
+                        hasStateDescription(str(R.string.songyan_pinyin_perf_light)),
+                ).fetchSemanticsNodes()
+                .isNotEmpty()
+        }
     }
 }

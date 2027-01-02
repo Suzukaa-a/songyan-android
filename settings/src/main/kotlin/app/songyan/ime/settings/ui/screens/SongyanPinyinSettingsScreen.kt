@@ -23,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -67,6 +66,7 @@ import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import kotlin.math.roundToInt
@@ -543,6 +543,7 @@ private fun PerformanceTierSection(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val shownTierLabel = tierLabel(shownTier)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -553,14 +554,16 @@ private fun PerformanceTierSection(
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = tierLabel(shownTier),
+                    text = shownTierLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            SettingsSlider(
                 value = sliderValue,
                 onValueChange = { sliderValue = it },
+                contentDescription = stringResource(R.string.songyan_pinyin_perf_title),
+                stateDescription = shownTierLabel,
                 onValueChangeFinished = {
                     val chosen = PerformanceTier.fromSliderIndex(sliderValue.roundToInt())
                     sliderValue = chosen.sliderIndex.toFloat()

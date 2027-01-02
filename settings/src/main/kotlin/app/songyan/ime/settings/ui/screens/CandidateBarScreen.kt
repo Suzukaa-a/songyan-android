@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import app.songyan.ime.settings.ui.AppearanceViewModel
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SettingsSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import kotlin.math.roundToInt
 
@@ -231,12 +231,15 @@ private fun ValueSlider(
     steps: Int = 0,
 ) {
     var position by remember(stored) { mutableFloatStateOf(stored) }
+    val shown = display(position)
     ListItem(
-        headlineContent = { Text(stringResource(R.string.candidate_bar_value, title, display(position))) },
+        headlineContent = { Text(stringResource(R.string.candidate_bar_value, title, shown)) },
         supportingContent = {
-            Slider(
+            SettingsSlider(
                 value = position,
                 onValueChange = { position = it },
+                contentDescription = title,
+                stateDescription = shown.toString(),
                 onValueChangeFinished = { onCommit(position) },
                 valueRange = range,
                 steps = steps,

@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -311,5 +313,28 @@ class InputOptionsScreenTest {
         compose.onNodeWithText(str(R.string.options_side_margin_title)).performScrollTo().performClick()
         compose.onNode(hasText(str(R.string.options_reset_default)) and hasAnyAncestor(isDialog())).performClick()
         assertEquals(50, sideMargin)
+    }
+
+    @Test
+    fun feedbackAndKeyHeightSlidersExposeAccessibleLabelsAndDomainStates() {
+        show()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.options_key_height_section)) and
+                    hasStateDescription(str(R.string.options_percent, 100)),
+            ).performScrollTo()
+            .assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.options_sound_volume_title)) and
+                    hasStateDescription(str(R.string.options_follow_system)),
+            ).performScrollTo()
+            .assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.options_haptic_strength_title)) and
+                    hasStateDescription(str(R.string.options_follow_system)),
+            ).performScrollTo()
+            .assertExists()
     }
 }

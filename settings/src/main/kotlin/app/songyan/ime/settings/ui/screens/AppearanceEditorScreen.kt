@@ -3,7 +3,6 @@ package app.songyan.ime.settings.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -62,6 +60,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,8 +73,10 @@ import app.songyan.ime.appearance.SkinDefinition
 import app.songyan.ime.settings.R
 import app.songyan.ime.settings.ui.AppearanceEditorViewModel
 import app.songyan.ime.settings.ui.EditorNavigationGuard
+import app.songyan.ime.settings.ui.components.ColorSwatchOption
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.SettingsSlider
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
@@ -769,12 +772,14 @@ private fun EditorSliderRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        SettingsSlider(
             value = position,
             onValueChange = {
                 position = it
                 onValueChange(it)
             },
+            contentDescription = title,
+            stateDescription = display,
             valueRange = range,
         )
     }
@@ -835,11 +840,12 @@ private fun ColorPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Split before/after bar: tap the left half to revert to the original color.
+                val revertDescription = stringResource(R.string.appearance_color_revert, initialHex.uppercase())
                 Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .checkerboard()
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp)),
@@ -850,10 +856,10 @@ private fun ColorPickerDialog(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .background(Color(initialArgb))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     text = initialHex.uppercase()
                                     applyArgb(initialArgb)
-                                },
+                                }.semantics { contentDescription = revertDescription },
                     )
                     Box(
                         modifier =
@@ -913,31 +919,25 @@ private fun ColorPickerDialog(
                     },
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     COLOR_SWATCHES.forEach { swatch ->
-                        val argb = SkinColor.fromHex(swatch)?.toArgb() ?: return@forEach
-                        Surface(
-                            shape = CircleShape,
+                        val argb = SkinColor.fromHex(swatch.hex)?.toArgb() ?: return@forEach
+                        val swatchLabel =
+                            stringResource(
+                                R.string.appearance_color_swatch_description,
+                                stringResource(swatch.nameRes),
+                                swatch.hex,
+                            )
+                        ColorSwatchOption(
                             color = Color(argb),
-                            border =
-                                BorderStroke(
-                                    if (normalized.equals(swatch, ignoreCase = true)) 2.dp else 1.dp,
-                                    if (normalized.equals(swatch, ignoreCase = true)) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
-                            modifier =
-                                Modifier
-                                    .size(28.dp)
-                                    .clickable {
-                                        text = swatch
-                                        applyArgb(argb)
-                                    },
-                            content = {},
+                            selected = normalized.equals(swatch.hex, ignoreCase = true),
+                            contentDescription = swatchLabel,
+                            onClick = {
+                                text = swatch.hex
+                                applyArgb(argb)
+                            },
                         )
                     }
                 }
@@ -1002,7 +1002,13 @@ private fun ColorChannelSlider(
                     .then(if (showCheckerboard) Modifier.checkerboard() else Modifier)
                     .background(barBrush),
         )
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        SettingsSlider(
+            value = value,
+            onValueChange = onChange,
+            contentDescription = label,
+            stateDescription = display,
+            valueRange = range,
+        )
     }
 }
 
@@ -1082,20 +1088,25 @@ private val COLOR_GROUPS =
         R.string.appearance_color_group_states to listOf("pressed", "selected", "border"),
     )
 
+private data class ColorSwatch(
+    val hex: String,
+    val nameRes: Int,
+)
+
 private val COLOR_SWATCHES =
     listOf(
-        "#FFFFFF",
-        "#ECEFEA",
-        "#F5F0E6",
-        "#D8E6DB",
-        "#121513",
-        "#232724",
-        "#1C2331",
-        "#2A593F",
-        "#145ACC",
-        "#0F766E",
-        "#7C3AED",
-        "#C2410C",
-        "#BE123C",
-        "#000000",
+        ColorSwatch("#FFFFFF", R.string.appearance_swatch_white),
+        ColorSwatch("#ECEFEA", R.string.appearance_swatch_light_gray),
+        ColorSwatch("#F5F0E6", R.string.appearance_swatch_warm_paper),
+        ColorSwatch("#D8E6DB", R.string.appearance_swatch_pale_sage),
+        ColorSwatch("#121513", R.string.appearance_swatch_charcoal),
+        ColorSwatch("#232724", R.string.appearance_swatch_dark_gray),
+        ColorSwatch("#1C2331", R.string.appearance_swatch_midnight_navy),
+        ColorSwatch("#2A593F", R.string.appearance_swatch_pine_green),
+        ColorSwatch("#145ACC", R.string.appearance_swatch_royal_blue),
+        ColorSwatch("#0F766E", R.string.appearance_swatch_teal),
+        ColorSwatch("#7C3AED", R.string.appearance_swatch_violet),
+        ColorSwatch("#C2410C", R.string.appearance_swatch_rust_orange),
+        ColorSwatch("#BE123C", R.string.appearance_swatch_crimson),
+        ColorSwatch("#000000", R.string.appearance_swatch_black),
     )

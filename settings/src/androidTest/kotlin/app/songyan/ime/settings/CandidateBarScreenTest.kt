@@ -3,6 +3,8 @@ package app.songyan.ime.settings
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -158,5 +160,22 @@ class CandidateBarScreenTest {
             .assertIsNotEnabled()
             .performClick()
         assertEquals(true, rowComments)
+    }
+
+    @Test
+    fun valueSlidersExposeLocalizedLabelsAndFormattedStates() {
+        show(Source())
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_row_height)) and hasStateDescription("48"),
+            ).assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_cell_padding)) and hasStateDescription("10"),
+            ).assertExists()
+        compose
+            .onNode(
+                hasContentDescription(str(R.string.candidate_bar_cell_spacing)) and hasStateDescription("5"),
+            ).assertExists()
     }
 }

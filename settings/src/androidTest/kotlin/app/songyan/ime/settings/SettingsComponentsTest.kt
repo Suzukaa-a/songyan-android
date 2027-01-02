@@ -7,23 +7,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import app.songyan.ime.settings.ui.components.ColorSwatchOption
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
+import app.songyan.ime.settings.ui.components.SettingsSlider
+import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -151,5 +160,71 @@ class SettingsComponentsTest {
         val selected =
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes()
         assertEquals(1, selected.size)
+    }
+
+    @Test
+    fun settingsSliderAndSteppedSliderExposeLabelAndDomainState() {
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    SettingsSlider(
+                        value = 0.5f,
+                        onValueChange = {},
+                        contentDescription = "Key volume",
+                        stateDescription = "Follow system",
+                    )
+                    SteppedSlider(
+                        value = 400,
+                        range = 200..600,
+                        step = 50,
+                        contentDescription = "Long-press delay",
+                        stateDescription = "400 ms",
+                        onChange = {},
+                    )
+                }
+            }
+        }
+        compose
+            .onNode(hasContentDescription("Key volume") and hasStateDescription("Follow system"))
+            .assertExists()
+        compose
+            .onNode(hasContentDescription("Long-press delay") and hasStateDescription("400 ms"))
+            .assertExists()
+    }
+
+    @Test
+    fun colorSwatchOptionMeetsMinimumTouchTargetAndRadioSemantics() {
+        var clicked = false
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    ColorSwatchOption(
+                        color = Color.White,
+                        selected = true,
+                        contentDescription = "White (#FFFFFF)",
+                        onClick = {},
+                    )
+                    ColorSwatchOption(
+                        color = Color.Black,
+                        selected = false,
+                        contentDescription = "Black (#000000)",
+                        onClick = { clicked = true },
+                    )
+                }
+            }
+        }
+        val white = compose.onNodeWithContentDescription("White (#FFFFFF)")
+        white.assertWidthIsAtLeast(48.dp)
+        white.assertHeightIsAtLeast(48.dp)
+        white.assertIsSelected()
+        white.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+
+        val black = compose.onNodeWithContentDescription("Black (#000000)")
+        black.assertWidthIsAtLeast(48.dp)
+        black.assertHeightIsAtLeast(48.dp)
+        black.assertIsNotSelected()
+        black.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        black.performClick()
+        assertTrue(clicked)
     }
 }

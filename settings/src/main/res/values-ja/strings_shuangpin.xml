@@ -39,6 +39,7 @@
     <string name="shuangpin_editor_name">名前</string>
     <string name="shuangpin_editor_default_name">自分の双拼のヒント</string>
     <string name="shuangpin_editor_row">%1$d 行目</string>
+    <string name="shuangpin_editor_letter_hint">%1$s キーのヒント</string>
     <string name="shuangpin_editor_too_long">長すぎます。最大 %1$d バイトです。</string>
     <string name="shuangpin_editor_name_required">名前を入力してください。</string>
     <string name="shuangpin_editor_discard_title">変更を破棄しますか？</string>

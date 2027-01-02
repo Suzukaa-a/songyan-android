@@ -37,7 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -78,6 +77,7 @@ import app.songyan.ime.settings.ui.RailSelection
 import app.songyan.ime.settings.ui.VoiceKeyEditing
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
+import app.songyan.ime.settings.ui.components.SettingsSlider
 import kotlin.math.roundToInt
 
 /**
@@ -1052,15 +1052,18 @@ private fun SplitGapControls(
     )
     if (!split.automaticGap) {
         var gap by remember(split.gapFraction) { mutableStateOf(split.gapFraction.toFloat()) }
+        val gapPercent = (gap * 100).roundToInt()
         ListItem(
-            headlineContent = { Text(stringResource(R.string.layout_editor_split_gap, (gap * 100).roundToInt())) },
+            headlineContent = { Text(stringResource(R.string.layout_editor_split_gap, gapPercent)) },
             supportingContent = {
-                Slider(
+                SettingsSlider(
                     value = gap,
                     onValueChange = {
                         gap = it
                         onLive(it)
                     },
+                    contentDescription = stringResource(R.string.layout_editor_split_gap_section),
+                    stateDescription = stringResource(R.string.options_percent, gapPercent),
                     onValueChangeFinished = {
                         onChange(split.copy(gapFraction = gap.toDouble()))
                         onLive(null)

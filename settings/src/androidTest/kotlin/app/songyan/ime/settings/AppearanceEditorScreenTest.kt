@@ -3,18 +3,30 @@ package app.songyan.ime.settings
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import app.songyan.ime.appearance.AppearancePresets
 import app.songyan.ime.appearance.SkinDefinition
@@ -40,7 +52,10 @@ class AppearanceEditorScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private fun str(id: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
+    private fun str(
+        id: Int,
+        vararg args: Any,
+    ): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(id, *args)
 
     private fun builtInState(): AppearanceSettingsState =
         AppearanceSettingsState(
@@ -275,5 +290,79 @@ class AppearanceEditorScreenTest {
         compose.waitForIdle()
 
         assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun colorPickerDialogExposesAccessibleSwatchesSlidersAndRevertButton() {
+        val state = builtInState()
+        val source = FakeSource(state)
+        val model = AppearanceEditorViewModel(source)
+        compose.setContent {
+            MaterialTheme {
+                AppearanceEditorScreen(
+                    onBack = {},
+                    viewModel = model,
+                )
+            }
+        }
+
+        // Open ColorPickerDialog for Panel background.
+        compose.onNodeWithText(str(R.string.appearance_color_panel)).performScrollTo().performClick()
+        compose.waitForIdle()
+
+        val hexField = compose.onNode(hasAnyAncestor(isDialog()) and hasSetTextAction())
+        val initialPanelHex =
+            hexField
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.EditableText)
+                ?.text
+                .orEmpty()
+                .uppercase()
+
+        // Revert button meets 48 dp height, Role.Button, and localized contentDescription.
+        val revertLabel = str(R.string.appearance_color_revert, initialPanelHex)
+        val revertNode = compose.onNode(hasAnyAncestor(isDialog()) and hasContentDescription(revertLabel))
+        revertNode.assertHeightIsAtLeast(48.dp)
+        revertNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+
+        // Channel sliders expose localized contentDescription and non-empty stateDescription.
+        for (channelRes in listOf(
+            R.string.appearance_color_hue,
+            R.string.appearance_color_saturation,
+            R.string.appearance_color_brightness,
+            R.string.appearance_color_alpha,
+        )) {
+            compose
+                .onNode(
+                    hasAnyAncestor(isDialog()) and
+                        hasContentDescription(str(channelRes)) and
+                        SemanticsMatcher("non-empty stateDescription") { node ->
+                            node.config
+                                .getOrNull(SemanticsProperties.StateDescription)
+                                .orEmpty()
+                                .isNotEmpty()
+                        },
+                ).assertExists()
+        }
+
+        // All 14 preset swatches expose Role.RadioButton and >= 48 dp touch targets.
+        val radioMatcher =
+            hasAnyAncestor(isDialog()) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        val swatches = compose.onAllNodes(radioMatcher)
+        assertEquals(14, swatches.fetchSemanticsNodes().size)
+        for (index in 0 until 14) {
+            swatches[index].assertWidthIsAtLeast(48.dp)
+            swatches[index].assertHeightIsAtLeast(48.dp)
+        }
+
+        // Selecting a swatch marks it selected, and tapping revert restores the original hex.
+        val blackSwatch =
+            str(R.string.appearance_color_swatch_description, str(R.string.appearance_swatch_black), "#000000")
+        compose.onNodeWithContentDescription(blackSwatch).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(blackSwatch).assertIsSelected()
+
+        revertNode.performScrollTo().performClick()
+        compose.onNode(hasAnyAncestor(isDialog()) and hasSetTextAction() and hasText(initialPanelHex)).assertExists()
     }
 }

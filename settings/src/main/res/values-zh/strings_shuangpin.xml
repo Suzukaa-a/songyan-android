@@ -40,6 +40,7 @@
     <string name="shuangpin_editor_name">名称</string>
     <string name="shuangpin_editor_default_name">我的双拼提示</string>
     <string name="shuangpin_editor_row">第 %1$d 行</string>
+    <string name="shuangpin_editor_letter_hint">%1$s 键提示</string>
     <string name="shuangpin_editor_too_long">太长了，最多 %1$d 字节。</string>
     <string name="shuangpin_editor_name_required">请输入名称。</string>
     <string name="shuangpin_editor_discard_title">放弃修改？</string>

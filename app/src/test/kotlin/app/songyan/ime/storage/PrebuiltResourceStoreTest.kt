@@ -151,4 +151,133 @@ class PrebuiltResourceStoreTest {
         assertTrue(publisher.isComplete(first))
         assertTrue(publisher.isComplete(second))
     }
+
+    @Test
+    fun publishDeduplicatesPoolAncestorSyncsAndCommitsSourceInputsBeforeReplacingWithLinks() {
+        val source = storage.sourceDir("scheme-kagiroi").also { it.mkdirs() }
+        File(source, "default.yaml").writeText("schema_list:\n  - schema: kagiroi\n")
+        File(source, "kagiroi.schema.yaml").writeText("schema:\n  schema_id: kagiroi\n")
+        val sourceBuild = File(source, "build").also { it.mkdirs() }
+        val prebuiltNames = listOf("a.table.bin", "a.reverse.bin", "a.prism.bin", "b.table.bin")
+        for (name in prebuiltNames) {
+            File(sourceBuild, name).writeText("prebuilt-$name")
+        }
+        SourceCatalog.write(
+            source,
+            SourceManifest(
+                "scheme-kagiroi",
+                SourceKind.SCHEME,
+                "日本語",
+                listOf(SourceScheme("kagiroi", "日本語")),
+                "r1",
+            ),
+        )
+
+        val work = Files.createTempDirectory(files.toPath(), "work-sync").toFile()
+        File(work, "default.yaml").writeText("compiled: true\n")
+        for (name in prebuiltNames) {
+            File(sourceBuild, name).copyTo(File(work, name))
+        }
+        File(work, "recompiled.table.bin").writeText("generation-scoped-table")
+
+        val syncedFiles = mutableListOf<File>()
+        val syncedDirs = mutableListOf<File>()
+        val compiledRoot = File(storage.sourcesDir, ".compiled")
+        val recordingSync =
+            object : StorageSync {
+                override fun syncFile(
+                    file: File,
+                    output: java.io.FileOutputStream,
+                ) {
+                    syncedFiles += file
+                    if (file.path.startsWith(compiledRoot.path)) {
+                        for (name in prebuiltNames) {
+                            assertFalse(
+                                "live source file $name must not be replaced before pool file is synced",
+                                Files.isSymbolicLink(File(sourceBuild, name).toPath()),
+                            )
+                        }
+                    }
+                    StorageSync.DEFAULT.syncFile(file, output)
+                }
+
+                override fun syncDirectory(dir: File) {
+                    syncedDirs += dir
+                    if (dir == storage.sourcesDir || dir.path.startsWith(compiledRoot.path)) {
+                        for (name in prebuiltNames) {
+                            assertFalse(
+                                "live source file $name must not be replaced before pool ancestors are synced",
+                                Files.isSymbolicLink(File(sourceBuild, name).toPath()),
+                            )
+                        }
+                    } else if (dir == sourceBuild) {
+                        for (name in prebuiltNames) {
+                            assertTrue(
+                                "source file $name must be a symlink when source/build is synced",
+                                Files.isSymbolicLink(File(sourceBuild, name).toPath()),
+                            )
+                        }
+                    }
+                    StorageSync.DEFAULT.syncDirectory(dir)
+                }
+            }
+
+        val trackingPublisher = GenerationPublisher(storage, keptSources = { emptySet() }, sync = recordingSync)
+        val first = trackingPublisher.publish(source, work, "scheme-kagiroi", "kagiroi", "r1")
+        assertTrue(trackingPublisher.isComplete(first))
+
+        val poolDirSyncs =
+            syncedDirs.filter { it == storage.sourcesDir || it.path.startsWith(compiledRoot.path) }
+        assertTrue("pool ancestor directories must be synced", poolDirSyncs.isNotEmpty())
+        assertEquals(
+            "each unique pool ancestor directory must be synced at most once per publish",
+            poolDirSyncs.toSet().size,
+            poolDirSyncs.size,
+        )
+        assertEquals(
+            "source/build must be synced once per batch",
+            1,
+            syncedDirs.count { it == sourceBuild },
+        )
+        assertFalse(
+            "staging .tmp-<gen>/build directory must never be synced per symlink",
+            syncedDirs.any { it.path.contains(".tmp-${first.generation}${File.separator}build") },
+        )
+        val sourcePoolFileSyncs =
+            syncedFiles.filter { it.path.startsWith(File(compiledRoot, "source").path) }
+        assertEquals(
+            "each newly retained source pool file must be synced before replacing live input",
+            prebuiltNames.size,
+            sourcePoolFileSyncs.size,
+        )
+        val genPoolFileSyncs =
+            syncedFiles.filter { it.path.startsWith(File(compiledRoot, "generation").path) }
+        assertEquals(
+            "generation-scoped compiled tables must not issue inline per-file syncs",
+            0,
+            genPoolFileSyncs.size,
+        )
+
+        // Second publish with already-retained source symlinks should not sync any pool or source dirs.
+        syncedFiles.clear()
+        syncedDirs.clear()
+        GenerationLease(storage).hold(listOf(first.generation))
+        val second = trackingPublisher.publish(source, work, "scheme-kagiroi", "kagiroi", "r1")
+        assertTrue(trackingPublisher.isComplete(second))
+        assertEquals(
+            "only generation.json and active.json.tmp should be synced on subsequent publish",
+            2,
+            syncedFiles.size,
+        )
+        assertEquals(
+            "no pool directories should be synced when reusing retained tables",
+            0,
+            syncedDirs.count { it == storage.sourcesDir || it.path.startsWith(compiledRoot.path) },
+        )
+        assertEquals(
+            "source/build should not be synced when inputs are already symlinks",
+            0,
+            syncedDirs.count { it == sourceBuild },
+        )
+    }
 }

@@ -4,19 +4,21 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.util.Base64
 import java.util.UUID
 
 /** Source bytes are immutable and included in device transfer; generations hold references. */
 internal class PrebuiltResourceStore(
     private val storage: AppStorage,
+    private val sync: StorageSync = StorageSync.DEFAULT,
 ) {
     private val root = File(storage.sourcesDir, ".compiled")
     private val previous by lazy { GenerationPublisher(storage).publishedRecords() }
+    private val pendingPoolDirs = LinkedHashSet<File>()
+    private val pendingSourceLinks = LinkedHashMap<File, File>()
+    private val syncedPoolDirs = HashSet<File>()
 
     fun publish(
         directory: File,
@@ -33,9 +35,44 @@ internal class PrebuiltResourceStore(
                 input
             } else {
                 previousOutput(sourceId, work)
-                    ?: File(root, "generation/" + generation + "/" + work.name).also { copyImmutable(work, it) }
+                    ?: File(root, "generation/" + generation + "/" + work.name).also {
+                        copyImmutable(work, it, syncFile = false)
+                    }
             }
         replaceWithLink(destination, retained)
+    }
+
+    /**
+     * Syncs unique pool ancestor directories written during this publish session, then replaces
+     * any retained live source inputs with symlinks and syncs each source build directory once.
+     */
+    fun flush() {
+        syncPendingPoolAncestors()
+        if (pendingSourceLinks.isEmpty()) return
+        val linkParents = LinkedHashSet<File>()
+        for ((input, retained) in pendingSourceLinks) {
+            replaceWithLink(input, retained)
+            input.parentFile?.let { linkParents += it }
+        }
+        pendingSourceLinks.clear()
+        for (dir in linkParents) {
+            sync.syncDirectory(dir)
+        }
+    }
+
+    private fun syncPendingPoolAncestors() {
+        if (pendingPoolDirs.isEmpty()) return
+        for (dir in pendingPoolDirs) {
+            var current: File? = dir
+            while (current != null && current.path.startsWith(storage.sourcesDir.path)) {
+                if (syncedPoolDirs.add(current)) {
+                    sync.syncDirectory(current)
+                }
+                if (current == storage.sourcesDir) break
+                current = current.parentFile
+            }
+        }
+        pendingPoolDirs.clear()
     }
 
     private fun previousOutput(
@@ -64,8 +101,8 @@ internal class PrebuiltResourceStore(
         val descriptor = manifest(directory)
         val retained =
             File(sourceVersion(descriptor?.sourceId ?: sourceId, descriptor?.revision ?: revision), input.name)
-        copyImmutable(input, retained)
-        replaceWithLink(input, retained)
+        copyImmutable(input, retained, syncFile = true)
+        pendingSourceLinks[input] = retained
         return retained
     }
 
@@ -73,27 +110,27 @@ internal class PrebuiltResourceStore(
     private fun copyImmutable(
         source: File,
         target: File,
+        syncFile: Boolean,
     ) {
-        target.parentFile.mkdirs()
+        val parentDir = target.parentFile ?: return
+        parentDir.mkdirs()
         if (target.isFile) {
             check(sameBytes(source, target)) { "compiled input changed without a source revision: " + target }
             return
         }
-        val temporary = File(target.parentFile, ".copy-" + UUID.randomUUID())
+        val temporary = File(parentDir, ".copy-" + UUID.randomUUID())
         try {
             source.inputStream().use { input ->
                 FileOutputStream(temporary).use { output ->
                     input.copyTo(output, BUFFER_SIZE)
-                    output.fd.sync()
+                    if (syncFile) {
+                        output.flush()
+                        sync.syncFile(temporary, output)
+                    }
                 }
             }
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            var parent = target.parentFile
-            while (parent.path.startsWith(storage.sourcesDir.path)) {
-                syncDirectory(parent)
-                if (parent == storage.sourcesDir) break
-                parent = parent.parentFile
-            }
+            pendingPoolDirs += parentDir
         } finally {
             temporary.delete()
         }
@@ -103,8 +140,9 @@ internal class PrebuiltResourceStore(
         reference: File,
         target: File,
     ) {
-        reference.parentFile.mkdirs()
-        val temporary = File(reference.parentFile, ".compiled-link-" + UUID.randomUUID())
+        val parentDir = reference.parentFile ?: return
+        parentDir.mkdirs()
+        val temporary = File(parentDir, ".compiled-link-" + UUID.randomUUID())
         try {
             Files.createSymbolicLink(temporary.toPath(), target.absoluteFile.toPath())
             Files.move(
@@ -113,7 +151,6 @@ internal class PrebuiltResourceStore(
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
-            syncDirectory(reference.parentFile)
         } finally {
             Files.deleteIfExists(temporary.toPath())
         }
@@ -122,11 +159,16 @@ internal class PrebuiltResourceStore(
     /** Transfer restores regular pool files, not symlinks; the source manifest locates its input again. */
     fun restoreSource(directory: File) {
         val descriptor = manifest(directory) ?: return
+        var restored = false
         for (file in sourceVersion(descriptor.sourceId, descriptor.revision).listFiles().orEmpty()) {
             if (!file.isFile || !isBin(file.name)) continue
             val reference = File(directory, "build/" + file.name)
-            if (!reference.isFile) replaceWithLink(reference, file)
+            if (!reference.isFile) {
+                replaceWithLink(reference, file)
+                restored = true
+            }
         }
+        if (restored) sync.syncDirectory(File(directory, "build"))
     }
 
     /** Current sources, undoable sources and retained generations keep their referenced files. */
@@ -158,10 +200,6 @@ internal class PrebuiltResourceStore(
                 file.delete()
             }
         }
-    }
-
-    private fun syncDirectory(directory: File) {
-        FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
     }
 
     private fun sourceVersion(

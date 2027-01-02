@@ -574,6 +574,120 @@ class GenerationPublisherTest {
         )
     }
 
+    @Test
+    fun publishSyncCountIsConstantAcrossFileCountsAndKeepsCommitBarriers() {
+        fun measurePublish(
+            resourceCount: Int,
+            extraCount: Int,
+            buildFileCount: Int,
+            compiledBinCount: Int,
+        ): Pair<List<File>, List<File>> {
+            val storage = newStorage()
+            val source = Files.createTempDirectory("source-sync").toFile()
+            File(source, "default.yaml").writeText("config_version: \"1\"\n")
+            File(source, "songyan_quanpin.schema.yaml").writeText("schema:\n  schema_id: songyan_quanpin\n")
+            val dirs = listOf("opencc", "lua", "lua/sub", "dicts/cn")
+            for (d in dirs) File(source, d).mkdirs()
+            for (i in 0 until resourceCount) {
+                File(source, "${dirs[i % dirs.size]}/res_$i.txt").writeText("resource-$i\n")
+            }
+
+            val extraDir = Files.createTempDirectory("extra-sync").toFile()
+            val extras =
+                (0 until extraCount).associate { i ->
+                    val file = File(extraDir, "extra_$i.yaml").apply { writeText("extra: $i\n") }
+                    "extra/extra_$i.yaml" to file
+                }
+
+            val work = Files.createTempDirectory("work-sync").toFile()
+            File(work, "default.yaml").writeText("build_info:\n  rime_version: 1.17.0\n")
+            for (i in 0 until buildFileCount) {
+                File(work, "schema_$i.schema.yaml").writeText("schema:\n  schema_id: s_$i\n")
+            }
+            for (i in 0 until compiledBinCount) {
+                File(work, "dict_$i.table.bin").writeBytes(binary(1024, i + 1))
+            }
+
+            val syncedFiles = mutableListOf<File>()
+            val syncedDirs = mutableListOf<File>()
+            val recordingSync =
+                object : StorageSync {
+                    override fun syncFile(
+                        file: File,
+                        output: java.io.FileOutputStream,
+                    ) {
+                        syncedFiles += file
+                        StorageSync.DEFAULT.syncFile(file, output)
+                    }
+
+                    override fun syncDirectory(dir: File) {
+                        syncedDirs += dir
+                        StorageSync.DEFAULT.syncDirectory(dir)
+                    }
+                }
+
+            val publisher = GenerationPublisher(storage, keptSources = { emptySet() }, sync = recordingSync)
+            val record =
+                publisher.publish(
+                    resourcesDir = source,
+                    compiledDir = work,
+                    sourceId = "scheme-sync",
+                    schemaId = "songyan_quanpin",
+                    revision = "1",
+                    extraResources = extras,
+                )
+            assertTrue(publisher.isComplete(record))
+            assertTrue(
+                "generation.json must be synced",
+                syncedFiles.any { it.name == GenerationPublisher.MANIFEST },
+            )
+            assertTrue(
+                "active.json.tmp must be synced",
+                syncedFiles.any { it.name == "active.json.tmp" },
+            )
+            assertTrue(
+                "staging temp root must be synced",
+                syncedDirs.any { it.name == ".tmp-${record.generation}" },
+            )
+            assertTrue(
+                "versionsDir must be synced after atomic move",
+                syncedDirs.any { it == storage.versionsDir },
+            )
+            assertTrue(
+                "rimeRoot must be synced after active.json move",
+                syncedDirs.any { it == storage.rimeRoot },
+            )
+            assertFalse(
+                "staging subdirectories must not be synced individually",
+                syncedDirs.any {
+                    it.path.contains(".tmp-${record.generation}${File.separator}")
+                },
+            )
+            return syncedFiles to syncedDirs
+        }
+
+        val (smallFiles, smallDirs) =
+            measurePublish(resourceCount = 2, extraCount = 1, buildFileCount = 2, compiledBinCount = 1)
+        val (largeFiles, largeDirs) =
+            measurePublish(resourceCount = 40, extraCount = 6, buildFileCount = 15, compiledBinCount = 6)
+
+        assertEquals(
+            "file sync count must stay constant regardless of staged file count",
+            2,
+            smallFiles.size,
+        )
+        assertEquals(
+            "file sync count must not scale with staged file count",
+            smallFiles.size,
+            largeFiles.size,
+        )
+        assertEquals(
+            "directory sync count must not scale with staged file or directory count",
+            smallDirs.size,
+            largeDirs.size,
+        )
+    }
+
     private companion object {
         const val SOURCE_ID = "scheme-kagiroi"
         const val SCHEMA_ID = "songyan_quanpin"

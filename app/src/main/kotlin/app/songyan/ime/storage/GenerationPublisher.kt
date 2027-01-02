@@ -27,11 +27,17 @@ import java.nio.file.StandardOpenOption
  * publication record it was published with. The manifest is written last and synced, so a
  * generation whose files do not all match it was interrupted and is never used.
  */
-class GenerationPublisher(
+class GenerationPublisher internal constructor(
     private val storage: AppStorage,
     /** The sources whose newest generation survives pruning; see [prune]. Read when pruning. */
-    private val keptSources: () -> Set<String> = { emptySet() },
+    private val keptSources: () -> Set<String>,
+    private val sync: StorageSync,
 ) {
+    constructor(
+        storage: AppStorage,
+        keptSources: () -> Set<String> = { emptySet() },
+    ) : this(storage, keptSources, StorageSync.DEFAULT)
+
     fun readActive(): PublicationRecord? =
         try {
             if (storage.activeFile.isFile) {
@@ -92,18 +98,16 @@ class GenerationPublisher(
                 linkOrCopy(extra, destination)
                 files += (RESOURCES + "/" + path) to destination.length()
             }
-            if (extraResources.isNotEmpty()) syncDirectory(File(temp, RESOURCES))
             val prebuilt = File(resourcesDir, BUILD)
             // Deduplicate compiled .table.bin / .reverse.bin / .prism.bin across generations via
             // symlinks into PrebuiltResourceStore (Android SELinux denies hard-links, so without
             // this every retained/leased generation duplicates hundreds of MB of compiled tables).
-            val shared: ((File, File, File?) -> Unit) =
-                PrebuiltResourceStore(storage).let { store ->
-                    { work: File, destination: File, input: File? ->
-                        store.publish(resourcesDir, input, work, destination, generation, sourceId, revision)
-                    }
-                }
+            val store = PrebuiltResourceStore(storage, sync)
+            val shared: ((File, File, File?) -> Unit) = { work: File, destination: File, input: File? ->
+                store.publish(resourcesDir, input, work, destination, generation, sourceId, revision)
+            }
             copyBuild(compiledDir, prebuilt, File(temp, BUILD), files, shared)
+            store.flush()
             val record =
                 PublicationRecord(
                     version = PublicationRecord.CURRENT_VERSION,
@@ -333,7 +337,7 @@ class GenerationPublisher(
         return "$timestamp-${sourceId.filter { it.isLetterOrDigit() || it == '-' }.take(24)}-$random"
     }
 
-    /** Copies one tree, syncing every file and directory, and records each file's path and size. */
+    /** Copies one tree into the staging directory and records each file's path and size. */
     private fun copyTree(
         source: File,
         target: File,
@@ -351,11 +355,10 @@ class GenerationPublisher(
             if (child.isDirectory) {
                 copyTree(child, destination, path, files, skipPaths = skipPaths)
             } else {
-                copyFileSynced(child, destination)
+                copyFile(child, destination)
                 files += path to destination.length()
             }
         }
-        syncDirectory(target)
     }
 
     /**
@@ -377,7 +380,6 @@ class GenerationPublisher(
     ) {
         target.mkdirs()
         copyBuildEntries(compiledDir, prebuiltDir, target, BUILD, files, shared)
-        syncDirectory(target)
     }
 
     private fun copyBuildEntries(
@@ -401,12 +403,11 @@ class GenerationPublisher(
                 } else if (prebuilt != null && sameContent(child, prebuilt)) {
                     linkOrCopy(prebuilt, destination)
                 } else {
-                    copyFileSynced(child, destination)
+                    copyFile(child, destination)
                 }
                 files += path to destination.length()
             }
         }
-        syncDirectory(target)
     }
 
     /** The source's own prebuilt table for one build entry, when that entry may share it. */
@@ -472,18 +473,16 @@ class GenerationPublisher(
                 false
             }
         if (linked) return
-        copyFileSynced(source, destination)
+        copyFile(source, destination)
     }
 
-    private fun copyFileSynced(
+    private fun copyFile(
         source: File,
         destination: File,
     ) {
         source.inputStream().use { input ->
             FileOutputStream(destination).use { output ->
                 input.copyTo(output, BUFFER_BYTES)
-                output.flush()
-                output.fd.sync()
             }
         }
     }
@@ -495,16 +494,12 @@ class GenerationPublisher(
         FileOutputStream(file).use { out ->
             out.write(data)
             out.flush()
-            out.fd.sync()
+            sync.syncFile(file, out)
         }
     }
 
     private fun syncDirectory(dir: File) {
-        try {
-            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
-        } catch (_: IOException) {
-            // Some file systems refuse to open a directory for sync; file contents are synced above.
-        }
+        sync.syncDirectory(dir)
     }
 
     companion object {

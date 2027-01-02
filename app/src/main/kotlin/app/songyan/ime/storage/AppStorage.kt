@@ -27,7 +27,7 @@ class AppStorage(
 
     /**
      * Engine feature choices (`settings.json`, written by the settings screen, read by the deploy
-     * process) and the files they bring: the prediction database and grammar models.
+     * process) and the models they bring.
      */
     val featuresDir: File = File(rimeRoot, "features")
     val featureSettingsFile: File = File(featuresDir, "settings.json")
@@ -170,8 +170,6 @@ class AppStorage(
     fun trashedSourceDir(sourceId: String): File = File(trashDir, sourceId)
 
     /** A stored engine feature file by its [app.songyan.ime.packages.EngineFeatureSettings.StoredFile.name]. */
-    fun predictionDatabaseFile(name: String): File = File(featuresDir, name)
-
     fun grammarModelFile(name: String): File = File(grammarModelsDir, name)
 
     /** Private work directory for a full deployment; never read by the IME. */

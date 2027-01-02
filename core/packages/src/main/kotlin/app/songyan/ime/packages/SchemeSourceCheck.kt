@@ -22,7 +22,7 @@ internal object SchemeSourceCheck {
 
     /**
      * Files a package provides for librime: configuration, dictionaries, Lua, OpenCC data, models and
-     * prediction databases. Everything else (licences, readmes, CI scripts) is documentation. Two
+     * root databases. Everything else (licences, readmes, CI scripts) is documentation. Two
      * archives may both ship documentation; a runtime file they fill differently must be refused,
      * because the engine would silently read the wrong upstream files. A licence or notice is
      * documentation whatever its suffix, so `LICENSE.txt` from two upstreams is kept, not refused.
@@ -33,7 +33,7 @@ internal object SchemeSourceCheck {
         val lower = path.lowercase()
         return path == SongyanPinyinScheme.SPELLING_INDEX ||
             RUNTIME_EXTENSIONS.any { lower.endsWith(it) } ||
-            Prediction.isDatabasePath(path)
+            RecipeResourceBudget.isDatabase(path)
     }
 
     /** A licence, readme or authors file: attribution a package distributes, never engine input. */

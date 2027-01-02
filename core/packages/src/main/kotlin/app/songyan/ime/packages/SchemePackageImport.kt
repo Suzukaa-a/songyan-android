@@ -237,7 +237,7 @@ object SchemePackageImportBuilder {
 
     /**
      * Files Rime or the app may read from a source: configuration, dictionaries, Lua, OpenCC data,
-     * grammar and prediction models, text tables and notices. Everything else in a repository
+     * grammar models, root databases, text tables and notices. Everything else in a repository
      * (images, CI workflows, installer scripts) is skipped rather than staged.
      */
     private val STAGED_EXTENSIONS =
@@ -666,7 +666,9 @@ object SchemePackageImportBuilder {
                 logical + ": " + (error.message ?: "corrupt entry"),
             )
         }
-        if (model && written == 0L) fail(SchemePackageImportError.Reason.INVALID_MODEL, "$logical is empty")
+        if (written == 0L && logical.endsWith(".gram")) {
+            fail(SchemePackageImportError.Reason.INVALID_MODEL, "$logical is empty")
+        }
         return digest.digest().toHexString()
     }
 
@@ -871,7 +873,7 @@ object SchemePackageImportBuilder {
         val dot = name.lastIndexOf('.')
         if (dot <= 0) return false
         val extension = name.substring(dot + 1).lowercase()
-        if (extension == "db") return Prediction.isDatabasePath(path)
+        if (extension == "db") return RecipeResourceBudget.isDatabase(path)
         return extension in STAGED_EXTENSIONS
     }
 

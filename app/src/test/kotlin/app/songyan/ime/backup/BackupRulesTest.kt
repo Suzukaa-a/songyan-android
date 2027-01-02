@@ -143,14 +143,11 @@ class BackupRulesTest {
     @Test
     fun largeModelsAreOutOfTheCloudButInDeviceTransfer() {
         val grammar = rel(File(storage.grammarModelsDir, "songyan-model-x.gram"))
-        val prediction = rel(storage.predictionDatabaseFile("predict-x.db"))
         for (rules in listOf(legacy, cloud)) {
             assertFalse(covered(rules, grammar))
-            assertFalse(covered(rules, prediction))
             assertFalse(covered(rules, rel(storage.learningSnapshotsDir)))
         }
         assertTrue(covered(transfer, grammar))
-        assertTrue(covered(transfer, prediction))
         assertTrue(covered(transfer, rel(storage.featureSettingsFile)))
         assertFalse(covered(transfer, rel(File(storage.featuresDir, "features.lock"))))
         assertTrue(covered(transfer, rel(File(storage.learningSnapshotsDir, "snapshot-1.json"))))

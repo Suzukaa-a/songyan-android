@@ -11,7 +11,6 @@ import app.songyan.ime.packages.FuzzyPinyin
 import app.songyan.ime.packages.GrammarBinding
 import app.songyan.ime.packages.GrammarModelRecipe
 import app.songyan.ime.packages.LuaComponents
-import app.songyan.ime.packages.Prediction
 import app.songyan.ime.packages.RecipeInstallError
 import app.songyan.ime.packages.SongyanPinyinScheme
 import app.songyan.ime.packages.SongyanPinyinSettings
@@ -29,15 +28,13 @@ import kotlin.coroutines.coroutineContext
  * the result is read back into the build's [EngineFeatureReport], which is what the settings screen
  * shows. A feature the package's own custom file already sets is left to the package.
  *
- * [predictionDatabase] and [grammarModels] say which feature files the deployment could link into
- * its work directory; a choice naming a missing file is not applied.
+ * [grammarModels] says which feature files the deployment could link into its work directory; a choice naming a missing file is not applied.
  */
 internal class EngineFeatures(
     private val settings: EngineFeatureSettings,
     private val sourceDir: File,
     private val workDir: File,
     private val schemaIds: List<String>,
-    private val predictionDatabase: Boolean,
     private val grammarModels: Set<String>,
 ) {
     private val isSongyanPinyinPackage: Boolean = SongyanPinyinScheme.isSongyanPinyin(schemaIds)
@@ -67,7 +64,6 @@ internal class EngineFeatures(
         val typoTarget: TypoCorrection.Target?,
         val fuzzy: Availability,
         val fuzzyRules: List<String>,
-        val prediction: Availability,
         val lua: Availability,
         val grammar: Availability,
         val recipes: List<DeclarativeRecipe>,
@@ -82,8 +78,6 @@ internal class EngineFeatures(
                 typoCorrectionOn = typoTarget?.let { TypoCorrection.compiledValue(compiled, it) } == true,
                 fuzzyPinyin = fuzzy,
                 fuzzyPairs = if (fuzzyApplied) FuzzyPinyin.pairIDs(fuzzyRules).orEmpty().toList() else emptyList(),
-                prediction = prediction,
-                predictionOn = Prediction.compiledEnabled(compiled),
                 lua = lua,
                 luaComponents =
                     luaState?.components.orEmpty().map {
@@ -108,9 +102,9 @@ internal class EngineFeatures(
         val packageCustom = customFile(id)?.readBytes()
         val recipes = ArrayList<DeclarativeRecipe>()
 
-        // Typo correction (librime `enable_correction`), generic fuzzy pinyin, and legacy
-        // predict.db patches are retired; Songyan Pinyin manages fuzzy pairs and neural
-        // prediction natively in songyan_app_settings.yaml without hijacking exact inputs.
+        // Typo correction (librime `enable_correction`) and generic fuzzy pinyin are retired;
+        // Songyan Pinyin manages fuzzy pairs and neural prediction natively in
+        // songyan_app_settings.yaml without hijacking exact inputs.
         val typo = Availability.UNSUPPORTED
         val typoTarget: TypoCorrection.Target? = null
         val fuzzy = Availability.UNSUPPORTED
@@ -130,8 +124,6 @@ internal class EngineFeatures(
                 recipes += LuaComponents.make(id, luaState.baseline, disabled)
             }
         }
-
-        val prediction = Availability.UNSUPPORTED
 
         var grammar = Availability.UNSUPPORTED
         val binding =
@@ -230,7 +222,7 @@ internal class EngineFeatures(
                 """.trimIndent() + "\n"
             recipes += DeclarativeRecipe.parse("neural_lm.recipe.yaml", yaml.toByteArray(Charsets.UTF_8))
         }
-        return Plan(id, typo, typoTarget, fuzzy, fuzzyRules, prediction, lua, grammar, recipes)
+        return Plan(id, typo, typoTarget, fuzzy, fuzzyRules, lua, grammar, recipes)
     }
 
     /** Writes the patched custom file and compiles the input method again; false when there is no source schema. */

@@ -6,10 +6,10 @@ import kotlinx.serialization.json.Json
 
 /**
  * The user's choices for the engine features a deployment patches into input methods: typo
- * correction, fuzzy pinyin, next-word prediction, Lua components and the grammar model.
+ * correction, fuzzy pinyin, Lua components and the grammar model.
  *
  * Choices are kept per input method id (fuzzy pinyin, Lua, grammar) or for every input method
- * (typo correction, prediction), never per stored source, so a new version of a scheme package keeps
+ * (typo correction), never per stored source, so a new version of a scheme package keeps
  * them. The settings screen writes this; the deployment reads it and patches what each compiled
  * input method can take ([EngineFeatureReport] says what it took).
  */
@@ -18,10 +18,6 @@ data class EngineFeatureSettings(
     @SerialName("version") val version: Int = VERSION,
     /** Retired: librime `enable_correction` hurts sentence accuracy and latency; kept off for JSON compatibility. */
     @SerialName("typoCorrection") val typoCorrection: Boolean = false,
-    /** Next-word prediction once a database is imported. */
-    @SerialName("prediction") val prediction: Boolean = true,
-    /** The imported prediction database, or null when there is none. */
-    @SerialName("predictionDatabase") val predictionDatabase: StoredFile? = null,
     /** Input method id to the fuzzy pinyin pair ids ([FuzzyPinyin.Pair.id]) it mixes. */
     @SerialName("fuzzyPinyin") val fuzzyPinyin: Map<String, List<String>> = emptyMap(),
     /** Input method id to the Lua component prescriptions the user turned off. */
@@ -73,9 +69,6 @@ data class EngineFeatureSettings(
 
     companion object {
         const val VERSION = 1
-
-        /** File name of the prediction database in the engine's data directory. */
-        const val PREDICTION_DATABASE = Prediction.DATABASE_PATH
 
         private val json =
             Json {
@@ -141,8 +134,6 @@ data class EngineFeatureReport(
         @SerialName("typoCorrectionOn") val typoCorrectionOn: Boolean = false,
         @SerialName("fuzzyPinyin") val fuzzyPinyin: Availability = Availability.UNSUPPORTED,
         @SerialName("fuzzyPairs") val fuzzyPairs: List<String> = emptyList(),
-        @SerialName("prediction") val prediction: Availability = Availability.UNSUPPORTED,
-        @SerialName("predictionOn") val predictionOn: Boolean = false,
         @SerialName("lua") val lua: Availability = Availability.UNSUPPORTED,
         @SerialName("luaComponents") val luaComponents: List<LuaComponent> = emptyList(),
         @SerialName("grammar") val grammar: Availability = Availability.UNSUPPORTED,

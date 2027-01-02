@@ -11,18 +11,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -64,12 +59,7 @@ internal class AddonRegistry(
     private val scope: CoroutineScope,
     /** The state file is read and written here; callers may be on the main thread. */
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val maxConcurrentNegotiations: Int = DEFAULT_MAX_CONCURRENT_NEGOTIATIONS,
 ) {
-    init {
-        require(maxConcurrentNegotiations > 0) { "maxConcurrentNegotiations must be positive" }
-    }
-
     data class State(
         val loading: Boolean = true,
         val entries: List<AddonEntry> = emptyList(),
@@ -104,42 +94,43 @@ internal class AddonRegistry(
      * a keyboard start binds nothing.
      */
     suspend fun scan(negotiate: Boolean = true): List<AddonEntry> {
-        val discovered = discovery.discover()
-        val negotiated: List<Pair<AddonPackageFacts, AddonNegotiation?>> =
-            if (negotiate && discovered.isNotEmpty()) {
-                val host = hostInfo()
-                val semaphore = Semaphore(maxConcurrentNegotiations)
-                coroutineScope {
-                    discovered
-                        .map { facts ->
-                            async {
-                                semaphore.withPermit {
-                                    facts to negotiator.negotiate(facts, host)
-                                }
-                            }
-                        }.awaitAll()
+        val negotiated: Map<String, Pair<AddonPackageFacts, AddonNegotiation>> =
+            if (negotiate) {
+                val initial = discovery.discover()
+                if (initial.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val host = hostInfo()
+                    initial.associate { facts ->
+                        facts.packageName to (facts to negotiator.negotiate(facts, host))
+                    }
                 }
             } else {
-                discovered.map { facts -> facts to null }
+                emptyMap()
             }
 
         return mutex.withLock {
             val stored = withContext(ioDispatcher) { store.read() }
+            val discovered = discovery.discover()
             val previous = mutable.value.entries.associateBy { it.packageName }
             val entries =
-                negotiated.map { (facts, negotiation) ->
+                discovered.map { facts ->
                     val known = previous[facts.packageName]
                     var handshake = known?.handshake ?: cachedHandshake(facts.packageName, stored)
                     var failure = known?.negotiationFailure
-                    if (negotiation != null) {
-                        when (negotiation) {
+                    val matchingNegotiation =
+                        negotiated[facts.packageName]
+                            ?.takeIf { (negotiatedFacts, _) -> negotiatedFacts == facts }
+                            ?.second
+                    if (matchingNegotiation != null) {
+                        when (matchingNegotiation) {
                             is AddonNegotiation.Answered -> {
-                                handshake = negotiation.handshake
+                                handshake = matchingNegotiation.handshake
                                 failure = null
                             }
                             is AddonNegotiation.Unavailable -> {
                                 handshake = null
-                                failure = negotiation.reason
+                                failure = matchingNegotiation.reason
                             }
                         }
                     }
@@ -255,10 +246,6 @@ internal class AddonRegistry(
             supportsPanel = cached.supportsPanel,
             supportsVoice = cached.supportsVoice,
         )
-    }
-
-    internal companion object {
-        const val DEFAULT_MAX_CONCURRENT_NEGOTIATIONS: Int = 4
     }
 }
 

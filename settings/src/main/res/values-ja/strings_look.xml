@@ -183,6 +183,9 @@
     <string name="pages_note_builtin">内蔵です。編集するにはコピーを作成してください。</string>
     <string name="pages_note_mine">自作</string>
     <string name="pages_note_fixed">このページはキーボード側で決まるため、編集できません。</string>
+    <string name="pages_action_restore">内蔵のページに戻す</string>
+    <string name="pages_restore_title">内蔵のページに戻しますか？</string>
+    <string name="pages_restore_body">「%1$s」への変更は失われ、内蔵のページに戻ります。</string>
     <string name="pages_delete_title">このページを削除しますか？</string>
     <string name="pages_delete_body">「%1$s」をページライブラリから削除します。</string>
     <string name="pages_used_by_one">「%1$s」で使用中</string>

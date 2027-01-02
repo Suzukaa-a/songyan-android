@@ -44,7 +44,7 @@ class LayoutsScreenTest {
     private val source = InMemoryLayoutLibrarySource(LayoutRegistry.create())
     private var edited: String? = null
 
-    private fun factory() =
+    private fun factory(source: InMemoryLayoutLibrarySource = this.source) =
         viewModelFactory {
             initializer { LayoutLibraryViewModel(source, newId = { "copy-id" }) }
         }
@@ -256,17 +256,9 @@ class LayoutsScreenTest {
                 rows = KeyboardPagePresets.englishQwerty.rows.reversed(),
             )
         val library = InMemoryLayoutLibrarySource(LayoutRegistry.create().withPage(editedPage))
-        val factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(
-                    modelClass: Class<T>,
-                    extras: CreationExtras,
-                ): T = LayoutLibraryViewModel(library) as T
-            }
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
-                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel(factory = factory))
+                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel(factory = factory(library)))
             }
         }
         val pageName = str(R.string.page_name_english_qwerty)

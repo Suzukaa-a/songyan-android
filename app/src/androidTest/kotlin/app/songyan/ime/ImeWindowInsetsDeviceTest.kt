@@ -17,6 +17,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
 import app.songyan.ime.ime.KeyHeight
+import app.songyan.ime.ime.KeyboardGeometry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -71,7 +72,7 @@ class ImeWindowInsetsDeviceTest {
         }
         host?.let { activity -> instrumentation.runOnMainSync { activity.finish() } }
         runBlocking {
-            preferences.setBottomGapDp(0)
+            preferences.setBottomGapDp(null)
             preferences.setFloating(false)
             preferences.setFloatingGeometry("")
             preferences.setKeyHeight(KeyHeight.DEFAULT.wire)
@@ -126,7 +127,17 @@ class ImeWindowInsetsDeviceTest {
      * grows while it slides in at its old position, with the bottom row under the navigation bar.
      */
     @Test
-    fun theFirstFrameHasTheFinalHeight() {
+    fun theFirstFrameHasTheFinalHeight() = assertDrawnAtOneHeight()
+
+    /** The system can report no navigation bar before the real one, which changes the automatic gap below the keys. */
+    @Test
+    fun theFirstFrameHasTheFinalAutomaticGap() {
+        runBlocking { preferences.setBottomGapDp(null) }
+        KeyboardGeometry.systemBottomInsetDp = 0f
+        assertDrawnAtOneHeight()
+    }
+
+    private fun assertDrawnAtOneHeight() {
         val drawn = mutableListOf<Int>()
         val watched = mutableSetOf<View>()
         val frames =

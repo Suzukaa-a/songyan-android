@@ -677,6 +677,91 @@ class ToolPanelDeviceTest {
     }
 
     @Test
+    fun copyingASingleResultShowsTheTipAndHidesStatusAgain() {
+        val view = showPreview(listOf("x"), selected = 0)
+        val status = statusView(view)
+        assertEquals("a single preview starts with status hidden", View.GONE, status.visibility)
+
+        var copied = false
+        instrumentation.runOnMainSync {
+            view.onCopy = { copied }
+            requireNotNull(buttonWithText(view, context.getString(R.string.ime_tool_panel_copy))).performClick()
+        }
+        assertEquals("a failed copy leaves status hidden", View.GONE, status.visibility)
+        assertEquals("", statusText(view))
+
+        instrumentation.runOnMainSync {
+            copied = true
+            requireNotNull(buttonWithText(view, context.getString(R.string.ime_tool_panel_copy))).performClick()
+        }
+        assertEquals("a single-result copy must show the status line", View.VISIBLE, status.visibility)
+        assertEquals(context.getString(R.string.ime_tool_panel_copied), statusText(view))
+
+        Thread.sleep(2_200)
+        instrumentation.runOnMainSync { }
+        assertEquals("status hides again after the copy tip expires", View.GONE, status.visibility)
+        assertEquals("", statusText(view))
+    }
+
+    @Test
+    fun reRenderingCancelsAPendingCopyTip() {
+        val view = showPreview(listOf("x"), selected = 0)
+        instrumentation.runOnMainSync {
+            view.onCopy = { true }
+            requireNotNull(buttonWithText(view, context.getString(R.string.ime_tool_panel_copy))).performClick()
+            view.render(
+                ToolPanelController.State(
+                    available = true,
+                    tools = listOf(tool),
+                    tool = tool,
+                    phase = ToolPhase.WROTE,
+                    preview = null,
+                    failure = null,
+                    canUndo = true,
+                ),
+            )
+        }
+        assertEquals(View.VISIBLE, statusView(view).visibility)
+        assertEquals(context.getString(R.string.ime_tool_panel_written), statusText(view))
+
+        Thread.sleep(2_200)
+        instrumentation.runOnMainSync { }
+        assertEquals(
+            "a cancelled copy tip must not overwrite newer status text",
+            context.getString(R.string.ime_tool_panel_written),
+            statusText(view),
+        )
+    }
+
+    @Test
+    fun statusUsesPoliteLiveRegionAndActionButtonsMeetMinimumTouchTarget() {
+        val view = showPreview(listOf("x"), selected = 0)
+        layout(view, width = 720, height = 900)
+
+        assertEquals(
+            "status changes must be announced politely by TalkBack",
+            View.ACCESSIBILITY_LIVE_REGION_POLITE,
+            statusView(view).accessibilityLiveRegion,
+        )
+
+        val minTarget = (48 * context.resources.displayMetrics.density).toInt()
+        val actionScroll = findView(view, HorizontalScrollView::class.java)
+        val row = actionScroll.getChildAt(0) as ViewGroup
+        val buttons = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? Button }
+        assertTrue("preview must render action buttons", buttons.isNotEmpty())
+        for (button in buttons) {
+            assertTrue(
+                "${button.text} width ${button.width} must be at least $minTarget",
+                button.width >= minTarget,
+            )
+            assertTrue(
+                "${button.text} height ${button.height} must be at least $minTarget",
+                button.height >= minTarget,
+            )
+        }
+    }
+
+    @Test
     fun theLastToolRowStaysAboveTheActionRow() {
         val many = (0 until 24).map { ToolDescriptor("tool$it", "Tool number $it", setOf(ToolCapability.TEXT)) }
         lateinit var view: ToolPanelView
@@ -1048,6 +1133,8 @@ class ToolPanelDeviceTest {
 
     /** The title sits at the start of the header row, beside the close button. */
     private fun titleView(view: ToolPanelView): TextView = (view.getChildAt(0) as ViewGroup).getChildAt(0) as TextView
+
+    private fun statusView(view: ToolPanelView): TextView = view.getChildAt(1) as TextView
 
     private fun statusText(view: ToolPanelView): String? = (view.getChildAt(1) as? TextView)?.text?.toString()
 

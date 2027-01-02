@@ -103,6 +103,7 @@ class ToolPanelView(
         status.setTextSize(14f)
         status.setTextColor(palette.muted)
         status.setPadding(0, padding(6), 0, padding(6))
+        status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         addView(status, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         // Running shows a thin indeterminate bar under the status line, where the eye already is.
         progress.isIndeterminate = true
@@ -135,6 +136,7 @@ class ToolPanelView(
     }
 
     fun render(state: ToolPanelController.State) {
+        cancelCopyTip()
         lastState = state
         applyPalette()
         list.removeAllViews()
@@ -327,13 +329,16 @@ class ToolPanelView(
         style: ActionStyle,
         onClick: () -> Unit,
     ) {
+        val minTouchTarget = padding(48)
         actions.addView(
             Button(context).apply {
                 setText(label)
                 isAllCaps = false
                 textSize = 14f
-                minWidth = 0
-                minHeight = 0
+                minWidth = minTouchTarget
+                minimumWidth = minTouchTarget
+                minHeight = minTouchTarget
+                minimumHeight = minTouchTarget
                 setPadding(padding(14), padding(9), padding(14), padding(9))
                 // A themed Button would tint the palette fill grey; this panel paints its own
                 // surface colours so the buttons stay legible on the dark keyboard too.
@@ -375,8 +380,9 @@ class ToolPanelView(
      * status line says "Copied" for two seconds and then repaints the state.
      */
     private fun showCopyTip() {
+        status.visibility = VISIBLE
         status.setText(R.string.ime_tool_panel_copied)
-        copyTip?.let(tipHandler::removeCallbacks)
+        cancelCopyTip()
         val tip =
             Runnable {
                 copyTip = null
@@ -386,9 +392,13 @@ class ToolPanelView(
         tipHandler.postDelayed(tip, COPY_TIP_MS)
     }
 
-    override fun onDetachedFromWindow() {
+    private fun cancelCopyTip() {
         copyTip?.let(tipHandler::removeCallbacks)
         copyTip = null
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelCopyTip()
         super.onDetachedFromWindow()
     }
 

@@ -24,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -368,17 +371,17 @@ private fun FeedbackSlider(
         } else {
             SliderDefaults.colors()
         }
+    val stateLabel =
+        if (followingSystem) {
+            stringResource(R.string.options_follow_system)
+        } else {
+            stringResource(R.string.options_percent, (position * 100).toInt())
+        }
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = {
             Column {
-                Text(
-                    if (followingSystem) {
-                        stringResource(R.string.options_follow_system)
-                    } else {
-                        stringResource(R.string.options_percent, (position * 100).toInt())
-                    },
-                )
+                Text(stateLabel)
                 Slider(
                     value = position,
                     onValueChange = {
@@ -388,6 +391,11 @@ private fun FeedbackSlider(
                     onValueChangeFinished = { onChange(position) },
                     enabled = enabled,
                     colors = colors,
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = title
+                            stateDescription = stateLabel
+                        },
                 )
             }
         },

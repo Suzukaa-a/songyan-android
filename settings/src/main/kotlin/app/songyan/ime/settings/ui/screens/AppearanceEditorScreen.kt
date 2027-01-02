@@ -62,6 +62,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -776,6 +780,11 @@ private fun EditorSliderRow(
                 onValueChange(it)
             },
             valueRange = range,
+            modifier =
+                Modifier.semantics {
+                    contentDescription = title
+                    stateDescription = display
+                },
         )
     }
 }
@@ -835,6 +844,7 @@ private fun ColorPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Split before/after bar: tap the left half to revert to the original color.
+                val revertDescription = stringResource(R.string.appearance_color_revert, initialHex.uppercase())
                 Row(
                     modifier =
                         Modifier
@@ -850,10 +860,10 @@ private fun ColorPickerDialog(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .background(Color(initialArgb))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     text = initialHex.uppercase()
                                     applyArgb(initialArgb)
-                                },
+                                }.semantics { contentDescription = revertDescription },
                     )
                     Box(
                         modifier =
@@ -1002,7 +1012,16 @@ private fun ColorChannelSlider(
                     .then(if (showCheckerboard) Modifier.checkerboard() else Modifier)
                     .background(barBrush),
         )
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier =
+                Modifier.semantics {
+                    contentDescription = label
+                    stateDescription = display
+                },
+        )
     }
 }
 

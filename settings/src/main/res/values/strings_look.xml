@@ -67,6 +67,7 @@
     <string name="appearance_color_saturation">Saturation</string>
     <string name="appearance_color_brightness">Brightness</string>
     <string name="appearance_color_alpha">Opacity</string>
+    <string name="appearance_color_revert">Revert to original color (%1$s)</string>
     <string name="appearance_action_edit">Edit</string>
     <string name="appearance_editor_reset">Reset</string>
     <string name="appearance_editor_discard_title">Discard changes?</string>

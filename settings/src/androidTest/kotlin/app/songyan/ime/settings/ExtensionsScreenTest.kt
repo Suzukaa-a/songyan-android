@@ -2,13 +2,16 @@
 package app.songyan.ime.settings
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -264,5 +267,18 @@ class ExtensionsScreenTest {
         compose.waitUntil(timeoutMillis = 5_000) { gateway.toggles.isNotEmpty() }
         assertEquals(listOf("app.songyan.ime.addon.sample" to true), gateway.toggles.toList())
         compose.onNodeWithContentDescription(str(R.string.extensions_switch, "Sample Addon")).assertIsOn()
+    }
+
+    @Test
+    fun detailsToggleExposesLocalizedLabelTestTagAndExpandedState() {
+        show(FakeGateway(listOf(sampleAddon())))
+        waitForCard()
+        val tag = "app.songyan.ime.addon.sample_details"
+        compose.onNodeWithContentDescription(tag).assertDoesNotExist()
+        val toggle = compose.onNodeWithTag(tag)
+        toggle.assertIsDisplayed()
+        toggle.assert(hasStateDescription(str(R.string.onboarding_schemes_collapsed)))
+        toggle.performClick()
+        toggle.assert(hasStateDescription(str(R.string.onboarding_schemes_expanded)))
     }
 }

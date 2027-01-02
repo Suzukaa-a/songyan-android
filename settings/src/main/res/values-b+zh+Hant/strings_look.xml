@@ -67,6 +67,7 @@
     <string name="appearance_color_saturation">飽和度</string>
     <string name="appearance_color_brightness">明度</string>
     <string name="appearance_color_alpha">不透明度</string>
+    <string name="appearance_color_revert">恢復原色（%1$s）</string>
     <string name="appearance_action_edit">編輯</string>
     <string name="appearance_editor_reset">還原</string>
     <string name="appearance_editor_discard_title">放棄未儲存的更改？</string>

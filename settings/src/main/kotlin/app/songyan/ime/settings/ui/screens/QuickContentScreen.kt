@@ -49,6 +49,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -538,8 +541,10 @@ private fun ClipboardLimitDialog(
         title = { Text(stringResource(R.string.quick_content_clipboard_limit_title)) },
         text = {
             Column {
+                val limitTitle = stringResource(R.string.quick_content_clipboard_limit_title)
+                val valueLabel = stringResource(R.string.quick_content_clipboard_limit_value, value)
                 Text(
-                    text = stringResource(R.string.quick_content_clipboard_limit_value, value),
+                    text = valueLabel,
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Slider(
@@ -550,6 +555,11 @@ private fun ClipboardLimitDialog(
                     },
                     valueRange = min.toFloat()..max.toFloat(),
                     steps = ((max - min) / step - 1).coerceAtLeast(0),
+                    modifier =
+                        Modifier.semantics {
+                            contentDescription = limitTitle
+                            stateDescription = valueLabel
+                        },
                 )
             }
         },

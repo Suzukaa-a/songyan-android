@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.songyan.ime.settings.ui.components.RadioRow
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsRow
+import app.songyan.ime.settings.ui.components.SteppedSlider
 import app.songyan.ime.settings.ui.components.SwitchRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -151,5 +154,24 @@ class SettingsComponentsTest {
         val selected =
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).fetchSemanticsNodes()
         assertEquals(1, selected.size)
+    }
+
+    @Test
+    fun steppedSliderExposesLabelAndDomainState() {
+        compose.setContent {
+            MaterialTheme {
+                SteppedSlider(
+                    value = 400,
+                    range = 200..600,
+                    step = 50,
+                    contentDescription = "Long-press delay",
+                    stateDescription = "400 ms",
+                    onChange = {},
+                )
+            }
+        }
+        compose
+            .onNode(hasContentDescription("Long-press delay") and hasStateDescription("400 ms"))
+            .assertExists()
     }
 }

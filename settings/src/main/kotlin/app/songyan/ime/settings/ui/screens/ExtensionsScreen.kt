@@ -60,9 +60,11 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -309,9 +311,20 @@ private fun ExtensionCard(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
+            val detailsState =
+                stringResource(
+                    if (expanded) {
+                        R.string.onboarding_schemes_expanded
+                    } else {
+                        R.string.onboarding_schemes_collapsed
+                    },
+                )
             TextButton(
                 onClick = { expanded = !expanded },
-                modifier = Modifier.semantics { contentDescription = addon.packageName + "_details" },
+                modifier =
+                    Modifier
+                        .testTag("${addon.packageName}_details")
+                        .semantics { stateDescription = detailsState },
             ) {
                 Text(stringResource(R.string.extensions_details))
                 Icon(

@@ -66,6 +66,7 @@
     <string name="appearance_color_saturation">彩度</string>
     <string name="appearance_color_brightness">明るさ</string>
     <string name="appearance_color_alpha">透過度</string>
+    <string name="appearance_color_revert">元の色に戻す（%1$s）</string>
     <string name="appearance_action_edit">編集</string>
     <string name="appearance_editor_reset">リセット</string>
     <string name="appearance_editor_discard_title">変更を破棄しますか？</string>

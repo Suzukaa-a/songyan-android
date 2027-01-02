@@ -91,7 +91,7 @@ fun SongyanPinyinSettingsScreen(
     onBack: (() -> Unit)?,
     onOpenDictionaries: (() -> Unit)? = null,
     onOpenModels: (() -> Unit)? = null,
-    viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory()),
+    viewModel: SongyanPinyinViewModel = viewModel(factory = SongyanPinyinViewModel.Factory),
 ) {
     LaunchedEffect(sourceId, schemaIds) { viewModel.load(sourceId, schemaIds) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }

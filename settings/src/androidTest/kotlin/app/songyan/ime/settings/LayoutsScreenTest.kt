@@ -12,10 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.keyboard.engine.InputSchemeFamily
 import app.songyan.ime.keyboard.engine.LayoutFamilyContext
 import app.songyan.ime.keyboard.layout.BuiltinTemplateSchemas
@@ -45,13 +44,9 @@ class LayoutsScreenTest {
     private val source = InMemoryLayoutLibrarySource(LayoutRegistry.create())
     private var edited: String? = null
 
-    private fun factory() =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(
-                modelClass: Class<T>,
-                extras: CreationExtras,
-            ): T = LayoutLibraryViewModel(source, newId = { "copy-id" }) as T
+    private fun factory(source: InMemoryLayoutLibrarySource = this.source) =
+        viewModelFactory {
+            initializer { LayoutLibraryViewModel(source, newId = { "copy-id" }) }
         }
 
     @Test
@@ -153,17 +148,9 @@ class LayoutsScreenTest {
                     .withPage(free)
                     .withComposition(KeyboardComposition(mainLayoutID = "phone9", numericPageID = used.id), pairing),
             )
-        val factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(
-                    modelClass: Class<T>,
-                    extras: CreationExtras,
-                ): T = LayoutLibraryViewModel(library) as T
-            }
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
-                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel(factory = factory))
+                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel { LayoutLibraryViewModel(library) })
             }
         }
         val keyboard = str(R.string.keyboard_title, "内置小鹤双拼", str(R.string.layout_name_9))
@@ -212,14 +199,6 @@ class LayoutsScreenTest {
                         key.rawValue,
                     ),
             )
-        val factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(
-                    modelClass: Class<T>,
-                    extras: CreationExtras,
-                ): T = LayoutLibraryViewModel(library) as T
-            }
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
                 PagesScreen(
@@ -227,7 +206,7 @@ class LayoutsScreenTest {
                     onEdit = {},
                     inputMethodNames = mapOf("bopomofo_tw" to "注音"),
                     families = LayoutFamilyContext.of("bopomofo_tw" to InputSchemeFamily.ZHUYIN),
-                    viewModel = viewModel(factory = factory),
+                    viewModel = viewModel { LayoutLibraryViewModel(library) },
                 )
             }
         }
@@ -243,21 +222,13 @@ class LayoutsScreenTest {
     fun restoringAnEditedBuiltInLayoutConfirmsBeforeResetting() {
         val editedPhone9 = BuiltinLayouts.phone9.copy(rows = BuiltinLayouts.phone9.rows.reversed())
         val library = InMemoryLayoutLibrarySource(LayoutRegistry.create().replace(editedPhone9))
-        val factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(
-                    modelClass: Class<T>,
-                    extras: CreationExtras,
-                ): T = LayoutLibraryViewModel(library) as T
-            }
         compose.setContent {
             SongyanTheme(dynamicColor = false) {
                 LayoutsScreen(
                     onBack = null,
                     onEdit = {},
                     onOpenPages = {},
-                    viewModel = viewModel(factory = factory),
+                    viewModel = viewModel { LayoutLibraryViewModel(library) },
                 )
             }
         }
@@ -276,5 +247,43 @@ class LayoutsScreenTest {
         compose.onNodeWithText(str(R.string.layouts_action_restore)).performClick()
         compose.waitForIdle()
         assertEquals(BuiltinLayouts.phone9, library.registry.value!!.layout("phone9"))
+    }
+
+    @Test
+    fun restoringAnEditedBuiltInPageConfirmsBeforeResetting() {
+        val editedPage =
+            KeyboardPagePresets.englishQwerty.copy(
+                rows = KeyboardPagePresets.englishQwerty.rows.reversed(),
+            )
+        val library = InMemoryLayoutLibrarySource(LayoutRegistry.create().withPage(editedPage))
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                PagesScreen(onBack = null, onEdit = {}, viewModel = viewModel(factory = factory(library)))
+            }
+        }
+        val pageName = str(R.string.page_name_english_qwerty)
+
+        compose
+            .onNodeWithContentDescription(str(R.string.layouts_more_actions, pageName))
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.pages_restore_title)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.pages_restore_body, pageName)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.action_cancel)).performClick()
+        compose.waitForIdle()
+        assertEquals(editedPage, library.registry.value!!.page(KeyboardPagePresets.ENGLISH_QWERTY_ID))
+
+        compose
+            .onNodeWithContentDescription(str(R.string.layouts_more_actions, pageName))
+            .performScrollTo()
+            .performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.onNodeWithText(str(R.string.pages_action_restore)).performClick()
+        compose.waitForIdle()
+        assertEquals(
+            KeyboardPagePresets.englishQwerty,
+            library.registry.value!!.page(KeyboardPagePresets.ENGLISH_QWERTY_ID),
+        )
     }
 }

@@ -100,7 +100,7 @@ internal fun rememberVoicePermission(): VoicePermission {
 @Composable
 fun VoiceInputScreen(
     onBack: (() -> Unit)?,
-    viewModel: VoiceInputViewModel = viewModel(factory = VoiceInputViewModel.Factory()),
+    viewModel: VoiceInputViewModel = viewModel(factory = VoiceInputViewModel.Factory),
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()

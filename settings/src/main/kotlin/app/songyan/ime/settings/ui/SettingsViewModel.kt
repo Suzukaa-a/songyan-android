@@ -3,10 +3,10 @@ package app.songyan.ime.settings.ui
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.keyboard.engine.PublishedKeyboard
 import app.songyan.ime.keyboard.engine.SchemaKeyProfile
 import app.songyan.ime.keyboard.layout.KeyboardLayoutKind
@@ -812,24 +812,23 @@ class SettingsViewModel(
         request: suspend (progress: (TransferProgress) -> Unit) -> SchemeImportResult,
     ) = importTasks.runSchemeImport(updated, request)
 
-    /** Builds the view model against the process-wide holders. */
-    class Factory(
-        private val application: Application,
-        private val imeStatusSource: ImeStatusSource,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return SettingsViewModel(
-                application = application,
-                appStateSource = SettingsAppStateHolder.current,
-                imeStatusSource = imeStatusSource,
-                preferences = SettingsPreferencesHolder.current,
-                importTasks = ProcessSettingsImportTasks.current,
-            ) as T
-        }
+    companion object {
+        /** Builds the view model against the process-wide holders. */
+        fun factory(
+            application: Application,
+            imeStatusSource: ImeStatusSource,
+        ): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    SettingsViewModel(
+                        application = application,
+                        appStateSource = SettingsAppStateHolder.current,
+                        imeStatusSource = imeStatusSource,
+                        preferences = SettingsPreferencesHolder.current,
+                        importTasks = ProcessSettingsImportTasks.current,
+                    )
+                }
+            }
     }
 }
 

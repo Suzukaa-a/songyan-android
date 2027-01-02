@@ -92,7 +92,7 @@ private const val MAX_GRADIENT_STOPS = 4
 @Composable
 fun AppearanceEditorScreen(
     onBack: () -> Unit,
-    viewModel: AppearanceEditorViewModel = viewModel(factory = AppearanceEditorViewModel.Factory()),
+    viewModel: AppearanceEditorViewModel = viewModel(factory = AppearanceEditorViewModel.Factory),
 ) {
     val state by viewModel.sourceState.collectAsStateWithLifecycle()
     val editorState by viewModel.uiState.collectAsStateWithLifecycle()

@@ -3,6 +3,8 @@ package app.songyan.ime.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -224,5 +226,39 @@ class CompositionScreenTest {
         hasSchemes = false
         compose.onNodeWithText(str(R.string.schemes_add_title)).performClick()
         assertEquals(1, added)
+    }
+
+    @Test
+    fun useContentEmptyTargetsShowsRecoveryStateMessageAndNonEmptyUsesSelectableGroup() {
+        val source = InMemoryLayoutLibrarySource(LayoutRegistry.create().withPage(mine))
+        val model = LayoutLibraryViewModel(source)
+        var chosen = 0
+        var keyboards by mutableStateOf<List<PublishedKeyboard>>(emptyList())
+        compose.setContent {
+            SongyanTheme(dynamicColor = false) {
+                app.songyan.ime.settings.ui.screens.UseContentScreen(
+                    contentId = mine.id,
+                    isPage = true,
+                    schemes = listOf(InstalledScheme("test_ime", "全拼")),
+                    keyboards = keyboards,
+                    sourcesLoaded = true,
+                    onActivate = {},
+                    onTryOut = {},
+                    onOpenSchemes = {},
+                    onChooseScheme = { chosen++ },
+                    engine = EngineStatus.Ready,
+                    onBack = {},
+                    viewModel = model,
+                )
+            }
+        }
+        compose.onNodeWithText(str(R.string.content_use_empty_title)).assertExists()
+        compose.onNodeWithText(str(R.string.content_use_empty_body)).assertExists()
+        compose.onNodeWithText(str(R.string.composition_choose_scheme)).performClick()
+        assertEquals(1, chosen)
+
+        keyboards = listOf(PublishedKeyboard("test_ime", KeyboardLayoutKind.QWERTY26, "qwerty26"))
+        compose.waitForIdle()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)).assertExists()
     }
 }

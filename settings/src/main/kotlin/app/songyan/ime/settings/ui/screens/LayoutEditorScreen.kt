@@ -77,7 +77,7 @@ fun LayoutEditorScreen(
     onClose: () -> Unit,
     onUse: (String) -> Unit = {},
     viewModel: LayoutEditorViewModel =
-        viewModel(key = "layout-$layoutId", factory = LayoutEditorViewModel.Factory(layoutId)),
+        viewModel(key = "layout-$layoutId", factory = LayoutEditorViewModel.factory(layoutId)),
 ) {
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val outcome by viewModel.outcome.collectAsStateWithLifecycle()
@@ -270,7 +270,7 @@ fun PageEditorScreen(
     pageId: String,
     onClose: () -> Unit,
     onUse: (String) -> Unit = {},
-    viewModel: PageEditorViewModel = viewModel(key = "page-$pageId", factory = PageEditorViewModel.Factory(pageId)),
+    viewModel: PageEditorViewModel = viewModel(key = "page-$pageId", factory = PageEditorViewModel.factory(pageId)),
 ) {
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val outcome by viewModel.outcome.collectAsStateWithLifecycle()

@@ -177,6 +177,7 @@ internal class ReadingRowView(
         if (grew || value.isEmpty()) scroll = 0f
         down = -1
         rebuild()
+        announceItemsChanged()
         invalidate()
     }
 
@@ -310,6 +311,10 @@ internal class ReadingRowView(
     }
 
     override fun itemLabel(index: Int): String = readingLabel(context, items[index])
+
+    override fun itemSelected(index: Int): Boolean = items.getOrNull(index)?.selected == true
+
+    override fun itemEnabled(index: Int): Boolean = items.getOrNull(index)?.selected == false
 
     override fun onItemAccessibilityFocused(index: Int) {
         val near = lefts.getOrNull(index) ?: return

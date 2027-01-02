@@ -71,7 +71,7 @@ fun LearningBackupScreen(
     onBack: (() -> Unit)?,
     snapshotDays: Int,
     onSnapshotDaysChanged: (Int) -> Unit,
-    viewModel: LearningBackupViewModel = viewModel(factory = LearningBackupViewModel.Factory()),
+    viewModel: LearningBackupViewModel = viewModel(factory = LearningBackupViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val saver =

@@ -35,8 +35,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,7 +73,7 @@ import java.util.UUID
 @Composable
 fun ShuangpinHintScreen(
     onBack: (() -> Unit)?,
-    viewModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory()),
+    viewModel: ShuangpinHintViewModel = viewModel(factory = ShuangpinHintViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -84,7 +87,9 @@ fun ShuangpinHintScreen(
         }
     }
 
-    var editing by remember { mutableStateOf<ShuangpinHintPreset?>(null) }
+    var editing by rememberSaveable(stateSaver = ShuangpinHintPresetSaver) {
+        mutableStateOf<ShuangpinHintPreset?>(null)
+    }
     var deleting by remember { mutableStateOf<ShuangpinHintPreset?>(null) }
     var resetting by rememberSaveable { mutableStateOf(false) }
     var exportId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -317,9 +322,12 @@ private fun ShuangpinHintEditor(
     onDismiss: () -> Unit,
     onSave: (ShuangpinHintPreset) -> Unit,
 ) {
-    var name by rememberSaveable { mutableStateOf(initial.name) }
-    val hints = remember { mutableStateMapOf<Char, String>().apply { putAll(initial.hints) } }
-    var confirmDiscard by remember { mutableStateOf(false) }
+    var name by rememberSaveable(initial.id) { mutableStateOf(initial.name) }
+    val hints =
+        rememberSaveable(initial.id, saver = HintMapSaver) {
+            mutableStateMapOf<Char, String>().apply { putAll(initial.hints) }
+        }
+    var confirmDiscard by rememberSaveable(initial.id) { mutableStateOf(false) }
     val changed = name != initial.name || hints.filterValues { it.isNotBlank() } != initial.hints
     val tooLong = hints.values.any { it.trim().encodeToByteArray().size > ShuangpinHintPreset.MAXIMUM_HINT_BYTES }
     val nameValid = name.isNotBlank() && name.encodeToByteArray().size <= ShuangpinHintPreset.MAXIMUM_NAME_BYTES
@@ -531,3 +539,65 @@ private fun shuangpinErrorText(error: ShuangpinHintException): String {
         ShuangpinHintProblem.MISSING_SELECTION -> stringResource(R.string.shuangpin_error_missing_selection)
     }
 }
+
+private val ShuangpinHintPresetSaver: Saver<ShuangpinHintPreset?, Any> =
+    listSaver(
+        save = { preset ->
+            if (preset == null) {
+                emptyList()
+            } else {
+                buildList(3 + preset.hints.size * 2) {
+                    add(preset.id)
+                    add(preset.name)
+                    add(preset.version.toString())
+                    for ((letter, text) in preset.hints) {
+                        add(letter.toString())
+                        add(text)
+                    }
+                }
+            }
+        },
+        restore = { list ->
+            if (list.size < 3) {
+                null
+            } else {
+                val id = list[0]
+                val name = list[1]
+                val version = list[2].toIntOrNull() ?: return@listSaver null
+                val hints = LinkedHashMap<Char, String>()
+                var index = 3
+                while (index + 1 < list.size) {
+                    val letter = list[index].singleOrNull()
+                    if (letter != null) {
+                        hints[letter] = list[index + 1]
+                    }
+                    index += 2
+                }
+                ShuangpinHintPreset(id = id, name = name, hints = hints, version = version)
+            }
+        },
+    )
+
+private val HintMapSaver: Saver<SnapshotStateMap<Char, String>, Any> =
+    listSaver(
+        save = { map ->
+            buildList(map.size * 2) {
+                for ((letter, text) in map) {
+                    add(letter.toString())
+                    add(text)
+                }
+            }
+        },
+        restore = { list ->
+            mutableStateMapOf<Char, String>().apply {
+                var index = 0
+                while (index + 1 < list.size) {
+                    val letter = list[index].singleOrNull()
+                    if (letter != null) {
+                        put(letter, list[index + 1])
+                    }
+                    index += 2
+                }
+            }
+        },
+    )

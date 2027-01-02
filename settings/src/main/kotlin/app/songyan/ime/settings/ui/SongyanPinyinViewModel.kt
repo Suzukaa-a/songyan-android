@@ -3,6 +3,8 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.packages.ModelLoadFailure
 import app.songyan.ime.packages.SongyanPinyinSettings
 import app.songyan.ime.packages.SongyanPinyinSettings.ModelFileSpec
@@ -684,10 +686,10 @@ class SongyanPinyinViewModel(
         }
     }
 
-    class Factory(
-        private val gateway: SongyanPinyinGateway = SongyanPinyinHolder.current,
-    ) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = SongyanPinyinViewModel(gateway) as T
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { SongyanPinyinViewModel(SongyanPinyinHolder.current) }
+            }
     }
 }

@@ -11,9 +11,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,17 +52,7 @@ class LayoutEditorPreviewDeviceTest {
                     LayoutEditorScreen(
                         layoutId = layoutId,
                         onClose = {},
-                        viewModel =
-                            viewModel(
-                                factory =
-                                    object : ViewModelProvider.Factory {
-                                        @Suppress("UNCHECKED_CAST")
-                                        override fun <T : ViewModel> create(
-                                            modelClass: Class<T>,
-                                            extras: CreationExtras,
-                                        ): T = LayoutEditorViewModel(source, layoutId, newId = { "copy" }) as T
-                                    },
-                            ),
+                        viewModel = viewModel { LayoutEditorViewModel(source, layoutId, newId = { "copy" }) },
                     )
                 }
             }

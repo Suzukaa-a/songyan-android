@@ -71,7 +71,7 @@ import app.songyan.ime.settings.ui.components.StateMessage
 fun ScriptConfirmScreen(
     scriptId: String,
     onDone: () -> Unit,
-    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory()),
+    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // The page is reached right after the paste dialog: the IME it raised can still be on screen

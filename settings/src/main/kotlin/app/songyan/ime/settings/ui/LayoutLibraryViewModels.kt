@@ -6,7 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.layout.BuiltinLayouts
 import app.songyan.ime.layout.KeyboardComposition
 import app.songyan.ime.layout.KeyboardCompositionKey
@@ -179,14 +180,11 @@ class LayoutLibraryViewModel(
         }
     }
 
-    class Factory : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return LayoutLibraryViewModel(LayoutLibraryHolder.current) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { LayoutLibraryViewModel(LayoutLibraryHolder.current) }
+            }
     }
 }
 
@@ -335,22 +333,19 @@ class LayoutEditorViewModel(
         storage?.close()
     }
 
-    class Factory(
-        private val layoutId: String,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            val application = checkNotNull(extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
-            @Suppress("UNCHECKED_CAST")
-            return LayoutEditorViewModel(
-                LayoutLibraryHolder.current,
-                layoutId,
-                savedStateHandle = extras.createSavedStateHandle(),
-                draftDirectory = File(application.applicationInfo.dataDir, "no_backup"),
-            ) as T
-        }
+    companion object {
+        fun factory(layoutId: String): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    val application = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                    LayoutEditorViewModel(
+                        LayoutLibraryHolder.current,
+                        layoutId,
+                        savedStateHandle = createSavedStateHandle(),
+                        draftDirectory = File(application.applicationInfo.dataDir, "no_backup"),
+                    )
+                }
+            }
     }
 }
 
@@ -470,22 +465,19 @@ class PageEditorViewModel(
         storage?.close()
     }
 
-    class Factory(
-        private val pageId: String,
-    ) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            val application = checkNotNull(extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
-            @Suppress("UNCHECKED_CAST")
-            return PageEditorViewModel(
-                LayoutLibraryHolder.current,
-                pageId,
-                savedStateHandle = extras.createSavedStateHandle(),
-                draftDirectory = File(application.applicationInfo.dataDir, "no_backup"),
-            ) as T
-        }
+    companion object {
+        fun factory(pageId: String): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    val application = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY])
+                    PageEditorViewModel(
+                        LayoutLibraryHolder.current,
+                        pageId,
+                        savedStateHandle = createSavedStateHandle(),
+                        draftDirectory = File(application.applicationInfo.dataDir, "no_backup"),
+                    )
+                }
+            }
     }
 }
 

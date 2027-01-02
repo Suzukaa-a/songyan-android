@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,8 +93,23 @@ internal class AddonRegistry(
      * handshake (settings page); without it the cached handshake from the previous run is used, so
      * a keyboard start binds nothing.
      */
-    suspend fun scan(negotiate: Boolean = true): List<AddonEntry> =
-        mutex.withLock {
+    suspend fun scan(negotiate: Boolean = true): List<AddonEntry> {
+        val negotiated: Map<String, Pair<AddonPackageFacts, AddonNegotiation>> =
+            if (negotiate) {
+                val initial = discovery.discover()
+                if (initial.isEmpty()) {
+                    emptyMap()
+                } else {
+                    val host = hostInfo()
+                    initial.associate { facts ->
+                        facts.packageName to (facts to negotiator.negotiate(facts, host))
+                    }
+                }
+            } else {
+                emptyMap()
+            }
+
+        return mutex.withLock {
             val stored = withContext(ioDispatcher) { store.read() }
             val discovered = discovery.discover()
             val previous = mutable.value.entries.associateBy { it.packageName }
@@ -102,15 +118,19 @@ internal class AddonRegistry(
                     val known = previous[facts.packageName]
                     var handshake = known?.handshake ?: cachedHandshake(facts.packageName, stored)
                     var failure = known?.negotiationFailure
-                    if (negotiate) {
-                        when (val negotiation = negotiator.negotiate(facts, hostInfo())) {
+                    val matchingNegotiation =
+                        negotiated[facts.packageName]
+                            ?.takeIf { (negotiatedFacts, _) -> negotiatedFacts == facts }
+                            ?.second
+                    if (matchingNegotiation != null) {
+                        when (matchingNegotiation) {
                             is AddonNegotiation.Answered -> {
-                                handshake = negotiation.handshake
+                                handshake = matchingNegotiation.handshake
                                 failure = null
                             }
                             is AddonNegotiation.Unavailable -> {
                                 handshake = null
-                                failure = negotiation.reason
+                                failure = matchingNegotiation.reason
                             }
                         }
                     }
@@ -146,6 +166,7 @@ internal class AddonRegistry(
             mutable.value = State(loading = false, entries = entries)
             entries
         }
+    }
 
     /**
      * Turns one extension on or off and persists the switch. False when the state file could not be
@@ -166,13 +187,14 @@ internal class AddonRegistry(
                     )
                 }
             if (!written) return@withLock false
-            mutable.value =
-                mutable.value.copy(
+            mutable.update { current ->
+                current.copy(
                     entries =
-                        mutable.value.entries.map {
+                        current.entries.map {
                             if (it.packageName == packageName) it.copy(enabled = enabled) else it
                         },
                 )
+            }
             true
         }
 
@@ -189,18 +211,27 @@ internal class AddonRegistry(
         error: String?,
     ) {
         val call = StoredAddonCall(kind, System.currentTimeMillis(), durationMs, error)
-        mutable.value =
-            mutable.value.copy(
-                entries =
-                    mutable.value.entries.map {
-                        if (it.packageName == packageName) it.copy(lastCall = call) else it
-                    },
-            )
+        updateLastCall(packageName, call)
         scope.launch(ioDispatcher) {
             mutex.withLock {
                 val stored = store.read()
                 store.write(stored.copy(calls = stored.calls + (packageName to call)))
+                updateLastCall(packageName, call)
             }
+        }
+    }
+
+    private fun updateLastCall(
+        packageName: String,
+        call: StoredAddonCall,
+    ) {
+        mutable.update { current ->
+            current.copy(
+                entries =
+                    current.entries.map {
+                        if (it.packageName == packageName) it.copy(lastCall = call) else it
+                    },
+            )
         }
     }
 

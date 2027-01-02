@@ -32,6 +32,7 @@ fun TryOutScreen(
     ime: ImeStatus,
     onTyped: () -> Unit,
     onEnableIme: () -> Unit,
+    onSelectIme: () -> Unit = {},
     onBack: (() -> Unit)?,
 ) {
     SettingsScaffold(
@@ -61,8 +62,8 @@ fun TryOutScreen(
                 !ime.selected ->
                     TryOutHint(
                         text = stringResource(R.string.tryout_needs_select),
-                        actionLabel = null,
-                        onAction = null,
+                        actionLabel = stringResource(R.string.onboarding_step_select_action),
+                        onAction = onSelectIme,
                     )
             }
 

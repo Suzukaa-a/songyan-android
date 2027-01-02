@@ -264,6 +264,103 @@ class KeyboardSettingsPanelDeviceTest {
         }
 
     @Test
+    fun heightResizeOverlayTopBarTargetsWork() =
+        withHost { host ->
+            host.start()
+            try {
+                host.openPanel()
+                host.tile(R.string.ime_qs_key_height)
+                assertTrue(
+                    "expected live height resize overlay visible and laid out",
+                    host.await {
+                        host.main2 {
+                            val overlay = host.controller.heightResizeOverlay
+                            overlay.visibility == android.view.View.VISIBLE &&
+                                overlay.topBar.height > 0 &&
+                                overlay.resetButton.width > 0 &&
+                                overlay.doneButton.width > 0
+                        }
+                    },
+                )
+                host.main {
+                    val overlay = host.controller.heightResizeOverlay
+                    val density = overlay.resources.displayMetrics.density
+                    val minTargetPx = Math.round(48f * density)
+                    assertTrue(
+                        "expected >= ${minTargetPx}px top-bar height, got ${overlay.topBar.height}",
+                        overlay.topBar.height >= minTargetPx,
+                    )
+                    for (button in listOf(overlay.resetButton, overlay.doneButton)) {
+                        assertTrue(
+                            "expected >= ${minTargetPx}px width, got ${button.width}",
+                            button.width >= minTargetPx,
+                        )
+                        assertTrue(
+                            "expected >= ${minTargetPx}px height, got ${button.height}",
+                            button.height >= minTargetPx,
+                        )
+                    }
+                    assertTrue(
+                        "expected Reset on the left of height readout",
+                        overlay.resetButton.right <= overlay.heightReadout.left,
+                    )
+                    assertTrue(
+                        "expected Done on the right of height readout",
+                        overlay.heightReadout.right <= overlay.doneButton.left,
+                    )
+                }
+
+                // Adjust height, then tap Reset: height returns to default while overlay stays open.
+                host.main {
+                    host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                        null,
+                    )
+                }
+                assertTrue(
+                    "expected +5% height before Reset",
+                    host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+                )
+                host.main {
+                    host.controller.heightResizeOverlay.resetButton
+                        .performClick()
+                }
+                assertTrue(
+                    "expected Reset to restore default height and keep overlay visible",
+                    host.await {
+                        host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.VISIBLE } &&
+                            KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT
+                    },
+                )
+
+                // Adjust again and tap Done: overlay hides and persists the adjusted height.
+                host.main {
+                    host.controller.heightResizeOverlay.heightReadout.performAccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD,
+                        null,
+                    )
+                }
+                assertTrue(
+                    "expected +5% height before Done",
+                    host.await { KeyboardGeometry.keyHeight.percent == KeyHeight.DEFAULT_PERCENT + 5 },
+                )
+                host.main {
+                    host.controller.heightResizeOverlay.doneButton
+                        .performClick()
+                }
+                assertTrue(
+                    "expected Done to hide overlay and store height",
+                    host.await {
+                        host.main2 { host.controller.heightResizeOverlay.visibility == android.view.View.GONE } &&
+                            host.keyHeightFlow.value == (KeyHeight.DEFAULT_PERCENT + 5).toString()
+                    },
+                )
+            } finally {
+                KeyboardGeometry.keyHeight = KeyHeight.DEFAULT
+            }
+        }
+
+    @Test
     fun theLowestKeyboardStillShowsWholeTiles() =
         withHost { host ->
             host.keyHeightFlow.value = KeyHeight.MIN_PERCENT.toString()

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -293,6 +294,67 @@ class EngineFeaturesViewModelTest {
             viewModel.applyModelsToAll(listOf("quanpin", "flypy"))
             advanceUntilIdle()
             assertEquals(listOf("applyAll [quanpin, flypy] [quanpin, flypy]"), gateway.calls)
+        }
+
+    @Test
+    fun reloadEmitsLoadingWhenSnapshotIsNullAndRecoversOnRetry() =
+        runTest(dispatcher) {
+            var nextSnapshot: EngineFeaturesSnapshot? = null
+            var loadGate: CompletableDeferred<Unit>? = null
+            val gateway =
+                object : EngineFeaturesGateway by FakeGateway() {
+                    override suspend fun load(schemaId: String): EngineFeaturesSnapshot? {
+                        loadGate?.await()
+                        return nextSnapshot
+                    }
+                }
+            val viewModel = EngineFeaturesViewModel(gateway)
+            viewModel.show("quanpin")
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.loading)
+            assertNull(viewModel.uiState.value.snapshot)
+
+            val gate = CompletableDeferred<Unit>()
+            loadGate = gate
+            nextSnapshot = EngineFeaturesSnapshot(schemaId = "quanpin", grammar = Availability.AVAILABLE)
+            viewModel.reload()
+            assertTrue("retrying from null snapshot shows loading", viewModel.uiState.value.loading)
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.loading)
+            assertEquals(
+                "quanpin",
+                viewModel.uiState.value.snapshot
+                    ?.schemaId,
+            )
+        }
+
+    @Test
+    fun reloadKeepsLoadingFalseWhenRefreshingAnExistingSnapshot() =
+        runTest(dispatcher) {
+            val gate = CompletableDeferred<Unit>()
+            var holdNext = false
+            val delegate = FakeGateway()
+            val gateway =
+                object : EngineFeaturesGateway by delegate {
+                    override suspend fun load(schemaId: String): EngineFeaturesSnapshot {
+                        if (holdNext) gate.await()
+                        return delegate.load(schemaId)
+                    }
+                }
+            val viewModel = EngineFeaturesViewModel(gateway)
+            viewModel.show("quanpin")
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.loading)
+
+            holdNext = true
+            viewModel.reload()
+            runCurrent()
+            assertFalse("refreshing an existing snapshot does not flash loading", viewModel.uiState.value.loading)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.loading)
         }
 
     private class FakeGateway(

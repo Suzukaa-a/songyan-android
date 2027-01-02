@@ -11,9 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.settings.state.EngineFeaturesGateway
@@ -74,17 +71,7 @@ class EngineFeaturesLinkTest {
                     schemaId = "quanpin",
                     methodName = "Quanpin",
                     onBack = {},
-                    viewModel =
-                        viewModel(
-                            factory =
-                                object : ViewModelProvider.Factory {
-                                    @Suppress("UNCHECKED_CAST")
-                                    override fun <T : ViewModel> create(
-                                        modelClass: Class<T>,
-                                        extras: CreationExtras,
-                                    ): T = EngineFeaturesViewModel(gateway) as T
-                                },
-                        ),
+                    viewModel = viewModel { EngineFeaturesViewModel(gateway) },
                 )
             }
         }

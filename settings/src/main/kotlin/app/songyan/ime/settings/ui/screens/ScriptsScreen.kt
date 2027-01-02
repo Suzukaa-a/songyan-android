@@ -90,7 +90,7 @@ fun ScriptsScreen(
     onBack: (() -> Unit)?,
     onOpen: (id: String) -> Unit,
     onOpenConfirmation: (id: String) -> Unit,
-    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory()),
+    viewModel: ScriptsViewModel = viewModel(factory = ScriptsViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }

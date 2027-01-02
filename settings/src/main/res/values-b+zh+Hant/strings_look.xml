@@ -185,6 +185,9 @@
     <string name="pages_note_builtin">內建。複製後才能編輯。</string>
     <string name="pages_note_mine">我的</string>
     <string name="pages_note_fixed">這個頁面跟隨鍵盤，不能編輯。</string>
+    <string name="pages_action_restore">恢復內建頁面</string>
+    <string name="pages_restore_title">恢復內建頁面？</string>
+    <string name="pages_restore_body">你在「%1$s」裡的修改會丟失，並恢復為內建頁面。</string>
     <string name="pages_delete_title">刪除這個頁面？</string>
     <string name="pages_delete_body">「%1$s」會從頁面庫裡移除。</string>
     <string name="pages_used_by_one">正在被「%1$s」使用</string>

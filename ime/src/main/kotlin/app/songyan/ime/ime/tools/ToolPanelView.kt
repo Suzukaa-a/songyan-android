@@ -135,6 +135,7 @@ class ToolPanelView(
     }
 
     fun render(state: ToolPanelController.State) {
+        cancelCopyTip()
         lastState = state
         applyPalette()
         list.removeAllViews()
@@ -375,8 +376,9 @@ class ToolPanelView(
      * status line says "Copied" for two seconds and then repaints the state.
      */
     private fun showCopyTip() {
+        status.visibility = VISIBLE
         status.setText(R.string.ime_tool_panel_copied)
-        copyTip?.let(tipHandler::removeCallbacks)
+        cancelCopyTip()
         val tip =
             Runnable {
                 copyTip = null
@@ -386,9 +388,13 @@ class ToolPanelView(
         tipHandler.postDelayed(tip, COPY_TIP_MS)
     }
 
-    override fun onDetachedFromWindow() {
+    private fun cancelCopyTip() {
         copyTip?.let(tipHandler::removeCallbacks)
         copyTip = null
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelCopyTip()
         super.onDetachedFromWindow()
     }
 

@@ -3,7 +3,8 @@ package app.songyan.ime.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.EngineOptionSetting
 import app.songyan.ime.settings.state.EngineOptionsGateway
 import app.songyan.ime.settings.state.EngineOptionsHolder
@@ -71,13 +72,10 @@ class EngineOptionsViewModel(
         }
     }
 
-    class Factory : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return EngineOptionsViewModel(EngineOptionsHolder.current) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { EngineOptionsViewModel(EngineOptionsHolder.current) }
+            }
     }
 }

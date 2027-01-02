@@ -58,7 +58,7 @@ fun CandidateBarScreen(
     collapsedComments: Boolean?,
     onCollapsedCommentsChanged: (Boolean) -> Unit,
     onBack: (() -> Unit)?,
-    viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory()),
+    viewModel: AppearanceViewModel = viewModel(factory = AppearanceViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()

@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ExtensionsScreen(
     onBack: (() -> Unit)?,
-    model: ExtensionsViewModel = viewModel(factory = ExtensionsViewModel.Factory()),
+    model: ExtensionsViewModel = viewModel(factory = ExtensionsViewModel.Factory),
     /** Test seam: when null the screen launches the declared component itself. */
     openSettings: ((String) -> Unit)? = null,
 ) {

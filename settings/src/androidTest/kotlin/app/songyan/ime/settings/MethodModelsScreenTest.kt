@@ -11,10 +11,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.packages.EngineFeatureReport.Availability
 import app.songyan.ime.settings.state.EngineFeaturesGateway
 import app.songyan.ime.settings.state.EngineFeaturesSnapshot
@@ -45,17 +44,22 @@ class MethodModelsScreenTest {
         val grammarModels = mutableListOf(StoredFeatureFile(GRAMMAR, "songyan_gram_2m.sygr", 30_000_000))
         val neuralModels = mutableListOf(StoredFeatureFile(NEURAL, "songyan_lm_18m_q4.sylm", 11_000_000))
         var holdChange: CompletableDeferred<Unit>? = null
+        var unavailable = false
         override val available = true
 
         override suspend fun load(schemaId: String) =
-            EngineFeaturesSnapshot(
-                schemaId = schemaId,
-                grammar = Availability.AVAILABLE,
-                grammarModels = grammarModels.toList(),
-                grammarChoice = grammarChoice,
-                neuralModels = neuralModels.toList(),
-                neuralModel = neural,
-            )
+            if (unavailable) {
+                null
+            } else {
+                EngineFeaturesSnapshot(
+                    schemaId = schemaId,
+                    grammar = Availability.AVAILABLE,
+                    grammarModels = grammarModels.toList(),
+                    grammarChoice = grammarChoice,
+                    neuralModels = neuralModels.toList(),
+                    neuralModel = neural,
+                )
+            }
 
         override suspend fun setLuaComponent(
             schemaId: String,
@@ -105,12 +109,8 @@ class MethodModelsScreenTest {
     }
 
     private fun factory(gateway: Gateway) =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(
-                modelClass: Class<T>,
-                extras: CreationExtras,
-            ): T = EngineFeaturesViewModel(gateway) as T
+        viewModelFactory {
+            initializer { EngineFeaturesViewModel(gateway) }
         }
 
     private fun show(
@@ -254,6 +254,16 @@ class MethodModelsScreenTest {
         } finally {
             gate.complete(Unit)
         }
+    }
+
+    @Test
+    fun unavailableModelsStateOffersRetryAndRecovers() {
+        val gateway = Gateway().apply { unavailable = true }
+        show(gateway)
+        compose.waitUntil(5_000) { has(str(R.string.features_unavailable)) }
+        gateway.unavailable = false
+        tap(str(R.string.features_retry))
+        compose.waitUntil(5_000) { has(str(R.string.features_grammar_section)) }
     }
 
     private companion object {

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -35,8 +37,10 @@ import app.songyan.ime.settings.ui.EngineFeaturesUiState
 import app.songyan.ime.settings.ui.EngineFeaturesViewModel
 import app.songyan.ime.settings.ui.components.DetailRow
 import app.songyan.ime.settings.ui.components.ImeDialog
+import app.songyan.ime.settings.ui.components.InlineLoadingState
 import app.songyan.ime.settings.ui.components.SectionHeader
 import app.songyan.ime.settings.ui.components.SettingsScaffold
+import app.songyan.ime.settings.ui.components.StateMessage
 import app.songyan.ime.settings.ui.components.SwitchRow
 import app.songyan.ime.settings.ui.components.TransferIndicator
 import app.songyan.ime.settings.ui.normalizeDictionaryUrl
@@ -52,7 +56,7 @@ fun EngineFeaturesScreen(
     schemaId: String?,
     schemaName: String?,
     onBack: (() -> Unit)?,
-    viewModel: EngineFeaturesViewModel = viewModel(factory = EngineFeaturesViewModel.Factory()),
+    viewModel: EngineFeaturesViewModel = viewModel(factory = EngineFeaturesViewModel.Factory),
 ) {
     LaunchedEffect(schemaId) { viewModel.show(schemaId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -80,11 +84,14 @@ fun EngineFeaturesScreen(
             FeatureChangeStatus(state, viewModel)
             val snapshot = state.snapshot
             when {
-                state.loading -> DetailRow(title = stringResource(R.string.features_loading), body = "")
+                state.loading -> InlineLoadingState(label = stringResource(R.string.features_loading))
                 snapshot == null ->
-                    DetailRow(
+                    StateMessage(
                         title = stringResource(R.string.features_title),
                         body = stringResource(R.string.features_unavailable),
+                        icon = Icons.Outlined.SyncProblem,
+                        actionLabel = stringResource(R.string.features_retry),
+                        onAction = viewModel::reload,
                     )
                 else ->
                     FeatureRows(

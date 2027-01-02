@@ -4,7 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.songyan.ime.settings.state.LearningBackupGateway
 import app.songyan.ime.settings.state.LearningBackupHolder
 import app.songyan.ime.settings.state.LearningBackupResult
@@ -254,13 +255,10 @@ class LearningBackupViewModel(
         mutable.update { it.copy(busy = true, notice = null) }
     }
 
-    class Factory : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(
-            modelClass: Class<T>,
-            extras: CreationExtras,
-        ): T {
-            @Suppress("UNCHECKED_CAST")
-            return LearningBackupViewModel(LearningBackupHolder.current) as T
-        }
+    companion object {
+        val Factory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { LearningBackupViewModel(LearningBackupHolder.current) }
+            }
     }
 }

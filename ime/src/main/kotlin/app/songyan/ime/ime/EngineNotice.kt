@@ -20,10 +20,12 @@ enum class EngineNoticeAction {
 
 /**
  * The engine's state as the keyboard shows it. While a notice is set the key area shows the notice
- * instead of keys and nothing is committed; the key area keeps its height, so the editor's layout does
- * not move when the engine comes back.
+ * instead of keys and nothing is committed, unless [keysType]: then the keys stay, typing English
+ * directly, and only the toolbar row shows the notice. The key area keeps its height, so the editor's
+ * layout does not move when the engine comes back.
  */
 data class EngineNotice(
     val kind: EngineNoticeKind,
     val actions: List<EngineNoticeAction> = emptyList(),
+    val keysType: Boolean = false,
 )

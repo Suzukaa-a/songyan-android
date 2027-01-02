@@ -39,6 +39,9 @@ interface EngineBackend {
     /** Non-null after an unrecoverable activation failure; input must wait for recovery. */
     val inputUnavailableReason: String?
 
+    /** True for a stand-in that cannot compose: the keyboard then types straight into the editor. */
+    val directInputOnly: Boolean get() = false
+
     /**
      * Directories needed for install/deploy. Real engine: shared = deployed scheme resource directory,
      * user = isolated user directory (build/, userdb, sync). May be slow; call off the main thread.

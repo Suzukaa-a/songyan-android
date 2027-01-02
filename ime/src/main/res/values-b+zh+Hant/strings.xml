@@ -100,7 +100,9 @@
     <string name="ime_engine_needs_scheme_hint">輕觸「設定」，下載一個輸入方案開始打字。</string>
     <string name="ime_engine_preparing">鍵盤正在準備…</string>
     <string name="ime_engine_preparing_hint">準備好後，鍵盤會自動出現。\n你可以先切換到其他輸入法。</string>
+    <string name="ime_engine_preparing_english">正在準備，暫時只能輸入英文</string>
     <string name="ime_engine_failed">鍵盤出了問題</string>
+    <string name="ime_engine_failed_english">暫時只能輸入英文</string>
     <string name="ime_engine_failed_hint">輕觸「重試」，或先切換到其他輸入法。</string>
     <string name="ime_engine_retry">重試</string>
     <string name="ime_engine_settings">設定</string>

@@ -356,7 +356,7 @@ class ImeEngineRuntimeTest {
         }
 
         override fun onEngine(backend: EngineBackend) {
-            events += "engine"
+            events += if (backend.directInputOnly) "direct" else "engine"
         }
 
         override fun onEngineReleased() {
@@ -550,4 +550,113 @@ class ImeEngineRuntimeTest {
             withTimeout(10_000) { while (marker.exists()) delay(10) }
             runtime.close()
         }
+
+    /** A generation of an older app version whose tables this librime refuses. */
+    private fun runtimeOverUnreadableTables(
+        storage: AppStorage,
+        callbacks: RecordingCallbacks,
+        requests: AtomicInteger,
+        deployAlive: () -> Boolean,
+    ) = ImeEngineRuntime(
+        storage = storage,
+        publisher = GenerationPublisher(storage),
+        deployStatus = DeployStatusStore(storage),
+        factory =
+            PublishedEngineFactory { shared, _, _, _, _ ->
+                check(shared.parentFile!!.name != OLD_GENERATION) { "built by librime 1.17.0" }
+                object : EngineHandle {
+                    override val backend: EngineBackend = FakeBackend()
+
+                    override suspend fun close() = Unit
+                }
+            },
+        appName = "rime.songyan",
+        appVersion = "test/2",
+        callbacks = callbacks,
+        requestFirstDeploy = { requests.incrementAndGet() },
+        currentStamp = { BuildStamp(app = "2", engine = "1.19.2", data = "1") },
+        deployAlive = deployAlive,
+        rebuildCheckMs = 50,
+        ioDispatcher = Dispatchers.Default,
+        mainDispatcher = Dispatchers.Default,
+    )
+
+    private suspend fun RecordingCallbacks.await(event: String) =
+        withTimeout(10_000) { while (events.lastOrNull() != event) delay(10) }
+
+    @Test
+    fun theKeyboardTypesEnglishWhileUnreadableTablesAreRebuiltAndRecoversOnScreen() =
+        runBlocking {
+            val storage = storageWithPublishedGeneration()
+            val callbacks = RecordingCallbacks()
+            val requests = AtomicInteger()
+            val runtime = runtimeOverUnreadableTables(storage, callbacks, requests) { true }
+            runtime.setInputViewShown(true)
+            runtime.ensureStarted()
+            callbacks.await("PREPARING")
+            withTimeout(10_000) { while ("direct" !in callbacks.events) delay(10) }
+            // Another keyboard show neither replaces the stand-in nor asks again.
+            runtime.refreshIfChanged()
+            delay(300)
+            assertEquals(1, callbacks.events.count { it == "direct" })
+            assertEquals(1, requests.get())
+            assertFalse(callbacks.events.contains("FAILED"))
+
+            val before = callbacks.events.size
+            publishNext(storage, "2000-songyan-builtin-ffff")
+            runtime.refreshIfChanged()
+            callbacks.await("READY")
+            assertEquals(
+                "the keys stay until the engine takes over, although the keyboard is shown",
+                listOf("idle", "released", "engine", "READY"),
+                callbacks.events.drop(before),
+            )
+            runtime.close()
+        }
+
+    @Test
+    fun aFailedRebuildIsReportedAndARetryIsFollowedAgain() =
+        runBlocking {
+            val storage = storageWithPublishedGeneration()
+            val status = DeployStatusStore(storage)
+            // Left over from before the update: it says nothing about this rebuild.
+            status.write(app.songyan.ime.deploy.DeployState.FAILED)
+            delay(20)
+            val callbacks = RecordingCallbacks()
+            val runtime = runtimeOverUnreadableTables(storage, callbacks, AtomicInteger()) { true }
+            runtime.ensureStarted()
+            withTimeout(10_000) { while ("direct" !in callbacks.events) delay(10) }
+            delay(300)
+            assertFalse(callbacks.events.contains("FAILED"))
+
+            status.write(app.songyan.ime.deploy.DeployState.FAILED)
+            callbacks.await("FAILED")
+
+            delay(20)
+            runtime.rebuildRetried()
+            callbacks.await("PREPARING")
+            delay(300)
+            assertEquals("PREPARING", callbacks.events.last())
+            publishNext(storage, "2000-songyan-builtin-ffff")
+            callbacks.await("READY")
+            runtime.close()
+        }
+
+    @Test
+    fun aRebuildWhoseProcessDiedIsAskedForAgainAndGivesUpInTheEnd() =
+        runBlocking {
+            val storage = storageWithPublishedGeneration()
+            val callbacks = RecordingCallbacks()
+            val requests = AtomicInteger()
+            val runtime = runtimeOverUnreadableTables(storage, callbacks, requests) { false }
+            DeployStatusStore(storage).write(app.songyan.ime.deploy.DeployState.PREPARING)
+            runtime.ensureStarted()
+            callbacks.await("FAILED")
+            assertEquals(app.songyan.ime.deploy.DeployAttempts.LIMIT, requests.get())
+            runtime.close()
+        }
+
+    private companion object {
+        const val OLD_GENERATION = "1000-songyan-builtin-abcd"
+    }
 }

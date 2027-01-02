@@ -137,7 +137,9 @@
     <string name="ime_engine_needs_scheme_hint">Open Settings to download an input scheme and start typing.</string>
     <string name="ime_engine_preparing">The keyboard is getting ready…</string>
     <string name="ime_engine_preparing_hint">The keyboard appears when it is ready.\nYou can switch to another input method for now.</string>
+    <string name="ime_engine_preparing_english">Getting ready, English only</string>
     <string name="ime_engine_failed">The keyboard ran into a problem</string>
+    <string name="ime_engine_failed_english">English only for now</string>
     <string name="ime_engine_failed_hint">Tap Retry, or switch to another input method for now.</string>
     <string name="ime_engine_retry">Retry</string>
     <string name="ime_engine_settings">Settings</string>

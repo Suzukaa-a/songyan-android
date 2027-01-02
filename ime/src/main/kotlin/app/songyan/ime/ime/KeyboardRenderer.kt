@@ -512,7 +512,7 @@ private const val TOOLBAR_REST_MS = 300L
 internal fun KeyboardController.syncToolbar() {
     val options = inputMethodOptions
     keyboard.notice =
-        engineNotice?.let {
+        engineNotice?.takeIf { !it.keysType }?.let {
             context.getString(
                 when (it.kind) {
                     EngineNoticeKind.NEEDS_SCHEME -> R.string.ime_engine_needs_scheme_hint
@@ -528,8 +528,14 @@ internal fun KeyboardController.syncToolbar() {
                     context.getString(
                         when (notice.kind) {
                             EngineNoticeKind.NEEDS_SCHEME -> R.string.ime_engine_needs_scheme
-                            EngineNoticeKind.FAILED -> R.string.ime_engine_failed
-                            EngineNoticeKind.PREPARING -> R.string.ime_engine_preparing
+                            EngineNoticeKind.FAILED ->
+                                if (notice.keysType) R.string.ime_engine_failed_english else R.string.ime_engine_failed
+                            EngineNoticeKind.PREPARING ->
+                                if (notice.keysType) {
+                                    R.string.ime_engine_preparing_english
+                                } else {
+                                    R.string.ime_engine_preparing
+                                }
                         },
                     ),
                 items =

@@ -1,6 +1,5 @@
 package app.songyan.ime.state
 
-import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,6 +11,7 @@ import app.songyan.ime.deploy.CompanionStatus
 import app.songyan.ime.deploy.DependencyUse
 import app.songyan.ime.deploy.DeployContract
 import app.songyan.ime.deploy.DeployOverlay
+import app.songyan.ime.deploy.DeployProcess
 import app.songyan.ime.deploy.DeployState
 import app.songyan.ime.deploy.DeployStatusStore
 import app.songyan.ime.ime.KeyboardResourceSets
@@ -144,7 +144,7 @@ class AppSettingsStateSource(
                 published = active != null,
                 companionsPending = usable?.companionsPending == true,
                 deployState = deployStatus.read(),
-                deployRunning = deployProcessRunning(),
+                deployRunning = DeployProcess.isAlive(appContext),
             )
         val inUseSchemeId = schemes.firstOrNull { it.id == activeSchemaId }?.id ?: schemes.firstOrNull()?.id
         val inUseScheme = schemes.firstOrNull { it.id == inUseSchemeId }
@@ -184,17 +184,6 @@ class AppSettingsStateSource(
                     .map { sourceInfo(it, usable, activeSchemaId, user) }
                     .filter { it.usable },
         )
-    }
-
-    /** Whether the :deploy process is alive; a status file cannot tell a running deploy from a killed one. */
-    private fun deployProcessRunning(): Boolean {
-        val name = appContext.packageName + DEPLOY_PROCESS_SUFFIX
-        return runCatching {
-            appContext
-                .getSystemService(ActivityManager::class.java)
-                ?.runningAppProcesses
-                ?.any { it.processName == name } == true
-        }.getOrDefault(false)
     }
 
     /**
@@ -451,7 +440,6 @@ class AppSettingsStateSource(
         private const val DEFAULT_KEYBOARD_ID = "default"
 
         /** The deploy components' `android:process` in the manifest. */
-        private const val DEPLOY_PROCESS_SUFFIX = ":deploy"
     }
 }
 

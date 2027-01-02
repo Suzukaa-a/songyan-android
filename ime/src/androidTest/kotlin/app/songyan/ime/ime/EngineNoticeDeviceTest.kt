@@ -6,6 +6,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.songyan.ime.keyboard.engine.DirectInputBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -221,6 +222,36 @@ class EngineNoticeDeviceTest {
         assertEquals(context.getString(R.string.ime_engine_failed_hint), controller.keyboard.notice)
         touchKeyArea()
         assertTrue(commits.isEmpty())
+    }
+
+    @Test
+    fun withoutAnEngineTheKeysTypeEnglishUntilItTakesOver() {
+        main {
+            controller.bind(DirectInputBackend())
+            controller.setEngineNotice(EngineNotice(EngineNoticeKind.PREPARING, keysType = true))
+        }
+        idle()
+        assertEquals("the keys stay", null, controller.keyboard.notice)
+        assertEquals(context.getString(R.string.ime_engine_preparing_english), controller.toolbar.notice?.text)
+        tap("h")
+        tap("i")
+        assertEquals(listOf("h", "i"), commits)
+        // A new field keeps typing directly.
+        val policy = EditorPolicy(false, false, false, EditorInfo.IME_ACTION_NONE)
+        main { controller.startInput(policy) }
+        idle()
+        tap("h")
+        assertEquals(listOf("h", "i", "h"), commits)
+
+        main {
+            controller.unbind()
+            controller.bind(backend)
+            controller.setEngineNotice(null)
+        }
+        idle()
+        tap("h")
+        assertEquals("the engine has the keys again", listOf("h"), backend.keys)
+        assertEquals(listOf("h", "i", "h"), commits)
     }
 
     @Test

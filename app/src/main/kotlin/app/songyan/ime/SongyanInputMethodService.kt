@@ -48,6 +48,7 @@ import app.songyan.ime.content.SharedPreferencesQuickInsertFormatPreferences
 import app.songyan.ime.content.quickInsertState
 import app.songyan.ime.deploy.BuildStamps
 import app.songyan.ime.deploy.DeployContract
+import app.songyan.ime.deploy.DeployProcess
 import app.songyan.ime.deploy.DeployStatusStore
 import app.songyan.ime.deploy.DeploymentStarter
 import app.songyan.ime.engine.EngineRuntimeState
@@ -472,6 +473,7 @@ class SongyanInputMethodService : InputMethodService() {
                             previousExit = { since -> ProcessExits.previousExit(app, since) },
                         ),
                     requestBuiltin = { DeploymentStarter.requestActivateBuiltin(this@SongyanInputMethodService) },
+                    deployAlive = { DeployProcess.isAlive(app) },
                     beforeEngine = { record -> app.keyboardPreferences.reconcileWith(record) },
                     learningMerger = { record ->
                         RimeBindings.learningMerger(
@@ -555,7 +557,7 @@ class SongyanInputMethodService : InputMethodService() {
 
     /**
      * Shows the engine's state as the keyboard's notice. The keyboard window stays up, so the user can
-     * switch input methods, but it draws no keys and commits nothing until the engine is ready.
+     * switch input methods, but without a stand-in for the engine it draws no keys and commits nothing.
      */
     private fun renderRuntimeState() {
         mainHandler.removeCallbacks(showSettingsAction)
@@ -568,7 +570,13 @@ class SongyanInputMethodService : InputMethodService() {
             mainHandler.postDelayed(showSettingsAction, SETTINGS_ACTION_DELAY_MS)
         }
         val quietSwitch = switchingSource && !switchSlow && runtimeState == EngineRuntimeState.PREPARING
-        controller?.setEngineNotice(if (quietSwitch) null else engineNoticeFor(runtimeState, settingsOffered))
+        controller?.setEngineNotice(
+            if (quietSwitch) {
+                null
+            } else {
+                engineNoticeFor(runtimeState, settingsOffered, keysType = backend?.directInputOnly == true)
+            },
+        )
     }
 
     private val showSwitchPreparing =
@@ -675,6 +683,7 @@ class SongyanInputMethodService : InputMethodService() {
     private fun retryEngine() {
         runtimeState = EngineRuntimeState.PREPARING
         renderRuntimeState()
+        runtime?.rebuildRetried()
         // Rebuild what the user is typing with, never silently the built-in package.
         DeploymentStarter.requestRedeployActive(this)
     }

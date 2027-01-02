@@ -246,6 +246,22 @@ class TypoCorrectionTest {
         )
         assertEquals(emptyList<String>(), TypoCorrection.enabledSchemaIDs("x: 1\n".toByteArray()))
     }
+
+    @Test
+    fun damagedManagedBlocksFailClosedAsUserManaged() {
+        val marker = "# Rx: " + TypoCorrection.rx("user/pkg") + " {"
+        val unclosedAtEof = "__patch:\n$marker\n  - patch/+:\n      x: 1\n"
+        assertTrue(TypoCorrection.userOwnsSetting(unclosedAtEof.toByteArray(), "user/pkg"))
+
+        val missingTerminator =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n" +
+                "# Rx: other/pkg:other: {\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(TypoCorrection.userOwnsSetting(missingTerminator.toByteArray(), "user/pkg"))
+
+        val repeatedOpening =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n$marker\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(TypoCorrection.userOwnsSetting(repeatedOpening.toByteArray(), "user/pkg"))
+    }
 }
 
 /** JUnit 4 throw assertion helper (the module has no assertion library beyond JUnit). */

@@ -232,4 +232,20 @@ class PredictionTest {
             Prediction.changes(true, targets, current = mapOf("b" to true), userManaged = setOf("c")),
         )
     }
+
+    @Test
+    fun damagedManagedBlocksFailClosedAsUserManaged() {
+        val marker = "# Rx: " + Prediction.rx("user/pkg") + " {"
+        val unclosedAtEof = "__patch:\n$marker\n  - patch/+:\n      x: 1\n"
+        assertTrue(Prediction.userOwnsSetting(unclosedAtEof.toByteArray(), "user/pkg"))
+
+        val missingTerminator =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n" +
+                "# Rx: other/pkg:other: {\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(Prediction.userOwnsSetting(missingTerminator.toByteArray(), "user/pkg"))
+
+        val repeatedOpening =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n$marker\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(Prediction.userOwnsSetting(repeatedOpening.toByteArray(), "user/pkg"))
+    }
 }

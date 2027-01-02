@@ -173,7 +173,7 @@ object FuzzyPinyin {
         }
         if (compiled.size > RecipeResourceBudget.SOURCE_FILE) return Eligibility.Ineligible(Reason.UNREADABLE_CONFIG)
         val text = decodeUtf8(compiled) ?: return Eligibility.Ineligible(Reason.UNREADABLE_CONFIG)
-        val root = loadMap(text) ?: return Eligibility.Ineligible(Reason.UNREADABLE_CONFIG)
+        val root = YamsYaml.loadMap(text) ?: return Eligibility.Ineligible(Reason.UNREADABLE_CONFIG)
         val schema = root["schema"].asStringMap()
         if (schema?.get("schema_id") as? String != schemaID) {
             return Eligibility.Ineligible(Reason.INCOMPLETE_CONFIG)
@@ -218,7 +218,7 @@ object FuzzyPinyin {
             return null
         }
         val text = decodeUtf8(compiled) ?: return null
-        val root = loadMap(text) ?: return null
+        val root = YamsYaml.loadMap(text) ?: return null
         if ((root["schema"].asStringMap()?.get("schema_id") as? String) != schemaID) return null
         val speller = root["speller"].asStringMap() ?: return emptyList()
         if (!speller.containsKey(CONFIG_LEAF)) return emptyList()
@@ -229,7 +229,7 @@ object FuzzyPinyin {
     fun schemaName(compiled: ByteArray): String? {
         if (compiled.size > RecipeResourceBudget.SOURCE_FILE) return null
         val text = decodeUtf8(compiled) ?: return null
-        val root = loadMap(text) ?: return null
+        val root = YamsYaml.loadMap(text) ?: return null
         val name = root["schema"].asStringMap()?.get("name") as? String ?: return null
         return if (name.trimFoundationWhitespace().isEmpty()) null else name
     }
@@ -273,7 +273,7 @@ object FuzzyPinyin {
             lines.add(line)
         }
         val managedBody = body ?: return null
-        val root = loadMap("__patch:\n" + managedBody.joinToString("\n")) ?: return null
+        val root = YamsYaml.loadMap("__patch:\n" + managedBody.joinToString("\n")) ?: return null
         val list = root["__patch"] as? List<*> ?: return null
         if (list.size != 1) return null
         val map = list[0].asStringMap()?.get("patch/+").asStringMap() ?: return null
@@ -296,31 +296,10 @@ object FuzzyPinyin {
     fun userOwnsSetting(
         customYaml: ByteArray?,
         packageReference: String,
-    ): Boolean {
-        val bytes = customYaml ?: return false
-        val text = decodeUtf8(bytes) ?: return false
-        val marker = "# Rx: " + rx(packageReference) + " {"
-        var inOurs = false
-        for (line in splitLinesKeepingEmpty(text)) {
-            if (inOurs) {
-                if (line == RecipePlanSupport.MANAGED_BLOCK_END) {
-                    inOurs = false
-                } else if (line.startsWith(RecipePlanSupport.MANAGED_MARKER_PREFIX)) {
-                    // Our block lost its terminator: treat the file as user-managed so a damaged
-                    // file is refused instead of being rewritten around the other invocation.
-                    return true
-                }
-                continue
-            }
-            if (line == marker) {
-                inOurs = true
-                continue
-            }
-            if (touchesAlgebraKey(line.substringBefore("#"))) return true
+    ): Boolean =
+        RecipePlanSupport.userOwnsSetting(customYaml, rx(packageReference)) { content ->
+            touchesAlgebraKey(content)
         }
-        // A block that never closes is never patched either.
-        return inOurs
-    }
 
     /**
      * Whether one line of content assigns the algebra **key**. Matching the key rather than the bare
@@ -491,13 +470,6 @@ object FuzzyPinyin {
         out.append('"')
         return out.toString()
     }
-
-    private fun loadMap(text: String): Map<String, Any?>? =
-        try {
-            YamsYaml.load(text).asStringMap()
-        } catch (_: Exception) {
-            null
-        }
 
     private fun readFileOrNull(path: Path): ByteArray? =
         try {

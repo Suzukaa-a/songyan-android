@@ -137,4 +137,20 @@ class LuaComponentsTest {
         val mixed = "schema:\n  schema_id: s\nengine:\n  processors: [speller, 1]\n".toByteArray()
         assertNull(LuaComponents.state(mixed, "s"))
     }
+
+    @Test
+    fun damagedManagedBlocksFailClosedAsUserManaged() {
+        val marker = "# Rx: " + LuaComponents.rx("user/pkg") + " {"
+        val unclosedAtEof = "__patch:\n$marker\n  - patch/+:\n      x: 1\n"
+        assertTrue(LuaComponents.userOwnsSetting(unclosedAtEof.toByteArray()))
+
+        val missingTerminator =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n" +
+                "# Rx: other/pkg:other: {\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(LuaComponents.userOwnsSetting(missingTerminator.toByteArray()))
+
+        val repeatedOpening =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n$marker\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(LuaComponents.userOwnsSetting(repeatedOpening.toByteArray()))
+    }
 }

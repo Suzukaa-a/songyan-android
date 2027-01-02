@@ -233,24 +233,10 @@ object Prediction {
     fun userOwnsSetting(
         customYaml: ByteArray?,
         packageReference: String,
-    ): Boolean {
-        val text = customYaml?.let { decodeUtf8(it) } ?: return false
-        val marker = "# Rx: " + rx(packageReference) + " {"
-        var inManaged = false
-        for (line in splitLinesKeepingEmpty(text)) {
-            if (line == marker) {
-                inManaged = true
-                continue
-            }
-            if (inManaged) {
-                if (line == "# }") inManaged = false
-                continue
-            }
-            val content = line.substringBefore('#')
-            if (content.contains(PROCESSOR) || content.contains(TRANSLATOR) || content.contains(MARKER_KEY)) return true
+    ): Boolean =
+        RecipePlanSupport.userOwnsSetting(customYaml, rx(packageReference)) { content ->
+            content.contains(PROCESSOR) || content.contains(TRANSLATOR) || content.contains(MARKER_KEY)
         }
-        return false
-    }
 
     /** Targets whose compiled state differs from [desired] and that the user does not manage. */
     fun changes(

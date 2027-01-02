@@ -682,4 +682,15 @@ class FuzzyPinyinTest {
             ),
         )
     }
+
+    @Test
+    fun unclosedAtEofAndRepeatedOpeningMarkersFailClosedAsUserManaged() {
+        val marker = "# Rx: " + FuzzyPinyin.rx("user/pkg") + " {"
+        val unclosedAtEof = "__patch:\n$marker\n  - patch/+:\n      x: 1\n"
+        assertTrue(FuzzyPinyin.userOwnsSetting(unclosedAtEof.toByteArray(), "user/pkg"))
+
+        val repeatedOpening =
+            "__patch:\n$marker\n  - patch/+:\n      x: 1\n$marker\n  - patch/+:\n      y: 2\n# }\n"
+        assertTrue(FuzzyPinyin.userOwnsSetting(repeatedOpening.toByteArray(), "user/pkg"))
+    }
 }
